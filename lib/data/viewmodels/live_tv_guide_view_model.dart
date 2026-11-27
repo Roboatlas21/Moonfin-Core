@@ -13,6 +13,7 @@ import '../../util/settings_save_retry.dart';
 import '../repositories/item_mutation_repository.dart';
 import '../services/recording_owners_service.dart';
 import '../services/user_data_sync.dart';
+import '../services/plex_live_tv_favorites.dart';
 import '../models/live_tv_recording_state.dart';
 import '../models/series_recording_episodes.dart';
 
@@ -584,10 +585,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   ImageApi get imageApi => _client.imageApi;
 
   GuideState _state = GuideState.loading;
-  GuideState get state => _state;
+  GuideState get state => _state == GuideState.ready && _awaitingGroupIds
+      ? (_promotedError == null ? GuideState.loading : GuideState.error)
+      : _state;
 
   Object? _error;
-  Object? get error => _error;
+  Object? get error => _error ?? (_awaitingGroupIds ? _promotedError : null);
 
   List<GuideChannel> _channels = const [];
   List<GuideChannel> get playbackChannels => _channels;
@@ -615,6 +618,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   final Map<String, List<GuideProgram>> _programsByChannel = {};
 
   Map<String, Set<String>> _channelGroups = {};
+  List<ChannelGroupSource> _sources = const [];
+  ChannelGroupSource? sourceForGroup(String group) =>
+      _sources.where((source) => source.groupId == group).firstOrNull;
+  PromotedChannelGroup? _promoted;
+  Set<String>? _promotedIds;
+  Object? _promotedError;
+  Timer? _promotedTimer;
+  bool _guideVisible = true;
+  bool get isPromotedGroupSelected =>
+      _promoted != null && _selectedGroup == _promoted!.name;
+  bool get _awaitingGroupIds => isPromotedGroupSelected && _promotedIds == null;
   Set<String>? _programmeCategories;
   Iterable<GuideFilter> get availableProgrammeCategories => filters.where(
     (filter) =>
@@ -623,7 +637,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   );
   bool get supportsGroupPicker => _client.liveTvApi is ChannelGroupApi;
   Map<String, int> _groupCounts = const {};
-  int channelCountForGroup(String group) => _groupCounts[group] ?? 0;
+  int? channelCountForGroup(String group) =>
+      group == _promoted?.name && _promotedIds == null
+      ? null
+      : _groupCounts[group] ?? 0;
   List<String> _availableGroups = const [];
   List<String> get availableGroups => _availableGroups;
   String? _selectedGroup;
@@ -634,7 +651,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   (String, String?)? _groupAccount;
 
   List<String> groupsForChannel(String channelId) {
-    final groups = _channelGroups[channelId] ?? const <String>{};
+    final groups = {
+      ...?_channelGroups[channelId],
+      if (_promotedIds?.contains(channelId) == true) _promoted!.name,
+    };
     final selected = _selectedGroup;
     final sorted = groups.where((group) => group != selected).toList()
       ..sort((a, b) {
@@ -652,7 +672,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final group = _selectedGroup;
     if (group != null) {
       rows = rows.where(
-        (channel) => _channelGroups[channel.id]?.contains(group) == true,
+        (channel) => group == _promoted?.name
+            ? _promotedIds?.contains(channel.id) == true
+            : _channelGroups[channel.id]?.contains(group) == true,
       );
     }
     if (_filter == GuideFilter.favorites) {
@@ -875,6 +897,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       unawaited(loadMorePrograms());
     }
   }
+
+  bool canRecordChannel(String channelId) =>
+      !isPlexFreeTvChannel(_client, channelId);
 
   Future<void> toggleChannelFavorite(String channelId) async {
     final index = _channels.indexWhere((c) => c.id == channelId);
@@ -1314,6 +1339,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (group != null && !_availableGroups.contains(group)) return;
     final queryChanged = clearSearch && _channelQuery.isNotEmpty;
     if (!queryChanged && _filter == value && _selectedGroup == group) {
+      unawaited(refreshPromotedGroup());
       if (value.isProgrammeCategory && _categoryFailedIds.isNotEmpty) {
         unawaited(_retryCategoryFailures());
       }
@@ -1339,6 +1365,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         value == GuideFilter.favorites;
     _selectedGroup = group;
     _filter = value;
+    unawaited(refreshPromotedGroup());
     if (scopeChanged) {
       _updatePageRows();
       _resetPageCursor();
@@ -1922,6 +1949,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // Null means the category check was unavailable, not unchanged.
       _programmeCategories = lineup.programmeCategories;
       _applyChannelGroupLineup(lineup);
+      if (isPromotedGroupSelected) {
+        await refreshPromotedGroup();
+        if (!current()) return false;
+      }
     } else if (account != null) {
       // The fallback lists visible stations but has no group or category metadata.
       _programmeCategories = null;
@@ -2001,6 +2032,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   void _clearGroupMetadata({bool keepSelection = false}) {
+    _setGroupSources(const [], null);
     _programmeCategories = null;
     _channelGroups = {};
     _availableGroups = const [];
@@ -2010,10 +2042,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   void _rebuildGroupChoices({required bool complete}) {
-    final counts = <String, int>{};
+    final promoted = _promoted?.name;
+    final counts = <String, int>{
+      for (final source in _sources) source.groupId: 0,
+      ?promoted: 0,
+    };
     for (final channel in _channels) {
       for (final group in _channelGroups[channel.id] ?? const <String>{}) {
         counts[group] = (counts[group] ?? 0) + 1;
+      }
+      if (promoted != null && _promotedIds?.contains(channel.id) == true) {
+        counts[promoted] = counts[promoted]! + 1;
       }
     }
     final selected = _selectedGroup;
@@ -2026,7 +2065,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     _groupCounts = counts;
-    _availableGroups = counts.keys.toList()..sort();
+    final names = counts.keys.toSet();
+    _availableGroups = [
+      for (final source in _sources)
+        if (names.remove(source.groupId)) source.groupId,
+      if (promoted != null && names.remove(promoted)) promoted,
+      ...(names.toList()..sort()),
+    ];
     _updatePageRows();
   }
 
@@ -2249,6 +2294,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       (error.response?.statusCode == 401 || error.response?.statusCode == 403);
 
   void _applyChannelGroupLineup(ChannelGroupLineup lineup) {
+    final removedSources = {
+      for (final source in _sources)
+        if (!lineup.sources.contains(source)) source.groupId,
+    };
+    _setGroupSources(lineup.sources, lineup.promoted);
     final unresolved = lineup.unresolvedChannelIds;
     final partial = lineup.partial;
     final updated = <String, Set<String>>{};
@@ -2260,7 +2310,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final known = lineup.groupsByChannelId[id];
       final previous = _channelGroups[id];
       final groups = unknown && previous != null
-          ? {...previous, ...?known}
+          ? {...previous.difference(removedSources), ...?known}
           : known;
       if (groups != null) updated[id] = groups;
     }
@@ -2268,6 +2318,84 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // An unresolved channel in this user's lineup may still belong to the
     // selected group, even when the playback guide has no cached membership.
     _rebuildGroupChoices(complete: lineup.channelsComplete && !hasUnresolvedChannels);
+  }
+
+  void _setGroupSources(
+    List<ChannelGroupSource> sources,
+    PromotedChannelGroup? promoted,
+  ) {
+    _sources = sources;
+    if (!identical(_promoted, promoted)) {
+      _promotedTimer?.cancel();
+      _promotedError = null;
+    }
+    _promoted = promoted;
+    _promotedIds = promoted?.channelIds;
+  }
+
+  void setGuideVisible(bool visible) {
+    if (_guideVisible == visible) return;
+    _guideVisible = visible;
+    if (visible) {
+      scheduleMicrotask(() => unawaited(refreshPromotedGroup()));
+    } else {
+      _promotedTimer?.cancel();
+    }
+  }
+
+  /// Refresh Featured only while it's selected and the guide is visible.
+  Future<void> refreshPromotedGroup({bool force = false}) async {
+    _promotedTimer?.cancel();
+    final group = _promoted;
+    if (_disposed ||
+        !_guideVisible ||
+        group == null ||
+        group.name != _selectedGroup) {
+      return;
+    }
+    final remaining = group.expiresAt?.difference(_now()) ?? Duration.zero;
+    final fresh = !force && remaining > Duration.zero;
+    if (!fresh) {
+      final session = userDataSync.session;
+      final api = _client.liveTvApi;
+      if (_awaitingGroupIds && _promotedError != null) {
+        _promotedError = null;
+        _notifyListeners();
+      }
+      Object? failure;
+      try {
+        await group.refresh(_now);
+      } catch (error) {
+        failure = error;
+      }
+      if (_disposed ||
+          !identical(_promoted, group) ||
+          session != userDataSync.session ||
+          !identical(api, _client.liveTvApi) ||
+          _groupAccount != (_client.baseUrl, _client.userId)) {
+        return;
+      }
+      _promotedError = failure;
+    }
+    final selected = _selectedGroup == group.name;
+    final changed = !setEquals(_promotedIds, group.channelIds);
+    if (changed) {
+      _promotedIds = group.channelIds;
+      _rebuildGroupChoices(complete: true);
+      if (selected) {
+        // Refresh the page without canceling a pending time-window move.
+        _resetPageCursor();
+        if (_state == GuideState.ready) unawaited(loadMorePrograms());
+      }
+    }
+    if (selected && _guideVisible) {
+      _promotedTimer?.cancel();
+      _promotedTimer = Timer(
+        fresh ? remaining : PromotedChannelGroup.lifetime,
+        () => unawaited(refreshPromotedGroup(force: true)),
+      );
+    }
+    if (!fresh || changed) _notifyListeners();
   }
 
   void _resetPrograms({bool keepCategoryListings = false}) {
