@@ -153,6 +153,36 @@ void main() {
     await GetIt.instance.reset();
   });
 
+  test('cloud Home drops denied TV rows and reports a temporary outage', () async {
+    final api = _LineupApi();
+    final client = _LineupClient(api, cloudOnly: true)..userId = 'plex-user';
+    addTearDown(client.dispose);
+    final source = RowDataSource(client);
+    final request = RequestOptions(path: '/lineups/plex/channels');
+    var status = 403;
+    Future<Map<String, dynamic>> unavailable() async => throw DioException(
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: status),
+    );
+    when(() => api.getChannels(limit: 1, enableTotalRecordCount: true))
+        .thenAnswer((_) => unavailable());
+    when(() => api.getChannels(fields: 'ImageTags,UserData'))
+        .thenAnswer((_) => unavailable());
+    when(() => api.getRecommendedPrograms(limit: any(named: 'limit'), isAiring: true))
+        .thenAnswer((_) => unavailable());
+    for (final denied in [401, 403]) {
+      status = denied;
+      expect(await source.hasLiveTvChannels(), isFalse);
+      expect((await source.loadFavoritesChannels(client.baseUrl)).items, isEmpty);
+      expect((await source.loadOnNow(client.baseUrl)).items, isEmpty);
+    }
+    status = 503;
+    final outage = throwsA(isA<DioException>().having((e) => e.response?.statusCode, 'status', 503));
+    await expectLater(source.hasLiveTvChannels(), outage);
+    await expectLater(source.loadFavoritesChannels(client.baseUrl), outage);
+    await expectLater(source.loadOnNow(client.baseUrl), outage);
+  });
+
   for (final legacy in [false, true]) {
     test('Cloud and PMS share account favorites with a saved ${legacy ? 'legacy' : 'account'} token', () async {
       if (legacy) users.setCurrentUser(PrivateUser.fromJson('plex-user', 'pms', {'accessToken': 'legacy-owner-token'}));
