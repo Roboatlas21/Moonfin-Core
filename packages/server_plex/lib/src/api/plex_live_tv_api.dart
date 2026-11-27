@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:server_core/server_core.dart';
 
@@ -130,6 +132,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   Object? _freeCatalogError;
   // The read that supplied the grid keys in _lastFreeLineup.
   Future<_FreeChannels>? _publishedFreeRead;
+  AsyncError? _cloudGuideDenial;
   _FreeChannels? _lastFreeLineup;
   Future<ChannelGroupLineup>? _lineupRead;
   PromotedChannelGroup? _featuredGroup;
@@ -443,6 +446,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
       _publishedFreeRead = read;
       _freeCatalogError = null;
+      _cloudGuideDenial = null;
       return _publishFreeChannels(lineup);
     }, onError: (Object error, StackTrace stack) {
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
@@ -451,6 +455,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       _freeCatalogError = denied ? null : error;
       if (denied) {
         _publishedFreeRead = null;
+        if (cloudOnly) _cloudGuideDenial = AsyncError(error, stack);
         _lastFreeLineup = null;
         _featuredGroup = null;
         _cloudOnNowRows = null;
@@ -630,7 +635,15 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
 
   @override
   Future<ChannelGroupLineup> getChannelGroups({String? userId}) =>
-      _lineupRead ??= _loadLineup().whenComplete(() => _lineupRead = null);
+      _lineupRead ??= _loadLineup().whenComplete(() {
+        _lineupRead = null;
+        // The guide clears stale channels on denial. A later outage cannot
+        // confirm access while the guide waits for provider metadata.
+        final denial = _cloudGuideDenial;
+        if (denial != null) {
+          Error.throwWithStackTrace(denial.error, denial.stackTrace);
+        }
+      });
 
   Future<ChannelGroupLineup> _loadLineup() async {
     // A full guide load refreshes even a successfully cached catalog.
