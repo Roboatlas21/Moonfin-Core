@@ -43,6 +43,9 @@ class ChannelGroupLineup {
   final List<ChannelGroupSource> sources;
   final PromotedChannelGroup? promoted;
 
+  /// The provider couldn't determine whether the promoted group exists.
+  final Object? promotedError;
+
   /// Channels this viewer can access, or null if Moonbase doesn't provide them.
   final List<Map<String, dynamic>>? channels;
 
@@ -67,6 +70,7 @@ class ChannelGroupLineup {
     this.channelsComplete = true,
     this.sources = const [],
     this.promoted,
+    this.promotedError,
     this.partial = false,
     this.endpointAvailable = true,
     this.unresolvedChannelIds,
