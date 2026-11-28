@@ -234,6 +234,31 @@ void main() {
       when(() => client.baseUrl).thenReturn('fixture');
       when(() => _guide(api)).thenAnswer((_) async => {'Items': []});
     });
+    test('a superseded lineup read no longer protects the newer favorite cache', () async {
+      final staleReply = Completer<ChannelGroupLineup>();
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => staleReply.future);
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      final stale = vm.load();
+      await pumpEventQueue();
+      final stations = [
+        for (var i = 0; i < 2100; i++)
+          _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': true},
+      ];
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => ChannelGroupLineup({}, channels: stations),
+      );
+      try {
+        await vm.load();
+        expect(vm.playbackChannels, hasLength(2100));
+        expect(userDataSync.favoriteFor(serverChannelKeyFor(client, 'c0')), isNull);
+        expect(userDataSync.favoriteFor(serverChannelKeyFor(client, 'c2099')), isTrue);
+      } finally {
+        staleReply.complete(const ChannelGroupLineup({}));
+        await stale;
+      }
+    });
+
     test('missing group metadata restores program categories', () async {
       final vm = LiveTvGuideViewModel(client);
       addTearDown(vm.dispose);

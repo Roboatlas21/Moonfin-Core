@@ -1691,7 +1691,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     late final prefix = serverChannelKeyFor(_client, '');
     return userDataSync.withChannelFavoriteRead(
       (revision) => _readLineup(lineupRequest, revision),
-      includes: (key) => key.startsWith(prefix),
+      includes: (key) =>
+          !_disposed && lineupRequest == _lineupRequest && key.startsWith(prefix),
     );
   }
 
