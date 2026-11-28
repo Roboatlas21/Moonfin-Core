@@ -359,6 +359,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   final Map<String, List<GuideProgram>> _categoryPrograms = {};
   int _categoryHighWater = 0;
   final Set<String> _categoryQueriedIds = <String>{};
+  final _confirmedCategoryReadOrder = <String, int>{};
+  int _categoryReadOrder = 0;
   // A category may hide channels whose listings failed. Keep these retryable
   // without re-querying the rest of the category on selection.
   final Set<String> _categoryFailedIds = <String>{};
@@ -1273,6 +1275,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (channel == null) return false;
 
     final request = _categoryRequest;
+    final readOrder = ++_categoryReadOrder;
     final session = userDataSync.session;
     final recordingRevision = liveTvRecordingRevision.value;
     bool current() =>
@@ -1289,18 +1292,22 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (!current()) return false;
     final firstResult = _categoryQueriedIds.add(channelId);
     _advanceCategoryCursor();
-    // A concurrent page may already have confirmed a match or an empty row.
-    if (!firstResult && !_categoryFailedIds.contains(channelId)) {
+    // Keep a newer confirmed page, or any confirmed page if this lookup failed.
+    final confirmedOrder = _confirmedCategoryReadOrder[channelId] ?? readOrder;
+    if (!firstResult && !_categoryFailedIds.contains(channelId) &&
+        (confirmedOrder >= readOrder || reply.failedChannelIds.contains(channelId))) {
       return _categoryPrograms.containsKey(channelId);
     }
     if (reply.failedChannelIds.contains(channelId)) {
       if (_categoryFailedIds.add(channelId)) _notifyListeners();
       return _categoryPrograms.containsKey(channelId);
     }
+    _confirmedCategoryReadOrder[channelId] = readOrder;
     final recovered = _categoryFailedIds.remove(channelId);
+    final previous = _categoryPrograms.remove(channelId);
     final matches = reply.programs[channelId];
     if (matches != null) _categoryPrograms[channelId] = matches;
-    if (matches != null || recovered) _notifyListeners();
+    if (matches != null || previous != null || recovered) _notifyListeners();
     return matches != null;
   }
 
@@ -1348,6 +1355,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           .sublist(start, end)
           .where((c) => !_categoryQueriedIds.contains(c.id))
           .toList();
+      final readOrder = ++_categoryReadOrder;
       var transportFailed = false;
       final fetched = await _fetchPrograms(batch, category: filter, current: current).onError<Object>(
         (_, _) {
@@ -1383,10 +1391,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
       }
       if (!current()) return false;
-      // A focus lookup can settle one station while this page is in flight.
+      // A newer confirmed lookup can settle one station while this page waits.
       final queried = {
         for (final channel in batch)
-          if (!_categoryQueriedIds.contains(channel.id) || _categoryFailedIds.contains(channel.id))
+          if (!_categoryQueriedIds.contains(channel.id) ||
+              _categoryFailedIds.contains(channel.id) ||
+              (!failed.contains(channel.id) &&
+                  (_confirmedCategoryReadOrder[channel.id] ?? readOrder) < readOrder))
             channel.id,
       };
       fetched.programs.removeWhere((id, _) => !queried.contains(id));
@@ -1401,9 +1412,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (transportFailed) break;
       final previousCount = _categoryPrograms.length;
       for (final id in queried) {
-        if (!failed.contains(id) && !fetched.programs.containsKey(id)) {
-          _categoryPrograms.remove(id);
-        }
+        if (failed.contains(id)) continue;
+        _confirmedCategoryReadOrder[id] = readOrder;
+        if (!fetched.programs.containsKey(id)) _categoryPrograms.remove(id);
       }
       if (fetched.programs.isEmpty && _categoryPrograms.length == previousCount) continue;
       _categoryPrograms.addAll(fetched.programs);
@@ -1424,10 +1435,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final session = userDataSync.session;
     final recordingRevision = liveTvRecordingRevision.value;
     final filter = _filter;
-    final failed = _channelQuery.isEmpty ? _categoryFailedIds.toList() : [
-      for (final channel in _pageChannels)
-        if (_categoryFailedIds.contains(channel.id)) channel.id,
-    ];
+    final visible = _channelQuery.isEmpty ? null : _pageChannels.map((channel) => channel.id).toSet();
+    final failed = _categoryFailedIds.where((id) => visible?.contains(id) ?? true).toList();
     bool current() =>
         !_disposed &&
         request == _categoryRequest &&
@@ -1438,6 +1447,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
     try {
       final size = _batchSizeFor(filter);
+      var consecutiveTransportFailures = 0;
       for (var i = 0; i < failed.length; i += size) {
         final batch = failed
             .skip(i)
@@ -1447,17 +1457,33 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             .toList();
         if (batch.isEmpty) continue;
         final requested = batch.map((c) => c.id).toSet();
+        var transportFailed = false;
         final reply = await _fetchPrograms(batch, category: filter, current: current).onError<Object>(
-          (_, _) => (programs: <String, List<GuideProgram>>{}, failedChannelIds: requested),
+          (error, _) {
+            transportFailed = _temporaryCategoryFailure(error);
+            return (programs: <String, List<GuideProgram>>{}, failedChannelIds: requested);
+          },
           test: (error) => _temporaryCategoryFailure(error) || _categoryDecodeError(error) != null,
         );
         if (!current()) return;
+        consecutiveTransportFailures = transportFailed ? consecutiveTransportFailures + 1 : 0;
+        if (consecutiveTransportFailures >= 2) {
+          // Try stations we never reached first on the next explicit Retry.
+          final attempted = failed.take(i + size).where(_categoryFailedIds.contains).toList();
+          _categoryFailedIds
+            ..removeAll(attempted)
+            ..addAll(attempted);
+          return;
+        }
         // A focus lookup may have already settled a station while Retry waited.
         final recovered = requested.intersection(_categoryFailedIds).difference(reply.failedChannelIds);
         _categoryQueriedIds.addAll(recovered);
         _advanceCategoryCursor();
         _categoryPrograms.removeWhere((id, _) => recovered.contains(id));
         _categoryFailedIds.removeAll(recovered);
+        for (final id in recovered) {
+          _confirmedCategoryReadOrder.remove(id);
+        }
         _categoryPrograms.addEntries(reply.programs.entries.where((e) => recovered.contains(e.key)));
         _notifyListeners();
       }
@@ -1484,6 +1510,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _categoryLoadedFor = null;
     }
     _categoryQueriedIds.clear();
+    _confirmedCategoryReadOrder.clear();
     _categoryFailedIds.clear();
     _categoryHighWater = 0;
     _categoryRequest++;
@@ -2588,22 +2615,25 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     required int generation,
   }) async {
     final session = userDataSync.session;
+    final windowRequest = _windowRequest;
+    bool current() =>
+        !_disposed &&
+        generation == _programGeneration &&
+        session == userDataSync.session &&
+        windowRequest == _windowRequest;
     final replacements = <String, List<GuideProgram>>{};
     final failed = <String>{};
     var consecutiveTransportFailures = 0;
     for (var i = 0; i < ids.length; i += _programBatchSize) {
-      if (_disposed ||
-          generation != _programGeneration ||
-          session != userDataSync.session) {
-        return null;
-      }
+      if (!current()) return null;
       final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
       final Map<String, dynamic> response;
       try {
-        response = await _fetchGuide(channelIds: chunk, from: from, to: to);
+        response = await _fetchGuide(channelIds: chunk, from: from, to: to, current: current);
       } catch (error) {
         if (session != userDataSync.session ||
-            (!_accessDenied(error) && generation != _programGeneration)) {
+            windowRequest != _windowRequest ||
+            (!_accessDenied(error) && !current())) {
           return null;
         }
         if (!_accessDenied(error) &&
@@ -2617,11 +2647,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
         rethrow;
       }
-      if (_disposed ||
-          generation != _programGeneration ||
-          session != userDataSync.session) {
-        return null;
-      }
+      if (!current()) return null;
       // Merge healthy channels; retain cached programs for failed ones.
       consecutiveTransportFailures = 0;
       final failedInBatch = _failedGuideIds(response);

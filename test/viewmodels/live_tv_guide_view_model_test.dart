@@ -1469,6 +1469,24 @@ void main() {
       expect(vm.surfingChannels.any((c) => c.id == 'c200'), isFalse);
     });
 
+    test('a newer Sports page can remove a match from a completed older focus lookup', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(220);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      final focus = pendingGuide(sports);
+      final lookup = vm.ensureCategoryChannel('c200');
+      await pumpEventQueue();
+      final page = pendingGuide(sports);
+      final nextPage = vm.loadMorePrograms();
+      await pumpEventQueue();
+      focus.complete({'Items': [_program('older-match', 'c200', isSports: true)]});
+      expect(await lookup, isTrue);
+      page.complete({'Items': []});
+      await nextPage;
+      expect(vm.surfingChannels.any((channel) => channel.id == 'c200'), isFalse);
+    });
+
     test('an older Sports page cannot remove the station just found for focus', () async {
       stubNumberedChannels(220);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(_serverFiltered((_) => true));
@@ -1481,6 +1499,57 @@ void main() {
       held.complete({'Items': []});
       await page;
       expect(vm.filteredChannels.any((c) => c.id == 'c200'), isTrue);
+    });
+
+    test('a newer focus lookup can find a Sports match after an older page completes', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(220);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      final page = pendingGuide(sports);
+      final paging = vm.loadMorePrograms();
+      await pumpEventQueue();
+      final focus = pendingGuide(sports);
+      final lookup = vm.ensureCategoryChannel('c200');
+      await pumpEventQueue();
+      page.complete({'Items': []});
+      await paging;
+      focus.complete({'Items': [_program('newer-match', 'c200', isSports: true)]});
+      expect(await lookup, isTrue);
+      expect(vm.filteredChannels.any((channel) => channel.id == 'c200'), isTrue);
+    });
+
+    test('category Retry pauses after two transport failures and starts with untouched stations next', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(800);
+      // Keep the first batch visible while later scrolling visits failed batches.
+      when(() => _guide(liveTv, category: sports)).thenAnswer((inv) async {
+        final ids = _requestedIds(inv);
+        if (!ids.contains('c0')) throw TimeoutException('Tuner unavailable');
+        return {'Items': [for (final id in ids) _program('first-$id', id, isSports: true)]};
+      });
+      final vm = await loadFilter(sports);
+      for (var i = 0; i < 3; i++) {
+        await vm.loadMorePrograms();
+      }
+      expect(vm.hasMorePrograms, isFalse);
+      expect(vm.hasFailedCategoryListings, isTrue);
+
+      final attempts = <String>[];
+      when(() => _guide(liveTv, category: sports)).thenAnswer((inv) async {
+        final ids = _requestedIds(inv);
+        attempts.add(ids.first);
+        if (!ids.contains('c600')) throw TimeoutException('Tuner still unavailable');
+        return {'Items': [_program('recovered', 'c600', isSports: true)]};
+      });
+      await vm.retryFailedCategoryListings();
+      expect(attempts, ['c200', 'c400']);
+      expect(vm.filteredChannels.any((channel) => channel.id == 'c600'), isFalse);
+      attempts.clear();
+      await vm.retryFailedCategoryListings();
+      expect(attempts.first, 'c600');
+      expect(vm.filteredChannels.any((channel) => channel.id == 'c600'), isTrue);
+      expect(vm.hasFailedCategoryListings, isTrue);
     });
 
     test('a recording refresh checks later stations when the last Sports rows disappear', () async {
@@ -2246,6 +2315,24 @@ void main() {
     final deniedRequest = RequestOptions();
     final denied = DioException(requestOptions: deniedRequest,
         response: Response(requestOptions: deniedRequest, statusCode: 403));
+
+    test('an old recording denial leaves a newer time move running in All', () async {
+      stubNumberedChannels(1);
+      final vm = await loadFilter(GuideFilter.all);
+      final originalRequest = pendingGuide(GuideFilter.all);
+      final recording = vm.recordingChanged();
+      await pumpEventQueue();
+      final next = vm.windowEnd;
+      final page = pendingGuide(GuideFilter.all);
+      final move = vm.setWindowStart(next);
+      await pumpEventQueue();
+      originalRequest.completeError(denied);
+      await recording;
+      page.complete({'Items': [_program('next', 'c0', start: next)]});
+      expect(await move, isTrue);
+      expect(vm.windowStart, next);
+      expect(vm.listingsAccessDenied, isFalse);
+    });
 
     Future<void> finishRecording(LiveTvGuideViewModel vm, GuideFilter category,
         Completer<Map<String, dynamic>> stale, Future<void> earlier, {bool staleSuccess = false}) async {

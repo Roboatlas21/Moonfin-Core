@@ -1267,7 +1267,10 @@ void main() {
     var opened = 0;
     await pumpGuide(tester, surface: const Size(240, 600), onOpenRecordings: () async { opened++; });
     final search = find.byType(TextField);
-    await tester.enterText(search, 'Channel 5');
+    await tester.tap(search);
+    await tester.pump();
+    expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+    tester.testTextInput.enterText('Channel 5');
     await _pumpFrames(tester);
     expect(guideModel(tester).filteredChannels.first.name, 'Channel 5');
     await tapAndPump(tester, find.byTooltip('Recordings'));
