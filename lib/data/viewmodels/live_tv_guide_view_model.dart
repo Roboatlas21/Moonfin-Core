@@ -3102,10 +3102,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }) async {
     final generation = _programGeneration;
     final session = userDataSync.session;
+    final windowRequest = _windowRequest;
     bool current() =>
         !_disposed &&
         generation == _programGeneration &&
         session == userDataSync.session &&
+        windowRequest == _windowRequest &&
         (stillCurrent?.call() ?? true);
     // Two requests out for one channel would append its programs twice, so a
     // channel already asked for waits on that request instead.
@@ -3136,7 +3138,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             channelIds: ids,
             from: now?.subtract(rollingRefreshLookback) ?? _windowStart,
             to: now?.add(rollingRefreshHorizon) ?? _windowEnd,
-            current: stillCurrent,
+            current: current,
           );
         }
 
@@ -3163,6 +3165,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           }
         }
       } catch (error) {
+        if (windowRequest != _windowRequest) return false;
         final transientFailure = !_accessDenied(error) &&
             (error is TimeoutException || isTransientTransportFailure(error)) &&
             (error is! DioException || error.type != DioExceptionType.cancel);
@@ -3183,7 +3186,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     await Future.wait(inFlight);
-    return generation == _programGeneration;
+    return generation == _programGeneration && windowRequest == _windowRequest;
   }
 
   void _notifyListeners() {

@@ -1236,6 +1236,31 @@ void main() {
     });
   }
 
+  test('a stale scroll denial cannot interrupt a newer Guide time move', () async {
+    stubNumberedChannels(51);
+    final vm = await loadFilter(GuideFilter.all);
+    final next = vm.windowEnd;
+    final oldReply = Completer<Map<String, dynamic>>();
+    final newReply = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((call) {
+      final from = call.namedArguments[#startDate] as DateTime;
+      return from == next ? newReply.future : oldReply.future;
+    });
+    final scrolling = vm.loadMorePrograms();
+    await pumpEventQueue();
+    final move = vm.setWindowStart(next);
+    await pumpEventQueue();
+    final request = RequestOptions();
+    oldReply.completeError(
+      DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403)),
+    );
+    await scrolling;
+    newReply.complete({'Items': [_program('later', 'c0', start: next)]});
+    expect(await move, isTrue);
+    expect(vm.listingsAccessDenied, isFalse);
+    expect(vm.programsForChannel('c0').single.id, 'later');
+  });
+
   test('Retry waits for a pending time move and uses its failed rows', () async {
     stubNumberedChannels(3);
     when(() => _guide(liveTv)).thenAnswer((_) async => {
