@@ -982,8 +982,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final request = _categoryRequest;
     final session = userDataSync.session;
     final filter = _filter;
-    final pendingFailures = _categoryFailedIds.toSet();
-    final channels = {..._categoryPrograms.keys, ...pendingFailures}
+    final readOrder = ++_categoryReadOrder;
+    final channels = {..._categoryPrograms.keys, ..._categoryFailedIds}
         .map(channelForId)
         .whereType<GuideChannel>()
         .toList();
@@ -1013,17 +1013,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     if (!current()) return null;
-    // A focus lookup or Retry may have resolved a failed row while we waited.
-    final alreadyRecovered = pendingFailures.difference(_categoryFailedIds);
-    succeeded.removeAll(alreadyRecovered);
-    failed.removeAll(alreadyRecovered);
-    refreshed.removeWhere((id, _) => alreadyRecovered.contains(id));
+    // Preserve results confirmed by a newer category read while this one waited.
+    final superseded = {
+      for (final channel in channels)
+        if ((_confirmedCategoryReadOrder[channel.id] ?? readOrder) > readOrder)
+          channel.id,
+    };
+    succeeded.removeAll(superseded);
+    failed.removeAll(superseded);
+    refreshed.removeWhere((id, _) => superseded.contains(id));
     // A successful empty result means this channel left the category.
     // Only failed requests retain the old entry and can be retried.
     _categoryPrograms.removeWhere((id, _) => succeeded.contains(id));
     _categoryPrograms.addAll(refreshed);
     _categoryFailedIds.removeAll(succeeded);
     _categoryFailedIds.addAll(failed);
+    for (final id in succeeded) {
+      _confirmedCategoryReadOrder[id] = readOrder;
+    }
     if (hasMorePrograms && filteredChannels.isEmpty) {
       await loadMorePrograms();
       if (!current()) return null;

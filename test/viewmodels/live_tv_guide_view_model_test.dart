@@ -2062,6 +2062,52 @@ void main() {
       expect(vm.hasFailedCategoryListings, isFalse);
     });
 
+    for (final hasNewListing in [true, false]) {
+      test(
+        'a newer recording refresh wins over Sports Retry (listing: $hasNewListing)',
+        () async {
+          const sports = GuideFilter.sports;
+          stubNumberedChannels(2);
+          when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+          final vm = await loadFilter(sports);
+          expect(vm.programsForChannel('c1').single.id, 'p-c1');
+
+          when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
+            'Items': [_program('still-airing', 'c0', isSports: true)],
+            'FailedChannelIds': ['c1'],
+          });
+          await vm.recordingChanged();
+          expect(vm.hasFailedCategoryListings, isTrue);
+
+          clearInteractions(liveTv);
+          final held = pendingGuide(sports);
+          final retry = vm.retryFailedCategoryListings();
+          await pumpEventQueue();
+          expect(
+            verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured,
+            [['c1']],
+          );
+
+          when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
+            'Items': [
+              _program('still-airing', 'c0', isSports: true),
+              if (hasNewListing) _program('recovered', 'c1', isSports: true),
+            ],
+          });
+          await vm.reloadIfRecordingsChanged();
+          final expected = [if (hasNewListing) 'recovered'];
+          expect(vm.programsForChannel('c1').map((program) => program.id), expected);
+          held.complete({
+            'Items': [if (!hasNewListing) _program('old', 'c1', isSports: true)],
+          });
+          await retry;
+
+          expect(vm.programsForChannel('c1').map((program) => program.id), expected);
+          expect(vm.hasFailedCategoryListings, isFalse);
+        },
+      );
+    }
+
     test('targeted focus retries a failed category channel and skips known nonmatches', () async {
       stubNumberedChannels(3);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((_) async => {
