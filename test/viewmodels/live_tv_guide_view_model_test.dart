@@ -2087,26 +2087,36 @@ void main() {
       stubNumberedChannels(251);
       var failLast = false;
       var requestsForLast = 0;
+      DateTime? retryWindow;
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((inv) async {
         if (_requestedIds(inv).contains('c250')) {
           requestsForLast++;
           if (failLast) return {'Items': [], 'FailedChannelIds': ['c250']};
+          final start = inv.namedArguments[#startDate] as DateTime;
+          if (start == retryWindow) {
+            return {'Items': [_program('recovered-c250', 'c250', start: start, isSports: true)]};
+          }
         }
         return _serverFiltered((_) => true)(inv);
       });
       final vm = await loadFilter(GuideFilter.sports);
       expect(await vm.ensureCategoryChannel('c250'), isTrue);
       failLast = true;
-      expect(await vm.setWindowStart(vm.windowEnd), isTrue);
+      final next = vm.windowEnd;
+      expect(await vm.setWindowStart(next), isTrue);
       expect(vm.hasFailedCategoryListings, isTrue);
       failLast = false;
+      retryWindow = next;
       await vm.retryFailedCategoryListings();
-      final recovered = vm.programsForChannel('c250').single.id;
+      final recovered = vm.programsForChannel('c250').single;
+      expect(recovered.id, 'recovered-c250');
+      expect(recovered.startDate, next);
       final countAfterRecovery = requestsForLast;
       await vm.loadMorePrograms();
       expect(vm.hasMorePrograms, isFalse);
       expect(requestsForLast, countAfterRecovery);
-      expect(vm.programsForChannel('c250').single.id, recovered);
+      expect(vm.programsForChannel('c250').single.id, recovered.id);
+      expect(vm.programsForChannel('c250').single.startDate, next);
     });
     test('search during the first Sports request keeps the playback lineup', () async {
       _stubChannels(liveTv, [

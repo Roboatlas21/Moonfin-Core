@@ -2329,7 +2329,7 @@ void main() {
     await back(tester);
     expect(_focusedLabel(), 'GuideChannel:3');
     // Already live, so returning to the channel reloads nothing.
-    verifyNever(() => _channelsRequest(liveTvApi));
+    verifyZeroInteractions(liveTvApi);
     await back(tester);
     expect(_focusedLabel(), 'GuideFilter:0');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideWindowBar:0');
