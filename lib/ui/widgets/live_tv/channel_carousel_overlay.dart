@@ -499,7 +499,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     );
     _slide.addStatusListener(_onSlideStatus);
     _slide.forward();
-    _channels = widget.channels;
+    _channels = _orderedPlaybackChannels();
     _vm.usePlaybackLineup(_channels);
     _centeredId = widget.currentChannelId;
     if (_channels.isNotEmpty &&
@@ -543,7 +543,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _restoreCarouselFocus();
     final lineupChanged = !identical(oldWidget.channels, widget.channels);
     if (lineupChanged) {
-      _channels = widget.channels;
+      _channels = _orderedPlaybackChannels();
       if (_channels.length <= _visibleCards) _scrolling = false;
       _vm.usePlaybackLineup(_channels);
       _invalidateEntries();
@@ -638,6 +638,12 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   List<String> _neighborhood() =>
       carouselNeighborhood(_channels, _centeredId, _visibleCards);
+
+  List<GuideChannel> _orderedPlaybackChannels() {
+    if (_vm.sortBy != ChannelSortBy.favoritesFirst) return widget.channels;
+    return List<GuideChannel>.of(widget.channels)
+      ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
+  }
 
   void _onChannelUserDataChanged() {
     if (!mounted) return;
