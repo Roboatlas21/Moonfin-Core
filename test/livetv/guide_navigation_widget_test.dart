@@ -730,7 +730,9 @@ void main() {
     await tapAndPump(tester, find.descendant(of: calendar, matching: find.text('${target.day}')));
     await tapAndPump(tester, find.text('OK'));
     expect(vm.guideDate, start);
-    expect(find.textContaining(' ${target.day} listings.'), findsOneWidget);
+    final context = tester.element(find.byType(LiveTvGuideScreen));
+    final date = MaterialLocalizations.of(context).formatMediumDate(target);
+    expect(find.text(AppLocalizations.of(context).guideWindowLoadFailed(date)), findsOneWidget);
   });
 
   GoRouter guideWithPlayerRoute() => GoRouter(routes: [
