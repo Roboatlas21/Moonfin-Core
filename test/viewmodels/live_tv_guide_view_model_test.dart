@@ -1528,6 +1528,29 @@ void main() {
       expect(vm.hasFailedCategoryListings, isFalse);
     });
 
+    test('an old Sports page denial cannot cancel a time move', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(201);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      final oldPage = pendingGuide(sports);
+      final scrolling = vm.loadMorePrograms();
+      await pumpEventQueue();
+      final next = vm.windowEnd;
+      final newPage = pendingGuide(sports);
+      final move = vm.setWindowStart(next);
+      await pumpEventQueue();
+      final request = RequestOptions();
+      oldPage.completeError(
+        DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403)),
+      );
+      await scrolling;
+      newPage.complete({'Items': [_program('next', 'c0', start: next, isSports: true)]});
+      expect(await move, isTrue);
+      expect(vm.listingsAccessDenied, isFalse);
+      expect(vm.programsForChannel('c0').single.id, 'next');
+    });
+
     test('Sports Retry asks for the station in the current search', () async {
       stubNumberedChannels(201);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((inv) async => {

@@ -2738,6 +2738,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final generation = _programGeneration;
     final lineup = _lineupRequest;
     final page = _pageGeneration;
+    final window = _windowRequest;
     final session = userDataSync.session;
     try {
       return await _client.liveTvApi.getGuide(
@@ -2760,6 +2761,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           !_disposed &&
           generation == _programGeneration &&
           lineup == _lineupRequest &&
+          window == _windowRequest &&
           (current?.call() ?? true) &&
           page == _pageGeneration &&
           session == userDataSync.session &&

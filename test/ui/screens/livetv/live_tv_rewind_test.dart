@@ -611,6 +611,27 @@ void main() {
     guide.onChannelSelected!(station.id, (channels: [station], filter: selectedFilter));
   }
 
+  testWidgets('the warm Up strip uses the new Favorites First preference', (tester) async {
+    const ten = GuideChannel(id: 'ten', name: 'Ten', number: '10', rawData: {});
+    const eleven = GuideChannel(id: 'eleven', name: 'Eleven', number: '11', rawData: {});
+    const twelve = GuideChannel(id: 'twelve', name: 'Twelve', number: '12', isFavorite: true, rawData: {});
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.number);
+    await pumpPlayer(tester, channels: const [ten, eleven, twelve]);
+    await tester.pump(const Duration(seconds: 1));
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    await tester.tap(find.byTooltip(l10n.guide));
+    await tester.pump();
+    final guide = tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen));
+    guide.onChannelSelected!(ten.id, (channels: const [twelve, ten, eleven], filter: (GuideFilter.all, null)));
+    await tester.pump();
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pump(const Duration(milliseconds: 200));
+    final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+    expect(strip.channels.map((channel) => channel.channelId), ['ten', 'eleven', 'twelve']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('reordering the parent lineup preserves the selected player group', (tester) async {
     const local = (GuideFilter.all, 'Local');
     await pumpPlayer(tester, channels: const [ard, zdf]);

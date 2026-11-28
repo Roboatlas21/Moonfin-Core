@@ -635,7 +635,14 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         'live_tv_category_display',
         l10n.liveTvCategoryDisplay,
         header: l10n.layout,
-        keywords: ['live tv', 'guide', 'channel groups', 'categories'],
+        keywords: [
+          'live tv',
+          'guide',
+          'channel groups',
+          'categories',
+          l10n.liveTvChannelGroups,
+          l10n.liveTvProgrammeCategories,
+        ],
       ),
     style.leaf('pref_interface_style', l10n.interfaceStyle, keywords: [
       'classic',

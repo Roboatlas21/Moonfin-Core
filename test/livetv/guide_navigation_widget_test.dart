@@ -2206,6 +2206,10 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(EpgHeroPreview), findsNothing);
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
+    await focusGuideNode(tester, 'GuideChannel:0');
+    expect(_focusedLabel(), 'GuideChannel:0');
+    await tester.pump(const Duration(seconds: 1));
+    verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
     await tester.pump(const Duration(seconds: 1));
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
