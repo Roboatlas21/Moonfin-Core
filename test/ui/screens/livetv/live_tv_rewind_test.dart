@@ -526,6 +526,43 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('a failed native Guide tune can be retried from the carousel', (tester) async {
+    final api = _GroupedLiveTvApi();
+    when(() => GetIt.instance<MediaServerClient>().liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup(
+      {ard.id: {'Sports'}, zdf.id: {'Local'}},
+      channels: [
+        for (final channel in [ard, zdf])
+          {'Id': channel.id, 'Name': channel.name},
+      ],
+    ));
+    final metadata = prepareNativePlayer(tester);
+    await pumpNativeHost(tester, [ard]);
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    final guide = find.byType(LiveTvGuideScreen);
+    final vm = (tester.state(guide) as dynamic).debugGuideViewModel as LiveTvGuideViewModel;
+    vm.setFilter(GuideFilter.all, group: 'Local');
+    await tester.pumpAndSettle();
+    manager.failedChannel = zdf.id;
+    await tester.tap(find.byWidgetPredicate((w) => w is EpgChannelCell && w.name == zdf.name));
+    await tester.pumpAndSettle();
+    expect(guide, findsNothing);
+    await sendNativeAction(tester, {'event': 'requestChannelList'});
+    List<Map> cards() => (metadata['channelList'] as List).cast<Map>();
+    expect(cards().map((card) => card['id']), [zdf.id, ard.id]);
+    expect(cards().singleWhere((card) => card['selected'] == true)['id'], zdf.id);
+
+    manager.failedChannel = null;
+    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, [ard.id, zdf.id, zdf.id]);
+    await sendNativeAction(tester, {'event': 'requestChannelList'});
+    expect(cards().map((card) => card['id']), [zdf.id]);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 300));
+  });
+
   testWidgets('favorite control toggles the channel and follows tuning', (
     tester,
   ) async {

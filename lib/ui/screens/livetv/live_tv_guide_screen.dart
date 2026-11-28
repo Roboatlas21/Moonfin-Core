@@ -1267,8 +1267,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           textScaleFactor: MediaQuery.textScalerOf(context).scale(1),
         );
         _layoutProfile = profile;
-        final compactSearch =
-            landscape && !_sidePanel && !widget.miniPlayerMode && keyboardOpen;
+        final searchWithKeyboard = !_sidePanel && !widget.miniPlayerMode && keyboardOpen;
+        final compactSearch = landscape && searchWithKeyboard;
         final heroVisible =
             landscape && !widget.miniPlayerMode && !compactSearch;
         if (heroVisible != _heroVisible) {
@@ -1297,7 +1297,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final minimumGridHeight = kMinInteractiveDimension + 2 +
             (_showPartialCategoryRetry ? kMinInteractiveDimension : 0) +
             profile.timeHeaderHeight + profile.rowHeight;
-        if (compactSearch && area.height < minimumGridHeight) {
+        if (searchWithKeyboard && area.height < minimumGridHeight) {
           final contentWidth = max(0.0, constraints.maxWidth - 8);
           // Touch search reserves space for both the search and Clear icons.
           final searchWidth = max(contentWidth / 3, min(180.0, contentWidth * 0.6));

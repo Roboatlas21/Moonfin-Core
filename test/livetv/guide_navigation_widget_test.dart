@@ -1244,6 +1244,7 @@ void main() {
       } else {
         await tester.sendKeyEvent(LogicalKeyboardKey.digit4, character: '4');
       }
+      await tester.pump();
       expect(controller.text, '4');
       groups.complete(const ChannelGroupLineup({'ch1': {'Sports'}}));
       await _pumpFrames(tester);
@@ -2068,6 +2069,20 @@ void main() {
     await tester.longPress(match);
     await _pumpFrames(tester);
     expect(heart, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a tall portrait keyboard leaves the channel results clickable', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    await pumpGuide(tester, surface: const Size(360, 600));
+    final field = find.byType(TextField);
+    await tester.tap(field);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+    await _pumpFrames(tester);
+    tester.testTextInput.enterText('Channel 4');
+    await _pumpFrames(tester);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    expect(find.widgetWithText(ListTile, 'Channel 4').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -82,6 +82,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
     if (initialLoadGate != null) await initialLoadGate!.future;
     ready = true;
     requests.add(initialChannelIds!);
+    loadedChannels.addAll(initialChannelIds);
     notifyListeners();
   }
 
@@ -338,16 +339,16 @@ void main() {
     userDataSync.reset();
     addTearDown(userDataSync.reset);
     final client = _CarouselClient();
-    final guide = _CarouselGuide(client, _guideChannels(20))..failTopUp = true;
+    final guide = _CarouselGuide(client, _guideChannels(20))..failedChannels.add('ch10');
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => guide);
     try {
       await pumpOverlay(tester, prewarm: prewarm);
       await tester.pump(const Duration(milliseconds: 250));
       expect(guide.ready, isTrue);
-      expect(guide.requests.length, greaterThan(1));
       final card = find.byWidgetPredicate(
         (widget) => widget is ChannelCarouselCard && widget.channelName == 'Channel 10',
       );
+      expect(tester.widget<ChannelCarouselCard>(card).programTitle, isNull);
       expect(tester.widget<ChannelCarouselCard>(card).isFavorite, isFalse);
       userDataSync.publish('ch10', {'IsFavorite': true});
       await tester.pump();

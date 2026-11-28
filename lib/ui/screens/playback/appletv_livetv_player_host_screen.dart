@@ -445,6 +445,7 @@ class _AppleTvLiveTvPlayerHostScreenState
             originalChannels, widget.channels,
             favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
           );
+          _warmSchedule();
           return;
         }
       }
@@ -576,6 +577,11 @@ class _AppleTvLiveTvPlayerHostScreenState
         : const [],
   );
 
+  List<GuideChannel> get _carouselLineup =>
+      _syncedChannels.any((channel) => channel.id == _currentChannel.id)
+          ? _syncedChannels
+          : [_currentChannel, ..._syncedChannels];
+
   void _warmSchedule() {
     var prewarm = _carouselPrewarm;
     if (prewarm == null) {
@@ -584,10 +590,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       _carouselPrewarm = prewarm;
       _scheduleVisibleListings();
     }
-    final lineup = _syncedChannels.any((c) => c.id == _currentChannel.id)
-        ? _syncedChannels
-        : [_currentChannel, ..._syncedChannels];
-    prewarm.tuned(lineup, _currentChannel.id);
+    prewarm.tuned(_carouselLineup, _currentChannel.id);
   }
 
   void _scheduleVisibleListings() {
@@ -620,8 +623,9 @@ class _AppleTvLiveTvPlayerHostScreenState
         }
       }
       final visible = [
-        for (final id in {_currentChannel.id, ...?_carouselPrewarm?.visibleOrNearbyChannelIds})
-          ?_channelsById[id],
+        _currentChannel,
+        for (final id in _carouselPrewarm?.visibleOrNearbyChannelIds ?? const <String>{})
+          if (id != _currentChannel.id) ?_channelsById[id],
       ];
       _readSchedule(visible);
       _pushMetadata(updatedChannels: visible);
@@ -870,6 +874,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     final backend = _backend;
     if (backend == null || !mounted) return;
     final channel = _currentChannel;
+    final carouselChannels = updatedChannels ?? _carouselLineup;
 
     final audioStreams =
         (_manager.currentResolution?.mediaStreams ??
@@ -921,11 +926,11 @@ class _AppleTvLiveTvPlayerHostScreenState
       liveChannelNumber: channel.number ?? '',
       canFavorite: true,
       isFavorite: channel.isFavorite,
-      channelList: _channelListPayload(updatedChannels ?? _syncedChannels),
+      channelList: _channelListPayload(carouselChannels),
       partialChannelList: updatedChannels != null,
       channelCarouselOrder: updatedChannels == null && _favoritesFirst
           ? [
-              for (final channel in carouselChannelOrder(_syncedChannels, ChannelSortBy.favoritesFirst))
+              for (final channel in carouselChannelOrder(carouselChannels, ChannelSortBy.favoritesFirst))
                 channel.id,
             ]
           : null,
@@ -1049,7 +1054,11 @@ class _AppleTvLiveTvPlayerHostScreenState
       case 'selectChannel':
         final id = action['channelId']?.toString();
         if (id != null && id.isNotEmpty) {
-          unawaited(_switchChannel(id));
+          if (id == _currentChannel.id && _retryGuideLineup != null) {
+            unawaited(_retryCurrentChannel());
+          } else {
+            unawaited(_switchChannel(id));
+          }
         }
       case 'selectAudio':
         final index = (action['index'] as num?)?.toInt();

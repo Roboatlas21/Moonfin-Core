@@ -993,7 +993,7 @@ void main() {
       clock = clock.add(const Duration(minutes: 29));
       await vm.reloadIfStale();
 
-      verifyNever(() => _guide(liveTv, category: GuideFilter.all));
+      verifyZeroInteractions(liveTv);
     });
 
     test('exiting a paged-ahead session resets the window to now', () async {
