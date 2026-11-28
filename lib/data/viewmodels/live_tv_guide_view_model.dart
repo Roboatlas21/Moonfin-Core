@@ -1235,7 +1235,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _resetCategory();
     }
     final request = _categoryRequest;
-    final windowRequest = _windowRequest;
     final session = userDataSync.session;
     bool current() => !_disposed &&
         request == _categoryRequest && session == userDataSync.session;
@@ -1248,10 +1247,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final initialLineup = keepListings ? null : _channelRows('');
       if (!await _walkCategory(initialLineup: initialLineup) || !current()) return;
       _categoryLoadedFor = _filter;
-      // Search can reach a station beyond the first page of the lineup.
-      if (windowRequest == _windowRequest &&
-          !keepListings && _channelQuery.isNotEmpty &&
-          hasMorePrograms && programsHighWater < _categoryMinRowsPerPage) {
+      // Typing during opening can move the match beyond the first batch.
+      // Wait for an actual time move to settle before fetching those rows.
+      bool needsSearch() => !keepListings && _channelQuery.isNotEmpty &&
+          hasMorePrograms && programsHighWater < _categoryMinRowsPerPage;
+      var move = pendingWindowResult;
+      while (move != null && needsSearch()) {
+        await move;
+        if (!current()) return;
+        move = pendingWindowResult;
+      }
+      if (needsSearch()) {
         if (!await _walkCategory() || !current()) return;
       }
       _state = GuideState.ready;

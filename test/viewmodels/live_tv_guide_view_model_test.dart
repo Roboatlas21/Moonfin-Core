@@ -2147,6 +2147,45 @@ void main() {
       expect(vm.surfingChannels.map((c) => c.id), [for (var i = 0; i <= 200; i++) 'c$i']);
     });
 
+    for (final cancelMove in [false, true]) {
+      test('a search during Sports opening finds the later match (canceled move: $cancelMove)', () async {
+        const sports = GuideFilter.sports;
+        stubNumberedChannels(201);
+        final vm = await loadFilter(GuideFilter.all);
+        final next = vm.windowEnd;
+        final opening = Completer<Map<String, dynamic>>();
+        final target = Completer<Map<String, dynamic>>();
+        final requests = <List<String>>[];
+        when(() => _guide(liveTv, category: sports)).thenAnswer((call) {
+          final ids = _requestedIds(call);
+          if (call.namedArguments[#startDate] == next) return target.future;
+          requests.add(ids);
+          if (ids.contains('c0')) return opening.future;
+          return _serverFiltered((id) => id == 'c200')(call);
+        });
+
+        vm.setFilter(sports);
+        await pumpEventQueue();
+        expect(requests.single, [for (var i = 0; i < 200; i++) 'c$i']);
+        vm.setChannelQuery('c200');
+        final move = cancelMove ? vm.setWindowStart(next, paging: true) : null;
+        opening.complete({'Items': [_program('early', 'c0', isSports: true)]});
+        await pumpEventQueue();
+        if (move != null) {
+          verify(() => _guide(liveTv, category: sports, start: next)).called(1);
+          expect(requests, hasLength(1));
+          vm.cancelPendingPage();
+          target.complete({'Items': []});
+          expect(await move, isFalse);
+          await pumpEventQueue();
+        }
+
+        expect(requests.last, ['c200']);
+        expect(vm.filteredChannels.single.id, 'c200');
+        expect(vm.surfingChannels.map((channel) => channel.id), ['c0', 'c200']);
+      });
+    }
+
     test('search keeps category stations for surfing until their listings change', () async {
       stubNumberedChannels(3);
       final vm = await loadFilter(GuideFilter.all);
