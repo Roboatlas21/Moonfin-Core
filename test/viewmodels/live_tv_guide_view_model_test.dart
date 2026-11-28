@@ -262,6 +262,37 @@ void main() {
       }
     });
 
+    test('a lineup publishes its fresh channel favorite despite pending socket updates', () async {
+      final reply = Completer<ChannelGroupLineup>();
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      final events = StreamController<ServerWebSocketMessage>(sync: true);
+      addTearDown(events.close);
+      userDataSync.bindTo(events.stream, serverId: client.baseUrl);
+      final key = serverChannelKeyFor(client, 'news');
+      userDataSync.publish(key, {'IsFavorite': true});
+      final loading = vm.load();
+      await pumpEventQueue();
+      verify(() => api.getChannelGroups(userId: 'user')).called(1);
+      events.add(UserDataChangedMessage(userId: 'user', userDataList: [
+        for (var i = 0; i < 2000; i++) {'ItemId': 'episode$i', 'IsFavorite': false},
+      ]));
+
+      final observed = <bool?>[];
+      void observeFavorite() => observed.add(userDataSync.favoriteFor(key));
+      userDataSync.addListener(observeFavorite);
+      addTearDown(() => userDataSync.removeListener(observeFavorite));
+      reply.complete(ChannelGroupLineup({}, channels: [
+        _channel('news')..['UserData'] = {'IsFavorite': false},
+      ]));
+      await loading;
+
+      expect(vm.playbackChannels.single.isFavorite, isFalse);
+      expect(observed, contains(false));
+      expect(userDataSync.favoriteFor(key), isFalse);
+    });
+
     test('missing group metadata restores program categories', () async {
       final vm = LiveTvGuideViewModel(client);
       addTearDown(vm.dispose);

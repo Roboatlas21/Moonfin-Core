@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:get_it/get_it.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
@@ -283,7 +284,15 @@ void main() {
     final minimumSearchHeight = PlatformDetection.isTV ? 36.0 : kMinInteractiveDimension;
     expect(search.left, greaterThanOrEqualTo(rail.right));
     expect(search.right, lessThanOrEqualTo(surface.width));
-    expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(48));
+    final queryViewport = PlatformDetection.isTV
+        ? find.descendant(
+            of: find.byType(CustomTVTextField),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is SingleChildScrollView && widget.scrollDirection == Axis.horizontal,
+            ),
+          )
+        : find.byType(EditableText);
+    expect(tester.getSize(queryViewport).width, greaterThanOrEqualTo(48));
     expect(search.top, greaterThanOrEqualTo(0));
     expect(search.bottom, lessThanOrEqualTo(hero.top));
     expect(search.height, greaterThanOrEqualTo(minimumSearchHeight));

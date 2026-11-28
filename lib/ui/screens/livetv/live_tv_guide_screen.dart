@@ -3253,6 +3253,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     if (!mounted) return;
+    _failedLiveReset = false;
     await _vm.refreshAtQuarterHour();
     if (!mounted) return;
     final selection = _selection;

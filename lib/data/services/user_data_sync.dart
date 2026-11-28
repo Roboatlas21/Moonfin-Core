@@ -184,7 +184,12 @@ class UserDataSync extends ChangeNotifier {
     });
     if (!changed) return;
     _evictOverflow(_userData);
-    _evictOverflow(_channelFavorites);
+    // Let listeners see this lineup's confirmed favorites before the active
+    // read releases its protection and trims the cache.
+    _evictOverflow(
+      _channelFavorites,
+      keepForNotification: channelReadRevision == null ? null : changes.containsKey,
+    );
     notifyListeners();
   }
 
@@ -347,11 +352,14 @@ class UserDataSync extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _evictOverflow(Map<String, Map<String, dynamic>> cache) {
+  void _evictOverflow(
+    Map<String, Map<String, dynamic>> cache, {
+    bool Function(String)? keepForNotification,
+  }) {
     final excess = cache.length - _maxTrackedItems;
     if (excess <= 0) return;
     final removable = cache.keys.where((key) {
-      if (favoriteChangePending(key)) return false;
+      if (favoriteChangePending(key) || keepForNotification?.call(key) == true) return false;
       return !_isServerChannelKey(key) ||
           !_activeFavoriteReads.any((read) => revisionFor(key) > read.start && read.includes(key));
     });

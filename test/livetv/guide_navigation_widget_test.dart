@@ -388,8 +388,8 @@ void main() {
   void useTvLayout() => useLayout(InterfaceLayout.tv);
 
   /// Open the guide through a host route so Back and focus restoration are real.
-  Future<void> openGuideRoute(WidgetTester tester) async {
-    final openedAt = DateTime(2026, 9, 11, 10, 10);
+  Future<void> openGuideRoute(WidgetTester tester, {DateTime Function()? now}) async {
+    final openedAt = now?.call() ?? DateTime(2026, 9, 11, 10, 10);
     _fixtureWindowStart = guideLeftEdge(openedAt);
     tester.view.physicalSize = const Size(900, 700);
     tester.view.devicePixelRatio = 1.0;
@@ -402,7 +402,7 @@ void main() {
           builder: (context) => ElevatedButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => LiveTvGuideScreen(now: () => openedAt),
+                builder: (_) => LiveTvGuideScreen(now: now ?? () => openedAt),
               ),
             ),
             child: const Text('open guide'),
@@ -780,6 +780,11 @@ void main() {
     ));
     await pumpRoutedGuide(tester, const Size(900, 700), guideWithPlayerRoute());
     expect(find.textContaining(reason), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((widget) => widget is EpgProgramCell &&
+          widget.failed && widget.failureIcon == Icons.info_outline),
+      findsWidgets,
+    );
     expect(find.descendant(of: find.byType(EpgProgramCell), matching: find.byIcon(Icons.refresh)), findsNothing);
     await focusGuideNode(tester, 'GuideChannel:0');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
@@ -2324,6 +2329,34 @@ void main() {
     await _pumpFrames(tester);
     expect(find.byType(LiveTvGuideScreen), findsOneWidget);
     expect(vm.atLivePosition, isTrue);
+  });
+
+  testWidgets('Back stays in the Guide after an automatic live reset recovers', (tester) async {
+    useTvLayout();
+    channelCount = 8;
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch3');
+    var now = DateTime(2026, 9, 11, 10, 20);
+    await openGuideRoute(tester, now: () => now);
+    final vm = guideModel(tester);
+    await focusGuideNode(tester, 'GuideChannel:4');
+
+    const elapsed = Duration(minutes: 11);
+    now = now.add(elapsed);
+    final liveStart = guideLeftEdge(now);
+    final failures = vm.failedWindowMoveRevision;
+    guideFailure = TimeoutException('offline');
+    await back(tester);
+    expect(vm.failedWindowMoveRevision, failures + 1);
+    expect(vm.windowStart, isNot(liveStart));
+
+    guideFailure = null;
+    await tester.pump(elapsed);
+    await _pumpFrames(tester);
+    expect(vm.windowStart, liveStart);
+    await focusGuideNode(tester, 'GuideChannel:4');
+    await back(tester);
+    expect(find.byType(LiveTvGuideScreen), findsOneWidget);
+    expect(_focusedLabel(), 'GuideChannel:3');
   });
 
   testWidgets('TV back returns to the tuned channel, then header, then exits', (
