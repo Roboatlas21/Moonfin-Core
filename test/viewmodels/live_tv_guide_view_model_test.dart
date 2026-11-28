@@ -1388,7 +1388,10 @@ void main() {
           pageReads++;
           return pageReads == 1 ? await nextPage.future : {'Items': []};
         }
-        if (ids.contains('c200') && !recovering) throw TimeoutException('Unavailable');
+        if (ids.contains('c200')) {
+          if (!recovering) throw TimeoutException('Unavailable');
+          return {'Items': [_program('recovered', 'c200', isSports: true)]};
+        }
         return {'Items': [if (ids.contains('c0')) _program('first', 'c0', isSports: true)]};
       });
       final vm = await loadFilter(GuideFilter.sports);
@@ -1400,10 +1403,11 @@ void main() {
       recovering = true;
       final retry = vm.retryFailedCategoryListings();
       await pumpEventQueue();
+      expect(vm.programsForChannel('c200').single.id, 'recovered');
       nextPage.complete({'Items': [_program('next', 'c400', isSports: true)]});
       await Future.wait([scrolling, retry]);
       expect(pageReads, 1);
-      expect(vm.filteredChannels.map((c) => c.id), ['c0', 'c400']);
+      expect(vm.filteredChannels.map((c) => c.id), ['c0', 'c200', 'c400']);
       expect(vm.hasFailedCategoryListings, isFalse);
     });
 
@@ -1499,12 +1503,16 @@ void main() {
       stubNumberedChannels(220);
       when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
       final vm = await loadFilter(sports);
+      clearInteractions(liveTv);
       final focus = pendingGuide(sports);
       final lookup = vm.ensureCategoryChannel('c200');
       await pumpEventQueue();
       final page = pendingGuide(sports);
       final nextPage = vm.loadMorePrograms();
       await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [
+        ['c200'], [for (var i = 200; i < 220; i++) 'c$i'],
+      ]);
       focus.complete({'Items': [_program('older-match', 'c200', isSports: true)]});
       expect(await lookup, isTrue);
       page.complete({'Items': []});
@@ -1531,12 +1539,16 @@ void main() {
       stubNumberedChannels(220);
       when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
       final vm = await loadFilter(sports);
+      clearInteractions(liveTv);
       final page = pendingGuide(sports);
       final paging = vm.loadMorePrograms();
       await pumpEventQueue();
       final focus = pendingGuide(sports);
       final lookup = vm.ensureCategoryChannel('c200');
       await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [
+        [for (var i = 200; i < 220; i++) 'c$i'], ['c200'],
+      ]);
       page.complete({'Items': []});
       await paging;
       focus.complete({'Items': [_program('newer-match', 'c200', isSports: true)]});
