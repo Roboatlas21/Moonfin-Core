@@ -646,7 +646,7 @@ void main() {
 
     test('a cached future start promotes while browsing ahead', () async {
       items = [_span('upcoming', 'c0', at(30), at(60))];
-      await vm.load(windowStart: at(90), livePosition: false);
+      await vm.load(windowStart: at(15), livePosition: false);
       vm.scheduleBoundaryRefresh();
       expect(vm.boundaryDueAt, at(30));
       clock = at(31);
@@ -666,9 +666,12 @@ void main() {
       vm.scheduleBoundaryRefresh();
       expect(requestedFrom, hasLength(1));
 
+      String? lastNotifiedProgram;
+      vm.addListener(() => lastNotifiedProgram = vm.nowNextForChannel('c0').now?.id);
       clock = at(31);
       await vm.handleBoundaryElapsed();
 
+      expect(lastNotifiedProgram, 'next');
       expect(requestedFrom, hasLength(1));
       expect(vm.boundaryDueAt, at(90));
     });
@@ -1271,6 +1274,7 @@ void main() {
   test('a stale scroll denial cannot interrupt a newer Guide time move', () async {
     stubNumberedChannels(51);
     final vm = await loadFilter(GuideFilter.all);
+    clearInteractions(liveTv);
     final next = vm.windowEnd;
     final oldReply = Completer<Map<String, dynamic>>();
     final newReply = Completer<Map<String, dynamic>>();
@@ -1280,6 +1284,10 @@ void main() {
     });
     final scrolling = vm.loadMorePrograms();
     await pumpEventQueue();
+    expect(
+      verify(() => _guide(liveTv, start: vm.windowStart, captureChannelIds: true)).captured,
+      [['c50']],
+    );
     final move = vm.setWindowStart(next);
     await pumpEventQueue();
     final request = RequestOptions();
@@ -1423,6 +1431,7 @@ void main() {
       'Items': [_program('first', 'c0')], 'FailedChannelIds': ['c1'],
     });
     final vm = await loadFilter(GuideFilter.all);
+    clearInteractions(liveTv);
     final next = vm.windowEnd;
     final oldReply = Completer<Map<String, dynamic>>();
     final newReply = Completer<Map<String, dynamic>>();
@@ -1432,6 +1441,10 @@ void main() {
     });
     final retry = vm.retryFailedPrograms();
     await pumpEventQueue();
+    expect(
+      verify(() => _guide(liveTv, start: vm.windowStart, captureChannelIds: true)).captured,
+      [['c1']],
+    );
     final move = vm.setWindowStart(next);
     await pumpEventQueue();
     final request = RequestOptions();
@@ -1625,9 +1638,15 @@ void main() {
       stubNumberedChannels(201);
       when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
       final vm = await loadFilter(sports);
+      clearInteractions(liveTv);
       final oldPage = pendingGuide(sports);
       final scrolling = vm.loadMorePrograms();
       await pumpEventQueue();
+      expect(
+        verify(() => _guide(liveTv, category: sports, start: vm.windowStart,
+            captureChannelIds: true)).captured,
+        [['c200']],
+      );
       final next = vm.windowEnd;
       final newPage = pendingGuide(sports);
       final move = vm.setWindowStart(next);
@@ -2764,9 +2783,15 @@ void main() {
           when(() => _guide(liveTv, category: filter)).thenAnswer(_serverFiltered((_) => true));
         }
         final vm = await loadFilter(filter);
+        clearInteractions(liveTv);
         final originalRequest = pendingGuide(filter);
         final recording = vm.recordingChanged();
         await pumpEventQueue();
+        expect(
+          verify(() => _guide(liveTv, category: filter, start: vm.windowStart,
+              captureChannelIds: true)).captured,
+          [['c0']],
+        );
         final next = vm.windowEnd;
         final page = pendingGuide(filter);
         final move = vm.setWindowStart(next);

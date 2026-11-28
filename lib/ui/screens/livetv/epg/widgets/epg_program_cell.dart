@@ -43,8 +43,9 @@ class EpgProgramCell extends StatelessWidget {
   final IconData failureIcon;
   final double textLeftPadding;
   final double textRightPadding;
+  final TextDirection timelineDirection;
 
-  /// Program started before the visible window's left edge. Shows a compact
+  /// Program started before the beginning of the visible window. Shows a compact
   /// double-chevron continuation marker that survives even when the title has
   /// no room at all.
   final bool startsBeforeWindow;
@@ -67,6 +68,7 @@ class EpgProgramCell extends StatelessWidget {
     this.failureIcon = Icons.refresh,
     this.textLeftPadding = 0,
     this.textRightPadding = 0,
+    this.timelineDirection = TextDirection.ltr,
     this.startsBeforeWindow = false,
   });
 
@@ -380,7 +382,9 @@ class EpgProgramCell extends StatelessWidget {
             SizedBox(
               width: marker,
               child: Icon(
-                Icons.keyboard_double_arrow_left_rounded,
+                timelineDirection == TextDirection.rtl
+                    ? Icons.keyboard_double_arrow_right_rounded
+                    : Icons.keyboard_double_arrow_left_rounded,
                 size: marker,
                 color: markerStyle.color,
               ),

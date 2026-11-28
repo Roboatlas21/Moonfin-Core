@@ -636,6 +636,7 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         l10n.liveTvCategoryDisplay,
         header: l10n.layout,
         keywords: [
+          l10n.layout,
           'live tv',
           'guide',
           'channel groups',

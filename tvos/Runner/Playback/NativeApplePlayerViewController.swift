@@ -2326,7 +2326,7 @@ final class NativeApplePlayerViewController: UIViewController {
         #if os(tvOS)
         case .pageUp, .pageDown:
             // A remote's channel buttons arrive as page presses. They follow the
-            // guide's order like the carousel and wrap at the ends.
+            // guide's channel order and wrap at the ends.
             guard isLive, !channelList.isEmpty, channelList.count > 1 || selectedChannelIndex == nil else { return false }
             let step = type == .pageUp ? 1 : -1
             let next = selectedChannelIndex.map { ($0 + step + channelList.count) % channelList.count }

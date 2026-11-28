@@ -4620,9 +4620,10 @@ class _GuideProgramRowState extends State<_GuideProgramRow> {
           title: program?.name ?? '',
           episodeLine: program?.episodeLine,
           // The geometry clips a cell to the window, so the program's own
-          // start is the only thing that says it began before the left edge.
+          // start says whether it began before the visible range.
           startsBeforeWindow:
               program != null && program.startDate.isBefore(widget.windowStart),
+          timelineDirection: widget.timelineDirection,
           genre: program == null
               ? EpgGenre('', AppColorScheme.onSurface.withValues(alpha: 0.18))
               : epgGenreFor(program),

@@ -1854,11 +1854,19 @@ void main() {
     await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
     await prefs.set(UserPreferences.epgMobileView, EpgMobileView.grid);
     stubGroups(const ChannelGroupLineup({'ch4': {'Sports'}}));
+    when(() => _guideRequest(liveTvApi)).thenAnswer((_) async {
+      final listings = _programsFor('ch4');
+      listings.first['StartDate'] =
+          _fixtureWindowStart.subtract(const Duration(minutes: 15)).toIso8601String();
+      return {'Items': listings};
+    });
     await pumpGuide(tester, surface: const Size(1800, 800), locale: const Locale('he'),
         initialFilter: (GuideFilter.all, 'Sports'));
     tester.view.physicalSize = phone;
     await _pumpFrames(tester);
     final title = find.descendant(of: find.byType(EpgProgramCell), matching: find.text('ch4 show 0'));
+    expect(find.byIcon(Icons.keyboard_double_arrow_right_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.keyboard_double_arrow_left_rounded), findsNothing);
     final scroll = Scrollable.of(tester.element(title), axis: Axis.horizontal);
     expect(scroll.position.maxScrollExtent, greaterThan(95));
     scroll.position.jumpTo(95);
