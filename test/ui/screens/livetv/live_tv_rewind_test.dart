@@ -408,6 +408,21 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the native Up strip gets channel-number order and keeps its selected ID', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    const eleven = GuideChannel(id: 'eleven', name: 'Eleven', number: '11', isFavorite: true, rawData: {});
+    const ten = GuideChannel(id: 'ten', name: 'Ten', number: '10', rawData: {});
+    final metadata = prepareNativePlayer(tester);
+    await pumpNativeHost(tester, [eleven, ten]);
+    await tester.pump();
+    final cards = (metadata['channelList'] as List).cast<Map>();
+    expect(cards.map((card) => card['id']), ['eleven', 'ten']);
+    expect(cards.first['isFavorite'], isTrue);
+    expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'eleven');
+    expect(metadata['channelCarouselOrder'], ['ten', 'eleven']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a recreated native player gets the full lineup after a partial update', (tester) async {
     final metadata = prepareNativePlayer(tester);
     const third = GuideChannel(id: 'third', name: 'Third', rawData: {});

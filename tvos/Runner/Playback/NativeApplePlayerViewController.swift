@@ -238,6 +238,12 @@ final class NativeApplePlayerViewController: UIViewController {
     private var orientationLock: Bool?
     private var liveChannelNumber = ""
     private var channelList: [ChannelCarouselEntry] = []
+    private var channelCarouselOrder: [String]?
+    private var carouselEntries: [ChannelCarouselEntry] {
+        channelCarouselOrder?.compactMap { id in
+            channelIndices[id].map { channelList[$0] }
+        } ?? channelList
+    }
     private var selectedChannelIndex: Int?
     private var channelIndices: [String: Int] = [:]
     private weak var channelCarousel: ChannelCarouselOverlayViewController?
@@ -1691,6 +1697,7 @@ final class NativeApplePlayerViewController: UIViewController {
             }
         } else {
             channelList = []
+            channelCarouselOrder = args["channelCarouselOrder"] as? [String]
             channelIndices = [:]
             selectedChannelIndex = nil
             for entry in rawChannels {
@@ -1700,7 +1707,7 @@ final class NativeApplePlayerViewController: UIViewController {
                 channelList.append(ChannelCarouselEntry(dictionary: entry, accent: accent))
             }
         }
-        channelCarousel?.update(entries: channelList, theme: carouselTheme)
+        channelCarousel?.update(entries: carouselEntries, theme: carouselTheme)
 
         streamStats = ((args["streamStats"] as? [[String: Any]]) ?? []).compactMap {
             entry in
@@ -2722,12 +2729,14 @@ final class NativeApplePlayerViewController: UIViewController {
 
     private func presentChannelCarousel() {
         guard !channelList.isEmpty, presentedViewController == nil else { return }
+        let entries = carouselEntries
+        let selectedId = selectedChannelIndex.map { channelList[$0].channelId }
         // Opening from the OSD button should put the OSD back on the way out.
         let restoreOsd = isOsdOnScreen
         hideOsd()
         let overlay = ChannelCarouselOverlayViewController(
-            entries: channelList,
-            startIndex: selectedChannelIndex ?? 0,
+            entries: entries,
+            startIndex: entries.firstIndex(where: { $0.channelId == selectedId }) ?? 0,
             theme: carouselTheme)
         overlay.onVisibleChannelsChanged = onVisibleChannelsChanged
         overlay.onChannelSelected = { [weak self] channelId in

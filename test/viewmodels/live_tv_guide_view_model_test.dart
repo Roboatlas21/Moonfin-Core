@@ -1483,6 +1483,20 @@ void main() {
       expect(vm.filteredChannels.any((c) => c.id == 'c200'), isTrue);
     });
 
+    test('a recording refresh checks later stations when the last Sports rows disappear', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(201);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id != 'c200'));
+      final vm = await loadFilter(sports);
+      expect(vm.filteredChannels, isNotEmpty);
+      expect(vm.hasMorePrograms, isTrue);
+
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id == 'c200'));
+      await vm.recordingChanged();
+      expect(vm.filteredChannels.map((station) => station.id), ['c200']);
+      expect(vm.hasMorePrograms, isFalse);
+    });
+
     test('a recording refresh keeps a Sports station recovered while it was waiting', () async {
       const sports = GuideFilter.sports;
       stubNumberedChannels(2);

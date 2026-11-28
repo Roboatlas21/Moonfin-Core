@@ -29,6 +29,16 @@ const Duration kCarouselExitDuration = Duration(milliseconds: 140);
 /// Viewport capacity assumed before the strip has been laid out once.
 const int _defaultVisibleCards = 5;
 
+/// Favorites change the badges in the strip. The arrows follow channel number.
+List<GuideChannel> carouselChannelOrder(
+  List<GuideChannel> channels,
+  ChannelSortBy sortBy,
+) {
+  if (sortBy != ChannelSortBy.favoritesFirst) return channels;
+  return List<GuideChannel>.of(channels)
+    ..sort(LiveTvGuideViewModel.comparatorFor(ChannelSortBy.number));
+}
+
 /// Return IDs for nearby channels, wrapping around both ends of the lineup.
 List<String> carouselNeighborhood(
   List<GuideChannel> channels,
@@ -112,7 +122,7 @@ class ChannelCarouselPrewarm {
   void tuned(List<GuideChannel> channels, String channelId) {
     if (_disposed) return;
     _tunedChannelId = channelId;
-    viewModel.usePlaybackLineup(channels);
+    viewModel.usePlaybackLineup(carouselChannelOrder(channels, viewModel.sortBy));
     _scheduleFailedVisibleRetry();
     _timer?.cancel();
     if (channels.isNotEmpty) _timer = Timer(settleDelay, _requestWarm);
@@ -499,7 +509,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     );
     _slide.addStatusListener(_onSlideStatus);
     _slide.forward();
-    _channels = _orderedPlaybackChannels();
+    _channels = carouselChannelOrder(widget.channels, _vm.sortBy);
     _vm.usePlaybackLineup(_channels);
     _centeredId = widget.currentChannelId;
     if (_channels.isNotEmpty &&
@@ -543,7 +553,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _restoreCarouselFocus();
     final lineupChanged = !identical(oldWidget.channels, widget.channels);
     if (lineupChanged) {
-      _channels = _orderedPlaybackChannels();
+      _channels = carouselChannelOrder(widget.channels, _vm.sortBy);
       if (_channels.length <= _visibleCards) _scrolling = false;
       _vm.usePlaybackLineup(_channels);
       _invalidateEntries();
@@ -639,20 +649,11 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   List<String> _neighborhood() =>
       carouselNeighborhood(_channels, _centeredId, _visibleCards);
 
-  List<GuideChannel> _orderedPlaybackChannels() {
-    if (_vm.sortBy != ChannelSortBy.favoritesFirst) return widget.channels;
-    return List<GuideChannel>.of(widget.channels)
-      ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
-  }
-
   void _onChannelUserDataChanged() {
     if (!mounted) return;
     if (_ownsViewModel) _vm.syncChannelUserData();
     final updated = GuideChannel.withSyncedUserDataAll(_channels);
     if (updated == null) return;
-    if (_vm.sortBy == ChannelSortBy.favoritesFirst) {
-      updated.sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
-    }
     setState(() {
       _channels = updated;
       _invalidateEntries();
@@ -1045,6 +1046,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
               ).count;
               if (_visibleCards != visible) {
                 _visibleCards = visible;
+                if (_scrolling && _channels.length <= visible) {
+                  _scrolling = false;
+                  _scheduleHeader();
+                }
                 _scheduleVisibleLoad();
               }
               return Column(

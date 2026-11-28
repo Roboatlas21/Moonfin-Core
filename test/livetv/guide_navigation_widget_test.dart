@@ -304,6 +304,7 @@ void main() {
     List<NavigatorObserver> observers = const [],
     LiveTvGuideBackController? backController,
     Future<void> Function()? onOpenRecordings,
+    void Function(String, GuidePlaybackLineup)? onChannelSelected,
     DateTime Function()? now,
     Locale? locale,
   }) async {
@@ -330,7 +331,7 @@ void main() {
             embedded: embedded ?? miniPlayerMode,
             currentChannel: currentChannel,
             initialFilter: initialFilter,
-            onChannelSelected: miniPlayerMode ? (_, _) {} : null,
+            onChannelSelected: onChannelSelected ?? (miniPlayerMode ? (_, _) {} : null),
             onClose: miniPlayerMode ? () {} : null,
             backController: backController,
             onOpenRecordings: onOpenRecordings,
@@ -1437,6 +1438,7 @@ void main() {
       vm.setFilter(GuideFilter.favorites);
       await _pumpFrames(tester);
       await focusGuideNode(tester, 'GuideChannel:0');
+      expect(vm.filteredChannels.map((station) => station.id), ['ch5']);
       userDataSync.publish(channelFavoriteKey(vm.channelForId('ch1')!.rawData)!, {'IsFavorite': true});
       if (afterFirstFrame) await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -1447,6 +1449,7 @@ void main() {
       expect(header?.debugLabel, startsWith('GuideWindowBar:'));
       await _pumpFrames(tester);
       expect(FocusManager.instance.primaryFocus, same(header));
+      expect(vm.filteredChannels.map((station) => station.id), ['ch1', 'ch5']);
     });
   }
 
@@ -1687,6 +1690,31 @@ void main() {
     verify(() => api.unmarkFavorite('ch0')).called(1);
     expect(find.byType(EpgChannelCell), findsNothing);
     expect(_focusedLabel(), 'GuideMiniPlayer');
+  });
+
+  testWidgets('Watch explains why a station that left Favorites cannot be selected', (tester) async {
+    useTvLayout();
+    userDataSync.reset();
+    addTearDown(userDataSync.reset);
+    stubFavoriteChannel(0);
+    final selections = <String>[];
+    await pumpGuide(tester,
+      miniPlayerMode: true, embedded: false,
+      initialFilter: (GuideFilter.favorites, null),
+      onChannelSelected: (id, _) => selections.add(id),
+    );
+    await focusGuideNode(tester, 'GuideProgramRow0:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
+    final watch = find.descendant(of: _alertDialog, matching: find.textContaining('Watch'));
+    expect(watch, findsOneWidget);
+    final vm = guideModel(tester);
+    userDataSync.publish(channelFavoriteKey(vm.channelForId('ch0')!.rawData)!, {'IsFavorite': false});
+    await _pumpFrames(tester);
+    expect(vm.surfingChannels, isEmpty);
+    await tapAndPump(tester, watch);
+    expect(selections, isEmpty);
+    expect(find.text('Failed to play Channel 0'), findsOneWidget);
+    expect(find.byType(LiveTvGuideScreen), findsOneWidget);
   });
 
   /// Focuses a row-0 cell two hours into the window and then steps right once,

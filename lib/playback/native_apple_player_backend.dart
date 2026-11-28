@@ -704,6 +704,7 @@ class NativeApplePlayerBackend
     String liveChannelNumber = '',
     List<Map<String, dynamic>> channelList = const [],
     bool partialChannelList = false,
+    List<String>? channelCarouselOrder,
     List<Map<String, dynamic>> streamStats = const [],
     List<String>? osdButtons,
     bool canBrowseEpisodes = false,
@@ -743,6 +744,7 @@ class NativeApplePlayerBackend
       'liveChannelNumber': liveChannelNumber,
       'channelList': channelList,
       if (partialChannelList) 'partialChannelList': true,
+      'channelCarouselOrder': ?channelCarouselOrder,
       'streamStats': streamStats,
       // The buttons the user left switched on, in their order. A caller with
       // no row to arrange leaves this out, which reads as no opinion rather

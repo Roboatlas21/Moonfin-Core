@@ -259,18 +259,29 @@ void main() {
   }
 
 
-  testWidgets('Favorites First sorts the carousel without changing the tuned station', (tester) async {
+  testWidgets('the Up strip keeps numeric neighbors when a station is favorited', (tester) async {
+    userDataSync.reset();
+    addTearDown(userDataSync.reset);
     const lineup = [
-      GuideChannel(id: 'ch10', name: 'Ten', number: '10', rawData: {}),
       GuideChannel(id: 'ch11', name: 'Eleven', number: '11', isFavorite: true, rawData: {}),
+      GuideChannel(id: 'ch9', name: 'Nine', number: '9', rawData: {}),
+      GuideChannel(id: 'ch10', name: 'Ten', number: '10', rawData: {}),
       GuideChannel(id: 'ch12', name: 'Twelve', number: '12', rawData: {}),
     ];
     final guide = _CarouselGuide(_CarouselClient(), lineup)
       ..setSortBy(ChannelSortBy.favoritesFirst);
     await pumpOverlay(tester, coldGuide: guide, lineup: lineup);
-    final carousel = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
-    expect(carousel.channels.map((station) => station.channelId), ['ch11', 'ch10', 'ch12']);
+    List<ChannelCarouselEntry> entries() =>
+        tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels;
+    expect(entries().map((station) => station.channelId), ['ch9', 'ch10', 'ch11', 'ch12']);
     expect(selectedName(tester), 'Ten');
+    userDataSync.publish('ch12', {'IsFavorite': true});
+    await tester.pump();
+    expect(entries().map((station) => station.channelId), ['ch9', 'ch10', 'ch11', 'ch12']);
+    expect(entries().last.isFavorite, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(selectedName(tester), 'Eleven');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -421,6 +432,23 @@ void main() {
       lessThanOrEqualTo(description.height + 12),
     );
     expect(stripTop, greaterThan(description.bottom));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a strip that fits after widening and losing stations restores the header', (tester) async {
+    final channels = _guideChannels(20, numbered: true);
+    final narrow = ChannelCarouselCard.cardPitch * 3 + 66;
+    final wide = ChannelCarouselCard.cardPitch * 5 + 66;
+    final vm = await pumpOverlay(tester, lineup: channels, surfaceWidth: narrow);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Show ch10 (S6:E19)'), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('Show ch10 (S6:E19)'), findsNothing);
+    await pumpOverlay(tester, lineup: channels.sublist(9, 13), coldGuide: vm, surfaceWidth: wide);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Show ch11 (S6:E19)'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

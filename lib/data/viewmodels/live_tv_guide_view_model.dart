@@ -815,7 +815,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_publishingFetchedUserData) return;
     final updated = GuideChannel.withSyncedUserDataAll(_channels);
     if (updated == null) return;
-    if (_sortReadsFavorite) updated.sort(comparatorFor(_sortBy));
+    if (_sortReadsFavorite && !_usesPlaybackLineup) {
+      updated.sort(comparatorFor(_sortBy));
+    }
     _channels = updated;
     _updateFavoriteRows();
     _notifyListeners();
@@ -1008,6 +1010,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _categoryPrograms.addAll(refreshed);
     _categoryFailedIds.removeAll(succeeded);
     _categoryFailedIds.addAll(failed);
+    if (hasMorePrograms && filteredChannels.isEmpty) {
+      await loadMorePrograms();
+      if (!current()) return null;
+    }
     _notifyListeners();
     return failed.isEmpty;
   }

@@ -923,6 +923,12 @@ class _AppleTvLiveTvPlayerHostScreenState
       isFavorite: channel.isFavorite,
       channelList: _channelListPayload(updatedChannels ?? _syncedChannels),
       partialChannelList: updatedChannels != null,
+      channelCarouselOrder: updatedChannels == null && _favoritesFirst
+          ? [
+              for (final channel in carouselChannelOrder(_syncedChannels, ChannelSortBy.favoritesFirst))
+                channel.id,
+            ]
+          : null,
       streamStats: _streamStatsPayload(),
       osdButtons: visibleOsdButtonIds(_prefs),
       transportDocked: nativeTransportDocked(_prefs),

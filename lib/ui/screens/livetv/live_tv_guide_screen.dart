@@ -3747,8 +3747,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Future<void> _watchChannel(String channelId) async {
-    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
     final channels = _vm.surfingChannels;
+    final index = channels.indexWhere((channel) => channel.id == channelId);
+    if (index < 0) {
+      final name = _vm.channelForId(channelId)?.name ?? channelId;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(AppLocalizations.of(context).failedToPlayChannel(name)),
+      ));
+      return;
+    }
+    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
     final filter = (_vm.filter, _vm.selectedGroup);
     if (widget.embedded || widget.miniPlayerMode) {
       widget.onChannelSelected?.call(
@@ -3760,8 +3768,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
 
-    final index = channels.indexWhere((channel) => channel.id == channelId);
-    if (index < 0) return;
     _vm.resetWindowOnExit(windowStart: guideLeftEdge(widget.now()));
     // With the setting off nothing is awaited, so the built-in player still
     // opens on this frame.
