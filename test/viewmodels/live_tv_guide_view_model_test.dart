@@ -1293,6 +1293,91 @@ void main() {
     expect(vm.programsForChannel('c0').single.id, 'later');
   });
 
+  test('canceling a move leaves a denied opening row retryable', () async {
+    stubNumberedChannels(1);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    final start = DateTime(2026, 9, 11, 10);
+    final opening = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv, start: start)).thenAnswer((_) => opening.future);
+    final loading = vm.load(windowStart: start);
+    await pumpEventQueue();
+    verify(() => _guide(liveTv, start: start)).called(1);
+    final next = vm.windowEnd;
+    final target = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv, start: next)).thenAnswer((_) => target.future);
+    final move = vm.setWindowStart(next, paging: true);
+    await pumpEventQueue();
+    verify(() => _guide(liveTv, start: next)).called(1);
+
+    final request = RequestOptions();
+    opening.completeError(DioException(
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 403),
+    ));
+    await loading;
+    vm.cancelPendingPage();
+    target.complete({'Items': [_program('canceled', 'c0', start: next)]});
+    expect(await move, isFalse);
+    expect(vm.windowStart, start);
+    expect(vm.listingsAccessDenied, isFalse);
+    expect(vm.loadStateFor('c0'), GuideChannelLoadState.failed);
+
+    when(() => _guide(liveTv, start: start)).thenAnswer((_) async => {
+      'Items': [_program('recovered', 'c0', start: start)],
+    });
+    await vm.retryFailedPrograms();
+    expect(vm.programsForChannel('c0').single.id, 'recovered');
+  });
+
+  test('a recording change during initial paging keeps the target window', () async {
+    stubNumberedChannels(1);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    final start = DateTime(2026, 9, 11, 10);
+    final opening = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv, start: start)).thenAnswer((_) => opening.future);
+    final loading = vm.load(windowStart: start);
+    await pumpEventQueue();
+    verify(() => _guide(liveTv, start: start)).called(1);
+    final next = vm.windowEnd;
+    final target = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv, start: next)).thenAnswer((_) => target.future);
+    final move = vm.setWindowStart(next);
+    await pumpEventQueue();
+    verify(() => _guide(liveTv, start: next)).called(1);
+
+    final recording = vm.recordingChanged();
+    await pumpEventQueue();
+    expect(vm.pendingWindowStart, next);
+    verifyNever(() => _guide(liveTv, start: start));
+    target.complete({'Items': [_program('updated', 'c0', start: next)]});
+    expect(await move, isTrue);
+
+    opening.complete({'Items': [_program('old', 'c0', start: start)]});
+    await Future.wait([loading, recording]);
+    expect(vm.windowStart, next);
+    expect(vm.programsForChannel('c0').single.id, 'updated');
+  });
+
+  test('a denial from the current time move is shown', () async {
+    stubNumberedChannels(1);
+    final vm = await loadFilter(GuideFilter.all);
+    final start = vm.windowStart;
+    final next = vm.windowEnd;
+    final request = RequestOptions();
+    when(() => _guide(liveTv, start: next)).thenAnswer((_) async {
+      throw DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 403),
+      );
+    });
+
+    expect(await vm.setWindowStart(next), isFalse);
+    expect(vm.windowStart, start);
+    expect(vm.listingsAccessDenied, isTrue);
+  });
+
   test('Retry waits for a pending time move and uses its failed rows', () async {
     stubNumberedChannels(3);
     when(() => _guide(liveTv)).thenAnswer((_) async => {
@@ -1556,6 +1641,153 @@ void main() {
       expect(await move, isTrue);
       expect(vm.listingsAccessDenied, isFalse);
       expect(vm.programsForChannel('c0').single.id, 'next');
+    });
+
+    test('an opening Sports denial cannot replace a pending time move', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(1);
+      final vm = await loadFilter(GuideFilter.all);
+      final start = vm.windowStart;
+      final next = vm.windowEnd;
+      final opening = Completer<Map<String, dynamic>>();
+      final target = Completer<Map<String, dynamic>>();
+      when(() => _guide(liveTv, category: sports, start: start))
+          .thenAnswer((_) => opening.future);
+      when(() => _guide(liveTv, category: sports, start: next))
+          .thenAnswer((_) => target.future);
+
+      vm.setFilter(sports);
+      await pumpEventQueue();
+      verify(() => _guide(liveTv, category: sports, start: start)).called(1);
+      final move = vm.setWindowStart(next);
+      await pumpEventQueue();
+      verify(() => _guide(liveTv, category: sports, start: next)).called(1);
+      final request = RequestOptions();
+      opening.completeError(DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 403),
+      ));
+      await pumpEventQueue();
+      expect(vm.state, isNot(GuideState.error));
+      expect(vm.pendingWindowStart, next);
+
+      target.complete({
+        'Items': [_program('new-window', 'c0', start: next, isSports: true)],
+      });
+      expect(await move, isTrue);
+      expect(vm.programsForChannel('c0').single.id, 'new-window');
+    });
+
+    test('an old Sports page does not start a retry after a time move', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(201);
+      when(() => _guide(liveTv, category: sports))
+          .thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      final start = vm.windowStart;
+      final next = vm.windowEnd;
+      final oldPage = Completer<Map<String, dynamic>>();
+      final target = Completer<Map<String, dynamic>>();
+      var oldReads = 0;
+      when(() => _guide(liveTv, category: sports, start: start))
+          .thenAnswer((_) async {
+        if (++oldReads == 1) return oldPage.future;
+        final request = RequestOptions();
+        throw DioException(
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 403),
+        );
+      });
+      when(() => _guide(liveTv, category: sports, start: next))
+          .thenAnswer((_) => target.future);
+
+      final scrolling = vm.loadMorePrograms();
+      await pumpEventQueue();
+      expect(oldReads, 1);
+      final move = vm.setWindowStart(next);
+      await pumpEventQueue();
+      verify(() => _guide(liveTv, category: sports, start: next)).called(1);
+      oldPage.complete({'Items': [], 'FailedChannelIds': ['c200']});
+      await scrolling;
+      expect(oldReads, 1);
+      expect(vm.pendingWindowStart, next);
+
+      target.complete({
+        'Items': [_program('new-window', 'c0', start: next, isSports: true)],
+      });
+      expect(await move, isTrue);
+      expect(vm.programsForChannel('c0').single.id, 'new-window');
+    });
+
+    test('a Sports focus lookup during a move cannot apply an old denial', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(201);
+      when(() => _guide(liveTv, category: sports))
+          .thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      final start = vm.windowStart;
+      final next = vm.windowEnd;
+      final target = Completer<Map<String, dynamic>>();
+      when(() => _guide(liveTv, category: sports, start: next))
+          .thenAnswer((_) => target.future);
+      final request = RequestOptions();
+      when(() => _guide(liveTv, category: sports, start: start))
+          .thenAnswer((_) async => throw DioException(
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: 401),
+          ));
+
+      final move = vm.setWindowStart(next);
+      await pumpEventQueue();
+      verify(() => _guide(liveTv, category: sports, start: next)).called(1);
+      expect(await vm.ensureCategoryChannel('c200'), isFalse);
+      expect(vm.pendingWindowStart, next);
+      expect(vm.listingsAccessDenied, isFalse);
+
+      target.complete({
+        'Items': [_program('new-window', 'c0', start: next, isSports: true)],
+      });
+      expect(await move, isTrue);
+      expect(vm.programsForChannel('c0').single.id, 'new-window');
+    });
+
+    test('Sports Retry uses the failed rows from the new window', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(2);
+      when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
+        'Items': [_program('old-window', 'c0', isSports: true)],
+        'FailedChannelIds': ['c1'],
+      });
+      final vm = await loadFilter(sports);
+      expect(vm.hasFailedCategoryListings, isTrue);
+      final start = vm.windowStart;
+      final next = vm.windowEnd;
+      final target = Completer<Map<String, dynamic>>();
+      final reads = <List<String>>[];
+      when(() => _guide(liveTv, category: sports, start: next))
+          .thenAnswer((call) async {
+        reads.add(_requestedIds(call));
+        if (reads.length == 1) return target.future;
+        return {
+          'Items': [_program('recovered', 'c0', start: next, isSports: true)],
+        };
+      });
+      clearInteractions(liveTv);
+
+      final move = vm.setWindowStart(next);
+      await pumpEventQueue();
+      expect(reads, [['c0', 'c1']]);
+      final retry = vm.retryFailedCategoryListings();
+      await pumpEventQueue();
+      verifyNever(() => _guide(liveTv, category: sports, start: start));
+      target.complete({
+        'Items': [_program('new-window', 'c1', start: next, isSports: true)],
+        'FailedChannelIds': ['c0'],
+      });
+      expect(await move, isTrue);
+      await retry;
+      expect(reads, [['c0', 'c1'], ['c0']]);
+      expect(vm.programsForChannel('c0').single.id, 'recovered');
     });
 
     test('Sports Retry asks for the station in the current search', () async {

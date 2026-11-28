@@ -936,7 +936,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// reloads in full.
   Future<void> _refreshRecordingState() async {
     if (_listingsStatePage == _pageGeneration) {
-      if (!listingsAccessDenied) await _reloadPrograms();
+      if (listingsAccessDenied) return;
+      // A full reload here would cancel the move that is fetching the listings.
+      final move = pendingWindowResult;
+      if (move == null) {
+        await _reloadPrograms();
+      } else {
+        await _runAfterWindow(move, reloadIfRecordingsChanged);
+      }
       return;
     }
     final recordingRevision = liveTvRecordingRevision.value;
@@ -996,7 +1003,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     for (var i = 0; i < channels.length; i += size) {
       final batch = channels.sublist(i, min(i + size, channels.length));
       final fetched = await _fetchPrograms(batch, category: filter, current: current);
-      if (!current()) return null;
+      if (fetched == null || !current()) return null;
       failed.addAll(fetched.failedChannelIds);
       for (final channel in batch) {
         if (fetched.failedChannelIds.contains(channel.id)) continue;
@@ -1228,6 +1235,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _resetCategory();
     }
     final request = _categoryRequest;
+    final windowRequest = _windowRequest;
     final session = userDataSync.session;
     bool current() => !_disposed &&
         request == _categoryRequest && session == userDataSync.session;
@@ -1241,7 +1249,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (!await _walkCategory(initialLineup: initialLineup) || !current()) return;
       _categoryLoadedFor = _filter;
       // Search can reach a station beyond the first page of the lineup.
-      if (!keepListings && _channelQuery.isNotEmpty &&
+      if (windowRequest == _windowRequest &&
+          !keepListings && _channelQuery.isNotEmpty &&
           hasMorePrograms && programsHighWater < _categoryMinRowsPerPage) {
         if (!await _walkCategory() || !current()) return;
       }
@@ -1294,7 +1303,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       (_, _) => (programs: <String, List<GuideProgram>>{}, failedChannelIds: {channelId}),
       test: _temporaryCategoryFailure,
     );
-    if (!current()) return false;
+    if (reply == null || !current()) return false;
     final firstResult = _categoryQueriedIds.add(channelId);
     _advanceCategoryCursor();
     // Keep a newer confirmed page, or any confirmed page if this lookup failed.
@@ -1338,6 +1347,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     List<GuideChannel>? initialLineup,
   }) async {
     final request = _categoryRequest;
+    final windowRequest = _windowRequest;
     final filter = _filter;
     final session = userDataSync.session;
     bool current() =>
@@ -1349,6 +1359,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final startRows = _categoryPrograms.length;
     var lineupOffset = 0;
     while (current() &&
+        windowRequest == _windowRequest &&
         _categoryPrograms.length - startRows < _categoryMinRowsPerPage) {
       final rows = initialLineup ?? _pageChannels;
       final start = initialLineup == null ? _categoryHighWater : lineupOffset;
@@ -1373,8 +1384,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         test: (error) => !current() || _temporaryCategoryFailure(error),
       );
       if (!current()) return false;
+      if (fetched == null) {
+        _categoryFailedIds.addAll(
+          batch.map((channel) => channel.id).where(
+            (id) => !_categoryQueriedIds.contains(id),
+          ),
+        );
+        break;
+      }
       var failed = fetched.failedChannelIds;
-      if (failed.isNotEmpty) {
+      if (failed.isNotEmpty && windowRequest == _windowRequest) {
         try {
           final retry = await _fetchPrograms(
             batch.where((channel) => failed.contains(channel.id)).toList(),
@@ -1382,9 +1401,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             current: current,
           );
           if (!current()) return false;
-          fetched.programs.addAll(retry.programs);
-          failed = retry.failedChannelIds;
-          transportFailed = false;
+          if (retry != null) {
+            fetched.programs.addAll(retry.programs);
+            failed = retry.failedChannelIds;
+            transportFailed = false;
+          }
         } catch (error) {
           if (!current()) return false;
           if (!_temporaryCategoryFailure(error)) {
@@ -1432,11 +1453,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// Failed rows are absent from the category list, so the usual row Retry
   /// control cannot target them.
   Future<void> _retryCategoryFailures() async {
+    final move = pendingWindowResult;
+    if (move != null) {
+      await _runAfterWindow(move, _retryCategoryFailures);
+      return;
+    }
     if (_disposed || _categoryFetchInFlight || _state != GuideState.ready ||
         _categoryFailedIds.isEmpty) {
       return;
     }
     final request = _categoryRequest;
+    final windowRequest = _windowRequest;
     final session = userDataSync.session;
     final recordingRevision = liveTvRecordingRevision.value;
     final filter = _filter;
@@ -1454,6 +1481,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final size = _batchSizeFor(filter);
       var consecutiveTransportFailures = 0;
       for (var i = 0; i < failed.length; i += size) {
+        if (windowRequest != _windowRequest) return;
         final batch = failed
             .skip(i)
             .take(size)
@@ -1471,7 +1499,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           },
           test: (error) => _temporaryCategoryFailure(error) || _categoryDecodeError(error) != null,
         );
-        if (!current()) return;
+        if (reply == null || !current()) return;
         consecutiveTransportFailures = transportFailed ? consecutiveTransportFailures + 1 : 0;
         if (consecutiveTransportFailures >= 2) {
           // Try stations we never reached first on the next explicit Retry.
@@ -1500,7 +1528,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _notifyListeners();
       }
       // Scrolling may already own the next category page.
-      if (_loadingMorePage != (filter, request) &&
+      if (windowRequest == _windowRequest &&
+          _loadingMorePage != (filter, request) &&
           hasMorePrograms && programsHighWater < _categoryMinRowsPerPage) {
         await _walkCategory(recordingRevision: recordingRevision);
       }
@@ -1610,6 +1639,23 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   void _finishPendingWindow({bool moved = false}) {
     _pendingWindow?.settled.complete(moved);
     _pendingWindow = null;
+  }
+
+  Future<void> _runAfterWindow(
+    Future<bool> move,
+    Future<void> Function() action,
+  ) async {
+    final load = _loadGeneration;
+    final session = userDataSync.session;
+    final scope = (_filter, _selectedGroup, _channelQuery);
+    await move;
+    if (_disposed ||
+        load != _loadGeneration ||
+        session != userDataSync.session ||
+        scope != (_filter, _selectedGroup, _channelQuery)) {
+      return;
+    }
+    await action();
   }
 
   Future<void> setWindow(Duration window) async {
@@ -1877,6 +1923,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     while (current()) {
       final page = _pageGeneration;
       final generation = _programGeneration;
+      final windowRequest = _windowRequest;
       final recordingRevision = liveTvRecordingRevision.value;
       final from = windowStart ?? _windowStart;
       final span = windowStart == null ? _guideWindow : _requestedGuideWindow;
@@ -1903,7 +1950,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final fetched = <String, List<GuideProgram>>{};
       final failed = <String>{};
       var consecutiveTransportFailures = 0;
-      bool canFetchMore() => consecutiveTransportFailures < 2;
+      var supersededRead = false;
+      bool canFetchMore() =>
+          windowRequest == _windowRequest &&
+          !supersededRead &&
+          consecutiveTransportFailures < 2;
       Future<void> fetchBatch(List<GuideChannel> batch) async {
         try {
           final reply = await _fetchPrograms(
@@ -1912,7 +1963,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             current: samePage,
             from: from,
             to: to,
+            forWindowMove: windowStart != null,
           );
+          if (reply == null) {
+            supersededRead = true;
+            failed.addAll(batch.map((channel) => channel.id));
+            return;
+          }
           fetched.addAll(reply.programs);
           failed.addAll(reply.failedChannelIds);
           consecutiveTransportFailures = 0;
@@ -2193,11 +2250,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       move = pendingWindowResult;
     }
     if (_disposed || listingsAccessDenied) return;
+    final windowRequest = _windowRequest;
     final missing = channelIds
         .where((id) => !_programsLoadedIds.contains(id))
         .toList();
     if (missing.isEmpty) return;
     for (var i = 0; i < missing.length; i += _programBatchSize) {
+      if (windowRequest != _windowRequest) return;
       final chunkIds = missing.sublist(
         i,
         min(i + _programBatchSize, missing.length),
@@ -2213,6 +2272,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             _disposed ||
             _state != GuideState.ready ||
             load != _loadGeneration ||
+            windowRequest != _windowRequest ||
             session != userDataSync.session) {
           return;
         }
@@ -2227,16 +2287,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> retryFailedPrograms() {
     final move = pendingWindowResult;
     if (move != null) {
-      final load = _loadGeneration;
-      final session = userDataSync.session;
-      final scope = (_filter, _selectedGroup, _channelQuery);
-      return move.then<void>((_) async {
-        if (_disposed || load != _loadGeneration || session != userDataSync.session ||
-            scope != (_filter, _selectedGroup, _channelQuery)) {
-          return;
-        }
-        await retryFailedPrograms();
-      });
+      return _runAfterWindow(move, retryFailedPrograms);
     }
     final page = _pageGeneration;
     final active = _failedProgramsRetry;
@@ -2655,7 +2706,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     for (var i = 0; i < ids.length; i += _programBatchSize) {
       if (!current()) return null;
       final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
-      final Map<String, dynamic> response;
+      final Map<String, dynamic>? response;
       try {
         response = await _fetchGuide(channelIds: chunk, from: from, to: to, current: current);
       } catch (error) {
@@ -2675,7 +2726,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
         rethrow;
       }
-      if (!current()) return null;
+      if (response == null || !current()) return null;
       // Merge healthy channels; retain cached programs for failed ones.
       consecutiveTransportFailures = 0;
       final failedInBatch = _failedGuideIds(response);
@@ -2728,18 +2779,23 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Requests the guide for one set of channels over one range, with
   /// images/user-data disabled to keep the payload small.
-  Future<Map<String, dynamic>> _fetchGuide({
+  ///
+  /// A read of the displayed window can still fill its rows while a move waits.
+  /// Returns null for a denial that no longer belongs to the active request.
+  Future<Map<String, dynamic>?> _fetchGuide({
     required List<String> channelIds,
     required DateTime from,
     required DateTime to,
     GuideFilter? category,
     bool Function()? current,
+    bool forWindowMove = false,
   }) async {
     final generation = _programGeneration;
     final lineup = _lineupRequest;
     final page = _pageGeneration;
     final window = _windowRequest;
     final session = userDataSync.session;
+    final ownsWindow = forWindowMove || pendingWindowResult == null;
     try {
       return await _client.liveTvApi.getGuide(
         startDate: from,
@@ -2757,11 +2813,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         userId: _client.userId,
       );
     } on DioException catch (error) {
-      if (_accessDenied(error) &&
-          !_disposed &&
+      if (!_accessDenied(error)) rethrow;
+      if (!ownsWindow || window != _windowRequest) return null;
+      if (!_disposed &&
           generation == _programGeneration &&
           lineup == _lineupRequest &&
-          window == _windowRequest &&
           (current?.call() ?? true) &&
           page == _pageGeneration &&
           session == userDataSync.session &&
@@ -2798,12 +2854,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<({
     Map<String, List<GuideProgram>> programs,
     Set<String> failedChannelIds,
-  })> _fetchPrograms(
+  })?> _fetchPrograms(
     List<GuideChannel> batch, {
     GuideFilter? category,
     DateTime? from,
     DateTime? to,
     bool Function()? current,
+    bool forWindowMove = false,
   }) async {
     if (batch.isEmpty) {
       return (
@@ -2817,7 +2874,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       to: to ?? _windowEnd,
       category: category,
       current: current,
+      forWindowMove: forWindowMove,
     );
+    if (response == null) return null;
     final byChannel = _parsePrograms(response);
     final failed = _failedGuideIds(response);
     byChannel.removeWhere((id, _) => failed.contains(id));
@@ -3141,14 +3200,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             ? _now()
             : null;
         Future<Map<String, dynamic>?> read() async {
-          if (!current()) return null;
+          if (!current() || windowRequest != _windowRequest) return null;
           return _fetchGuide(
             channelIds: ids,
             from: now?.subtract(rollingRefreshLookback) ?? _windowStart,
             to: now?.add(rollingRefreshHorizon) ?? _windowEnd,
-            // A pending move supersedes an old denial. A successful reply
-            // still belongs to the displayed window until a move commits.
-            current: () => windowRequest == _windowRequest && current(),
+            current: current,
           );
         }
 
@@ -3159,7 +3216,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
                 backoff: const [Duration(milliseconds: 250)],
               )
             : await read();
-        if (response == null || !current()) return false;
+        if (!current()) return false;
+        if (response == null) {
+          if (!_usesPlaybackLineup) {
+            _failedProgramIds.addAll(
+              ids.where((id) => !_programsLoadedIds.contains(id)),
+            );
+          }
+          return false;
+        }
 
         final parsed = _parsePrograms(response);
         final failed = _failedGuideIds(response);
@@ -3175,7 +3240,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           }
         }
       } catch (error) {
-        if (_accessDenied(error) && windowRequest != _windowRequest) return false;
         final transientFailure = !_accessDenied(error) &&
             (error is TimeoutException || isTransientTransportFailure(error)) &&
             (error is! DioException || error.type != DioExceptionType.cancel);
