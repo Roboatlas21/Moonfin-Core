@@ -2062,7 +2062,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final shortcuts = PlatformDetection.isTV
         ? _shortcuts
         : const <GuideFilterChoice>[];
-    final browseHeight = compact ? 36.0 : 48.0;
+    final compactBrowse = compact &&
+        (PlatformDetection.isTV || PlatformDetection.useDesktopUi);
+    final browseHeight = compactBrowse ? 36.0 : kMinInteractiveDimension;
     final filterButtonStyle = FilledButton.styleFrom(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       minimumSize: Size(0, browseHeight),

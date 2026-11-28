@@ -2128,6 +2128,18 @@ void main() {
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
   });
 
+  testWidgets('landscape phones can tap the full-height Browse button', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+    stubGroups(const ChannelGroupLineup({'ch1': {'Local'}}));
+    await pumpGuide(tester, surface: const Size(900, 430));
+    final browse = find.descendant(of: find.byTooltip('Filters'), matching: find.byType(FilledButton));
+    expect(tester.getSize(browse).shortestSide, greaterThanOrEqualTo(kMinInteractiveDimension));
+    await tapAndPump(tester, browse);
+    expect(picker, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the full Guide loads artwork and the mini Guide skips it on both focus targets', (tester) async {
     useTvLayout();
     channelCount = 1;
