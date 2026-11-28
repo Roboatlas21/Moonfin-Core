@@ -63,6 +63,9 @@ class EmbyLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
       if (labels.isNotEmpty) groups[item['Id'] as String] = labels;
     }
+    if (items.isNotEmpty && channels.isEmpty) {
+      throw const FormatException('Invalid Emby Live TV channels response');
+    }
     return ChannelGroupLineup(groups, channels: channels);
   }
 

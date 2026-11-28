@@ -1985,7 +1985,8 @@ void main() {
   testWidgets(
     'a paged-ahead guide does not re-anchor at a half-hour boundary',
     (tester) async {
-      await pumpGuide(tester);
+      var now = DateTime(2026, 9, 11, 10, 20);
+      await pumpGuide(tester, now: () => now);
 
       final next = _nodeLabelled(tester, 'GuideWindowBar:2');
       next.requestFocus();
@@ -1996,11 +1997,9 @@ void main() {
       final futureRange = _windowRangeText(tester);
       expect(_focusedLabel(), 'GuideWindowBar:2');
 
-      // The fake timer advances far enough for the scheduled half-hour callback
-      // to run. DateTime.now remains fixed in Flutter's test clock, so the
-      // assertion exercises the non-live guard rather than simulating a wall
-      // clock change.
-      await tester.pump(const Duration(minutes: 31));
+      // Advance the Guide clock and the test timer past the half-hour boundary.
+      now = now.add(const Duration(minutes: 11));
+      await tester.pump(const Duration(minutes: 11));
 
       expect(_windowRangeText(tester), futureRange);
       expect(_focusedLabel(), 'GuideWindowBar:2');
@@ -2070,6 +2069,21 @@ void main() {
     await _pumpFrames(tester);
     expect(heart, findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('narrow landscape search leaves room to read and edit its query', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    await pumpGuide(tester, surface: const Size(640, 360));
+    final field = find.byType(TextField);
+    await tester.tap(field);
+    tester.view.physicalSize = const Size(320, 280);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 215);
+    await _pumpFrames(tester);
+    tester.testTextInput.enterText('Channel 4');
+    await _pumpFrames(tester);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(48));
+    expect(find.widgetWithText(ListTile, 'Channel 4').hitTestable(), findsOneWidget);
   });
 
   testWidgets('compact landscape search explains denied listings and keeps stations accessible', (tester) async {

@@ -287,7 +287,8 @@ void main() {
     expect(search.bottom, lessThanOrEqualTo(hero.top));
     expect(search.height, greaterThanOrEqualTo(minimumSearchHeight));
     expect(hero.height + search.height, closeTo(EpgHeroPreview.compactHeight + 36, 0.1));
-    expect(hero.top - rail.bottom, lessThanOrEqualTo(8));
+    final toolbarBottom = rail.bottom > search.bottom ? rail.bottom : search.bottom;
+    expect(hero.top - toolbarBottom, lessThanOrEqualTo(8));
     expect(now.top - hero.bottom, lessThanOrEqualTo(8));
     expect(channelCells.evaluate().length, greaterThanOrEqualTo(5));
 

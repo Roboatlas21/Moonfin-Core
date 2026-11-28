@@ -1298,11 +1298,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             (_showPartialCategoryRetry ? kMinInteractiveDimension : 0) +
             profile.timeHeaderHeight + profile.rowHeight;
         if (compactSearch && area.height < minimumGridHeight) {
+          final contentWidth = max(0.0, constraints.maxWidth - 8);
+          // Touch search reserves space for both the search and Clear icons.
+          final searchWidth = max(contentWidth / 3, min(180.0, contentWidth * 0.6));
           return Row(
             children: [
-              Flexible(child: _buildChannelSearchField(compact: true)),
+              SizedBox(width: searchWidth, child: _buildChannelSearchField(compact: true)),
               const SizedBox(width: 8),
-              Expanded(flex: 2, child: _buildChannelSearchMatches()),
+              Expanded(child: _buildChannelSearchMatches()),
             ],
           );
         }

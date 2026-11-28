@@ -22,6 +22,10 @@ void main() {
     expect(fake.last.queryParameters['Fields'], 'ImageTags,UserData,Tags');
     expect(lineup.channels!.map((row) => row['Id']), ['one', 'two', 'three']);
     expect(lineup.groupsByChannelId, {'one': {'US | SPORTS', 'US|SPORTS'}, 'two': {'CA | NEWS'}});
+    fake.responses[path] = {'Items': []};
+    expect((await api.getChannelGroups()).channels, isEmpty);
+    fake.responses[path] = {'Items': [null, {'Name': 'Missing ID'}]};
+    await expectLater(api.getChannelGroups(), throwsFormatException);
     fake.responses[path] = <String, dynamic>{};
     await expectLater(api.getChannelGroups(), throwsFormatException);
     fake.statuses[path] = 403;
