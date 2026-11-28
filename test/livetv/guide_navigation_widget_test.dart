@@ -2263,11 +2263,16 @@ void main() {
       await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch3');
       await openGuideRoute(tester);
       final vm = guideModel(tester);
+      final liveStart = vm.windowStart;
       expect(await vm.setDate(DateUtils.addDaysToDate(vm.guideDate, -1)), isTrue);
       await focusGuideNode(tester, 'GuideChannel:4');
+      final failures = vm.failedWindowMoveRevision;
+      clearInteractions(liveTvApi);
       guideFailure = TimeoutException('offline');
       await tester.binding.handlePopRoute();
       await _pumpFrames(tester);
+      verify(() => _guideRequest(liveTvApi, start: liveStart)).called(1);
+      expect(vm.failedWindowMoveRevision, failures + 1);
       expect(vm.atLivePosition, isFalse);
 
       if (recovers) {
@@ -2294,12 +2299,17 @@ void main() {
     channelCount = 8;
     await openGuideRoute(tester);
     final vm = guideModel(tester);
+    final liveStart = vm.windowStart;
     final day = DateUtils.addDaysToDate(vm.guideDate, -1);
     expect(await vm.setDate(day), isTrue);
     await focusGuideNode(tester, 'GuideChannel:0');
+    final failures = vm.failedWindowMoveRevision;
+    clearInteractions(liveTvApi);
     guideFailure = TimeoutException('offline');
     await tester.binding.handlePopRoute();
     await _pumpFrames(tester);
+    verify(() => _guideRequest(liveTvApi, start: liveStart)).called(1);
+    expect(vm.failedWindowMoveRevision, failures + 1);
     expect(vm.atLivePosition, isFalse);
 
     guideFailure = null;
