@@ -324,9 +324,10 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
       expect(selectedName(tester), 'Channel 11');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(guide.requests, isEmpty);
       gate.complete();
       await tester.pump();
-      expect(guide.requests, isEmpty);
       await tester.pump(const Duration(milliseconds: 200));
       expect(guide.requests.single, ['ch15']);
     } finally {
@@ -828,6 +829,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
     final selected = find.byWidgetPredicate(
       (widget) => widget is ChannelCarouselCard && widget.centered,
     );

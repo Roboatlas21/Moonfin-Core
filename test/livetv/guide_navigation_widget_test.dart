@@ -1575,14 +1575,11 @@ void main() {
         LogicalKeyboardKey.goBack,
         physicalKey: PhysicalKeyboardKey.escape,
       );
-      await _pumpFrames(tester);
-      expect(picker, findsNothing);
       final popsBefore = observer.suppressed;
       final sendsPopRoute = apiLevel >= 33 || !handledKeyUp;
-      if (sendsPopRoute) {
-        await tester.binding.handlePopRoute();
-        await _pumpFrames(tester);
-      }
+      if (sendsPopRoute) await tester.binding.handlePopRoute();
+      await _pumpFrames(tester);
+      expect(picker, findsNothing);
       expect(observer.suppressed, popsBefore + (sendsPopRoute ? 1 : 0));
       expect(find.byType(LiveTvGuideScreen), findsOneWidget);
     }
@@ -1632,13 +1629,12 @@ void main() {
         await tester.sendKeyRepeatEvent(back, physicalKey: physical);
         final handledUp = await tester.sendKeyUpEvent(back, physicalKey: physical);
         expect(handledUp, consumeRelease);
-        await _pumpFrames(tester);
         final sendsPopRoute = apiLevel >= 33 || !handledUp;
         if (sendsPopRoute) {
           await tester.binding.handlePopRoute();
           expect(DialogBackSuppressor.consume(), isFalse);
-          await _pumpFrames(tester);
         }
+        await _pumpFrames(tester);
       }
 
       await pressBack();
@@ -1996,6 +1992,7 @@ void main() {
     (tester) async {
       var now = DateTime(2026, 9, 11, 10, 20);
       await pumpGuide(tester, now: () => now);
+      final liveRange = _windowRangeText(tester);
 
       final next = _nodeLabelled(tester, 'GuideWindowBar:2');
       next.requestFocus();
@@ -2004,6 +2001,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final futureRange = _windowRangeText(tester);
+      expect(futureRange, isNot(liveRange));
       expect(_focusedLabel(), 'GuideWindowBar:2');
 
       // Advance the Guide clock and the test timer past the half-hour boundary.
