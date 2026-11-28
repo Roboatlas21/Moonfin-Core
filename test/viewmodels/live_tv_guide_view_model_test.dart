@@ -2316,23 +2316,29 @@ void main() {
     final denied = DioException(requestOptions: deniedRequest,
         response: Response(requestOptions: deniedRequest, statusCode: 403));
 
-    test('an old recording denial leaves a newer time move running in All', () async {
-      stubNumberedChannels(1);
-      final vm = await loadFilter(GuideFilter.all);
-      final originalRequest = pendingGuide(GuideFilter.all);
-      final recording = vm.recordingChanged();
-      await pumpEventQueue();
-      final next = vm.windowEnd;
-      final page = pendingGuide(GuideFilter.all);
-      final move = vm.setWindowStart(next);
-      await pumpEventQueue();
-      originalRequest.completeError(denied);
-      await recording;
-      page.complete({'Items': [_program('next', 'c0', start: next)]});
-      expect(await move, isTrue);
-      expect(vm.windowStart, next);
-      expect(vm.listingsAccessDenied, isFalse);
-    });
+    for (final filter in [GuideFilter.all, GuideFilter.sports]) {
+      test('an old recording denial leaves a newer time move running in ${filter.name}', () async {
+        stubNumberedChannels(1);
+        final sports = filter == GuideFilter.sports;
+        if (sports) {
+          when(() => _guide(liveTv, category: filter)).thenAnswer(_serverFiltered((_) => true));
+        }
+        final vm = await loadFilter(filter);
+        final originalRequest = pendingGuide(filter);
+        final recording = vm.recordingChanged();
+        await pumpEventQueue();
+        final next = vm.windowEnd;
+        final page = pendingGuide(filter);
+        final move = vm.setWindowStart(next);
+        await pumpEventQueue();
+        originalRequest.completeError(denied);
+        await recording;
+        page.complete({'Items': [_program('next', 'c0', start: next, isSports: sports)]});
+        expect(await move, isTrue);
+        expect(vm.windowStart, next);
+        expect(vm.listingsAccessDenied, isFalse);
+      });
+    }
 
     Future<void> finishRecording(LiveTvGuideViewModel vm, GuideFilter category,
         Completer<Map<String, dynamic>> stale, Future<void> earlier, {bool staleSuccess = false}) async {

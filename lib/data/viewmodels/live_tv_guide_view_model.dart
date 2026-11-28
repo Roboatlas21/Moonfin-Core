@@ -944,9 +944,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final windowRequest = _windowRequest;
     try {
       final categoryResult = _isCategory(_filter)
-          ? await _refreshCategoryRows(recordingRevision)
+          ? await _refreshCategoryRows(recordingRevision, windowRequest: windowRequest)
           : true;
       if (categoryResult == null ||
+          windowRequest != _windowRequest ||
           recordingRevision != liveTvRecordingRevision.value) {
         return;
       }
@@ -967,7 +968,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// A category view keeps its own program lists. A recording change doesn't
   /// change which programs belong to the category, so the channels already
   /// shown are fetched again and their lists swapped.
-  Future<bool?> _refreshCategoryRows(int recordingRevision) async {
+  Future<bool?> _refreshCategoryRows(
+    int recordingRevision, {
+    required int windowRequest,
+  }) async {
     final request = _categoryRequest;
     final session = userDataSync.session;
     final filter = _filter;
@@ -985,6 +989,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool current() =>
         !_disposed &&
         request == _categoryRequest &&
+        windowRequest == _windowRequest &&
         filter == _filter &&
         session == userDataSync.session &&
         recordingRevision == liveTvRecordingRevision.value;
