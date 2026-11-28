@@ -283,6 +283,7 @@ void main() {
     final minimumSearchHeight = PlatformDetection.isTV ? 36.0 : kMinInteractiveDimension;
     expect(search.left, greaterThanOrEqualTo(rail.right));
     expect(search.right, lessThanOrEqualTo(surface.width));
+    expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(48));
     expect(search.top, greaterThanOrEqualTo(0));
     expect(search.bottom, lessThanOrEqualTo(hero.top));
     expect(search.height, greaterThanOrEqualTo(minimumSearchHeight));
