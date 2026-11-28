@@ -1960,6 +1960,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // Keep the launching guide's group on the first load. A later account
       // change must discard it along with that account's group membership.
       final keepSelection = _groupAccount == null;
+      if (!keepSelection &&
+          isCloudOnlyPlexClient(_client) &&
+          _filter == GuideFilter.favorites) {
+        _filter = GuideFilter.all;
+      }
       _groupAccount = account;
       _clearGroupMetadata(keepSelection: keepSelection);
     }
@@ -2057,7 +2062,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _loadGeneration++;
     cancelBoundaryRefresh();
     _channels = const [];
-    _filter = GuideFilter.all;
+    // Favorites can be reapplied to fresh channels after a same-viewer retry.
+    if (error == null || _accessDenied(error) || _filter != GuideFilter.favorites) {
+      _filter = GuideFilter.all;
+    }
     _clearGroupMetadata();
     _resetPrograms();
     _error = error;
