@@ -312,7 +312,7 @@ void main() {
     DateTime Function()? now,
     Locale? locale,
   }) async {
-    final openedAt = (now ?? DateTime.now)();
+    final openedAt = now?.call() ?? DateTime(2026, 9, 11, 10, 10);
     _fixtureWindowStart = guideLeftEdge(openedAt);
     // Wide enough for a multi-hour window and tall enough for a dozen rows.
     // The guide sizes its own time density to whatever surface it is given.

@@ -1462,6 +1462,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             .toList();
         if (batch.isEmpty) continue;
         final requested = batch.map((c) => c.id).toSet();
+        final readOrder = ++_categoryReadOrder;
         var transportFailed = false;
         final reply = await _fetchPrograms(batch, category: filter, current: current).onError<Object>(
           (error, _) {
@@ -1480,14 +1481,20 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             ..addAll(attempted);
           return;
         }
-        // A focus lookup may have already settled a station while Retry waited.
-        final recovered = requested.intersection(_categoryFailedIds).difference(reply.failedChannelIds);
+        // Keep any newer result a focus lookup confirmed while Retry waited.
+        final recovered = {
+          for (final id in requested)
+            if (!reply.failedChannelIds.contains(id) &&
+                (_categoryFailedIds.contains(id) ||
+                    (_confirmedCategoryReadOrder[id] ?? readOrder) < readOrder))
+              id,
+        };
         _categoryQueriedIds.addAll(recovered);
         _advanceCategoryCursor();
         _categoryPrograms.removeWhere((id, _) => recovered.contains(id));
         _categoryFailedIds.removeAll(recovered);
         for (final id in recovered) {
-          _confirmedCategoryReadOrder.remove(id);
+          _confirmedCategoryReadOrder[id] = readOrder;
         }
         _categoryPrograms.addEntries(reply.programs.entries.where((e) => recovered.contains(e.key)));
         _notifyListeners();
@@ -3107,7 +3114,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         !_disposed &&
         generation == _programGeneration &&
         session == userDataSync.session &&
-        windowRequest == _windowRequest &&
         (stillCurrent?.call() ?? true);
     // Two requests out for one channel would append its programs twice, so a
     // channel already asked for waits on that request instead.
@@ -3138,7 +3144,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             channelIds: ids,
             from: now?.subtract(rollingRefreshLookback) ?? _windowStart,
             to: now?.add(rollingRefreshHorizon) ?? _windowEnd,
-            current: current,
+            // A pending move supersedes an old denial. A successful reply
+            // still belongs to the displayed window until a move commits.
+            current: () => windowRequest == _windowRequest && current(),
           );
         }
 
@@ -3165,7 +3173,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           }
         }
       } catch (error) {
-        if (windowRequest != _windowRequest) return false;
+        if (_accessDenied(error) && windowRequest != _windowRequest) return false;
         final transientFailure = !_accessDenied(error) &&
             (error is TimeoutException || isTransientTransportFailure(error)) &&
             (error is! DioException || error.type != DioExceptionType.cancel);
@@ -3186,7 +3194,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     await Future.wait(inFlight);
-    return generation == _programGeneration && windowRequest == _windowRequest;
+    return generation == _programGeneration;
   }
 
   void _notifyListeners() {
