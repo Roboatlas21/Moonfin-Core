@@ -251,6 +251,9 @@ void main() {
       try {
         await vm.load();
         expect(vm.playbackChannels, hasLength(2100));
+        final retained = vm.playbackChannels.where((channel) =>
+            userDataSync.favoriteFor(serverChannelKeyFor(client, channel.id)) != null);
+        expect(retained, hasLength(2000));
         expect(userDataSync.favoriteFor(serverChannelKeyFor(client, 'c0')), isNull);
         expect(userDataSync.favoriteFor(serverChannelKeyFor(client, 'c2099')), isTrue);
       } finally {
@@ -1168,9 +1171,11 @@ void main() {
     vm.setFilter(GuideFilter.favorites);
     when(() => _guide(liveTv)).thenThrow(Exception('offline'));
 
+    clearInteractions(liveTv);
     userDataSync.publish(serverChannelKey(client.baseUrl, 'c110'), {'IsFavorite': true});
     vm.syncChannelUserData();
     await pumpEventQueue();
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c110']]);
     expect(vm.hasProgramsFor('c110'), isFalse);
 
     when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': <dynamic>[]});
@@ -1251,6 +1256,8 @@ void main() {
     await pumpEventQueue();
     final move = vm.setWindowStart(next, paging: true);
     await pumpEventQueue();
+    verify(() => _guide(liveTv, start: next)).called(1);
+    expect(vm.pendingWindowStart, next);
     vm.cancelPendingPage();
     later.complete({'Items': [_program('later', 'c0', start: next)]});
     original.complete({'Items': [_program('original', 'c0', start: start)]});

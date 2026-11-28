@@ -536,7 +536,15 @@ void main() {
           {'Id': channel.id, 'Name': channel.name},
       ],
     ));
-    final metadata = prepareNativePlayer(tester);
+    final listings = Completer<void>();
+    var holdListings = false;
+    var heldListings = false;
+    final metadata = prepareNativePlayer(tester, beforeListings: (ids) async {
+      if (holdListings && ids.contains(zdf.id)) {
+        heldListings = true;
+        await listings.future;
+      }
+    });
     await pumpNativeHost(tester, [ard]);
     await sendNativeAction(tester, {'event': 'openGuide'});
     await tester.pumpAndSettle();
@@ -544,6 +552,7 @@ void main() {
     final vm = (tester.state(guide) as dynamic).debugGuideViewModel as LiveTvGuideViewModel;
     vm.setFilter(GuideFilter.all, group: 'Local');
     await tester.pumpAndSettle();
+    holdListings = true;
     manager.failedChannel = zdf.id;
     await tester.tap(find.byWidgetPredicate((w) => w is EpgChannelCell && w.name == zdf.name));
     await tester.pumpAndSettle();
@@ -552,6 +561,15 @@ void main() {
     List<Map> cards() => (metadata['channelList'] as List).cast<Map>();
     expect(cards().map((card) => card['id']), [zdf.id, ard.id]);
     expect(cards().singleWhere((card) => card['selected'] == true)['id'], zdf.id);
+    // A full list can be requested after warmup but before the partial push.
+    await tester.pump(const Duration(seconds: 1));
+    expect(heldListings, isTrue);
+    expect(cards().first['programName'], '');
+    listings.complete();
+    await tester.pump();
+    await sendNativeAction(tester, {'event': 'requestChannelList'});
+    expect(metadata['topSubtitle'], 'Now on zdf');
+    expect(cards().first['programName'], 'Now on zdf');
 
     manager.failedChannel = null;
     await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});

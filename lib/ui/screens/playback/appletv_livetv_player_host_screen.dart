@@ -637,14 +637,20 @@ class _AppleTvLiveTvPlayerHostScreenState
   void _readSchedule([List<GuideChannel>? updatedChannels]) {
     final viewModel = _carouselPrewarm?.viewModel;
     if (viewModel == null) return;
-    _currentProgram = viewModel.nowNextForChannel(_currentChannel.id).now;
-    for (final channel in updatedChannels ?? _syncedChannels) {
-      final program = viewModel.nowNextForChannel(channel.id).now;
+    void updateCard(String id, GuideProgram? program) {
       if (program != null) {
-        _nowPlayingByChannel[channel.id] = program;
-      } else if (viewModel.loadStateFor(channel.id) !=
-          GuideChannelLoadState.loading) {
-        _nowPlayingByChannel.remove(channel.id);
+        _nowPlayingByChannel[id] = program;
+      } else if (viewModel.loadStateFor(id) != GuideChannelLoadState.loading) {
+        _nowPlayingByChannel.remove(id);
+      }
+    }
+
+    final currentId = _currentChannel.id;
+    _currentProgram = viewModel.nowNextForChannel(currentId).now;
+    updateCard(currentId, _currentProgram);
+    for (final channel in updatedChannels ?? _syncedChannels) {
+      if (channel.id != currentId) {
+        updateCard(channel.id, viewModel.nowNextForChannel(channel.id).now);
       }
     }
   }
