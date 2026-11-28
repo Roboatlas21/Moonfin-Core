@@ -204,9 +204,13 @@ Future<Map<String, dynamic>> _channelsRequest(LiveTvApi api) => api.getChannels(
   userId: any(named: 'userId'),
 );
 
-Future<Map<String, dynamic>> _guideRequest(LiveTvApi api) => api.getGuide(
-  startDate: any(named: 'startDate'),
-  endDate: any(named: 'endDate'),
+Future<Map<String, dynamic>> _guideRequest(
+  LiveTvApi api, {
+  DateTime? start,
+  DateTime? end,
+}) => api.getGuide(
+  startDate: start ?? any(named: 'startDate'),
+  endDate: end ?? any(named: 'endDate'),
   channelIds: any(named: 'channelIds'),
   isSports: any(named: 'isSports'),
   fields: any(named: 'fields'),
@@ -550,15 +554,19 @@ void main() {
           ? formatClockTime(target, use24Hour: GetIt.instance<UserPreferences>().get(UserPreferences.use24HourClock))
           : MaterialLocalizations.of(context).formatMediumDate(target);
       final notice = find.text(AppLocalizations.of(context).guideWindowLoadFailed(label));
+      final expectedEnd = target.add(guideModel(tester).guideWindow);
+      clearInteractions(liveTvApi);
 
       guideFailure = Exception('offline');
       await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
+      verify(() => _guideRequest(liveTvApi, start: target, end: expectedEnd)).called(1);
       expect(_windowRangeText(tester), range);
       expect(FocusManager.instance.primaryFocus, same(cell));
       expect(notice, findsOneWidget);
 
       guideFailure = null;
       await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
+      verify(() => _guideRequest(liveTvApi, start: target, end: expectedEnd)).called(1);
       expect(_windowRangeText(tester), isNot(range));
       expect(guideModel(tester).windowStart, target);
       expect(notice, findsNothing);

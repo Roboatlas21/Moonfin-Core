@@ -1226,6 +1226,7 @@ void main() {
       if (removeStation) {
         expect(requests.last, ['c2']);
         expect(vm.hasProgramsFor('c1'), isFalse);
+        expect(vm.programsForChannel('c1'), isEmpty);
         expect(vm.programsForChannel('c2').single.id, 'new-c2');
       } else {
         expect(requests, hasLength(1));
@@ -1234,6 +1235,72 @@ void main() {
       }
     });
   }
+
+  test('Retry waits for a pending time move and uses its failed rows', () async {
+    stubNumberedChannels(3);
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('first', 'c0')], 'FailedChannelIds': ['c1'],
+    });
+    final vm = await loadFilter(GuideFilter.all);
+    final start = vm.windowStart;
+    final next = vm.windowEnd;
+    final reply = Completer<Map<String, dynamic>>();
+    final retries = <(DateTime, List<String>)>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final from = call.namedArguments[#startDate] as DateTime;
+      final ids = _requestedIds(call);
+      if (from == next && ids.contains('c0')) return reply.future;
+      retries.add((from, ids));
+      if (from == start) {
+        final request = RequestOptions();
+        throw DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403));
+      }
+      return {'Items': [_program('retried', 'c2', start: next)]};
+    });
+    final move = vm.setWindowStart(next);
+    await pumpEventQueue();
+    final retry = vm.retryFailedPrograms();
+    await pumpEventQueue();
+    final requestsDuringMove = retries.toList();
+    reply.complete({
+      'Items': [_program('later', 'c0', start: next)], 'FailedChannelIds': ['c2'],
+    });
+    final moved = await move;
+    await retry;
+    expect(requestsDuringMove, isEmpty);
+    expect(moved, isTrue);
+    expect(retries, hasLength(1));
+    expect(retries.single.$1, next);
+    expect(retries.single.$2, ['c2']);
+    expect(vm.programsForChannel('c2').single.id, 'retried');
+  });
+
+  test('a row retry denial cannot cancel a time move that started later', () async {
+    stubNumberedChannels(2);
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('first', 'c0')], 'FailedChannelIds': ['c1'],
+    });
+    final vm = await loadFilter(GuideFilter.all);
+    final next = vm.windowEnd;
+    final oldReply = Completer<Map<String, dynamic>>();
+    final newReply = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((call) {
+      final from = call.namedArguments[#startDate] as DateTime;
+      return from == next ? newReply.future : oldReply.future;
+    });
+    final retry = vm.retryFailedPrograms();
+    await pumpEventQueue();
+    final move = vm.setWindowStart(next);
+    await pumpEventQueue();
+    final request = RequestOptions();
+    oldReply.completeError(
+      DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403)),
+    );
+    await retry;
+    newReply.complete({'Items': [_program('later', 'c0', start: next)]});
+    expect(await move, isTrue);
+    expect(vm.listingsAccessDenied, isFalse);
+  });
 
   test('paging fetches the next missing station immediately after a row retry', () async {
     stubNumberedChannels(101);

@@ -2218,6 +2218,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// Retries failed listings in the current filter without reloading
   /// the lineup or channels that already have programs.
   Future<void> retryFailedPrograms() {
+    final move = pendingWindowResult;
+    if (move != null) {
+      final load = _loadGeneration;
+      final session = userDataSync.session;
+      final scope = (_filter, _selectedGroup, _channelQuery);
+      return move.then<void>((_) async {
+        if (_disposed || load != _loadGeneration || session != userDataSync.session ||
+            scope != (_filter, _selectedGroup, _channelQuery)) {
+          return;
+        }
+        await retryFailedPrograms();
+      });
+    }
     final page = _pageGeneration;
     final active = _failedProgramsRetry;
     if (active != null && active.page == page) return active.task;
@@ -2229,10 +2242,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
     final generation = _programGeneration;
     final session = userDataSync.session;
+    final windowRequest = _windowRequest;
     bool current() =>
         !_disposed &&
         page == _pageGeneration &&
         generation == _programGeneration &&
+        windowRequest == _windowRequest &&
         session == userDataSync.session;
     final ids = failed.map((c) => c.id).toSet();
     _retryingFailedProgramIds.addAll(ids);
@@ -2247,7 +2262,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             min(i + _programBatchSize, failed.length),
           );
           try {
-            await _loadProgramsBatch(batch);
+            await _loadProgramsBatch(batch, stillCurrent: current);
           } catch (_) {
             // Keep network failures retryable; permission errors already put the
             // whole guide into an error state.
@@ -3081,13 +3096,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Fetches programs for one batch of channels over the current window and
   /// merges them into the cache.
-  Future<bool> _loadProgramsBatch(List<GuideChannel> batch) async {
+  Future<bool> _loadProgramsBatch(
+    List<GuideChannel> batch, {
+    bool Function()? stillCurrent,
+  }) async {
     final generation = _programGeneration;
     final session = userDataSync.session;
     bool current() =>
         !_disposed &&
         generation == _programGeneration &&
-        session == userDataSync.session;
+        session == userDataSync.session &&
+        (stillCurrent?.call() ?? true);
     // Two requests out for one channel would append its programs twice, so a
     // channel already asked for waits on that request instead.
     final ids = <String>[];
@@ -3117,6 +3136,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             channelIds: ids,
             from: now?.subtract(rollingRefreshLookback) ?? _windowStart,
             to: now?.add(rollingRefreshHorizon) ?? _windowEnd,
+            current: stillCurrent,
           );
         }
 

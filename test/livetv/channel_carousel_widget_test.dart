@@ -591,8 +591,13 @@ void main() {
     try {
       await warmAndRetry('ch0');
       expect(vm.requests.last, ['ch0']);
-      await warmAndRetry('ch10');
-      expect(vm.requests.last, ['ch10']);
+      prewarm.tuned(channels, 'ch10');
+      const tick = Duration(milliseconds: 1);
+      await tester.pump(ChannelCarouselPrewarm.failedListingsRetryDelay - tick);
+      final ch10Retries = () => vm.requests.where((ids) => ids.length == 1 && ids.single == 'ch10');
+      expect(ch10Retries(), isEmpty);
+      await tester.pump(tick);
+      expect(ch10Retries(), hasLength(1));
     } finally {
       prewarm.dispose();
     }
