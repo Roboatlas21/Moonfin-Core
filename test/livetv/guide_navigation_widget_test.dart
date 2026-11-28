@@ -389,6 +389,8 @@ void main() {
 
   /// Open the guide through a host route so Back and focus restoration are real.
   Future<void> openGuideRoute(WidgetTester tester) async {
+    final openedAt = DateTime(2026, 9, 11, 10, 10);
+    _fixtureWindowStart = guideLeftEdge(openedAt);
     tester.view.physicalSize = const Size(900, 700);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -400,7 +402,7 @@ void main() {
           builder: (context) => ElevatedButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => const LiveTvGuideScreen(),
+                builder: (_) => LiveTvGuideScreen(now: () => openedAt),
               ),
             ),
             child: const Text('open guide'),
