@@ -1797,9 +1797,11 @@ void main() {
     expect(_focusedLabel(), 'GuideBrowse');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
     expect(vm.filteredChannels.map((c) => c.id), ['ch0', 'ch400', 'ch600']);
+    expect(vm.listingsAccessDenied, isFalse);
     lookup.complete();
     await _pumpFrames(tester);
     expect(vm.state, GuideState.ready);
+    expect(vm.listingsAccessDenied, isFalse);
     expect(vm.filteredChannels.map((c) => c.id), ['ch0', 'ch400', 'ch600']);
   });
 

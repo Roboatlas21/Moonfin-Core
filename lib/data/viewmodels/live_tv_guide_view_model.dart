@@ -1560,6 +1560,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           test: (error) => _temporaryCategoryFailure(error) || _listingsDecodeError(error) != null,
         );
         if (reply == null || !current()) return;
+        for (final id in requested) {
+          if (reply.failedChannelIds.contains(id) &&
+              _categoryFailedIds.contains(id) &&
+              (_categoryResultOrder[id] ?? readOrder) <= readOrder) {
+            _categoryResultOrder[id] = readOrder;
+          }
+        }
         consecutiveTransportFailures = transportFailed ? consecutiveTransportFailures + 1 : 0;
         if (consecutiveTransportFailures >= 2) {
           // Try stations we never reached first on the next explicit Retry.

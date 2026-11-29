@@ -2673,6 +2673,31 @@ void main() {
       expect(vm.programsForChannel('c1'), isEmpty);
     });
 
+    test('a failed Sports Retry takes priority over an older station lookup', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(201);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      when(() => _guide(liveTv, category: sports)).thenThrow(TimeoutException('Listings unavailable'));
+      expect(await vm.ensureCategoryChannel('c200'), isFalse);
+      expect(vm.hasFailedCategoryListings, isTrue);
+
+      final held = pendingGuide(sports);
+      clearInteractions(liveTv);
+      final lookup = vm.ensureCategoryChannel('c200');
+      await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [['c200']]);
+
+      when(() => _guide(liveTv, category: sports)).thenThrow(TimeoutException('Retry timed out'));
+      await vm.retryFailedCategoryListings();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [['c200']]);
+      held.complete({'Items': [_program('old-match', 'c200', isSports: true)]});
+
+      expect(await lookup, isFalse);
+      expect(vm.hasFailedCategoryListings, isTrue);
+      expect(vm.programsForChannel('c200'), isEmpty);
+    });
+
     test('an older Sports Retry keeps a station recovered while it was waiting', () async {
       stubNumberedChannels(2);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((_) async => {
