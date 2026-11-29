@@ -3252,6 +3252,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _programsPending[id] = (generation: generation, canJoin: canJoin, done: done.future);
       }
       bool ownsRead(String id) => _programsPending[id]?.done == done.future;
+      var savedListings = false;
       try {
         // A channel can keep playing after its original guide window has passed.
         final now = _usesPlaybackLineup && _state == GuideState.ready
@@ -3299,6 +3300,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           // Don't overwrite newer listings if a page refresh finished first.
           if (_programsLoadedIds.add(id)) {
             _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
+            savedListings = true;
           }
         }
       } catch (error) {
@@ -3322,6 +3324,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           }
         }
         done.complete();
+        // A reorder can supersede the opening page while its listings are
+        // still valid. Its caller no longer publishes a page notification.
+        if (savedListings && page != _pageGeneration &&
+            windowRequest == _windowRequest && current()) {
+          _notifyListeners();
+        }
       }
     }
     await Future.wait(inFlight);

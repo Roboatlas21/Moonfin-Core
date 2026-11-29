@@ -1226,6 +1226,41 @@ void main() {
     },
   );
 
+  test('opening listings appear before a favorites reorder finishes loading', () async {
+    stubNumberedChannels(51);
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialSortBy: ChannelSortBy.favoritesFirst,
+    );
+    addTearDown(vm.dispose);
+    final openingReply = Completer<Map<String, dynamic>>();
+    final reorderedReply = Completer<Map<String, dynamic>>();
+    final requested = <List<String>>[];
+    when(() => _guide(liveTv)).thenAnswer((call) {
+      requested.add(_requestedIds(call));
+      return requested.length == 1 ? openingReply.future : reorderedReply.future;
+    });
+    final opening = vm.load();
+    await pumpEventQueue();
+    expect(requested.single, contains('c49'));
+
+    userDataSync.publish(serverChannelKeyFor(client, 'c50'), {'IsFavorite': true});
+    vm.syncChannelUserData();
+    await pumpEventQueue();
+    expect(vm.filteredChannels.first.id, 'c50');
+    expect(requested, hasLength(2));
+    expect(requested.last, isNot(contains('c49')));
+
+    final observed = <String>[];
+    vm.addListener(() => observed.addAll(vm.programsForChannel('c49').map((p) => p.id)));
+    openingReply.complete({'Items': [_program('opening-show', 'c49')]});
+    await opening;
+    final displayedBeforeReorderedReply = observed.contains('opening-show');
+    reorderedReply.complete({'Items': []});
+    await pumpEventQueue();
+    expect(displayedBeforeReorderedReply, isTrue);
+  });
+
   test('a channel number search keeps the All Channels or Favorites surfing lineup', () async {
     _stubChannels(liveTv, [
       for (final id in ['1', '2', '3'])

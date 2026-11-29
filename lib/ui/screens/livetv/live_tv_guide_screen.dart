@@ -457,8 +457,22 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         !_pickerOpen) {
       if (channelIds.isEmpty) {
         _focusWindowBarFromGrid();
-      } else {
-        _focusChannelRow(0, animate: false);
+      } else if (_mayTakeFocus) {
+        final row = _programScrollController.hasClients
+            ? (_programScrollController.offset / _layoutProfile.rowHeight)
+                .ceil()
+                .clamp(0, channelIds.length - 1)
+            : 0;
+        final node = _channelFocusNodes[row];
+        if (node != null && node.context?.mounted == true && node.canRequestFocus) {
+          _cancelPendingVerticalMove();
+          // The row is visible. Its focus callback can leave the scroll alone.
+          _lastFocusedRowIndex = row;
+          node.requestFocus();
+        } else {
+          _lastFocusedRowIndex = null;
+          _focusChannelRow(row, animate: false);
+        }
       }
     }
     setState(() {});

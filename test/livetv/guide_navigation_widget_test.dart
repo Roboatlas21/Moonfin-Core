@@ -1170,6 +1170,55 @@ void main() {
     expect(focused == null ? _focusedLabel() : vm.filteredChannels[focused.row].id, targetId);
   });
 
+  testWidgets('category Retry returns focus to the visible rows after scrolling', (tester) async {
+    useTvLayout();
+    channelCount = 48;
+    var recovered = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((inv) async {
+      final ids = (inv.namedArguments[#channelIds] as List).cast<String>();
+      final category = inv.namedArguments[#isSports] == true;
+      return {
+        'Items': [
+          for (final id in ids)
+            if (!category || id != 'ch47') ..._programsFor(id, sports: true),
+        ],
+        if (category && !recovered && ids.contains('ch47')) 'FailedChannelIds': ['ch47'],
+      };
+    });
+    await pumpGuide(tester, surface: const Size(1280, 720));
+    final vm = guideModel(tester)..setFilter(GuideFilter.sports);
+    await _pumpFrames(tester);
+    final channelIds = vm.filteredChannels.map((channel) => channel.id).toList();
+    expect(vm.hasFailedCategoryListings, isTrue);
+    await focusGuideNode(tester, 'GuideCategoryRetry');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    final firstNode = _nodeLabelled(tester, 'GuideChannel:0');
+
+    final grid = Scrollable.of(tester.element(find.byType(EpgProgramCell).first), axis: Axis.vertical);
+    final rowHeight = tester.getSize(find.byType(EpgChannelCell).first).height;
+    final offset = 15 * rowHeight;
+    grid.position.jumpTo(offset);
+    await _pumpFrames(tester);
+    await focusGuideNode(tester, 'GuideCategoryRetry');
+    expect(firstNode.context?.mounted, isNot(true));
+    expect(grid.position.pixels, offset);
+
+    recovered = true;
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(vm.hasFailedCategoryListings, isFalse);
+    expect(vm.filteredChannels.map((channel) => channel.id), channelIds);
+    expect(_focusedLabel(), startsWith('GuideChannel:'));
+    final focusedCell = find.descendant(
+      of: find.byWidgetPredicate(
+        (widget) => widget is Focus &&
+            widget.focusNode == FocusManager.instance.primaryFocus,
+      ),
+      matching: find.byType(EpgChannelCell),
+    );
+    expect(focusedCell.hitTestable(), findsOneWidget);
+    expect(grid.position.pixels, offset);
+  });
+
   testWidgets('category Retry retains focus when paging completes', (tester) async {
     useTvLayout();
     channelCount = 2;
