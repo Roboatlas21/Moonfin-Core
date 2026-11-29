@@ -2251,16 +2251,23 @@ void main() {
 
   testWidgets('filter search stays usable at large text sizes above the keyboard', (tester) async {
     useLayout(InterfaceLayout.phone);
+    const surface = Size(640, 320);
+    const keyboardHeight = 260.0;
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
     stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}));
-    await pumpGuide(tester, surface: const Size(640, 320));
+    await pumpGuide(tester, surface: surface);
     await tapAndPump(tester, find.byTooltip('Filters'));
     final field = find.descendant(of: picker, matching: find.byType(TextField));
     await tester.tap(field);
     tester.platformDispatcher.textScaleFactorTestValue = 2.4;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboardHeight);
     await _pumpFrames(tester);
+    final editable = find.descendant(of: field, matching: find.byType(EditableText));
+    await tester.drag(editable.hitTestable(), const Offset(0, -40));
+    await _pumpFrames(tester);
+    expect(editable.hitTestable(), findsOneWidget);
+    expect(tester.getRect(editable).bottom, lessThanOrEqualTo(surface.height - keyboardHeight));
     tester.testTextInput.enterText('Local');
     await _pumpFrames(tester);
 
@@ -2393,8 +2400,12 @@ void main() {
   for (final (apiLevel, keyboardHandlesUp, pickerHandlesUp, screensaverHandlesDown) in [
     (32, false, false, false), (32, true, true, false), (32, true, false, false),
     (33, false, false, false), (33, true, true, false), (33, false, false, true),
+    (null, false, false, false),
   ]) {
-    testWidgets('Back dismisses the native search keyboard before the picker on API $apiLevel (handled releases: $keyboardHandlesUp/$pickerHandlesUp, screensaver: $screensaverHandlesDown)', (tester) async {
+    final backSource = apiLevel == null
+        ? 'with a system Back only'
+        : 'on API $apiLevel (handled releases: $keyboardHandlesUp/$pickerHandlesUp, screensaver: $screensaverHandlesDown)';
+    testWidgets('Back dismisses the native search keyboard before the picker $backSource', (tester) async {
       useTvLayout();
       final prefs = GetIt.instance<UserPreferences>();
       await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
@@ -2435,7 +2446,7 @@ void main() {
         await tester.sendKeyRepeatEvent(back, physicalKey: physical);
         final handledUp = await tester.sendKeyUpEvent(back, physicalKey: physical);
         expect(handledUp, consumeRelease);
-        final sendsPopRoute = apiLevel >= 33 || !handledUp;
+        final sendsPopRoute = (apiLevel ?? 33) >= 33 || !handledUp;
         if (sendsPopRoute) {
           expect(screensaver.interceptNextBack, isFalse);
           await tester.binding.handlePopRoute();
@@ -2445,7 +2456,13 @@ void main() {
       }
 
       screensaver.interceptNextBack = screensaverHandlesDown;
-      await pressBack();
+      if (apiLevel == null) {
+        expect(DialogBackSuppressor.consume(), isFalse);
+        await tester.binding.handlePopRoute();
+        await _pumpFrames(tester);
+      } else {
+        await pressBack();
+      }
       expect(CustomTVTextField.isKeyboardVisibleNotifier.value, isFalse);
       expect(picker, findsOneWidget);
       consumeRelease = pickerHandlesUp;
