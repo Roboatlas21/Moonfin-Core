@@ -686,7 +686,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final jump = (index, _channelScrollController.positions.firstOrNull?.maxScrollExtent);
         if (jump == lastGridJump) return null;
         lastGridJump = jump;
-        if (!mountedRow) _lastFocusedRowIndex = null;
+        if (!mountedRow || _gridRowOutsideViewport(index)) _lastFocusedRowIndex = null;
         _scrollToRow(index, animate: false);
         continue;
       }
@@ -1002,15 +1002,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     final index = targetIndex.clamp(0, channels.length - 1);
-    final scroll = _channelScrollController.positions.firstOrNull;
-    if (scroll != null) {
-      final rowTop = index * _layoutProfile.rowHeight;
-      if (rowTop < scroll.pixels ||
-          rowTop + _layoutProfile.rowHeight > scroll.pixels + scroll.viewportDimension) {
-        _lastFocusedRowIndex = null;
-      }
-    }
+    if (_gridRowOutsideViewport(index)) _lastFocusedRowIndex = null;
     _focusChannelRow(index);
+  }
+
+  bool _gridRowOutsideViewport(int index) {
+    final scroll = _channelScrollController.positions.firstOrNull;
+    if (scroll == null) return false;
+    final rowTop = index * _layoutProfile.rowHeight;
+    return rowTop < scroll.pixels ||
+        rowTop + _layoutProfile.rowHeight > scroll.pixels + scroll.viewportDimension;
   }
 
   Future<void> _openDatePicker() async {

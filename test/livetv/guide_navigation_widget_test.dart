@@ -1938,6 +1938,29 @@ void main() {
     expect(find.text('Channel 47'), findsOneWidget);
   });
 
+  testWidgets('closing Browse reveals a cached row that was scrolled out of view', (tester) async {
+    useTvLayout();
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}));
+    await pumpGuide(tester);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    final first = _nodeLabelled(tester, 'GuideChannel:0');
+    final row = find.byWidgetPredicate((w) => w is EpgChannelCell && w.name == 'Channel 0');
+    final grid = Scrollable.of(tester.element(find.byType(EpgProgramCell).first), axis: Axis.vertical);
+    grid.position.jumpTo(tester.getSize(row).height * 1.5);
+    await _pumpFrames(tester);
+    expect(first.context?.mounted, isTrue);
+    expect(row.hitTestable(), findsNothing);
+
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    expect(picker, findsOneWidget);
+    Navigator.of(tester.element(picker)).pop();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:0');
+    expect(row.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('closing Browse restores the offscreen Now/Next station', (tester) async {
     useLayout(InterfaceLayout.phone);
     final prefs = GetIt.instance<UserPreferences>();
