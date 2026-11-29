@@ -606,19 +606,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   (String, String?)? _groupAccount;
 
   List<String> groupsForChannel(String channelId) {
-    final groups = {
-      ...?_channelGroups[channelId],
-    };
+    final groups = _channelGroups[channelId] ?? const <String>{};
     final selected = _selectedGroup;
-    final others = groups.where((group) => group != selected).toList()
+    final sorted = groups.where((group) => group != selected).toList()
       ..sort((a, b) {
         final order = a.toLowerCase().compareTo(b.toLowerCase());
         return order == 0 ? a.compareTo(b) : order;
       });
-    return [
-      if (selected != null && groups.contains(selected)) selected,
-      ...others,
-    ];
+    if (selected != null && groups.contains(selected)) sorted.insert(0, selected);
+    return sorted;
   }
 
   // Search the full channel list first, so a match appears even if its
