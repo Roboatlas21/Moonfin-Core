@@ -1735,6 +1735,33 @@ void main() {
     expect(vm.programsForChannel('c1').single.id, 'retried');
   });
 
+  test('row Retry stops after two transport failures and tries later stations first next time', () async {
+    stubNumberedChannels(150);
+    when(() => _guide(liveTv)).thenThrow(TimeoutException('Tuner unavailable'));
+    final vm = await loadFilter(GuideFilter.all);
+    await vm.loadMorePrograms();
+    await vm.loadMorePrograms();
+    expect(vm.loadStateFor('c149'), GuideChannelLoadState.failed);
+
+    final starts = <String>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      starts.add(ids.first);
+      if (ids.first == 'c0' || ids.first == 'c50') {
+        throw TimeoutException('Tuner still unavailable');
+      }
+      return {'Items': [for (final id in ids) _program('recovered-$id', id)]};
+    });
+    await vm.retryFailedPrograms();
+    expect(starts, ['c0', 'c50']);
+    expect(vm.loadStateFor('c149'), GuideChannelLoadState.failed);
+
+    starts.clear();
+    await vm.retryFailedPrograms();
+    expect(starts, ['c100', 'c0', 'c50']);
+    expect(vm.programsForChannel('c149').single.id, 'recovered-c149');
+  });
+
   test('Retry can restart after a time move was canceled', () async {
     stubNumberedChannels(2);
     when(() => _guide(liveTv)).thenAnswer((_) async => {

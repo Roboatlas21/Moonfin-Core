@@ -328,6 +328,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   final Set<String> _failedReplacementIds = <String>{};
   bool _retryRollingRange = false;
   final Set<String> _retryingFailedProgramIds = <String>{};
+  final Set<String> _untriedRowRetryIds = <String>{};
   ({int page, int window, int generation, Future<void> task})? _failedProgramsRetry;
 
   // Channel ids with a program request out, the generation it belongs to and
@@ -689,6 +690,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void _advancePage({bool keepListingsDenial = false}) {
     _retryingFailedProgramIds.clear();
+    _untriedRowRetryIds.clear();
     // A sort changes station order while the current access decision stays valid.
     if (_listingsStatePage == _pageGeneration) {
       if (keepListingsDenial && listingsAccessDenied) {
@@ -2385,10 +2387,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return active.task;
     }
     if (_disposed || _state != GuideState.ready) return Future<void>.value();
-    final failed = filteredChannels
+    final visibleFailures = filteredChannels
         .where((c) => _failedProgramIds.contains(c.id) && !hasProgramsFor(c.id))
         .toList();
-    if (failed.isEmpty) return Future<void>.value();
+    if (visibleFailures.isEmpty) return Future<void>.value();
+    final failed = [
+      for (final channel in visibleFailures)
+        if (_untriedRowRetryIds.contains(channel.id)) channel,
+      for (final channel in visibleFailures)
+        if (!_untriedRowRetryIds.contains(channel.id)) channel,
+    ];
+    _untriedRowRetryIds.clear();
 
     final session = userDataSync.session;
     bool current() =>
@@ -2401,6 +2410,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     late final Future<void> task;
 
     Future<void> retry() async {
+      var consecutiveTransportFailures = 0;
       try {
         for (var i = 0; i < failed.length; i += _programBatchSize) {
           if (!current()) return;
@@ -2408,8 +2418,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             i,
             min(i + _programBatchSize, failed.length),
           );
+          var transportFailed = false;
           try {
-            await _loadProgramsBatch(batch, stillCurrent: current);
+            await _loadProgramsBatch(
+              batch,
+              stillCurrent: current,
+              onTransportFailure: () => transportFailed = true,
+            );
           } catch (_) {
             // Keep network failures retryable; permission errors already put the
             // whole guide into an error state.
@@ -2422,6 +2437,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
               _retryingFailedProgramIds.removeAll(batch.map((c) => c.id));
               _notifyListeners();
             }
+          }
+          if (!current()) return;
+          consecutiveTransportFailures = transportFailed ? consecutiveTransportFailures + 1 : 0;
+          if (consecutiveTransportFailures >= 2) {
+            _untriedRowRetryIds.addAll(failed.skip(i + batch.length).map((channel) => channel.id));
+            return;
           }
         }
       } finally {
@@ -3275,6 +3296,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     List<GuideChannel> batch, {
     bool Function()? stillCurrent,
     bool keepSearchListings = false,
+    VoidCallback? onTransportFailure,
   }) async {
     final generation = _programGeneration;
     final session = userDataSync.session;
@@ -3369,6 +3391,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (!transientFailure && !carouselFailure && !malformedSearch) rethrow;
         if (!current() || page != _pageGeneration) return false;
         _failedProgramIds.addAll(ids.where(ownsRead));
+        if (transientFailure) onTransportFailure?.call();
       } finally {
         for (final id in ids) {
           if (ownsRead(id)) {
