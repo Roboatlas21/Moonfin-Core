@@ -2521,9 +2521,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   /// Gives an empty or exhausted schedule its quarter-hour fallback refresh.
-  /// A real boundary or retry timer already in flight remains authoritative.
+  /// A failed-row retry normally owns its timer, but it leaves empty rows out.
   Future<void> refreshAtQuarterHour() async {
-    if (_disposed || listingsAccessDenied || _boundaryDueAt != null || _boundaryRefreshInFlight) return;
+    if (_disposed || listingsAccessDenied || _boundaryRefreshInFlight) return;
+    if (_boundaryDueAt != null &&
+        (_failedReplacementIds.isEmpty ||
+            !_programsLoadedIds.any((id) => _programsByChannel[id]?.isNotEmpty != true))) {
+      return;
+    }
     await handleBoundaryElapsed(forceRefresh: true);
   }
 
@@ -2615,7 +2620,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
     final before = _coverageEnd();
     try {
-      if (!await _refreshLoadedChannels(now) || _disposed) {
+      if (!await _refreshLoadedChannels(now, includeEmpty: forceRefresh) || _disposed) {
         _boundaryRefreshInFlight = false;
         // A retry is already scheduled for failed channels. Don't replace it.
         if (_boundaryDueAt == null && _boundarySchedulingEnabled) {
@@ -2702,6 +2707,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<bool> _refreshLoadedChannels(
     DateTime now, {
     bool includeAll = false,
+    bool includeEmpty = false,
   }) {
     final ids = <String>{
       ..._failedReplacementIds,
@@ -2709,8 +2715,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       for (final id in _programsLoadedIds)
         if (includeAll ||
             _failedReplacementIds.isEmpty ||
-            (_programsByChannel[id]?.isNotEmpty == true &&
-                !_programsByChannel[id]!.any((p) => p.endDate.isAfter(now))))
+            ((includeEmpty || _programsByChannel[id]?.isNotEmpty == true) &&
+                (_programsByChannel[id]?.every((p) => !p.endDate.isAfter(now)) ?? true)))
           id,
     }.toList();
     if (_retryRollingRange && !includeAll && _failedReplacementIds.isNotEmpty) {

@@ -934,6 +934,38 @@ void main() {
       expect(vm.programsForChannel('healthy').single.id, 'airing');
     });
 
+    test('the quarter-hour refresh checks an empty station while another station keeps failing', () async {
+      stubNumberedChannels(2);
+      items.add(_span('airing', 'c0', at(0), at(45)));
+      await vm.load(windowStart: at(0));
+      vm.scheduleBoundaryRefresh();
+      expect(vm.loadStateFor('c1'), GuideChannelLoadState.loaded);
+      expect(vm.programsForChannel('c1'), isEmpty);
+      when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requestedChannelIds.add(ids);
+        return {
+          'Items': [
+            if (ids.contains('c1') && !clock.isBefore(at(15)))
+              _span('new listing', 'c1', at(15), at(45)),
+          ],
+          'FailedChannelIds': ['c0'],
+        };
+      });
+      await vm.recordingChanged();
+      requestedChannelIds.clear();
+      clock = vm.boundaryDueAt!;
+      await vm.handleBoundaryElapsed();
+      expect(requestedChannelIds, [['c0']]);
+      expect(vm.boundaryDueAt, isNotNull);
+
+      clock = at(15);
+      await vm.refreshAtQuarterHour();
+      expect(requestedChannelIds, [['c0'], ['c0', 'c1']]);
+      expect(vm.programsForChannel('c1').single.id, 'new listing');
+      expect(vm.programsForChannel('c0').single.id, 'airing');
+    });
+
     test('a failed refresh backs off and keeps the data', () async {
       seedLapsingSchedule();
       await vm.load();
@@ -3449,7 +3481,8 @@ void main() {
 
     test('recording recovery restores rows a time move took from pending scrolling', () async {
       stubNumberedChannels(100);
-      final vm = await loadFilter(GuideFilter.all);
+      final vm = await loadFilter(GuideFilter.all, start: DateTime.utc(2026, 9, 11, 10));
+      final target = vm.windowEnd;
       final scrolling = Completer<Map<String, dynamic>>();
       clearInteractions(liveTv);
       when(() => _guide(liveTv)).thenAnswer((_) => scrolling.future);
@@ -3461,21 +3494,28 @@ void main() {
       when(() => _guide(liveTv)).thenAnswer((call) async {
         final ids = _requestedIds(call);
         return {
-          'Items': [if (ids.contains('c99')) _program('moved', 'c99')],
+          'Items': [if (ids.contains('c99')) _program('moved', 'c99', start: target)],
           if (ids.contains('c0')) 'FailedChannelIds': ids,
         };
       });
-      expect(await vm.setWindowStart(vm.windowEnd), isTrue);
+      expect(await vm.setWindowStart(target), isTrue);
       expect(vm.loadStateFor('c0'), GuideChannelLoadState.failed);
       expect(vm.programsForChannel('c99').single.id, 'moved');
 
       var failRefresh = true;
+      final recoveryRanges = <(DateTime, DateTime)>[];
       when(() => _guide(liveTv)).thenAnswer((call) async {
         if (failRefresh) {
           failRefresh = false;
           throw const FormatException('Invalid recording refresh');
         }
-        return {'Items': [for (final id in _requestedIds(call)) _program('recovered-$id', id)]};
+        recoveryRanges.add((
+          call.namedArguments[#startDate] as DateTime,
+          call.namedArguments[#endDate] as DateTime,
+        ));
+        return {'Items': [
+          for (final id in _requestedIds(call)) _program('recovered-$id', id, start: target),
+        ]};
       });
       await vm.recordingChanged();
       final recovered = vm.programsForChannel('c99').map((program) => program.id).toList();
@@ -3483,7 +3523,9 @@ void main() {
       await oldPage;
 
       expect(recovered, ['recovered-c99']);
+      expect(recoveryRanges, [(target, vm.windowEnd), (target, vm.windowEnd)]);
       expect(vm.programsForChannel('c99').map((program) => program.id), recovered);
+      expect(vm.programsForChannel('c99').single.startDate.isAtSameMomentAs(target), isTrue);
       expect(vm.loadStateFor('c0'), GuideChannelLoadState.loaded);
     });
 
