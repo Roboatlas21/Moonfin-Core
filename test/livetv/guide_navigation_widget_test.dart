@@ -1341,6 +1341,36 @@ void main() {
     expect(retry, findsNothing);
   });
 
+  testWidgets('a keyboard Retry keeps focus on the Now/Next card it reloads', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    channelCount = 2;
+    final reply = Completer<Map<String, dynamic>>();
+    var retryRequested = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      if (ids.length == 1 && ids.single == 'ch0') {
+        retryRequested = true;
+        return reply.future;
+      }
+      return {'Items': _programsFor('ch1'), 'FailedChannelIds': ['ch0']};
+    });
+    await pumpGuide(tester, surface: phone);
+    final retry = find.descendant(of: find.byType(EpgNowNextCard), matching: find.text('Retry'));
+    await focusGuideNode(tester, 'GuideChannel:1');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(Focus.of(tester.element(retry)).hasPrimaryFocus, isTrue);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    final duringRetry = _focusedLabel();
+    expect(retryRequested, isTrue);
+    expect(guideModel(tester).loadStateFor('ch0'), GuideChannelLoadState.loading);
+    reply.complete({'Items': _programsFor('ch0')});
+    await _pumpFrames(tester);
+    expect(duringRetry, 'GuideChannel:0');
+    expect(_focusedLabel(), 'GuideChannel:0');
+  });
+
   testWidgets('Now/Next keeps the focused station through two lineup changes', (tester) async {
     channelCount = 140;
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgMobileView, EpgMobileView.list);

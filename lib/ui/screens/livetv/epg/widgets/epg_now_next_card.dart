@@ -133,7 +133,10 @@ class EpgNowNextCard extends StatelessWidget {
                         canRequestFocus: false,
                         onKeyEvent: (_, event) {
                           if (!event.logicalKey.isSelectKey) return KeyEventResult.ignored;
-                          if (isActivateKey(event)) onRetry?.call();
+                          if (isActivateKey(event)) {
+                            focusNode?.requestFocus();
+                            onRetry?.call();
+                          }
                           return KeyEventResult.handled;
                         },
                         child: TextButton.icon(

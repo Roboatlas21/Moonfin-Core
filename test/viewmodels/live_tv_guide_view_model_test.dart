@@ -413,7 +413,7 @@ void main() {
     await vm.load();
 
     // Initial load requested exactly one batch of 50 channels, not all 120.
-    final captured = verify(() => _guide(liveTv, category: GuideFilter.all, captureChannelIds: true)).captured;
+    final captured = verify(() => _guide(liveTv, captureChannelIds: true)).captured;
     expect(captured.length, 1);
     expect((captured.single as List).length, 50);
     expect(vm.programsHighWater, 50);
@@ -574,7 +574,7 @@ void main() {
     final vm = LiveTvGuideViewModel(client);
     await vm.load(initialChannelIds: const ['c7', 'c9']);
 
-    final captured = verify(() => _guide(liveTv, category: GuideFilter.all, captureChannelIds: true)).captured;
+    final captured = verify(() => _guide(liveTv, captureChannelIds: true)).captured;
     expect(captured.length, 1);
     expect(captured.single, ['c7', 'c9']);
     // The ordered scroll prefix is untouched by a targeted open.
