@@ -1624,8 +1624,9 @@ void main() {
   Future<void> checkShortSportsSwipe(
     WidgetTester tester,
     EpgMobileView view,
-    Type rowType,
-  ) async {
+    Type rowType, {
+    bool compactSearch = false,
+  }) async {
     useLayout(InterfaceLayout.phone);
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
@@ -1664,8 +1665,17 @@ void main() {
     await _pumpFrames(tester);
     expect(vm.filteredChannels.map((c) => c.id), ['ch0']);
     expect(vm.hasMorePrograms, isTrue);
+    if (compactSearch) {
+      await tester.tap(find.byType(TextField));
+      tester.view.viewInsets = FakeViewPadding(bottom: phone.height - 170);
+      await _pumpFrames(tester);
+    }
     expect(laterPages, isEmpty);
-    await tester.drag(find.byType(rowType).hitTestable().first, const Offset(0, -120));
+    final row = find.byType(rowType).hitTestable().first;
+    if (compactSearch) {
+      expect(Scrollable.of(tester.element(row)).position.maxScrollExtent, 0);
+    }
+    await tester.drag(row, const Offset(0, -120));
     await _pumpFrames(tester);
     expect(laterPages, ['ch600', 'ch800']);
     expect(vm.filteredChannels.map((c) => c.id), contains('ch800'));
@@ -1679,6 +1689,9 @@ void main() {
     testWidgets('swiping a short Sports view after closing Browse loads more stations ($rowType)',
         (tester) => checkShortSportsSwipe(tester, view, rowType));
   }
+
+  testWidgets('swiping compact Sports search results loads more stations', (tester) =>
+      checkShortSportsSwipe(tester, EpgMobileView.grid, ListTile, compactSearch: true));
 
   testWidgets('leaving Browse during a stale denied lookup keeps the newer Sports page', (tester) async {
     useTvLayout();

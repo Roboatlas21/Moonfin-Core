@@ -2294,8 +2294,10 @@ void main() {
       when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
       final vm = await loadFilter(sports);
       final held = pendingGuide(sports);
+      clearInteractions(liveTv);
       final lookup = vm.ensureCategoryChannel('c200');
       await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [['c200']]);
 
       when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
         'Items': [],
@@ -2440,11 +2442,12 @@ void main() {
       final vm = await loadFilter(sports);
       expect(await vm.setWindowStart(vm.windowEnd), isTrue);
       expect(vm.hasMorePrograms, isTrue);
+      final displayedStart = vm.windowStart;
       final held = pendingGuide(sports);
       clearInteractions(liveTv);
       final scroll = vm.loadMorePrograms();
       await pumpEventQueue();
-      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [['c200']]);
+      expect(verify(() => _guide(liveTv, category: sports, start: displayedStart, captureChannelIds: true)).captured, [['c200']]);
 
       when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
         final start = call.namedArguments[#startDate] as DateTime;
@@ -2458,7 +2461,7 @@ void main() {
       final recording = vm.recordingChanged();
       await pumpEventQueue();
       expect(vm.filteredChannels, isEmpty);
-      held.complete({'Items': [_program('stale-sports', 'c200', isSports: true)]});
+      held.complete({'Items': [_program('stale-sports', 'c200', start: displayedStart, isSports: true)]});
       await Future.wait([scroll, recording]);
       expect(vm.filteredChannels.map((station) => station.id), ['c200']);
       final recovered = vm.programsForChannel('c200').single;
@@ -2597,8 +2600,10 @@ void main() {
       final vm = await loadFilter(GuideFilter.sports);
       expect(vm.hasFailedCategoryListings, isTrue);
       final held = pendingGuide(GuideFilter.sports);
+      clearInteractions(liveTv);
       final retry = vm.retryFailedCategoryListings();
       await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: GuideFilter.sports, captureChannelIds: true)).captured, [['c1']]);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(_serverFiltered((_) => true));
       expect(await vm.ensureCategoryChannel('c1'), isTrue);
       held.complete({'Items': []});

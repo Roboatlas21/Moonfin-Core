@@ -2885,6 +2885,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final retry = _vm.hasFailedCategoryListings;
     return ListView.builder(
       controller: _channelScrollController,
+      physics: _vm.hasMorePrograms ? const AlwaysScrollableScrollPhysics() : null,
       itemCount: channels.length + (denied ? 1 : 0) + (retry ? 1 : 0),
       itemBuilder: (_, row) {
         if (denied && row == 0) return _buildListingsDeniedNotice();
