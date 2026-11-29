@@ -801,33 +801,40 @@ void main() {
     expect(vm.windowStart, _fixtureWindowStart);
   });
 
-  testWidgets('a denied Now reload does not report failure for the canceled Next page', (tester) async {
-    useTvLayout();
-    channelCount = 8;
-    await pumpGuide(tester);
-    final vm = guideModel(tester);
-    final start = vm.windowStart;
-    deferredChannelId = 'ch0';
-    await tapAndPump(tester, find.byIcon(Icons.chevron_right).first);
-    expect(vm.pendingWindowStart, vm.windowEnd);
-    expect(releaseDeferredGuide, hasLength(1));
+  for (final lateFailure in [false, true]) {
+    testWidgets('a denied Now reload ignores the canceled Next page (failure: $lateFailure)', (tester) async {
+      useTvLayout();
+      channelCount = 8;
+      await pumpGuide(tester);
+      final vm = guideModel(tester);
+      final start = vm.windowStart;
+      final next = vm.windowEnd;
+      final pendingPage = Completer<Map<String, dynamic>>();
+      when(() => _guideRequest(liveTvApi, start: next)).thenAnswer((_) => pendingPage.future);
+      await tapAndPump(tester, find.byIcon(Icons.chevron_right).first);
+      expect(vm.pendingWindowStart, next);
+      verify(() => _guideRequest(liveTvApi, start: next)).called(1);
 
-    deferredChannelId = null;
-    final request = RequestOptions();
-    when(() => _guideRequest(liveTvApi, start: start)).thenThrow(DioException(
-      requestOptions: request,
-      response: Response(requestOptions: request, statusCode: 403),
-    ));
-    await tapAndPump(tester, find.text('Now'));
-    expect(vm.listingsAccessDenied, isTrue);
-    expect(find.textContaining('Couldn’t load'), findsNothing);
-    releaseDeferredGuide.single();
-    await _pumpFrames(tester);
+      final request = RequestOptions();
+      when(() => _guideRequest(liveTvApi, start: start)).thenThrow(DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 403),
+      ));
+      await tapAndPump(tester, find.text('Now'));
+      expect(vm.listingsAccessDenied, isTrue);
+      expect(find.textContaining('Couldn’t load'), findsNothing);
+      if (lateFailure) {
+        pendingPage.completeError(TimeoutException('Next listings unavailable'));
+      } else {
+        pendingPage.complete({'Items': _programsFor('ch0')});
+      }
+      await _pumpFrames(tester);
 
-    expect(vm.windowStart, start);
-    expect(vm.listingsAccessDenied, isTrue);
-    expect(find.textContaining('Couldn’t load'), findsNothing);
-  });
+      expect(vm.windowStart, start);
+      expect(vm.listingsAccessDenied, isTrue);
+      expect(find.textContaining('Couldn’t load'), findsNothing);
+    });
+  }
 
   for (final timing in ['before', 'after']) {
     testWidgets('paging uses the original width when restored $timing a resize failure', (tester) async {
@@ -2440,13 +2447,16 @@ void main() {
       expect(CustomTVTextField.isKeyboardVisibleNotifier.value, isTrue);
 
       Future<void> pressBack() async {
-        const back = LogicalKeyboardKey.goBack;
-        const physical = PhysicalKeyboardKey.escape;
-        await tester.sendKeyDownEvent(back, physicalKey: physical);
-        await tester.sendKeyRepeatEvent(back, physicalKey: physical);
-        final handledUp = await tester.sendKeyUpEvent(back, physicalKey: physical);
-        expect(handledUp, consumeRelease);
-        final sendsPopRoute = (apiLevel ?? 33) >= 33 || !handledUp;
+        var sendsPopRoute = true;
+        if (apiLevel != null) {
+          const back = LogicalKeyboardKey.goBack;
+          const physical = PhysicalKeyboardKey.escape;
+          await tester.sendKeyDownEvent(back, physicalKey: physical);
+          await tester.sendKeyRepeatEvent(back, physicalKey: physical);
+          final handledUp = await tester.sendKeyUpEvent(back, physicalKey: physical);
+          expect(handledUp, consumeRelease);
+          sendsPopRoute = apiLevel >= 33 || !handledUp;
+        }
         if (sendsPopRoute) {
           expect(screensaver.interceptNextBack, isFalse);
           await tester.binding.handlePopRoute();
@@ -2456,13 +2466,7 @@ void main() {
       }
 
       screensaver.interceptNextBack = screensaverHandlesDown;
-      if (apiLevel == null) {
-        expect(DialogBackSuppressor.consume(), isFalse);
-        await tester.binding.handlePopRoute();
-        await _pumpFrames(tester);
-      } else {
-        await pressBack();
-      }
+      await pressBack();
       expect(CustomTVTextField.isKeyboardVisibleNotifier.value, isFalse);
       expect(picker, findsOneWidget);
       consumeRelease = pickerHandlesUp;
