@@ -1401,6 +1401,31 @@ void main() {
     expect(vm.listingsAccessDenied, isFalse);
   });
 
+  test('a new channel search keeps its own listing when an older scroll replies first', () async {
+    stubNumberedChannels(51);
+    final vm = await loadFilter(GuideFilter.all);
+    final oldReply = Completer<Map<String, dynamic>>();
+    final searchReply = Completer<Map<String, dynamic>>();
+    final requests = <List<String>>[];
+    when(() => _guide(liveTv)).thenAnswer((call) {
+      requests.add(_requestedIds(call));
+      return requests.length == 1 ? oldReply.future : searchReply.future;
+    });
+
+    final oldScroll = vm.loadMorePrograms();
+    await pumpEventQueue();
+    expect(requests, [['c50']]);
+    vm.setChannelQuery('c50');
+    await pumpEventQueue();
+    expect(requests, [['c50'], ['c50']]);
+    oldReply.complete({'Items': [_program('old-scroll', 'c50')]});
+    await oldScroll;
+    searchReply.complete({'Items': [_program('current-search', 'c50')]});
+    await pumpEventQueue();
+
+    expect(vm.programsForChannel('c50').single.id, 'current-search');
+  });
+
   test('canceling a move leaves a denied opening row retryable', () async {
     stubNumberedChannels(1);
     final vm = LiveTvGuideViewModel(client);

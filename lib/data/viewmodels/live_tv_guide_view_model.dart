@@ -3255,6 +3255,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         final parsed = _parsePrograms(response);
         final failed = _failedGuideIds(response);
         for (final id in ids) {
+          final owner = _programsPending[id];
+          if (owner != null && owner.done != done.future && owner.canJoin()) continue;
           if (failed.contains(id)) {
             if (page == _pageGeneration) _failedProgramIds.add(id);
             continue;
