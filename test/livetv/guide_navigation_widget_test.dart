@@ -2199,7 +2199,7 @@ void main() {
       tester.widget<EpgChannelCell>(find.byType(EpgChannelCell).first).name,
       'Channel 1',
     );
-    await focusGuideNode(tester, 'GuideChannel:0');
+    expect(_focusedLabel(), 'GuideChannel:0');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
     expect(picker, findsOneWidget);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
