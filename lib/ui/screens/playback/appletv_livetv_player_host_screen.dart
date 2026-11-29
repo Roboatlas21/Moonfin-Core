@@ -555,7 +555,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       _carouselPrewarm = prewarm;
       _scheduleVisibleListings();
     }
-    prewarm.tuned(_carouselLineup, _currentChannel.id);
+    prewarm.tuned(_carouselLineup, _currentChannel.id, tuneSucceeded: _channelIsUp);
   }
 
   void _scheduleVisibleListings() {

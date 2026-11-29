@@ -4208,6 +4208,47 @@ void main() {
       expect(vm.loadStateFor('c0'), GuideChannelLoadState.loaded);
     });
 
+    for (final cancelFirst in [false, true]) {
+      test('a canceled time move resumes the recording badge refresh (cancel first: $cancelFirst)', () async {
+        stubNumberedChannels(1);
+        final start = DateTime.utc(2026, 9, 11, 10);
+        final show = _program('show', 'c0', start: start);
+        when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': [show]});
+        final vm = LiveTvGuideViewModel(client, now: () => start);
+        addTearDown(vm.dispose);
+        await vm.load(windowStart: start);
+        final target = vm.windowEnd;
+        final refresh = Completer<Map<String, dynamic>>();
+        final next = Completer<Map<String, dynamic>>();
+        final updated = {'Items': [{...show, 'TimerId': 'recording'}]};
+        var refreshReads = 0;
+        when(() => _guide(liveTv, start: start))
+            .thenAnswer((_) async => ++refreshReads == 1 ? await refresh.future : updated);
+        when(() => _guide(liveTv, start: target)).thenAnswer((_) => next.future);
+
+        final recording = vm.recordingChanged();
+        await pumpEventQueue();
+        expect(refreshReads, 1);
+        final move = vm.setWindowStart(target, paging: true);
+        await pumpEventQueue();
+        expect(vm.pendingWindowStart, target);
+        if (cancelFirst) vm.cancelPendingPage();
+        refresh.complete(updated);
+        await pumpEventQueue();
+        if (!cancelFirst) {
+          expect(refreshReads, 1);
+          vm.cancelPendingPage();
+        }
+        next.complete({'Items': []});
+        expect(await move, isFalse);
+        await recording;
+        await pumpEventQueue();
+        expect(vm.windowStart, start);
+        expect(refreshReads, 2);
+        expect(vm.programsForChannel('c0').single.hasTimer, isTrue);
+      });
+    }
+
     test('a failed time move lets recording recovery finish reloading the displayed rows', () async {
       stubNumberedChannels(120);
       final vm = await loadFilter(GuideFilter.all);

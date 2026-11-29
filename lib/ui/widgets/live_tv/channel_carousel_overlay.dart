@@ -93,6 +93,7 @@ class ChannelCarouselPrewarm {
   DateTime? _hourlyDueAt;
   Future<void>? _inFlight;
   String _tunedChannelId = '';
+  String _lastSuccessfulChannelId = '';
   bool _hasNewTune = false;
   bool _warmPending = false;
   bool _hourlyPending = false;
@@ -129,9 +130,12 @@ class ChannelCarouselPrewarm {
   DateTime? get hourlyDueAt => _hourlyDueAt;
 
   /// After the viewer stops changing channels, load nearby guide listings.
-  void tuned(List<GuideChannel> channels, String channelId) {
+  void tuned(List<GuideChannel> channels, String channelId, {bool tuneSucceeded = true}) {
     if (_disposed) return;
-    if (_tunedChannelId != channelId) _hasNewTune = true;
+    if (tuneSucceeded && _lastSuccessfulChannelId != channelId) {
+      _lastSuccessfulChannelId = channelId;
+      _hasNewTune = true;
+    }
     _tunedChannelId = channelId;
     viewModel.usePlaybackLineup(carouselChannelOrder(channels, _currentCarouselSort(viewModel)));
     _scheduleFailedVisibleRetry();

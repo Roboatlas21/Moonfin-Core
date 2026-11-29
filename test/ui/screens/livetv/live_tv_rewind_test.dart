@@ -574,6 +574,52 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('successful Retry rechecks listings after its failed native tune was denied', (tester) async {
+    final api = _GroupedLiveTvApi();
+    when(() => GetIt.instance<MediaServerClient>().liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup(
+      {zdf.id: {'Local'}},
+      channels: [
+        for (final channel in [ard, zdf]) {'Id': channel.id, 'Name': channel.name},
+      ],
+    ));
+    final request = RequestOptions();
+    var reads = 0;
+    var deniedReads = 0;
+    var allowListings = true;
+    prepareNativePlayer(tester, beforeListings: (ids) async {
+      reads++;
+      if (!allowListings && ids.contains(zdf.id)) {
+        deniedReads++;
+        throw DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403));
+      }
+    });
+    await pumpNativeHost(tester, [ard]);
+    await tester.pump(const Duration(seconds: 1));
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    final guide = find.byType(LiveTvGuideScreen);
+    final vm = (tester.state(guide) as dynamic).debugGuideViewModel as LiveTvGuideViewModel;
+    vm.setGroup('Local');
+    await tester.pumpAndSettle();
+    manager.failedChannel = zdf.id;
+    allowListings = false;
+    await tester.tap(find.byWidgetPredicate((w) => w is EpgChannelCell && w.name == zdf.name));
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, [ard.id, zdf.id]);
+    await tester.pump(const Duration(seconds: 1));
+    expect(deniedReads, 1);
+
+    final readsBeforeRetry = reads;
+    manager.failedChannel = null;
+    allowListings = true;
+    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
+    await tester.pump(const Duration(seconds: 1));
+    expect(manager.playedChannelIds, [ard.id, zdf.id, zdf.id]);
+    expect(reads, readsBeforeRetry + 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('native browsing keeps a listings denial until a different station tunes', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
     GuideChannel numbered(GuideChannel channel, String number) => GuideChannel.fromRawItem({

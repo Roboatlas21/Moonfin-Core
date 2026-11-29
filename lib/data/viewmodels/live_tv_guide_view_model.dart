@@ -967,25 +967,40 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final recordingRevision = liveTvRecordingRevision.value;
     final categoryRequest = _categoryRequest;
     final windowRequest = _windowRequest;
+    final session = userDataSync.session;
+    bool current() =>
+        !_disposed &&
+        categoryRequest == _categoryRequest &&
+        recordingRevision == liveTvRecordingRevision.value &&
+        session == userDataSync.session;
     try {
       final categoryResult = _filter.isProgrammeCategory
           ? await _refreshCategoryRows(recordingRevision, windowRequest: windowRequest)
           : true;
-      if (categoryResult == null ||
-          windowRequest != _windowRequest ||
-          recordingRevision != liveTvRecordingRevision.value) {
+      if (categoryResult == null || windowRequest != _windowRequest || !current()) {
         return;
       }
       if (await _refreshLoadedChannels(_now(), includeAll: true) &&
           categoryResult &&
-          recordingRevision == liveTvRecordingRevision.value) {
+          current()) {
         _loadedRecordingRevision = recordingRevision;
       }
     } catch (error) {
-      if (categoryRequest == _categoryRequest && windowRequest == _windowRequest &&
-          recordingRevision == liveTvRecordingRevision.value &&
-          !_accessDenied(error)) {
+      if (windowRequest == _windowRequest && current() && !_accessDenied(error)) {
         await _reloadPrograms();
+      }
+    } finally {
+      if (windowRequest != _windowRequest && current()) {
+        // If the time move was canceled or failed, the old rows still need
+        // their recording badges. A committed move owns its replacement rows.
+        final move = pendingWindowResult;
+        if (move == null) {
+          await reloadIfRecordingsChanged();
+        } else {
+          unawaited(_runAfterWindow(move, () async {
+            if (current()) await reloadIfRecordingsChanged();
+          }));
+        }
       }
     }
   }
