@@ -3565,13 +3565,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         // return locally when the displayed listings are already live.
         if (!alreadyLive || _vm.pendingWindowResult != null) {
           final failureRevision = _vm.failedWindowMoveRevision;
+          final previousRequest = _vm.windowRequestRevision;
           final move = _vm.setWindowStart(liveStart, livePosition: true);
           final request = _vm.windowRequestRevision;
           if (!await move) {
-            // Back should exit only after a failed live-window load. If another
-            // request took over, let it finish instead.
+            // A failed lineup can prevent the reset from starting. If another
+            // window request took over, let it finish instead.
+            final blockedByLineup = request == previousRequest &&
+                _vm.state == GuideState.error;
             if (request == _vm.windowRequestRevision &&
-                _vm.failedWindowMoveRevision != failureRevision) {
+                (_vm.failedWindowMoveRevision != failureRevision || blockedByLineup)) {
               _failedLiveReset = true;
             }
             _resettingToEntryState = false;

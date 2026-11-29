@@ -2706,6 +2706,31 @@ void main() {
     });
   }
 
+  testWidgets('Back can close the phone Guide after an off-live lineup Retry fails', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    channelCount = 8;
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch3');
+    await openGuideRoute(tester);
+    final vm = guideModel(tester);
+    final future = vm.windowStart.add(const Duration(hours: 2));
+    expect(await vm.setWindowStart(future), isTrue);
+
+    guideFailure = const FormatException('Malformed listings');
+    await vm.recordingChanged();
+    await _pumpFrames(tester);
+    expect(vm.state, GuideState.error);
+    when(() => _channelsRequest(liveTvApi)).thenThrow(StateError('Lineup unavailable'));
+    await tapAndPump(tester, find.text('Retry'));
+    expect(vm.state, GuideState.error);
+    expect(vm.windowStart, future);
+    expect(vm.filteredChannels.map((channel) => channel.id), contains('ch3'));
+
+    await back(tester);
+    expect(find.byType(LiveTvGuideScreen), findsOneWidget);
+    await back(tester);
+    expect(find.byType(LiveTvGuideScreen), findsNothing);
+  });
+
   testWidgets('Back returns to live after the picker recovers from a failed live reset', (tester) async {
     useTvLayout();
     channelCount = 8;

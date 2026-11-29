@@ -239,12 +239,12 @@ void main() {
   const ard = GuideChannel(
     id: 'ard',
     name: 'Das Erste',
-    rawData: {'ChannelFavoriteSyncKey': 'channel:http://server\u0000ard'},
+    rawData: {'ChannelFavoriteSyncKey': (key: 'channel:http://server\u0000ard')},
   );
   const zdf = GuideChannel(
     id: 'zdf',
     name: 'ZDF',
-    rawData: {'ChannelFavoriteSyncKey': 'channel:http://server\u0000zdf'},
+    rawData: {'ChannelFavoriteSyncKey': (key: 'channel:http://server\u0000zdf')},
   );
   Future<void> pumpPlayer(WidgetTester tester, {
     List<GuideChannel> channels = const [ard, zdf],
@@ -778,7 +778,7 @@ void main() {
 
   testWidgets('a favorite update during a guide tune changes the next surfing station', (tester) async {
     const third = GuideChannel(
-      id: 'third', name: 'Third', rawData: {'ChannelFavoriteSyncKey': 'channel:http://server\u0000third'},
+      id: 'third', name: 'Third', rawData: {'ChannelFavoriteSyncKey': (key: 'channel:http://server\u0000third')},
     );
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
     await pumpPlayer(tester, channels: const [ard, third, zdf]);

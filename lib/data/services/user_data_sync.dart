@@ -22,11 +22,14 @@ String serverChannelKeyFor(MediaServerClient client, String channelId) {
 Map<String, dynamic> withServerChannelKey(MediaServerClient client, Map<String, dynamic> item) {
   final id = item['Id']?.toString();
   if (id == null || id.isEmpty) return item;
-  return {...item, 'ChannelFavoriteSyncKey': serverChannelKeyFor(client, id)};
+  // Only an app-created tag can select a scoped favorite cache entry.
+  return {...item, 'ChannelFavoriteSyncKey': (key: serverChannelKeyFor(client, id))};
 }
 
-String? channelFavoriteKey(Map<String, dynamic> row) =>
-    row['ChannelFavoriteSyncKey'] as String?;
+String? channelFavoriteKey(Map<String, dynamic> row) => switch (row['ChannelFavoriteSyncKey']) {
+  (key: final String key) => key,
+  _ => null,
+};
 
 String _channelServerId(String stored) {
   if (!stored.contains('://')) return stored;

@@ -313,6 +313,27 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('opening the warm Up strip shows a favorite changed while it was closed', (tester) async {
+    userDataSync.reset();
+    addTearDown(userDataSync.reset);
+    final client = _CarouselClient();
+    final lineup = _guideChannels(20);
+    final guide = _CarouselGuide(client, lineup)..ready = true;
+    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => guide);
+    try {
+      prewarm.tuned(lineup, 'ch10');
+      userDataSync.publish('ch10', {'IsFavorite': true});
+      expect(guide.channelForId('ch10')?.isFavorite, isTrue);
+
+      await pumpOverlay(tester, prewarm: prewarm, lineup: lineup);
+      final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+      expect(strip.channels.singleWhere((entry) => entry.channelId == 'ch10').isFavorite, isTrue);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      prewarm.dispose();
+    }
+  });
+
   testWidgets('browsing during a refresh loads only the newly visible cards', (tester) async {
     final client = _CarouselClient();
     final gate = Completer<void>();

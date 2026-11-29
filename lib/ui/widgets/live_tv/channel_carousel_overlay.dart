@@ -519,7 +519,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     );
     _slide.addStatusListener(_onSlideStatus);
     _slide.forward();
-    _channels = carouselChannelOrder(widget.channels, _currentCarouselSort(_vm));
+    _channels = _orderedPlaybackChannels();
     _vm.usePlaybackLineup(_channels);
     _centeredId = widget.currentChannelId;
     if (_channels.isNotEmpty &&
@@ -557,13 +557,21 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _invalidateEntries();
   }
 
+  List<GuideChannel> _orderedPlaybackChannels() {
+    final channels = widget.channels;
+    return carouselChannelOrder(
+      GuideChannel.withSyncedUserDataAll(channels) ?? channels,
+      _currentCarouselSort(_vm),
+    );
+  }
+
   @override
   void didUpdateWidget(covariant ChannelCarouselOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     _restoreCarouselFocus();
     final lineupChanged = !identical(oldWidget.channels, widget.channels);
     if (lineupChanged) {
-      _channels = carouselChannelOrder(widget.channels, _currentCarouselSort(_vm));
+      _channels = _orderedPlaybackChannels();
       if (_channels.length <= _visibleCards) _scrolling = false;
       _vm.usePlaybackLineup(_channels);
       _invalidateEntries();

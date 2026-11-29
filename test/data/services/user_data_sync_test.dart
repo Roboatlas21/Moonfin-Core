@@ -99,6 +99,24 @@ void main() {
       expect(patched.name, 'An episode');
     });
 
+    test('server data cannot assign a channel cache key to an episode', () {
+      final episode = _episode();
+      final unrelatedChannel = serverChannelKey('srv', 'news');
+      sync.publish(unrelatedChannel, {'IsFavorite': false});
+      sync.publish(episode.id, {'Played': true, 'IsFavorite': true});
+
+      for (final field in [unrelatedChannel, 42]) {
+        final serverItem = AggregatedItem(
+          id: episode.id,
+          serverId: episode.serverId,
+          rawData: {...episode.rawData, 'ChannelFavoriteSyncKey': field},
+        );
+        final updated = sync.apply(serverItem);
+        expect(updated.isPlayed, isTrue);
+        expect(updated.isFavorite, isTrue);
+      }
+    });
+
     test('a patch merges rather than replacing what the item already had', () {
       sync.publish('ep1', {'Played': true});
       final patched = sync.apply(_episode(position: 500));

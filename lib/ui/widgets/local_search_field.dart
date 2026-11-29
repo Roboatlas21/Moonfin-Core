@@ -146,6 +146,7 @@ class _LocalSearchFieldState extends State<LocalSearchField> {
     }
 
     final targetSize = PlatformDetection.useMobileUi ? kMinInteractiveDimension : 36.0;
+    final iconGap = Theme.of(context).useMaterial3 ? 4.0 : 0.0;
     final compactConstraints = widget.compact
         ? BoxConstraints.tightFor(width: targetSize, height: targetSize)
         : null;
@@ -155,7 +156,7 @@ class _LocalSearchFieldState extends State<LocalSearchField> {
         builder: (context, constraints) {
           final hideSearchIcon = widget.compact &&
               value.text.isNotEmpty &&
-              constraints.maxWidth < 2 * targetSize + kMinInteractiveDimension;
+              constraints.maxWidth < 2 * (targetSize + iconGap) + kMinInteractiveDimension;
           return TextField(
             controller: widget.controller,
             focusNode: widget.focusNode,
