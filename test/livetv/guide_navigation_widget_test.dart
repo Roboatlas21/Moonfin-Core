@@ -2570,6 +2570,7 @@ void main() {
     final focused = _focusedCell();
     expect(focused, isNotNull);
     expect(focused!.row, 0);
+    expect(focused.index, seedIndex + 1);
     return _minutesIntoRowCell(0, focused.index);
   }
 
