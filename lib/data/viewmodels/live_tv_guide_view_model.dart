@@ -977,14 +977,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final visible = manualRetry && _channelQuery.isNotEmpty
         ? _pageChannels.map((channel) => channel.id).toSet()
         : null;
-    final channels = {
+    final channelIds = {
       if (manualRetry) ..._categoryFailedIds,
       ..._categoryPrograms.keys,
       ..._categoryFailedIds,
     }
-        .where((id) => visible?.contains(id) ?? true)
-        .map(channelForId)
-        .whereType<GuideChannel>()
+        .where((id) => (visible?.contains(id) ?? true) && channelForId(id) != null)
         .toList();
     // Collect everything before publishing, so an older request cannot
     // overwrite badges from a newer recording change halfway through.
@@ -999,26 +997,26 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         filter == _filter &&
         session == userDataSync.session &&
         recordingRevision == liveTvRecordingRevision.value;
-    for (var i = 0; i < channels.length; i += size) {
-      final batch = channels.sublist(i, min(i + size, channels.length));
+    for (var i = 0; i < channelIds.length; i += size) {
+      final batch = channelIds.sublist(i, min(i + size, channelIds.length));
       var transportFailed = false;
       final fetched = await _fetchPrograms(batch, category: filter, current: current)
           .onError<Object>(
         (error, _) {
-          transportFailed = _temporaryCategoryFailure(error);
+          transportFailed = _temporaryListingsFailure(error);
           return (
             programs: <String, List<GuideProgram>>{},
-            failedChannelIds: batch.map((channel) => channel.id).toSet(),
+            failedChannelIds: batch.toSet(),
           );
         },
         test: (error) => manualRetry &&
-            (_temporaryCategoryFailure(error) || _listingsDecodeError(error) != null),
+            (_temporaryListingsFailure(error) || _listingsDecodeError(error) != null),
       );
       if (fetched == null || !current()) return null;
       failed.addAll(fetched.failedChannelIds);
-      for (final channel in batch) {
-        if (fetched.failedChannelIds.contains(channel.id)) continue;
-        succeeded[channel.id] = fetched.programs[channel.id] ?? const [];
+      for (final id in batch) {
+        if (fetched.failedChannelIds.contains(id)) continue;
+        succeeded[id] = fetched.programs[id] ?? const [];
       }
       consecutiveTransportFailures =
           transportFailed ? consecutiveTransportFailures + 1 : 0;
@@ -1371,13 +1369,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         recordingRevision == liveTvRecordingRevision.value &&
         _pageChannels.any((c) => c.id == channelId);
     final reply = await _fetchPrograms(
-      [channel],
+      [channel.id],
       category: category,
       // A lookup must still own the station before changing access state.
       current: () => current() && (_categoryResultOrder[channelId] ?? readOrder) <= readOrder,
     ).onError<Object>(
       (_, _) => (programs: <String, List<GuideProgram>>{}, failedChannelIds: {channelId}),
-      test: _temporaryCategoryFailure,
+      test: _temporaryListingsFailure,
     );
     if (reply == null || !current()) return false;
     final changed = _applyCategoryResult(
@@ -1396,7 +1394,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       ? _categoryBatchSize
       : _programBatchSize;
 
-  bool _temporaryCategoryFailure(Object error) =>
+  bool _temporaryListingsFailure(Object error) =>
       !_accessDenied(error) &&
       (error is TimeoutException || isTransientTransportFailure(error));
 
@@ -1445,7 +1443,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       lineupOffset = end;
       final batch = rows
           .sublist(start, end)
-          .where((c) => !_categoryQueriedIds.contains(c.id))
+          .map((channel) => channel.id)
+          .where((id) => !_categoryQueriedIds.contains(id))
           .toList();
       final readOrder = ++_categoryReadOrder;
       final keepSearchListings = _categoryLoadedFor == filter &&
@@ -1456,26 +1455,22 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           transportFailed = true;
           return (
             programs: <String, List<GuideProgram>>{},
-            failedChannelIds: batch.map((channel) => channel.id).toSet(),
+            failedChannelIds: batch.toSet(),
           );
         },
-        test: (error) => !current() || _temporaryCategoryFailure(error) ||
+        test: (error) => !current() || _temporaryListingsFailure(error) ||
             (keepSearchListings && _listingsDecodeError(error) != null),
       );
       if (!current()) return false;
       if (fetched == null) {
-        _categoryFailedIds.addAll(
-          batch.map((channel) => channel.id).where(
-            (id) => !_categoryQueriedIds.contains(id),
-          ),
-        );
+        _categoryFailedIds.addAll(batch.where((id) => !_categoryQueriedIds.contains(id)));
         break;
       }
       var failed = fetched.failedChannelIds;
       if (failed.isNotEmpty && canReadWindow()) {
         try {
           final retry = await _fetchPrograms(
-            batch.where((channel) => failed.contains(channel.id)).toList(),
+            batch.where(failed.contains).toList(),
             category: filter,
             current: current,
           );
@@ -1487,7 +1482,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           }
         } catch (error) {
           if (!current()) return false;
-          if (!_temporaryCategoryFailure(error)) {
+          if (!_temporaryListingsFailure(error)) {
             final cause = _listingsDecodeError(error);
             final hasListings =
                 keepSearchListings || fetched.programs.isNotEmpty || programsHighWater > 0;
@@ -1498,7 +1493,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (!current()) return false;
       final previousCount = _categoryPrograms.length;
-      final requested = batch.map((channel) => channel.id).toSet();
+      final requested = batch.toSet();
       var hasListings = false;
       // Apply in server order first, then account for successful empty rows.
       for (final id in {...fetched.programs.keys, ...failed, ...requested}) {
@@ -1972,9 +1967,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           !supersededRead &&
           consecutiveTransportFailures < 2;
       Future<void> fetchBatch(List<GuideChannel> batch) async {
+        final channelIds = batch.map((channel) => channel.id).toList();
         try {
           final reply = await _fetchPrograms(
-            batch,
+            channelIds,
             category: category,
             current: samePage,
             from: from,
@@ -1983,7 +1979,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           );
           if (reply == null) {
             supersededRead = true;
-            failed.addAll(batch.map((channel) => channel.id));
+            failed.addAll(channelIds);
             return;
           }
           fetched.addAll(reply.programs);
@@ -1991,11 +1987,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           consecutiveTransportFailures = 0;
         } catch (error) {
           if (!samePage()) return;
-          if (_accessDenied(error) ||
-              (error is! TimeoutException && !isTransientTransportFailure(error))) {
-            rethrow;
-          }
-          failed.addAll(batch.map((channel) => channel.id));
+          if (!_temporaryListingsFailure(error)) rethrow;
+          failed.addAll(channelIds);
           consecutiveTransportFailures++;
         }
       }
@@ -2743,15 +2736,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (!current()) return null;
       final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
       try {
-        final response = await _fetchGuide(channelIds: chunk, from: from, to: to, current: current);
-        if (response == null || !current()) return null;
-        final failedInBatch = _failedGuideIds(response);
-        final parsed = _parsePrograms(response);
+        final reply = await _fetchPrograms(chunk, from: from, to: to, current: current);
+        if (reply == null || !current()) return null;
+        final failedInBatch = reply.failedChannelIds;
         consecutiveTransportFailures = 0;
         failed.addAll(failedInBatch);
         for (final id in chunk) {
           if (!failedInBatch.contains(id)) {
-            replacements[id] = parsed[id] ?? <GuideProgram>[];
+            replacements[id] = reply.programs[id] ?? <GuideProgram>[];
           }
         }
       } catch (error) {
@@ -2760,8 +2752,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             (!_accessDenied(error) && !current())) {
           return null;
         }
-        if (!_accessDenied(error) &&
-            (error is TimeoutException || isTransientTransportFailure(error))) {
+        if (_temporaryListingsFailure(error)) {
           failed.addAll(chunk);
           if (++consecutiveTransportFailures >= 2) {
             // Let untouched stations go first on the next retry.
@@ -2891,21 +2882,21 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     Map<String, List<GuideProgram>> programs,
     Set<String> failedChannelIds,
   })?> _fetchPrograms(
-    List<GuideChannel> batch, {
+    List<String> channelIds, {
     GuideFilter? category,
     DateTime? from,
     DateTime? to,
     bool Function()? current,
     bool forWindowMove = false,
   }) async {
-    if (batch.isEmpty) {
+    if (channelIds.isEmpty) {
       return (
         programs: <String, List<GuideProgram>>{},
         failedChannelIds: <String>{},
       );
     }
     final response = await _fetchGuide(
-      channelIds: batch.map((c) => c.id).toList(),
+      channelIds: channelIds,
       from: from ?? _windowStart,
       to: to ?? _windowEnd,
       category: category,
@@ -3285,8 +3276,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           }
         }
       } catch (error) {
-        final transientFailure = !_accessDenied(error) &&
-            (error is TimeoutException || isTransientTransportFailure(error)) &&
+        final transientFailure = _temporaryListingsFailure(error) &&
             (error is! DioException || error.type != DioExceptionType.cancel);
         final carouselFailure = _usesPlaybackLineup &&
             error is DioException &&
