@@ -685,8 +685,9 @@ void main() {
     useTvLayout();
     await pumpGuide(tester);
     final vm = guideModel(tester);
-    await vm.setWindowStart(vm.windowEnd);
-    final futureStart = vm.windowStart;
+    final futureStart = vm.windowEnd;
+    expect(await vm.setWindowStart(futureStart), isTrue);
+    expect(vm.windowStart, futureStart);
     final request = RequestOptions();
     when(() => _guideRequest(liveTvApi)).thenThrow(DioException(
       requestOptions: request, response: Response(requestOptions: request, statusCode: 403),

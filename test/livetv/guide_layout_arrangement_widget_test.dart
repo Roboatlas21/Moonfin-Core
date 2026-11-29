@@ -258,7 +258,7 @@ void main() {
     );
   });
 
-  Future<void> checkCompactGuide(WidgetTester tester) async {
+  Future<void> checkCompactGuide(WidgetTester tester, InterfaceLayout layout) async {
     const surface = Size(960, 540);
     await pumpGuide(tester, surface: surface);
 
@@ -281,10 +281,12 @@ void main() {
     );
 
     final search = tester.getRect(find.byType(TextField));
-    final minimumSearchHeight = PlatformDetection.isTV ? 36.0 : kMinInteractiveDimension;
+    final tv = layout == InterfaceLayout.tv;
+    expect(find.byType(CustomTVTextField), tv ? findsOneWidget : findsNothing);
+    final minimumSearchHeight = tv ? 36.0 : kMinInteractiveDimension;
     expect(search.left, greaterThanOrEqualTo(rail.right));
     expect(search.right, lessThanOrEqualTo(surface.width));
-    final queryViewport = PlatformDetection.isTV
+    final queryViewport = tv
         ? find.descendant(
             of: find.byType(CustomTVTextField),
             matching: find.byWidgetPredicate(
@@ -312,7 +314,8 @@ void main() {
     group('compact landscape on ${layout.name}', () {
       setUp(() => PlatformDetection.setInterfaceLayout(layout));
       tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
-      testWidgets('the search and five full guide rows fit', checkCompactGuide);
+      testWidgets('the search and five full guide rows fit',
+          (tester) => checkCompactGuide(tester, layout));
     });
   }
 

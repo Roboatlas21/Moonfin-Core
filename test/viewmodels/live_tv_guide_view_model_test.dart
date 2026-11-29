@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -161,10 +162,11 @@ void main() {
         if (!jellyfin) {'Id': 'invalid', 'Name': 123},
       ];
       final channelPath = jellyfin ? '/Moonfin/LiveTv/ChannelGroups' : '/LiveTv/Channels';
-      var reads = 0;
+      final lineupReads = <String>[];
       final transport = InterceptorsWrapper(onRequest: (request, handler) {
-        final isLineup = request.path == channelPath;
-        if (isLineup) reads++;
+        final isLineup = request.path == '/Moonfin/LiveTv/ChannelGroups' ||
+            request.path == '/LiveTv/Channels';
+        if (isLineup) lineupReads.add(request.path);
         final data = isLineup && jellyfin
             ? {'supported': true, 'channels': rows}
             : {'Items': isLineup ? rows : []};
@@ -181,7 +183,7 @@ void main() {
       await vm.load();
       final channels = {for (final c in vm.playbackChannels) c.id: c};
       expect(vm.state, GuideState.ready);
-      expect(reads, 1);
+      expect(lineupReads, [channelPath]);
       expect(vm.filters, GuideFilter.values);
       expect(channels.keys, unorderedEquals(['sports', 'news', 'weather']));
       expect(vm.availableGroups, ['Local', 'Sports']);
@@ -3252,7 +3254,7 @@ void main() {
   }
 
   for (final offline in [false, true]) {
-    test('redisplaying a 600-channel lineup bounds artwork requests (offline: $offline)', () async {
+    test('redisplaying a 600-channel lineup bounds artwork requests (offline: $offline)', () {
       var reads = 0;
       when(lookup).thenAnswer((inv) async {
         reads++;
@@ -3260,19 +3262,25 @@ void main() {
         final id = inv.positionalArguments.first as String;
         return _program(id, 'c${id.substring(1)}');
       });
-      final vm = LiveTvGuideViewModel(client, now: () => guideStart);
-      addTearDown(vm.dispose);
       final programs = [for (var i = 0; i < 600; i++) listing('p$i', channel: 'c$i')];
-      vm.queueArtworkPrefetch(programs, replace: true);
-      await pumpEventQueue(times: 5000);
-      final settled = reads;
-      expect(settled, offline ? lessThan(20) : programs.length);
-      if (offline) expect(vm.artworkLookupsDisabled, isTrue);
-      for (var i = 0; i < 3; i++) {
-        vm.queueArtworkPrefetch(programs, replace: true);
-        await pumpEventQueue(times: 200);
-      }
-      expect(reads, settled);
+      fakeAsync((clock) {
+        final vm = LiveTvGuideViewModel(client, now: () => guideStart);
+        try {
+          vm.queueArtworkPrefetch(programs, replace: true);
+          clock.flushMicrotasks();
+          final settled = reads;
+          expect(settled, offline ? lessThan(20) : programs.length);
+          if (offline) expect(vm.artworkLookupsDisabled, isTrue);
+          for (var i = 0; i < 3; i++) {
+            vm.queueArtworkPrefetch(programs, replace: true);
+            clock.flushMicrotasks();
+          }
+          expect(reads, settled);
+          clock.elapse(const Duration(milliseconds: 200));
+        } finally {
+          vm.dispose();
+        }
+      });
     });
   }
 
