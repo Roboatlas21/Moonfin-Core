@@ -1490,6 +1490,37 @@ void main() {
     expect(vm.listingsAccessDenied, isFalse);
   });
 
+  test('channel search does not join a retry from the previous Guide page', () async {
+    stubNumberedChannels(2);
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('first', 'c0')],
+      'FailedChannelIds': ['c1'],
+    });
+    final vm = await loadFilter(GuideFilter.all);
+    expect(vm.loadStateFor('c1'), GuideChannelLoadState.failed);
+
+    final oldReply = Completer<Map<String, dynamic>>();
+    clearInteractions(liveTv);
+    when(() => _guide(liveTv)).thenAnswer((_) => oldReply.future);
+    final retry = vm.retryFailedPrograms();
+    await pumpEventQueue();
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c1']]);
+
+    final searchRequests = <List<String>>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      searchRequests.add(_requestedIds(call));
+      return {'Items': [_program('fresh', 'c1')]};
+    });
+    vm.setChannelQuery('c1');
+    await pumpEventQueue();
+    oldReply.complete({'Items': [_program('old', 'c1')]});
+    await retry;
+    await pumpEventQueue();
+
+    expect(searchRequests, [['c1']]);
+    expect(vm.programsForChannel('c1').single.id, 'fresh');
+  });
+
   test('paging fetches the next missing station immediately after a row retry', () async {
     stubNumberedChannels(101);
     final vm = await loadFilter(GuideFilter.all);

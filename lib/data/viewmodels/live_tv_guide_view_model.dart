@@ -332,7 +332,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   // Channel ids with a program request out, the generation it belongs to and
   // when it's done.
-  final Map<String, ({int generation, Future<void> done})> _programsPending =
+  final Map<String, ({int generation, bool Function() current, Future<void> done})> _programsPending =
       {};
 
   (GuideFilter?, int)? _loadingMorePage;
@@ -3200,7 +3200,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     for (final c in batch) {
       if (_programsLoadedIds.contains(c.id)) continue;
       final pending = _programsPending[c.id];
-      if (pending != null && pending.generation == generation) {
+      if (pending != null && pending.current()) {
         inFlight.add(pending.done);
       } else {
         ids.add(c.id);
@@ -3209,7 +3209,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (ids.isNotEmpty) {
       final done = Completer<void>();
       for (final id in ids) {
-        _programsPending[id] = (generation: generation, done: done.future);
+        _programsPending[id] = (generation: generation, current: current, done: done.future);
       }
       try {
         // A channel can keep playing after its original guide window has passed.
