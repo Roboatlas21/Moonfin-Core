@@ -387,6 +387,30 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('native carousel publishes listings during repeated browsing', (tester) async {
+    final requests = <List<String>>[];
+    final metadata = prepareNativePlayer(tester, beforeListings: (ids) async {
+      requests.add(ids);
+    });
+    await pumpNativeHost(tester, [
+      ard,
+      for (var i = 1; i <= 30; i++) GuideChannel(id: 'ch$i', name: 'Channel $i', rawData: const {}),
+    ]);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    for (final id in ['ch15', 'ch16']) {
+      await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': [id]});
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(requests.last, [id]);
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    final cards = (metadata['channelList'] as List).cast<Map>();
+    expect(metadata['partialChannelList'], isTrue);
+    expect(cards.any((card) => card['id'] == 'ch16' && card['programName'] == 'Now on ch16'), isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('browsing native cards keeps the server’s listings denial', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
     final request = RequestOptions();

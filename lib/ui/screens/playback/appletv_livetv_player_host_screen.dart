@@ -81,7 +81,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   /// Holds landscape until the viewer unlocks rotation, like the Flutter player.
   bool _orientationLocked = true;
   StreamSubscription<LiveRecoveryStatus?>? _liveRecoverySub;
-  Timer? _schedulePushDebounce;
+  Timer? _schedulePushTimer;
   List<String> _visibleChannelIds = const [];
   List<GuideChannel>? _indexedLineup;
   final _channelsById = <String, GuideChannel>{};
@@ -270,7 +270,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     _tracksChangedSub?.cancel();
     _screensaverPlayingSub?.cancel();
     _liveRecoverySub?.cancel();
-    _schedulePushDebounce?.cancel();
+    _schedulePushTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _carouselBrowseDebounce?.cancel();
     _carouselPrewarm?.dispose();
@@ -612,8 +612,9 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   /// Send schedule updates for the tuned station and the visible carousel cards.
   void _onScheduleChanged() {
-    _schedulePushDebounce?.cancel();
-    _schedulePushDebounce = Timer(const Duration(milliseconds: 500), () {
+    // Publish the latest visible cards even while the viewer keeps browsing.
+    _schedulePushTimer ??= Timer(const Duration(milliseconds: 500), () {
+      _schedulePushTimer = null;
       if (!mounted) return;
       if (!identical(_indexedLineup, _syncedChannels)) {
         _indexedLineup = _syncedChannels;
