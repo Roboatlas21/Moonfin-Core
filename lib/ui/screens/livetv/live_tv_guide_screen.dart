@@ -643,7 +643,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           _channelRailFocused.value = true;
           _focusedProgram.value = null;
           _focusedChannel.value = channels[newIndex];
-          _scheduleChannelFocusRebind(previousId);
+          unawaited(_rebindChannelFocus(previousId));
           return;
         }
       }
@@ -658,60 +658,69 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
   }
 
-  void _scheduleChannelFocusRebind(String channelId, {FocusNode? fromControl}) {
+  Future<void> _rebindChannelFocus(String channelId, {FocusNode? fromControl}) async {
     _pendingChannelRebindId = channelId;
-    final binding = WidgetsBinding.instance;
+    final navigation = _navigationRevision;
+    final filter = _vm.filter;
+    final group = _vm.selectedGroup;
     bool canRestore() {
-      if (!_mayTakeFocus || _pickerOpen || _pendingChannelRebindId != channelId) return false;
+      if (!_mayTakeFocus ||
+          _pickerOpen ||
+          _pendingChannelRebindId != channelId ||
+          _navigationRevision != navigation ||
+          _vm.filter != filter ||
+          _vm.selectedGroup != group) {
+        return false;
+      }
       if (fromControl != null) return fromControl.hasFocus;
       // Focus can briefly be unset while the replacement row mounts.
-      return _channelRailFocused.value &&
+      return _focusedChannel.value?.id == channelId &&
+          _channelRailFocused.value &&
           (FocusManager.instance.primaryFocus == null || _gridHasFocus);
     }
-    binding.addPostFrameCallback((_) {
-      if (!canRestore()) {
-        if (_pendingChannelRebindId == channelId) {
-          _pendingChannelRebindId = null;
-        }
-        return;
-      }
-      final index = _vm.filteredChannels.indexWhere(
-        (channel) => channel.id == channelId,
-      );
-      if (index < 0) {
-        _pendingChannelRebindId = null;
-        return;
-      }
-      if (!_nowNextScrollController.hasClients) _scrollToRow(index, animate: false);
-      // The destination may be offscreen until the list rebuilds.
-      binding.addPostFrameCallback((_) {
-        if (!canRestore() ||
-            (fromControl == null && _focusedChannel.value?.id != channelId)) {
-          if (_pendingChannelRebindId == channelId) {
-            _pendingChannelRebindId = null;
-          }
-          return;
-        }
-        final latest = _vm.filteredChannels.indexWhere(
-          (channel) => channel.id == channelId,
-        );
-        if (latest >= 0 && _nowNextScrollController.hasClients) {
-          // Variable-height cards can move again while a frame is pending.
-          if (_scrollTowardNowNextCard(latest)) {
-            _scheduleChannelFocusRebind(channelId, fromControl: fromControl);
-            return;
-          }
-          if (_channelFocusNodes[latest]?.context?.mounted != true) {
-            _pendingChannelRebindId = null;
-            return;
-          }
-        }
-        _pendingChannelRebindId = null;
-        if (latest >= 0) _focusChannelRow(latest, animate: false);
-      });
+    await _restoreChannelFocus(channelId, canRestore);
+    if (_pendingChannelRebindId == channelId) _pendingChannelRebindId = null;
+  }
+
+  /// Scrolling can rebuild the rows and change their order. Resolve the station
+  /// again after layout before handing focus to an index-based focus node.
+  Future<GuideChannel?> _restoreChannelFocus(
+    String? channelId,
+    bool Function() canRestore, {
+    bool fallbackToFirst = false,
+  }) async {
+    final binding = WidgetsBinding.instance;
+    (int, double?)? lastGridJump;
+    var firstListFrame = true;
+    while (true) {
       binding.scheduleFrame();
-    });
-    binding.scheduleFrame();
+      await binding.endOfFrame;
+      if (!canRestore()) return null;
+      final rows = _vm.filteredChannels;
+      if (rows.isEmpty) return null;
+      var index = rows.indexWhere((channel) => channel.id == channelId);
+      if (index < 0 && fallbackToFirst) index = 0;
+      if (index < 0) return null;
+      final mountedRow = _channelFocusNodes[index]?.context?.mounted == true;
+      if (_nowNextScrollController.hasClients) {
+        if (firstListFrame) {
+          firstListFrame = false;
+          continue;
+        }
+        if (_scrollTowardNowNextCard(index)) continue;
+      } else if (lastGridJump?.$1 != index || !mountedRow) {
+        // A new page can move the target before the grid measures its new end.
+        final jump = (index, _channelScrollController.positions.firstOrNull?.maxScrollExtent);
+        if (jump == lastGridJump) return null;
+        lastGridJump = jump;
+        if (!mountedRow) _lastFocusedRowIndex = null;
+        _scrollToRow(index, animate: false);
+        continue;
+      }
+      if (!mountedRow) return null;
+      _focusChannelRow(index, animate: false);
+      return rows[index];
+    }
   }
 
   /// Now/Next cards have variable heights. Move toward an offscreen card
@@ -832,22 +841,27 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
       }
 
-      await WidgetsBinding.instance.endOfFrame;
+      bool canRestore() =>
+          current() &&
+          _mayTakeFocus &&
+          _vm.windowRequestRevision == windowRequest;
+      // Give the restored row time to mount before paging can move it.
+      final suppressPrefetch = foundOffPage && canRestore();
+      if (suppressPrefetch) _suppressPickerRestorePrefetch = true;
+      final restored = await _restoreChannelFocus(
+        currentChannelId,
+        canRestore,
+        fallbackToFirst: true,
+      );
+      if (restored == null && suppressPrefetch) _suppressPickerRestorePrefetch = false;
       if (!current()) return;
-      if (!_mayTakeFocus) break;
-      if (_vm.windowRequestRevision != windowRequest) continue;
-      final rows = _vm.filteredChannels;
-      if (rows.isEmpty) return;
-      final index = max(0, rows.indexWhere((row) => row.id == currentChannelId));
-      final channel = rows[index];
-      if (foundOffPage) {
-        // Give the restored row time to mount before paging can move it.
-        _suppressPickerRestorePrefetch = true;
+      if (restored != null) {
+        _focusedChannel.value = restored;
+        _focusedProgram.value = _currentProgramForChannel(restored.id);
+        return;
       }
-      _focusedChannel.value = channel;
-      _focusedProgram.value = _currentProgramForChannel(channel.id);
-      _focusChannelRow(index, animate: false);
-      return;
+      if (!_mayTakeFocus) break;
+      if (_vm.windowRequestRevision == windowRequest) return;
     }
     if (current()) _didInitializeMiniPlayerMode = false;
   }
@@ -1753,16 +1767,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
   }
 
-  void _restorePickerRow(int index) {
-    if (_nowNextScrollController.hasClients) {
-      _browseFocus.requestFocus();
-      _scheduleChannelFocusRebind(
-        _vm.filteredChannels[index].id,
-        fromControl: _browseFocus,
-      );
-    } else {
-      _focusChannelRow(index, animate: false);
-    }
+  void _restorePickerChannel(String channelId) {
+    _browseFocus.requestFocus();
+    unawaited(_rebindChannelFocus(channelId, fromControl: _browseFocus));
   }
 
   /// A cancelled picker can outlive the search reset that started a category
@@ -1821,9 +1828,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _vm.filter != GuideFilter.favorites &&
         _vm.hasMorePrograms;
     if (index >= 0) {
-      _restorePickerRow(index);
+      _restorePickerChannel(pending.channelId);
     } else if (rows.isNotEmpty) {
-      _restorePickerRow(pending.row.clamp(0, rows.length - 1));
+      _restorePickerChannel(rows[pending.row.clamp(0, rows.length - 1)].id);
     }
   }
 
@@ -1879,8 +1886,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     setState(() => _pickerOpen = false);
     if (choice == null || !_usesPicker) {
       if (closedWithArrow || previousChannelId != null) {
+        final navigation = _navigationRevision;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!_mayTakeFocus) return;
+          if (!_mayTakeFocus || _pickerOpen || _navigationRevision != navigation) return;
           final rows = _vm.filteredChannels;
           final index = rows.indexWhere(
             (channel) => channel.id == previousChannelId,
@@ -1890,7 +1898,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                 _vm.filter != GuideFilter.all &&
                 _vm.filter != GuideFilter.favorites &&
                 _vm.hasMorePrograms;
-            _restorePickerRow(index);
+            _restorePickerChannel(rows[index].id);
           } else if (previousChannelId != null &&
               previousRow != null &&
               (_vm.state == GuideState.loading ||
@@ -1913,7 +1921,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             });
             WidgetsBinding.instance.scheduleFrame();
           } else if (previousRow != null && rows.isNotEmpty) {
-            _restorePickerRow(previousRow.clamp(0, rows.length - 1));
+            _restorePickerChannel(rows[previousRow.clamp(0, rows.length - 1)].id);
           } else if (previousRow != null) {
             _browseFocus.requestFocus();
           } else if (previousFocus?.context?.mounted == true) {
@@ -2461,7 +2469,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           } else if (_nowNextScrollController.hasClients) {
             final first = _vm.filteredChannels.firstOrNull;
             if (first != null) {
-              _scheduleChannelFocusRebind(first.id, fromControl: _categoryRetryFocus);
+              unawaited(_rebindChannelFocus(first.id, fromControl: _categoryRetryFocus));
             }
           } else {
             _focusChannelRow(0);

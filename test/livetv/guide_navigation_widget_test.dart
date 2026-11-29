@@ -1396,6 +1396,47 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:$index');
   });
 
+  testWidgets('the mini Guide follows the playing station when its row moves during the jump', (tester) async {
+    useTvLayout();
+    channelCount = 251;
+    stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+    final lookup = Completer<void>();
+    var lookupStarted = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      if (call.namedArguments[#isSports] != true) return {'Items': []};
+      if (ids.length == 1 && ids.single == 'ch250') {
+        lookupStarted = true;
+        await lookup.future;
+      }
+      return {'Items': [for (final id in ids) _programsFor(id, sports: true).first]};
+    });
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
+      initialFilter: (GuideFilter.sports, null),
+    );
+    expect(lookupStarted, isTrue);
+    final vm = guideModel(tester);
+    final position = Scrollable.of(tester.element(find.byType(EpgChannelCell).first)).position;
+    int? originalRow;
+    void reorderDuringJump() {
+      position.removeListener(reorderDuringJump);
+      originalRow = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
+      scheduleMicrotask(() => vm.setSortBy(ChannelSortBy.name));
+    }
+
+    position.addListener(reorderDuringJump);
+    lookup.complete();
+    await _pumpFrames(tester);
+
+    final row = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
+    expect(originalRow, greaterThan(0));
+    expect(row, isNot(originalRow));
+    expect(_focusedLabel(), 'GuideChannel:$row');
+  });
+
   testWidgets('the Sports playback Guide restores its off-page station after Recordings', (tester) async {
     useTvLayout();
     final openedAt = DateTime(2026, 9, 11, 10, 10);
@@ -1443,8 +1484,7 @@ void main() {
 
     lookup.complete();
     await _pumpFrames(tester);
-    final row = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
-    expect(row, greaterThan(0));
+    expect(vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250'), greaterThan(0));
     expect(vm.nowNextForChannel('ch250').now, isNotNull);
     expect(recordingsFocus.hasPrimaryFocus, isTrue);
 
@@ -1453,6 +1493,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await _pumpFrames(tester);
     expect(find.text('Recordings route'), findsNothing);
+    final row = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
+    expect(row, greaterThan(0));
     expect(_focusedLabel(), 'GuideChannel:$row');
   });
 
@@ -1920,6 +1962,8 @@ void main() {
     expect(checkingStation, isTrue);
     expect(_focusedLabel(), 'GuideBrowse');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+    final focusAfterNavigation = _focusedLabel();
+    expect(focusAfterNavigation, isNot('GuideBrowse'));
     expect(vm.filteredChannels.map((c) => c.id), ['ch0', 'ch400', 'ch600']);
     expect(vm.listingsAccessDenied, isFalse);
     lookup.complete();
@@ -1927,6 +1971,7 @@ void main() {
     expect(vm.state, GuideState.ready);
     expect(vm.listingsAccessDenied, isFalse);
     expect(vm.filteredChannels.map((c) => c.id), ['ch0', 'ch400', 'ch600']);
+    expect(_focusedLabel(), focusAfterNavigation);
   });
 
   testWidgets('closing Browse restores the card selected after a lineup change', (tester) async {
