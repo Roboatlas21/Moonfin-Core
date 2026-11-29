@@ -1696,6 +1696,34 @@ void main() {
     expect(pickerOption('Group 10').hitTestable(), findsOneWidget);
   });
 
+  testWidgets('holding OK while choosing Favorites does not reopen the TV picker', (tester) async {
+    useTvLayout();
+    channelCount = 3;
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.groups,
+    );
+    stubGroups(const ChannelGroupLineup({'ch1': {'Sports'}}));
+    await openGuideRoute(tester);
+    await focusGuideNode(tester, 'GuideBrowse');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
+    tester.widget<ListTile>(find.widgetWithText(ListTile, 'Favorites')).focusNode!.requestFocus();
+    await _pumpFrames(tester);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(picker, findsNothing);
+    expect(guideModel(tester).filter, GuideFilter.favorites);
+    expect(_focusedLabel(), 'GuideBrowse');
+
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await _pumpFrames(tester);
+    expect(picker, findsNothing);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(picker, findsOneWidget);
+  });
+
   testWidgets('TV picker selects with OK and closes with Right or Android Back', (
     tester,
   ) async {

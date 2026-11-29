@@ -3516,7 +3516,8 @@ void main() {
         return {'Items': [recorded(program)]};
       });
       final first = vm.recordingChanged();
-      await started.future;
+      await pumpEventQueue();
+      expect(started.isCompleted, isTrue);
       await vm.recordingChanged();
       expect(vm.programsForChannel('c0').single.hasTimer, isTrue);
       release.complete();

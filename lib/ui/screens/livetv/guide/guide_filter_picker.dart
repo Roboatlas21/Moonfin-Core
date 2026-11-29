@@ -5,6 +5,7 @@ import 'package:moonfin_design/moonfin_design.dart';
 import '../../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../util/focus/dpad_keys.dart';
+import '../../../../util/focus/key_event_utils.dart';
 import '../../../../util/platform_detection.dart';
 import '../../../widgets/local_search_field.dart';
 import '../../../widgets/overlay_sheet.dart';
@@ -39,6 +40,7 @@ typedef _Row = ({String label, _RowId? id, IconData? icon, int? count});
 
 class _GuideFilterPickerState extends State<GuideFilterPicker> {
   final _searchFieldKey = GlobalKey();
+  final _selectHold = FocusedKeyHold();
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   final _nodes = <_RowId, FocusNode>{};
@@ -160,6 +162,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
 
   @override
   void dispose() {
+    _selectHold.dispose();
     _scroll?.dispose();
     _search.dispose();
     _searchFocus.dispose();
@@ -196,12 +199,19 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
       canRequestFocus: false,
       onKeyEvent: (_, event) {
         final id = _focusedRow.value;
+        final rowFocus = _nodes[id];
         if (PlatformDetection.isTV &&
             id != null &&
-            _nodes[id]?.hasFocus == true) {
+            rowFocus != null &&
+            rowFocus.hasFocus) {
           if (isActivateKey(event)) {
-            Navigator.of(context).pop(id);
-            return KeyEventResult.handled;
+            return _selectHold.start(
+              event,
+              origin: rowFocus,
+              stillFocused: () => rowFocus.hasPrimaryFocus,
+              onPress: () => Navigator.of(context).pop(id),
+              onHold: () {},
+            );
           }
           if (event.isActionable && event.logicalKey.isUpKey) {
             final previous = _visibleRows
