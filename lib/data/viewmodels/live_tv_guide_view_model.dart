@@ -1048,17 +1048,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     succeeded.removeAll(superseded);
     failed.removeAll(superseded);
     refreshed.removeWhere((id, _) => superseded.contains(id));
-    // A successful empty result means this channel left the category.
-    // Only failed requests retain the old entry and can be retried.
-    _categoryPrograms.removeWhere((id, _) => succeeded.contains(id));
-    _categoryPrograms.addAll(refreshed);
-    _categoryFailedIds.removeAll(succeeded);
     final timedOut = consecutiveTransportFailures >= 2;
     // Give untouched failed rows priority after the timeout cutoff.
     if (timedOut) _categoryFailedIds.removeAll(failed);
-    _categoryFailedIds.addAll(failed);
-    for (final id in succeeded.followedBy(failed)) {
-      _categoryResultOrder[id] = readOrder;
+    for (final id in succeeded) {
+      _applyCategoryResult(id, readOrder, refreshed[id] ?? const [], moveToEnd: true);
+    }
+    for (final id in failed) {
+      _applyCategoryResult(id, readOrder, null);
     }
     if (manualRetry) {
       _categoryQueriedIds.addAll(succeeded);
@@ -1089,6 +1086,23 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (!current()) return null;
     _notifyListeners();
     return _categoryFailedIds.isEmpty && _state != GuideState.error;
+  }
+
+  /// A null [programs] means the request failed and the cached row stays.
+  /// An empty list is a successful response with no category matches.
+  bool _applyCategoryResult(
+    String id,
+    int readOrder,
+    List<GuideProgram>? programs, {
+    bool moveToEnd = false,
+  }) {
+    _categoryResultOrder[id] = readOrder;
+    if (programs == null) return _categoryFailedIds.add(id);
+    final recovered = _categoryFailedIds.remove(id);
+    if (programs.isEmpty) return _categoryPrograms.remove(id) != null || recovered;
+    if (moveToEnd) _categoryPrograms.remove(id);
+    _categoryPrograms[id] = programs;
+    return true;
   }
 
   /// Records the showings of this program's series that [episodes] picks, or
@@ -1377,23 +1391,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (resultOrder() > readOrder) return _categoryPrograms.containsKey(channelId);
     final firstResult = _categoryQueriedIds.add(channelId);
     _advanceCategoryCursor();
+    final failed = reply.failedChannelIds.contains(channelId);
     // Keep a newer confirmed page, or any confirmed page if this lookup failed.
     if (!firstResult && !_categoryFailedIds.contains(channelId) &&
-        (resultOrder() == readOrder || reply.failedChannelIds.contains(channelId))) {
+        (resultOrder() == readOrder || failed)) {
       return _categoryPrograms.containsKey(channelId);
     }
-    if (reply.failedChannelIds.contains(channelId)) {
-      _categoryResultOrder[channelId] = readOrder;
-      if (_categoryFailedIds.add(channelId)) _notifyListeners();
-      return _categoryPrograms.containsKey(channelId);
-    }
-    _categoryResultOrder[channelId] = readOrder;
-    final recovered = _categoryFailedIds.remove(channelId);
-    final previous = _categoryPrograms.remove(channelId);
-    final matches = reply.programs[channelId];
-    if (matches != null) _categoryPrograms[channelId] = matches;
-    if (matches != null || previous != null || recovered) _notifyListeners();
-    return matches != null;
+    final changed = _applyCategoryResult(channelId, readOrder,
+        failed ? null : reply.programs[channelId] ?? const [], moveToEnd: true);
+    if (changed) _notifyListeners();
+    return _categoryPrograms.containsKey(channelId);
   }
 
   static int _batchSizeFor(GuideFilter? category) =>
@@ -1512,32 +1519,33 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             _categoryFailedIds.contains(id) ||
             (!failed.contains(id) && resultOrder < readOrder)) {
           queried.add(id);
-          _categoryResultOrder[id] = readOrder;
         }
       }
       fetched.programs.removeWhere((id, _) => !queried.contains(id));
-      _categoryFailedIds
-        ..removeAll(queried)
-        ..addAll(failed.where(queried.contains));
+      final previousCount = _categoryPrograms.length;
+      _categoryFailedIds.removeAll(queried);
+      for (final id in {
+        ...fetched.programs.keys,
+        ...failed.where(queried.contains),
+        ...queried,
+      }) {
+        _applyCategoryResult(
+          id, readOrder, failed.contains(id) ? null : fetched.programs[id] ?? const [],
+        );
+      }
       // Track category failures separately from All Channels. Mark the batch
       // as visited so failed channels don't block pagination; Retry handles them.
       _categoryQueriedIds.addAll(queried);
       _advanceCategoryCursor();
       // Two transport failures on the same batch are enough for this walk.
       if (transportFailed) break;
-      final previousCount = _categoryPrograms.length;
-      for (final id in queried) {
-        if (failed.contains(id)) continue;
-        if (!fetched.programs.containsKey(id)) _categoryPrograms.remove(id);
-      }
       if (fetched.programs.isEmpty && _categoryPrograms.length == previousCount) continue;
-      _categoryPrograms.addAll(fetched.programs);
       _notifyListeners();
     }
     return current();
   }
 
-  /// Selecting the same category again retries only its missing EPG channels.
+  /// Refreshes the category's listings when some failed to load.
   /// Failed rows are absent from the category list, so the usual row Retry
   /// control cannot target them.
   Future<void> _retryCategoryFailures() async {
