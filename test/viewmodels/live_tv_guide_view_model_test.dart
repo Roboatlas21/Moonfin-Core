@@ -1594,6 +1594,85 @@ void main() {
     expect(vm.programsForChannel('c2').single.id, 'retried');
   });
 
+  test('Retry can restart after a time move was canceled', () async {
+    stubNumberedChannels(2);
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('first', 'c0')], 'FailedChannelIds': ['c1'],
+    });
+    final vm = await loadFilter(GuideFilter.all);
+    final next = vm.windowEnd;
+    final moveReply = Completer<Map<String, dynamic>>();
+    final oldReply = Completer<Map<String, dynamic>>();
+    final retryReply = Completer<Map<String, dynamic>>();
+    var retryRequests = 0;
+    when(() => _guide(liveTv)).thenAnswer((call) {
+      if (call.namedArguments[#startDate] == next) return moveReply.future;
+      return ++retryRequests == 1 ? oldReply.future : retryReply.future;
+    });
+
+    final oldRetry = vm.retryFailedPrograms();
+    await pumpEventQueue();
+    expect(vm.loadStateFor('c1'), GuideChannelLoadState.loading);
+    final move = vm.setWindowStart(next, paging: true);
+    await pumpEventQueue();
+    vm.cancelPendingPage();
+    final stateAfterCancel = vm.loadStateFor('c1');
+    final retry = vm.retryFailedPrograms();
+    await pumpEventQueue();
+    oldReply.complete({'Items': []});
+    await oldRetry;
+    final stateAfterOldReply = vm.loadStateFor('c1');
+    retryReply.complete({'Items': [_program('retried', 'c1')]});
+    moveReply.complete({'Items': []});
+    expect(await move, isFalse);
+    await retry;
+
+    expect(retryRequests, 2);
+    expect(stateAfterCancel, GuideChannelLoadState.failed);
+    expect(stateAfterOldReply, GuideChannelLoadState.loading);
+    expect(vm.programsForChannel('c1').single.id, 'retried');
+  });
+
+  test('a group scroll cannot erase a newer Retry failure after canceling a time move', () async {
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async =>
+        ChannelGroupLineup({'c0': {'Local'}, 'c1': {'Local'}},
+            channels: [_channel('c0'), _channel('c1')]));
+    when(() => _guide(api)).thenAnswer((_) async => {
+      'Items': [_program('first', 'c0')], 'FailedChannelIds': ['c1'],
+    });
+    final vm = await loadFilter(GuideFilter.all);
+    vm.setGroup('Local');
+    await pumpEventQueue();
+    expect(vm.loadStateFor('c1'), GuideChannelLoadState.failed);
+    final next = vm.windowEnd;
+    final moveReply = Completer<Map<String, dynamic>>();
+    final oldReply = Completer<Map<String, dynamic>>();
+    var reads = 0;
+    when(() => _guide(api)).thenAnswer((call) async {
+      if (call.namedArguments[#startDate] == next) return moveReply.future;
+      if (++reads == 1) return oldReply.future;
+      return {'Items': [], 'FailedChannelIds': ['c1']};
+    });
+
+    vm.setGroup('Local');
+    await pumpEventQueue();
+    expect(reads, 1);
+    final move = vm.setWindowStart(next, paging: true);
+    await pumpEventQueue();
+    vm.cancelPendingPage();
+    await vm.retryFailedPrograms();
+    expect(reads, 2);
+    expect(vm.loadStateFor('c1'), GuideChannelLoadState.failed);
+    oldReply.complete({'Items': [_program('obsolete', 'c1')]});
+    moveReply.complete({'Items': []});
+    expect(await move, isFalse);
+    await pumpEventQueue();
+
+    expect(vm.loadStateFor('c1'), GuideChannelLoadState.failed);
+  });
+
   test('a row retry denial cannot cancel a time move that started later', () async {
     stubNumberedChannels(2);
     when(() => _guide(liveTv)).thenAnswer((_) async => {
