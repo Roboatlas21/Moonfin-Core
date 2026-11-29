@@ -131,7 +131,7 @@ class FocusedKeyHold {
     assert((onPress == null) != (onTap == null));
     if (event.synthesized) return KeyEventResult.handled;
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    dispose();
+    _clear();
     _key = event.physicalKey;
     _origin = origin..addListener(_onFocusChange);
     if (onTap != null) {
@@ -159,13 +159,31 @@ class FocusedKeyHold {
     if (event.physicalKey != _key) return KeyEventResult.ignored;
     if (event is KeyRepeatEvent) return KeyEventResult.handled;
     final tap = _tap;
-    dispose();
+    _clear();
     if (event is! KeyUpEvent) return KeyEventResult.ignored;
     if (!event.synthesized) tap?.call();
     return KeyEventResult.handled;
   }
 
   void dispose() {
+    final key = _key;
+    _clear();
+    if (key == null || !HardwareKeyboard.instance.physicalKeysPressed.contains(key)) return;
+
+    // The previous screen can take focus before the viewer releases this key.
+    // Retain only its identity, without any callbacks into the disposed route.
+    final manager = FocusManager.instance;
+    KeyEventResult finishRelease(KeyEvent event) {
+      if (event.physicalKey != key) return KeyEventResult.ignored;
+      if (event is KeyRepeatEvent) return KeyEventResult.handled;
+      manager.removeEarlyKeyEventHandler(finishRelease);
+      return event is KeyUpEvent ? KeyEventResult.handled : KeyEventResult.ignored;
+    }
+
+    manager.addEarlyKeyEventHandler(finishRelease);
+  }
+
+  void _clear() {
     _origin?.removeListener(_onFocusChange);
     _origin = null;
     if (_key != null) FocusManager.instance.removeEarlyKeyEventHandler(_finish);

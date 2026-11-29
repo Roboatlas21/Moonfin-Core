@@ -1251,9 +1251,13 @@ void main() {
     expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c110']]);
     expect(vm.hasProgramsFor('c110'), isFalse);
 
-    when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': <dynamic>[]});
+    clearInteractions(liveTv);
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('recovered-c110', 'c110')],
+    });
     await vm.ensureProgramsForChannels(['c110']);
-    expect(vm.hasProgramsFor('c110'), isTrue);
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c110']]);
+    expect(vm.programsForChannel('c110').single.id, 'recovered-c110');
     vm.dispose();
   });
 
@@ -3023,12 +3027,21 @@ void main() {
       );
 
       final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
       await vm.load();
       vm.setFilter(GuideFilter.kids);
       await Future<void>.delayed(Duration.zero);
-      await vm.shiftWindow(const Duration(hours: 3));
+      expect(vm.programsForChannel('c5').single.id, 'k1');
+      const shift = Duration(hours: 3);
+      final expectedStart = vm.windowStart.add(shift);
+      when(() => _guide(liveTv, category: GuideFilter.kids, start: expectedStart))
+          .thenAnswer((_) async => {'Items': [_program('k2', 'c5', start: expectedStart, isKids: true)]});
+      expect(await vm.shiftWindow(shift), isTrue);
 
       verify(() => _guide(liveTv, category: GuideFilter.kids)).called(2);
+      final secondListing = vm.programsForChannel('c5').single;
+      expect(secondListing.id, 'k2');
+      expect(secondListing.startDate, expectedStart);
       expect(vm.filteredChannels.map((c) => c.id), ['c5']);
     });
   });
@@ -3318,6 +3331,7 @@ void main() {
       await oldPage;
 
       expect(recovered, ['recovered-c99']);
+      expect(vm.programsForChannel('c99').map((program) => program.id), recovered);
       expect(vm.loadStateFor('c0'), GuideChannelLoadState.loaded);
     });
 

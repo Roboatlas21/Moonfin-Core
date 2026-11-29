@@ -522,6 +522,48 @@ void main() {
     expect(find.text('open guide'), findsOneWidget);
   });
 
+  testWidgets('leaving the desktop Guide keeps a held Enter off the previous screen', (tester) async {
+    useLayout(InterfaceLayout.desktop);
+    final screensaver = _IdleScreensaver();
+    GetIt.instance.registerSingleton<ScreensaverController>(screensaver);
+    addTearDown(screensaver.visible.dispose);
+    GetIt.instance.registerSingleton<AccessScheduleService>(
+      AccessScheduleService(loadSchedules: (_) async => [], onBlocked: () async {}),
+      dispose: (service) => service.dispose(),
+    );
+    final previousButton = FocusNode();
+    addTearDown(previousButton.dispose);
+    var activations = 0;
+    final router = GoRouter(initialLocation: '/guide', routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => TextButton(
+          focusNode: previousButton,
+          onPressed: () => activations++,
+          child: const Text('Previous action'),
+        ),
+        routes: [GoRoute(path: 'guide', builder: (_, _) => const LiveTvGuideScreen())],
+      ),
+    ]);
+    await pumpRoutedGuide(tester, const Size(900, 700), router,
+        builder: (_, child) => GlobalShortcutScope(child: child!));
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+    Navigator.of(tester.element(find.byType(LiveTvGuideScreen))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(LiveTvGuideScreen), findsNothing);
+    previousButton.requestFocus();
+    await tester.pump();
+    expect(previousButton.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    final heldActivations = activations;
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
+    expect(heldActivations, 0);
+    expect(activations, 1);
+  });
+
   testWidgets('Retry at live time opens the current schedule after a lineup failure', (tester) async {
     useTvLayout();
     var now = DateTime(2026, 9, 11, 10, 5);
@@ -1394,6 +1436,43 @@ void main() {
     Navigator.of(tester.element(picker)).pop();
     await _pumpFrames(tester);
     expect(cardName, findsOneWidget);
+    expect(_focusedLabel(), 'GuideChannel:47');
+  });
+
+  testWidgets('closing Browse waits for a cached Sports station to remount', (tester) async {
+    useTvLayout();
+    channelCount = 201;
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}, programmeCategories: {'sports'}));
+    final pending = Completer<void>();
+    var holdTail = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((inv) async {
+      final ids = (inv.namedArguments[#channelIds] as List).cast<String>();
+      if (holdTail && ids.contains('ch200')) await pending.future;
+      return {'Items': [for (final id in ids) _programsFor(id, sports: true).first]};
+    });
+    await pumpGuide(tester, initialFilter: (GuideFilter.sports, null));
+    final vm = guideModel(tester);
+    expect(vm.hasMorePrograms, isTrue);
+    await focusGuideNode(tester, 'GuideSearch');
+    tester.widget<LocalSearchField>(find.byType(LocalSearchField)).controller.text = 'Channel 47';
+    await _pumpFrames(tester);
+    expect(vm.filteredChannels.single.id, 'ch47');
+    await focusGuideNode(tester, 'GuideChannel:0');
+
+    holdTail = true;
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    expect(picker, findsOneWidget);
+    expect(vm.state, GuideState.loading);
+    expect(vm.filteredChannels[47].id, 'ch47');
+    Navigator.of(tester.element(picker)).pop();
+    await _pumpFrames(tester);
+    expect(vm.state, GuideState.loading);
+
+    pending.complete();
+    await _pumpFrames(tester);
+    expect(vm.state, GuideState.ready);
     expect(_focusedLabel(), 'GuideChannel:47');
   });
 

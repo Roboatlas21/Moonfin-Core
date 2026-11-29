@@ -1728,9 +1728,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _suppressPickerRestorePrefetch = false;
       return;
     }
+    if (_vm.state == GuideState.loading) return;
     var rows = _vm.filteredChannels;
     var index = rows.indexWhere((channel) => channel.id == pending.channelId);
-    if (index < 0 && _vm.state == GuideState.loading) return;
 
     if (index < 0 && _vm.state == GuideState.ready &&
         (_vm.hasMorePrograms || _vm.hasFailedCategoryListings)) {
@@ -1755,6 +1755,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _suppressPickerRestorePrefetch = false;
         return;
       }
+      if (_vm.state == GuideState.loading) return;
       rows = _vm.filteredChannels;
       index = rows.indexWhere((channel) => channel.id == pending.channelId);
     }
@@ -1830,7 +1831,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           final index = rows.indexWhere(
             (channel) => channel.id == previousChannelId,
           );
-          if (index >= 0) {
+          if (index >= 0 && _vm.state != GuideState.loading) {
             _suppressPickerRestorePrefetch =
                 _vm.filter != GuideFilter.all &&
                 _vm.filter != GuideFilter.favorites &&
