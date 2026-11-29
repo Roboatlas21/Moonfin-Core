@@ -1361,7 +1361,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             children: [
               SizedBox(width: searchWidth, child: _buildChannelSearchField(compact: true)),
               const SizedBox(width: 8),
-              Expanded(child: _buildChannelSearchMatches()),
+              Expanded(child: _buildBody(compactSearch: true)),
             ],
           );
         }
@@ -2450,19 +2450,36 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  Widget _buildNowNextList(List<GuideChannel> channels) {
+  Widget _buildChannelList(List<GuideChannel> channels, {required bool compactSearch}) {
     final denied = _vm.listingsAccessDenied;
+    final retry = compactSearch && _vm.hasFailedCategoryListings;
     return ListView.builder(
-      controller: _nowNextScrollController,
+      controller: compactSearch ? _channelScrollController : _nowNextScrollController,
       physics: _vm.hasMorePrograms ? const AlwaysScrollableScrollPhysics() : null,
-      key: ValueKey((_vm.filter, _vm.selectedGroup)),
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
-      itemCount: channels.length + (denied ? 1 : 0),
+      key: compactSearch ? null : ValueKey((_vm.filter, _vm.selectedGroup)),
+      padding: compactSearch ? null : const EdgeInsets.fromLTRB(8, 4, 8, 16),
+      itemCount: channels.length + (denied ? 1 : 0) + (retry ? 1 : 0),
       itemBuilder: (context, row) {
         if (denied && row == 0) return _buildListingsDeniedNotice();
         final index = denied ? row - 1 : row;
+        if (index == channels.length) {
+          return _buildCategoryRetryButton(partial: true, inSearchResults: true);
+        }
         _maybeLoadMore(index);
         final channel = channels[index];
+        if (compactSearch) {
+          return ListTile(
+            focusNode: _channelFocusNodeFor(index),
+            leading: channel.isFavorite
+                ? Icon(Icons.favorite, size: 16, color: AppColors.red500,
+                    semanticLabel: AppLocalizations.of(context).favorited)
+                : null,
+            title: Text(channel.name),
+            trailing: channel.number == null ? null : Text(channel.number!),
+            onTap: () => _watchChannel(channel.id),
+            onLongPress: () => _toggleGuideChannelFavorite(channel.id, index),
+          );
+        }
         final nowNext = _vm.nowNextForChannel(channel.id);
         final now = nowNext.now;
         final next = nowNext.next;
@@ -2847,55 +2864,21 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   String _filterLabel(GuideFilter filter, [AppLocalizations? labels]) =>
       guideFilterLabel(filter, labels ?? AppLocalizations.of(context));
 
-  Widget _buildChannelSearchMatches() {
+  Widget _buildBody({bool showNowNext = false, bool compactSearch = false}) {
     final channels = _vm.filteredChannels;
-    if (_vm.state == GuideState.loading || channels.isEmpty ||
-        (_vm.state == GuideState.error && !_vm.listingsAccessDenied)) {
-      return SingleChildScrollView(child: _buildBody());
+    final placeholder = switch (_vm.state) {
+      GuideState.loading => const Center(child: CircularProgressIndicator()),
+      GuideState.error when !_vm.listingsAccessDenied || channels.isEmpty =>
+        _buildGuideError(),
+      _ when channels.isEmpty => _buildEmptyGuide(),
+      _ => null,
+    };
+    if (placeholder != null) {
+      return compactSearch ? SingleChildScrollView(child: placeholder) : placeholder;
     }
-    final denied = _vm.listingsAccessDenied;
-    final retry = _vm.hasFailedCategoryListings;
-    return ListView.builder(
-      controller: _channelScrollController,
-      physics: _vm.hasMorePrograms ? const AlwaysScrollableScrollPhysics() : null,
-      itemCount: channels.length + (denied ? 1 : 0) + (retry ? 1 : 0),
-      itemBuilder: (_, row) {
-        if (denied && row == 0) return _buildListingsDeniedNotice();
-        final index = denied ? row - 1 : row;
-        if (index == channels.length) {
-          return _buildCategoryRetryButton(partial: true, inSearchResults: true);
-        }
-        _maybeLoadMore(index);
-        final channel = channels[index];
-        return ListTile(
-          focusNode: _channelFocusNodeFor(index),
-          leading: channel.isFavorite
-              ? Icon(Icons.favorite, size: 16, color: AppColors.red500,
-                  semanticLabel: AppLocalizations.of(context).favorited)
-              : null,
-          title: Text(channel.name),
-          trailing: channel.number == null ? null : Text(channel.number!),
-          onTap: () => _watchChannel(channel.id),
-          onLongPress: () => _toggleGuideChannelFavorite(channel.id, index),
-        );
-      },
-    );
-  }
-
-  Widget _buildBody({bool showNowNext = false}) {
-    switch (_vm.state) {
-      case GuideState.loading:
-        return const Center(child: CircularProgressIndicator());
-      case GuideState.error
-          when !_vm.listingsAccessDenied || _vm.filteredChannels.isEmpty:
-        return _buildGuideError();
-      case GuideState.ready || GuideState.error:
-        final channels = _vm.filteredChannels;
-        if (channels.isEmpty) {
-          return _buildEmptyGuide();
-        }
-        return showNowNext ? _buildNowNextList(channels) : _buildGuideGrid(channels);
-    }
+    return showNowNext || compactSearch
+        ? _buildChannelList(channels, compactSearch: compactSearch)
+        : _buildGuideGrid(channels);
   }
 
   Widget _buildGuideGrid(List<GuideChannel> channels) {
