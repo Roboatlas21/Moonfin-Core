@@ -8,6 +8,8 @@ abstract interface class ChannelGroupApi {
 abstract interface class DirectChannelGroupApi implements ChannelGroupApi {}
 
 class ChannelGroupLineup {
+  static const unavailable = ChannelGroupLineup({}, endpointAvailable: false);
+
   final Map<String, Set<String>> groupsByChannelId;
 
   /// Channels this viewer can access, or null if Moonbase doesn't provide them.

@@ -17,7 +17,7 @@ class JellyfinLiveTvApi implements LiveTvApi, ChannelGroupApi {
     final now = _now();
     _missingGroupEndpoints.removeWhere((_, expiry) => !expiry.isAfter(now));
     if (_missingGroupEndpoints.containsKey(account)) {
-      return const ChannelGroupLineup({}, endpointAvailable: false);
+      return ChannelGroupLineup.unavailable;
     }
     final request = _fetchChannelGroups();
     _latestGroupRequests[account] = request;
@@ -37,7 +37,7 @@ class JellyfinLiveTvApi implements LiveTvApi, ChannelGroupApi {
   Future<ChannelGroupLineup> _fetchChannelGroups() async {
     // Browser adapters follow redirects before the same-origin guard can inspect them.
     if (const bool.fromEnvironment('dart.library.js_interop')) {
-      return const ChannelGroupLineup({}, endpointAvailable: false);
+      return ChannelGroupLineup.unavailable;
     }
     try {
       final response = await _dio.get(
@@ -65,25 +65,21 @@ class JellyfinLiveTvApi implements LiveTvApi, ChannelGroupApi {
         final groups = ChannelGroupLineup.groupLabels(channel['groups'] as List);
         if (groups.isNotEmpty) memberships[channel['Id'] as String] = groups;
       }
-      final unresolved = data['unresolvedChannelIds'];
-      final categories = data['programmeCategories'];
+      Set<String>? optionalStringSet(Object? value) =>
+          value is List && value.every((item) => item is String)
+          ? value.cast<String>().toSet()
+          : null;
       return ChannelGroupLineup(
         memberships,
         channels: channels,
         partial: data['partial'] == true,
-        programmeCategories:
-            categories is List && categories.every((c) => c is String)
-            ? categories.cast<String>().toSet()
-            : null,
-        unresolvedChannelIds:
-            unresolved is List && unresolved.every((id) => id is String)
-            ? unresolved.cast<String>().toSet()
-            : null,
+        programmeCategories: optionalStringSet(data['programmeCategories']),
+        unresolvedChannelIds: optionalStringSet(data['unresolvedChannelIds']),
       );
     } on DioException catch (error) {
       final status = error.response?.statusCode;
       if (status == 404 || (status != null && status >= 300 && status < 400)) {
-        return const ChannelGroupLineup({}, endpointAvailable: false);
+        return ChannelGroupLineup.unavailable;
       }
       rethrow;
     }

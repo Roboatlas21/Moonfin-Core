@@ -1837,7 +1837,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
         debugPrint('Live TV channel groups unavailable (${error.runtimeType})');
         if (_accessDenied(error)) {
-          lineup = const ChannelGroupLineup({}, endpointAvailable: false);
+          lineup = ChannelGroupLineup.unavailable;
         }
       }
       if (!current()) return false;

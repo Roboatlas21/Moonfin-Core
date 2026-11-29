@@ -25,6 +25,7 @@ void main() {
     ];
     final grouped = await JellyfinLiveTvApi(fixture(200, body: {
       'supported': true, 'partial': true, 'unresolvedChannelIds': ['offline'], 'channels': rows,
+      'programmeCategories': ['sports', 'sports'],
     })).getChannelGroups();
     expect(grouped.channels!.map((c) => c['Id']), ['one', 'two']);
     expect(grouped.channels!.first.containsKey('ChannelNumber'), isFalse);
@@ -32,11 +33,13 @@ void main() {
     expect(grouped.groupsByChannelId, {'one': {'US| SPORTS', 'US|SPORTS', 'Kids'}});
     expect(grouped.partial, isTrue);
     expect(grouped.unresolvedChannelIds, {'offline'});
+    expect(grouped.programmeCategories, {'sports'});
 
     final ungrouped = await JellyfinLiveTvApi(fixture(200, body: {'supported': false, 'channels': [rows.last]})).getChannelGroups();
     expect(ungrouped.endpointAvailable, isTrue);
     expect(ungrouped.channels, [rows.last]);
     expect(ungrouped.groupsByChannelId, isEmpty);
+    expect(ungrouped.programmeCategories, isNull);
   });
 
   test('missing plugin falls back but errors propagate', () async {
