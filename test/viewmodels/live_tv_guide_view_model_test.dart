@@ -2267,6 +2267,54 @@ void main() {
     });
 
 
+    for (final manual in [false, true]) {
+      test('a partly stale ${manual ? 'manual' : 'automatic'} Sports Retry denial only clears its own rows', () async {
+        const sports = GuideFilter.sports;
+        final recovered = manual ? 'c0' : 'c200';
+        final denied = manual ? 'c1' : 'c201';
+        final batch = [recovered, denied];
+        stubNumberedChannels(manual ? 2 : 202);
+        when(() => _guide(liveTv, category: sports)).thenAnswer(
+          manual
+              ? (call) async => {
+                  'Items': [
+                    if (_requestedIds(call).contains(denied)) _program('cached', denied, isSports: true),
+                  ],
+                  'FailedChannelIds': [recovered],
+                }
+              : _serverFiltered((_) => true),
+        );
+        final vm = await loadFilter(sports);
+        if (manual) expect(vm.programsForChannel(denied).single.id, 'cached');
+
+        final older = Completer<Map<String, dynamic>>();
+        var batchReads = 0;
+        when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
+          expect(_requestedIds(call), batch);
+          if (++batchReads == 1 && !manual) return {'Items': [], 'FailedChannelIds': batch};
+          return older.future;
+        });
+        final retrying = manual ? vm.retryFailedCategoryListings() : vm.loadMorePrograms();
+        await pumpEventQueue();
+        expect(batchReads, manual ? 1 : 2);
+        when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
+          expect(_requestedIds(call), [recovered]);
+          return {'Items': [_program('newer', recovered, isSports: true)]};
+        });
+        expect(await vm.ensureCategoryChannel(recovered), isTrue);
+
+        final request = RequestOptions();
+        older.completeError(DioException(
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 403),
+        ));
+        await retrying;
+        expect(vm.listingsAccessDenied, isTrue);
+        expect(vm.programsForChannel(recovered).map((program) => program.id), ['newer']);
+        expect(vm.programsForChannel(denied), isEmpty);
+      });
+    }
+
     test('an old Sports page denial cannot cancel a time move', () async {
       const sports = GuideFilter.sports;
       stubNumberedChannels(201);

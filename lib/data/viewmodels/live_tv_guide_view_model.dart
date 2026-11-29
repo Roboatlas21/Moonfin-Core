@@ -1441,15 +1441,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     int readOrder,
     bool Function() current,
   ) {
-    bool ownsRows() =>
-        ids.any((id) => (_categoryResultOrder[id] ?? readOrder) <= readOrder);
     return _fetchPrograms(
       ids,
       category: filter,
-      current: () => current() && ownsRows(),
-    ).onError<DioException>(
-      (_, _) => null,
-      test: (error) => _accessDenied(error) && !ownsRows(),
+      current: current,
+      channelsForDenial: () => [
+        for (final id in ids)
+          if ((_categoryResultOrder[id] ?? readOrder) <= readOrder) id,
+      ],
     );
   }
 
@@ -2851,12 +2850,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   ///
   /// A read of the displayed window can still fill its rows while a move waits.
   /// Returns null for a denial that no longer belongs to the active request.
+  /// [channelsForDenial] keeps rows superseded by newer category replies out of a denial.
   Future<Map<String, dynamic>?> _fetchGuide({
     required List<String> channelIds,
     required DateTime from,
     required DateTime to,
     GuideFilter? category,
     bool Function()? current,
+    List<String> Function()? channelsForDenial,
     bool forWindowMove = false,
   }) async {
     final generation = _programGeneration;
@@ -2884,6 +2885,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     } on DioException catch (error) {
       if (!_accessDenied(error)) rethrow;
       if (!ownsWindow || window != _windowRequest) return null;
+      final deniedIds = channelsForDenial?.call() ?? channelIds;
+      if (deniedIds.isEmpty) return null;
       if (!_disposed &&
           generation == _programGeneration &&
           lineup == _lineupRequest &&
@@ -2892,7 +2895,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           session == userDataSync.session &&
           (_groupAccount == null ||
               _groupAccount == (_client.baseUrl, _client.userId))) {
-        _discardDeniedListings(channelIds, error);
+        _discardDeniedListings(deniedIds, error);
       }
       rethrow;
     }
@@ -2929,6 +2932,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     DateTime? from,
     DateTime? to,
     bool Function()? current,
+    List<String> Function()? channelsForDenial,
     bool forWindowMove = false,
   }) async {
     if (channelIds.isEmpty) {
@@ -2943,6 +2947,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       to: to ?? _windowEnd,
       category: category,
       current: current,
+      channelsForDenial: channelsForDenial,
       forWindowMove: forWindowMove,
     );
     if (response == null) return null;
