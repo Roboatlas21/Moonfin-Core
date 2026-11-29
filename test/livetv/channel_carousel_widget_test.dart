@@ -684,7 +684,11 @@ void main() {
     final client = _CarouselClient();
     final channels = _guideChannels(20);
     final vm = _CarouselGuide(client, channels)..failedChannels.add('ch10');
-    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
+    final prewarm = ChannelCarouselPrewarm(
+      client,
+      viewModelFactory: (_) => vm,
+      now: tester.binding.clock.now,
+    );
     int retries(String id) => vm.requests.where((ids) => ids.length == 1 && ids.single == id).length;
     Future<void> advance(Duration delay) async {
       await tester.pump(delay);
@@ -695,14 +699,17 @@ void main() {
       prewarm.tuned(channels, 'ch0');
       await advance(ChannelCarouselPrewarm.settleDelay);
       await prewarm.ensureVisibleChannels(['ch10']);
-      await advance(const Duration(seconds: 2));
+      const beforeBrowsingAway = Duration(seconds: 2);
+      await advance(beforeBrowsingAway);
       vm.failTopUp = true;
       await expectLater(prewarm.ensureVisibleChannels(['ch15']), throwsStateError);
       vm.failTopUp = false;
-      await advance(ChannelCarouselPrewarm.failedListingsRetryDelay);
+      await advance(ChannelCarouselPrewarm.failedListingsRetryDelay - beforeBrowsingAway);
       expect(retries('ch10'), 0);
       expect(retries('ch15'), 2); // The original top-up and its scheduled retry.
-      await advance(const Duration(seconds: 30));
+      await advance(const Duration(seconds: 29));
+      expect(retries('ch15'), 2);
+      await advance(const Duration(seconds: 1));
       expect(retries('ch15'), 3);
     } finally {
       prewarm.dispose();

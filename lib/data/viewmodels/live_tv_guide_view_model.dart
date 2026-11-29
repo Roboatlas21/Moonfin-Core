@@ -665,9 +665,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final deniedRows = listingsAccessDenied ? _pageChannels : null;
     _channelQuery = query;
     _updatePageRows();
-    if (deniedRows != null && GuideChannel.sameStationOrder(deniedRows, _pageChannels)) {
-      _notifyListeners();
-      return;
+    if (deniedRows != null) {
+      final usesOnlyCachedRows = !_filter.isProgrammeCategory &&
+          _pageChannels.every((channel) => _programsLoadedIds.contains(channel.id));
+      if (usesOnlyCachedRows || GuideChannel.sameStationOrder(deniedRows, _pageChannels)) {
+        _notifyListeners();
+        return;
+      }
     }
     _windowRequest++;
     _finishPendingWindow();

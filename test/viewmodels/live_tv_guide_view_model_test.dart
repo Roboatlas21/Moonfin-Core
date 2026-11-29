@@ -217,6 +217,46 @@ void main() {
     }, skip: type == ServerType.jellyfin && kIsWeb); // The plugin endpoint is native-only.
   }
 
+  test('a search of cached stations keeps a listings denial until a fresh read', () async {
+    stubNumberedChannels(51);
+    final request = RequestOptions();
+    var allowListings = false;
+    final requests = <List<String>>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      requests.add(ids);
+      if (ids.contains('c50') && !allowListings) {
+        throw DioException(
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 401),
+        );
+      }
+      return {
+        'Items': [for (final id in ids) _program('show-$id', id)],
+      };
+    });
+    final vm = await loadFilter(GuideFilter.all);
+    await vm.loadMorePrograms();
+    expect(vm.listingsAccessDenied, isTrue);
+    expect(requests, hasLength(2));
+    expect(vm.programsForChannel('c12').single.id, 'show-c12');
+
+    vm.setChannelQuery('c12');
+    await pumpEventQueue();
+    expect(vm.filteredChannels.single.id, 'c12');
+    expect(requests, hasLength(2));
+    expect(vm.listingsAccessDenied, isTrue);
+
+    allowListings = true;
+    vm.setChannelQuery('c50');
+    await pumpEventQueue();
+    expect(requests, hasLength(3));
+    expect(requests.last, ['c50']);
+    expect(vm.listingsAccessDenied, isFalse);
+    expect(vm.programsForChannel('c50').single.id, 'show-c50');
+  });
+
+
   test('refining a search with the same denied stations does not fetch again', () async {
     _stubChannels(liveTv, [_channel('news HD'), _channel('sports')]);
     var requests = 0;
