@@ -423,6 +423,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   ({
     DateTime start,
+    Duration span,
     bool paging,
     bool Function() current,
     Completer<bool> settled,
@@ -987,7 +988,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     } catch (error) {
       if (windowRequest == _windowRequest && current() && !_accessDenied(error)) {
-        await _reloadPrograms();
+        final move = _pendingWindow;
+        // A resize can make the move obsolete before its reply arrives.
+        if (move != null && move.span == _requestedGuideWindow) {
+          unawaited(_runAfterWindow(move.settled.future, () async {
+            if (current()) await reloadIfRecordingsChanged();
+          }));
+        } else {
+          await _reloadPrograms();
+        }
       }
     } finally {
       if (windowRequest != _windowRequest && current()) {
@@ -1683,6 +1692,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         session == userDataSync.session;
     final move = (
       start: start,
+      span: _requestedGuideWindow,
       paging: paging,
       current: current,
       settled: Completer<bool>(),

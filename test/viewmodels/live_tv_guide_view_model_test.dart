@@ -4263,6 +4263,47 @@ void main() {
       });
     }
 
+    test('a malformed recording refresh cannot cancel an already pending time move', () async {
+      stubNumberedChannels(1);
+      final start = DateTime.utc(2026, 9, 11, 10);
+      final show = _program('original', 'c0', start: start);
+      when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': [show]});
+      final vm = LiveTvGuideViewModel(client, now: () => start);
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: start);
+      final target = vm.windowEnd;
+      final pendingPage = Completer<Map<String, dynamic>>();
+      when(() => _guide(liveTv, start: target)).thenAnswer((_) => pendingPage.future);
+      var olderReads = 0;
+      when(() => _guide(liveTv, start: start)).thenAnswer((_) async {
+        if (++olderReads == 1) return {'Items': 'malformed'};
+        return {'Items': [show]};
+      });
+      clearInteractions(liveTv);
+
+      final move = vm.setWindowStart(target, paging: true);
+      await pumpEventQueue();
+      verify(() => _guide(liveTv, start: target)).called(1);
+      final recording = vm.recordingChanged();
+      await pumpEventQueue();
+      final stillPending = vm.pendingWindowStart;
+      final stillShowing = vm.windowStart;
+
+      pendingPage.complete({'Items': [
+        {..._program('new-window', 'c0', start: target), 'TimerId': 'recording'},
+      ]});
+      final moved = await move;
+      await recording;
+      await pumpEventQueue();
+
+      expect(olderReads, 1, reason: 'the malformed reply must not start a full reload of the old window');
+      expect(stillShowing, start);
+      expect(stillPending, target);
+      expect(moved, isTrue);
+      expect(vm.windowStart, target);
+      expect(vm.programsForChannel('c0').single.hasTimer, isTrue);
+    });
+
     test('a failed time move lets recording recovery finish reloading the displayed rows', () async {
       stubNumberedChannels(120);
       final vm = await loadFilter(GuideFilter.all);
