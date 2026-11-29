@@ -3158,13 +3158,15 @@ void main() {
     expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
   });
 
-  testWidgets('landscape phone search and Clear have full touch targets', (tester) async {
+  testWidgets('narrow landscape phone search leaves room for the query and Clear', (tester) async {
     useLayout(InterfaceLayout.phone);
-    await pumpGuide(tester, surface: const Size(900, 430));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 75);
+    await pumpGuide(tester, surface: const Size(300, 280));
     final field = find.byType(TextField);
     expect(tester.getSize(field).height, greaterThanOrEqualTo(kMinInteractiveDimension));
     await tester.enterText(field, 'ch1');
     await _pumpFrames(tester);
+    expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(kMinInteractiveDimension));
     final clear = find.descendant(of: field, matching: find.byType(IconButton));
     final size = tester.getSize(clear);
     expect(size.shortestSide, greaterThanOrEqualTo(kMinInteractiveDimension));

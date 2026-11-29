@@ -2686,6 +2686,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                     builder: (context, constraints) {
                       final preferred = (MediaQuery.sizeOf(context).width * 0.28)
                           .clamp(190.0, 320.0);
+                      final available = max(0.0, constraints.maxWidth - 8);
+                      // Leave room for the query, Clear, and the field insets.
+                      const minSearchWidth = 2 * kMinInteractiveDimension + 16;
+                      final searchWidth = (constraints.maxWidth * 0.55)
+                          .clamp(min(minSearchWidth, available), min(preferred, available))
+                          .toDouble();
                       return Row(
                         spacing: 8,
                         children: [
@@ -2696,7 +2702,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                             ),
                           ),
                           SizedBox(
-                            width: min(preferred, constraints.maxWidth * 0.55),
+                            width: searchWidth,
                             child: _buildChannelSearchField(compact: true),
                           ),
                         ],
