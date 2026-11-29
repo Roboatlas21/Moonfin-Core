@@ -1260,6 +1260,31 @@ void main() {
     expect(scroll.pixels, 0);
   });
 
+  testWidgets('switching to Favorites scrolls to the first replacement row', (tester) async {
+    useTvLayout();
+    channelCount = 40;
+    when(() => _channelsRequest(liveTvApi)).thenAnswer((_) async => {
+      'Items': [
+        for (var i = 0; i < channelCount; i++)
+          {..._channelRaw(i), 'UserData': {'IsFavorite': i != 18}},
+      ],
+    });
+    await pumpGuide(tester, surface: const Size(1280, 720));
+    final vm = guideModel(tester);
+    expect(vm.filter, GuideFilter.all);
+    final grid = Scrollable.of(tester.element(find.byType(EpgProgramCell).first), axis: Axis.vertical);
+    final rowHeight = tester.getSize(find.byType(EpgChannelCell).first).height;
+    grid.position.jumpTo(18 * rowHeight);
+    await _pumpFrames(tester);
+    await focusGuideNode(tester, 'GuideProgramRow18:0');
+    expect(grid.position.pixels, greaterThan(0));
+    await focusGuideNode(tester, 'GuideFilter:${GuideFilter.favorites.index}');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(vm.filter, GuideFilter.favorites);
+    expect(vm.filteredChannels.any((channel) => channel.id == 'ch18'), isFalse);
+    expect(grid.position.pixels, 0);
+  });
+
   testWidgets('category Retry returns focus to the visible rows after scrolling', (tester) async {
     useTvLayout();
     channelCount = 48;

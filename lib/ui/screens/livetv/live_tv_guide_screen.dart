@@ -2209,7 +2209,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         onSelect: (i) {
           _cancelPendingVerticalMove();
           if (_vm.filter != filters[i]) {
-            _lastFocusedRowIndex = 0;
+            _lastFocusedRowIndex = null;
             _focusedChannel.value = null;
           }
           _selectGuideFilter(filters[i]);
