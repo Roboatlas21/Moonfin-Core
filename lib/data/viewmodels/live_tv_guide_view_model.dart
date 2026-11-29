@@ -2470,12 +2470,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // The armed boundary has passed without firing (suspension, or data that
     // was already expired): refresh once now rather than scheduling in the past.
     final due = _boundaryDueAt;
+    _boundaryDueAt = null;
     if (due != null && !due.isAfter(now)) {
-      _boundaryDueAt = null;
       unawaited(handleBoundaryElapsed());
       return;
     }
-    _boundaryDueAt = null;
     if (_failedReplacementIds.isNotEmpty) {
       // Keep the earlier failure retry instead of scheduling a later refresh.
       final retryAt = due ?? now.add(failureBackoff);
@@ -2709,9 +2708,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void _scheduleAfterRollingRefresh() {
     if (!_boundarySchedulingEnabled) return;
-    if (_nextBoundary(_now()) != null) {
-      scheduleBoundaryRefresh();
-    } else if (_boundaries().isNotEmpty) {
+    if (_nextBoundary(_now()) == null && _boundaries().isNotEmpty) {
       _armRetry(noNewCoverageRetry);
     } else {
       scheduleBoundaryRefresh();
