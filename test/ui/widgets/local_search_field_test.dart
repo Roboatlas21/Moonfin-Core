@@ -115,6 +115,8 @@ void main() {
       await tester.tap(clear);
       await tester.pump();
       expect(controller.text, isEmpty);
+      expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(find.byType(TextField)).height, greaterThanOrEqualTo(kMinInteractiveDimension));
     });
   }
 }

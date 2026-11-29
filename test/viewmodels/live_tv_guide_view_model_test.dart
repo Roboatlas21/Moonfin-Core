@@ -3961,6 +3961,60 @@ void main() {
       });
     }
 
+    for (final lookupFinishesFirst in [false, true]) {
+      test('same-window recording recovery keeps a newer Sports lookup (lookup first: $lookupFinishesFirst)', () async {
+        const sports = GuideFilter.sports;
+        stubNumberedChannels(201);
+        when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id != 'c200'));
+        final vm = await loadFilter(sports);
+        vm.setChannelQuery('c200');
+        await pumpEventQueue();
+        expect(vm.filteredChannels, isEmpty);
+
+        final replacement = Completer<Map<String, dynamic>>();
+        final stationReply = Completer<Map<String, dynamic>>();
+        var refreshed = false;
+        var replacing = false;
+        when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
+          final ids = _requestedIds(call);
+          if (!refreshed) {
+            refreshed = true;
+            throw const FormatException('Invalid recording refresh');
+          }
+          if (!replacing) {
+            expect(ids, ['c200']);
+            replacing = true;
+            return replacement.future;
+          }
+          if (ids.length == 1 && ids.single == 'c200') return stationReply.future;
+          return {
+            'Items': [for (final id in ids) _program('fresh-$id', id, isSports: true)],
+          };
+        });
+        final recovery = vm.recordingChanged();
+        await pumpEventQueue();
+        expect(replacing, isTrue);
+        expect(vm.state, GuideState.loading);
+        final lookup = vm.ensureCategoryChannel('c200');
+
+        final station = {'Items': [_program('fresh-c200', 'c200', isSports: true)]};
+        if (lookupFinishesFirst) {
+          stationReply.complete(station);
+          expect(await lookup, isTrue);
+        }
+        replacement.complete({'Items': []});
+        await recovery;
+        if (!lookupFinishesFirst) {
+          stationReply.complete(station);
+          expect(await lookup, isTrue);
+        }
+
+        expect(vm.state, GuideState.ready);
+        expect(vm.filteredChannels.map((channel) => channel.id), ['c200']);
+        expect(vm.programsForChannel('c200').single.id, 'fresh-c200');
+      });
+    }
+
     test('recording recovery refreshes the Sports surfing lineup behind a search', () async {
       stubNumberedChannels(4);
       when(() => _guide(liveTv, category: GuideFilter.sports))

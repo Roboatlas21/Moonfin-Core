@@ -1990,6 +1990,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           recordingRevision == liveTvRecordingRevision.value &&
           (windowStart == null || span == _requestedGuideWindow);
       final category = _filter.isProgrammeCategory ? _filter : null;
+      final readOrder = category != null && windowStart == null ? ++_categoryReadOrder : null;
       // Carry over rows already loaded or requested within the active filter.
       final requestedRows = windowStart != null && category == null
           ? _pageChannels.where((channel) {
@@ -2124,10 +2125,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
         _advanceProgramsCursor();
       } else {
-        fetched.removeWhere((id, _) => failed.contains(id));
+        // Same-window recovery can overlap a newer lookup for one station.
+        final newerRows = {
+          if (readOrder != null)
+            for (final result in _categoryResultOrder.entries)
+              if (result.value > readOrder) result.key,
+        };
+        failed
+          ..removeAll(newerRows)
+          ..addAll(_categoryFailedIds.intersection(newerRows));
+        fetched.removeWhere((id, _) => failed.contains(id) || newerRows.contains(id));
         _categoryPrograms
-          ..removeWhere((id, _) => !failed.contains(id))
+          ..removeWhere((id, _) => !failed.contains(id) && !newerRows.contains(id))
           ..addAll(fetched);
+        if (readOrder != null) {
+          for (final id in requestedIds.difference(newerRows)) {
+            _categoryResultOrder[id] = readOrder;
+          }
+        }
         _categoryFetchInFlight = false;
         _categoryFailedIds
           ..clear()
