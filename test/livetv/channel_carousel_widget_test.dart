@@ -975,6 +975,8 @@ void main() {
   testWidgets('UP keeps focus on the strip instead of traversing away', (
     tester,
   ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
     await tester.binding.setSurfaceSize(const Size(1000, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final above = FocusNode(debugLabel: 'above');

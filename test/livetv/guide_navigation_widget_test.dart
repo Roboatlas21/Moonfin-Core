@@ -1398,6 +1398,8 @@ void main() {
 
   testWidgets('the Sports playback Guide restores its off-page station after Recordings', (tester) async {
     useTvLayout();
+    final openedAt = DateTime(2026, 9, 11, 10, 10);
+    _fixtureWindowStart = guideLeftEdge(openedAt);
     channelCount = 251;
     stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
     final lookup = Completer<void>();
@@ -1425,7 +1427,7 @@ void main() {
     await pumpRoutedGuide(tester, const Size(900, 700), router);
     final host = tester.element(find.text('Player host'));
     unawaited(Navigator.of(host).push<void>(MaterialPageRoute(builder: (_) => LiveTvGuideScreen(
-      now: () => DateTime(2026, 9, 11, 10, 10),
+      now: () => openedAt,
       miniPlayerMode: true,
       currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
       initialFilter: (GuideFilter.sports, null),
@@ -1443,6 +1445,7 @@ void main() {
     await _pumpFrames(tester);
     final row = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
     expect(row, greaterThan(0));
+    expect(vm.nowNextForChannel('ch250').now, isNotNull);
     expect(recordingsFocus.hasPrimaryFocus, isTrue);
 
     Navigator.of(tester.element(find.text('Recordings route'))).pop();
