@@ -2107,6 +2107,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('portrait group search fits a tappable result above the keyboard', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+    await prefs.set(UserPreferences.epgMobileView, EpgMobileView.grid);
+    stubGroups(const ChannelGroupLineup({'ch4': {'Sports'}}));
+    await pumpRoutedGuide(tester, const Size(360, 780), guideWithPlayerRoute());
+    final field = find.byType(TextField);
+    await tester.tap(field);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 620);
+    await _pumpFrames(tester);
+    tester.testTextInput.enterText('Channel 4');
+    await _pumpFrames(tester);
+    final station = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
+    expect(station, findsOneWidget);
+    await tapAndPump(tester, station);
+    expect(find.text('Playing ch4'), findsOneWidget);
+  });
+
   testWidgets('narrow landscape search leaves room to read and edit its query', (tester) async {
     useLayout(InterfaceLayout.phone);
     await pumpGuide(tester, surface: const Size(640, 360));

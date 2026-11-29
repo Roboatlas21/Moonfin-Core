@@ -1294,7 +1294,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         } else {
           _lastLayoutWindow = null;
         }
-        final minimumGridHeight = kMinInteractiveDimension + 2 +
+        // Portrait puts the title and date controls above Search. The
+        // programme-only layout also keeps its own filter row.
+        final portraitControlsHeight = landscape
+            ? 0.0
+            : kMinInteractiveDimension + 6 + 8 +
+                (_usesPicker ? 0 : kMinInteractiveDimension);
+        final minimumGridHeight = kMinInteractiveDimension + 2 + portraitControlsHeight +
             (_showPartialCategoryRetry ? kMinInteractiveDimension : 0) +
             profile.timeHeaderHeight + profile.rowHeight;
         if (searchWithKeyboard && area.height < minimumGridHeight) {

@@ -2446,6 +2446,31 @@ void main() {
       expect(vm.error, isA<FormatException>());
     });
 
+    test('a malformed Sports search keeps the failed station available for Retry', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(201);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      expect(vm.surfingChannels.first.id, 'c0');
+      expect(vm.hasMorePrograms, isTrue);
+      final attempted = <List<String>>[];
+      when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
+        attempted.add(_requestedIds(call));
+        throw const FormatException('Invalid EPG grid');
+      });
+      vm.setChannelQuery('c200');
+      await pumpEventQueue();
+
+      expect(attempted, isNotEmpty);
+      expect(attempted, everyElement(['c200']));
+      expect(vm.state, GuideState.ready);
+      expect(vm.surfingChannels.first.id, 'c0');
+      expect(vm.hasFailedCategoryListings, isTrue);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      await vm.retryFailedCategoryListings();
+      expect(vm.filteredChannels.single.id, 'c200');
+    });
+
     test('Sports Retry recovers a later station when the first batch is malformed', () async {
       stubNumberedChannels(201);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((inv) async =>

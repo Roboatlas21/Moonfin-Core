@@ -1385,6 +1385,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           .where((c) => !_categoryQueriedIds.contains(c.id))
           .toList();
       final readOrder = ++_categoryReadOrder;
+      final keepSearchListings = _categoryLoadedFor == filter &&
+          _channelQuery.isNotEmpty && _categoryPrograms.isNotEmpty;
       var transportFailed = false;
       final fetched = await _fetchPrograms(batch, category: filter, current: current).onError<Object>(
         (_, _) {
@@ -1394,7 +1396,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             failedChannelIds: batch.map((channel) => channel.id).toSet(),
           );
         },
-        test: (error) => !current() || _temporaryCategoryFailure(error),
+        test: (error) => !current() || _temporaryCategoryFailure(error) ||
+            (keepSearchListings && _categoryDecodeError(error) != null),
       );
       if (!current()) return false;
       if (fetched == null) {
@@ -1423,7 +1426,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           if (!current()) return false;
           if (!_temporaryCategoryFailure(error)) {
             final cause = _categoryDecodeError(error);
-            final hasListings = fetched.programs.isNotEmpty || programsHighWater > 0;
+            final hasListings =
+                keepSearchListings || fetched.programs.isNotEmpty || programsHighWater > 0;
             if (cause == null || !hasListings) rethrow;
             debugPrint('Malformed Live TV category retry (${cause.runtimeType})');
           }
