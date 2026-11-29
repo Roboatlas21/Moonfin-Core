@@ -102,10 +102,10 @@ class _CarouselGuide extends LiveTvGuideViewModel {
       failedChannels.addAll(channelIds);
       throw StateError('Optional top-up failed');
     }
-    if (recoverOnTopUp) {
-      failedChannels.removeAll(channelIds);
-      notifyListeners();
-    }
+    if (recoverOnTopUp) failedChannels.removeAll(channelIds);
+    final previousCount = loadedChannels.length;
+    loadedChannels.addAll(channelIds.where((id) => !failedChannels.contains(id)));
+    if (recoverOnTopUp || loadedChannels.length != previousCount) notifyListeners();
   }
 
   @override
@@ -330,6 +330,19 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(guide.requests.single, ['ch15']);
+      expect(guide.loadStateFor('ch15'), GuideChannelLoadState.loaded);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+      }
+      expect(selectedName(tester), 'Channel 15');
+      final newCard = find.byWidgetPredicate(
+        (widget) => widget is ChannelCarouselCard && widget.channelName == 'Channel 15',
+      );
+      expect(tester.widget<ChannelCarouselCard>(newCard).programTitle, 'Show ch15');
+      expect(guide.requests.expand((ids) => ids).where((id) => id == 'ch15'), hasLength(1));
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       prewarm.dispose();
