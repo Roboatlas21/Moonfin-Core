@@ -2338,6 +2338,31 @@ void main() {
       expect(vm.surfingChannels.any((channel) => channel.id == 'c200'), isFalse);
     });
 
+    test('an older Sports page cannot clear a newer focus lookup failure', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(220);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      final held = pendingGuide(sports);
+      clearInteractions(liveTv);
+      final page = vm.loadMorePrograms();
+      await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [
+        [for (var i = 200; i < 220; i++) 'c$i'],
+      ]);
+
+      when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
+        'Items': [],
+        'FailedChannelIds': ['c200'],
+      });
+      expect(await vm.ensureCategoryChannel('c200'), isFalse);
+      expect(vm.hasFailedCategoryListings, isTrue);
+      held.complete({'Items': [_program('old-match', 'c200', isSports: true)]});
+      await page;
+      expect(vm.hasFailedCategoryListings, isTrue);
+      expect(vm.programsForChannel('c200'), isEmpty);
+    });
+
     test('an older Sports page cannot remove the station just found for focus', () async {
       stubNumberedChannels(220);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(_serverFiltered((_) => true));

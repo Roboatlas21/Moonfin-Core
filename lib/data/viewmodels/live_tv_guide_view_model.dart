@@ -1352,6 +1352,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return _categoryPrograms.containsKey(channelId);
     }
     if (reply.failedChannelIds.contains(channelId)) {
+      _categoryResultOrder[channelId] = readOrder;
       if (_categoryFailedIds.add(channelId)) _notifyListeners();
       return _categoryPrograms.containsKey(channelId);
     }

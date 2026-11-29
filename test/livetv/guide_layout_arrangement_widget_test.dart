@@ -306,10 +306,13 @@ void main() {
     expect(now.top - hero.bottom, lessThanOrEqualTo(8));
     expect(channelCells.evaluate().length, greaterThanOrEqualTo(5));
 
-    final fifth = tester.getRect(channelCells.at(4));
+    final fifthCell = channelCells.at(4);
+    final fifth = tester.getRect(fifthCell);
+    final viewport = tester.getRect(find.ancestor(of: fifthCell, matching: find.byType(Viewport)));
     // The parent row reserves one pixel for its bottom divider.
     expect(fifth.height, closeTo(profile.rowHeight - 1, 0.1));
-    expect(fifth.bottom, lessThanOrEqualTo(surface.height - 16));
+    expect(fifth.top, greaterThanOrEqualTo(viewport.top));
+    expect(fifth.bottom, lessThanOrEqualTo(viewport.bottom));
   }
 
   for (final layout in [InterfaceLayout.phone, InterfaceLayout.tv]) {
