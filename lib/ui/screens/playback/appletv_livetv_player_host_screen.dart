@@ -9,10 +9,8 @@ import 'package:playback_core/playback_core.dart';
 import 'package:server_core/server_core.dart';
 
 import '../../../playback/subtitle_style.dart';
-import '../../../data/models/aggregated_item.dart';
 import '../../../data/models/live_tv_recording_state.dart';
 import '../../../data/repositories/item_mutation_repository.dart';
-import '../../../data/services/media_server_client_factory.dart';
 import '../../../data/services/user_data_sync.dart';
 import '../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../playback/apple_player_ui.dart';
@@ -340,28 +338,11 @@ class _AppleTvLiveTvPlayerHostScreenState
     // Until the new channel is up, a failure belongs to the tune below.
     _channelIsUp = false;
     final channel = _currentChannel;
-    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
-    final item = AggregatedItem(
-      id: channel.id,
-      serverId: GetIt.instance.maybeGet<MediaServerClientFactory>()?.serverIdOf(_client) ?? _client.baseUrl,
-      rawData: channel.rawData,
-    );
-    final allowDirect = _prefs.get(UserPreferences.liveTvDirectPlayEnabled);
-    final terminalState = await observeChannelTune(
-      channelId: channel.id,
-      states: _manager.bringupStateStream,
-      timeout: channelTuneTimeout,
-      start: () => _manager.playItems(
-        [item],
-        enableDirectPlay: allowDirect,
-        // Always allowed, the same as the Flutter player. The remux keeps the
-        // original codecs and arrives as HLS, which has the live window a raw
-        // transport stream lacks.
-        enableDirectStream: true,
-        // Keep transcoding available as a fallback so a failed direct-play of
-        // the upstream URL recovers to the server transcode instead of erroring.
-        enableTranscoding: true,
-      ),
+    final terminalState = await tuneLiveTvChannel(
+      channel: channel,
+      client: _client,
+      manager: _manager,
+      prefs: _prefs,
     );
     if (!mounted || _exiting || _currentChannel.id != channel.id) return;
     _channelIsUp = terminalState?.phase == PlaybackBringupPhase.ready;
