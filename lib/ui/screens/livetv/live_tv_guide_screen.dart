@@ -443,10 +443,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _filterFocusNodes.containsValue(FocusManager.instance.primaryFocus)) {
       _browseFocus.requestFocus();
     }
-    final channelIds = _vm.filteredChannels
-        .map((channel) => channel.id)
-        .toList();
-    _precacheGuideLogos(_vm.filteredChannels);
+    final channels = _vm.filteredChannels;
+    final channelIds = [for (final channel in channels) channel.id];
+    _precacheGuideLogos(channels);
     // The whole lineup is submitted on ordinary lineups; only large ones
     // are bounded to the rows around the current viewport.
     _queueArtworkPrefetch();
@@ -489,12 +488,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     _scheduleInitialChannelFocus();
     if (_pendingPickerRestore != null) _schedulePickerRestore();
-    if (_pendingVerticalMove == null) return;
-    // The target row can only be focused once the notification's rebuild has
-    // mounted it, so resolve the intent after this frame.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _applyPendingVerticalMove();
-    });
+    _scheduleApplyPendingVerticalMove();
   }
 
   void _precacheGuideLogos(Iterable<GuideChannel> channels) {
