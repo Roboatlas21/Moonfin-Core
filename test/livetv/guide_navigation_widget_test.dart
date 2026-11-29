@@ -638,6 +638,34 @@ void main() {
     expect(_focusedLabel(), 'GuideWindowBar:2');
   });
 
+  testWidgets('opening the Guide restores the saved station after the first lineup is reordered', (tester) async {
+    useTvLayout();
+    channelCount = 16;
+    deferredChannelId = 'ch0';
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch5');
+    await pumpGuide(tester);
+    final vm = guideModel(tester);
+    expect(vm.state, GuideState.loading);
+
+    int? originalRow;
+    void reorderWhenReady() {
+      if (vm.state != GuideState.ready) return;
+      vm.removeListener(reorderWhenReady);
+      originalRow = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch5');
+      scheduleMicrotask(() => vm.setSortBy(ChannelSortBy.name));
+    }
+    vm.addListener(reorderWhenReady);
+
+    deferredChannelId = null;
+    expect(releaseDeferredGuide, hasLength(1));
+    releaseDeferredGuide.removeAt(0)();
+    await _pumpFrames(tester);
+    final row = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch5');
+    expect(originalRow, greaterThanOrEqualTo(0));
+    expect(row, isNot(originalRow));
+    expect(_focusedLabel(), 'GuideChannel:$row');
+  });
+
   // A wider guide needs more time slots than the 900-point fixture.
   Duration resizedGuideWindow(Size size) {
     final area = guideAvailableArea(

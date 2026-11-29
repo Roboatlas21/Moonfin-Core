@@ -872,23 +872,20 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
 
-    final preferredId = _prefs.get(UserPreferences.liveTvLastChannelId).trim();
-    final preferredIndex = _vm.filteredChannels.indexWhere(
-      (channel) => channel.id == preferredId,
-    );
-    final index = preferredIndex >= 0 ? preferredIndex : 0;
     _didRestoreInitialChannelFocus = true;
-
-    // RequestInitialFocus also schedules a post-frame focus. Defer one extra
-    // frame so the restored row wins that initial traversal race.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_usedChannelSearch && !_channelSearchFocus.hasFocus) {
-          _focusChannelRow(index, animate: false);
-        }
-      });
-    });
+    final navigation = _navigationRevision;
+    final filter = (_vm.filter, _vm.selectedGroup);
+    unawaited(_restoreChannelFocus(
+      _prefs.get(UserPreferences.liveTvLastChannelId).trim(),
+      () => _mayTakeFocus &&
+          !_pickerOpen &&
+          _navigationRevision == navigation &&
+          (_vm.filter, _vm.selectedGroup) == filter &&
+          !_usedChannelSearch &&
+          !_channelSearchFocus.hasFocus &&
+          _vm.state == GuideState.ready,
+      fallbackToFirst: true,
+    ));
   }
 
   /// [animate] is false for jumps that reposition the whole grid to a
