@@ -739,7 +739,7 @@ void main() {
     await tester.pump();
     expect(manager.playedChannelIds, [ard.id, third.id]);
     final refreshed = GuideChannel(id: third.id, name: 'Third HD', rawData: third.rawData);
-    await pumpPlayer(tester, channels: [refreshed, ard, zdf]);
+    await pumpPlayer(tester, channels: [ard, refreshed, zdf]);
     userDataSync.publish(channelFavoriteKey(third.rawData)!, {'IsFavorite': true});
     manager.failedChannel = null;
     gate.complete();

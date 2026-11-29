@@ -1420,6 +1420,7 @@ void main() {
     expect(requests, [['c50'], ['c50']]);
     oldReply.complete({'Items': [_program('old-scroll', 'c50')]});
     await oldScroll;
+    expect(vm.programsForChannel('c50'), isEmpty);
     searchReply.complete({'Items': [_program('current-search', 'c50')]});
     await pumpEventQueue();
 
@@ -1900,6 +1901,7 @@ void main() {
       when(() => _guide(liveTv, category: sports))
           .thenAnswer(_serverFiltered((_) => true));
       final vm = await loadFilter(sports);
+      clearInteractions(liveTv);
       final start = vm.windowStart;
       final next = vm.windowEnd;
       final target = Completer<Map<String, dynamic>>();
@@ -1916,6 +1918,11 @@ void main() {
       await pumpEventQueue();
       verify(() => _guide(liveTv, category: sports, start: next)).called(1);
       expect(await vm.ensureCategoryChannel('c200'), isFalse);
+      expect(
+        verify(() => _guide(liveTv, category: sports, start: start,
+            captureChannelIds: true)).captured,
+        [['c200']],
+      );
       expect(vm.pendingWindowStart, next);
       expect(vm.listingsAccessDenied, isFalse);
 
