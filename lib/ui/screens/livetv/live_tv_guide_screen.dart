@@ -237,6 +237,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Timer? _artworkPrefetchScrollDebounce;
   bool _didInitializeMiniPlayerMode = false;
   bool _didRestoreInitialChannelFocus = false;
+  bool _usedChannelSearch = false;
 
   late EpgMobileView _mobileView;
   // A placeholder for the one frame before the first layout measures the real
@@ -803,6 +804,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _scheduleInitialChannelFocus() {
     if (widget.miniPlayerMode ||
         _didRestoreInitialChannelFocus ||
+        _usedChannelSearch ||
         _channelSearchFocus.hasFocus ||
         _vm.state != GuideState.ready ||
         _vm.filteredChannels.isEmpty) {
@@ -821,7 +823,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_channelSearchFocus.hasFocus) {
+        if (mounted && !_usedChannelSearch && !_channelSearchFocus.hasFocus) {
           _focusChannelRow(index, animate: false);
         }
       });
@@ -1919,6 +1921,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   void _searchChannels(String value) {
+    _usedChannelSearch = true;
     _channelSearchDebounce?.cancel();
     if (value.trim().isEmpty) {
       _applyChannelQuery('');
@@ -2329,7 +2332,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
               onPressed: () => unawaited(
                 _vm.load(
                   window: _vm.guideWindow,
-                  windowStart: _vm.windowStart,
+                  windowStart: _vm.atLivePosition
+                      ? guideLeftEdge(widget.now())
+                      : _vm.windowStart,
                   livePosition: _vm.atLivePosition,
                 ),
               ),

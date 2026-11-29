@@ -522,6 +522,55 @@ void main() {
     expect(find.text('open guide'), findsOneWidget);
   });
 
+  testWidgets('Retry at live time opens the current schedule after a lineup failure', (tester) async {
+    useTvLayout();
+    var now = DateTime(2026, 9, 11, 10, 5);
+    when(() => _channelsRequest(liveTvApi)).thenThrow(StateError('offline'));
+    await openGuideRoute(tester, now: () => now);
+    final vm = guideModel(tester);
+    expect(vm.state, GuideState.error);
+
+    now = now.add(const Duration(hours: 2));
+    final liveStart = guideLeftEdge(now);
+    when(() => _channelsRequest(liveTvApi)).thenAnswer(
+      (_) async => {'Items': [for (var i = 0; i < 8; i++) _channelRaw(i)]},
+    );
+    await focusGuideNode(tester, 'GuideErrorRetry');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+
+    verify(() => _guideRequest(liveTvApi, start: liveStart)).called(1);
+    expect(vm.state, GuideState.ready);
+    expect(vm.windowStart, liveStart);
+    expect(vm.atLivePosition, isTrue);
+  });
+
+  testWidgets('using Search during opening keeps focus on subsequent paging controls', (tester) async {
+    useTvLayout();
+    deferredChannelId = 'ch0';
+    await pumpGuide(tester);
+    final vm = guideModel(tester);
+    expect(vm.state, GuideState.loading);
+    await focusGuideNode(tester, 'GuideSearch');
+    deferredChannelId = null;
+    expect(releaseDeferredGuide, hasLength(1));
+    releaseDeferredGuide.removeAt(0)();
+    await _pumpFrames(tester);
+    expect(vm.state, GuideState.ready);
+    expect(_focusedLabel(), 'GuideSearch');
+    tester.widget<LocalSearchField>(find.byType(LocalSearchField)).controller.text = 'Channel 4';
+    await _pumpFrames(tester);
+
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focusedLabel(), startsWith('GuideWindowBar:'));
+    await focusGuideNode(tester, 'GuideWindowBar:2');
+    final start = vm.windowStart;
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(vm.windowStart, isNot(start));
+    tester.binding.scheduleFrame();
+    await tester.pump();
+    expect(_focusedLabel(), 'GuideWindowBar:2');
+  });
+
   // A wider guide needs more time slots than the 900-point fixture.
   Duration resizedGuideWindow(Size size) {
     final area = guideAvailableArea(

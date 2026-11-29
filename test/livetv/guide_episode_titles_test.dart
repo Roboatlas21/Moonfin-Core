@@ -368,8 +368,9 @@ void main() {
         ),
       ));
       expect(tester.takeException(), isNull);
-      expect(Localizations.localeOf(tester.element(find.byType(EpgNowNextCard))).languageCode, 'de');
-      await tester.tap(find.byType(TextButton));
+      final cardContext = tester.element(find.byType(EpgNowNextCard));
+      expect(Localizations.localeOf(cardContext).languageCode, 'de');
+      await tester.tap(find.widgetWithText(TextButton, AppLocalizations.of(cardContext).retry));
       expect(retries, 1);
     });
   }
