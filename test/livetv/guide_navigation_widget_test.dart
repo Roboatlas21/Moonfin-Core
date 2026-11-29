@@ -1272,6 +1272,32 @@ void main() {
     });
   }
 
+  testWidgets('a reopened Sports Guide focuses the playing station beyond its first page', (tester) async {
+    useTvLayout();
+    channelCount = 251;
+    stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+    final requests = <List<String>>[];
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      if (call.namedArguments[#isSports] != true) return {'Items': []};
+      requests.add(ids);
+      return {'Items': [for (final id in ids) _programsFor(id, sports: true).first]};
+    });
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
+      initialFilter: (GuideFilter.sports, null),
+    );
+
+    expect(requests.first, isNot(contains('ch250')));
+    expect(requests.any((ids) => ids.length == 1 && ids.single == 'ch250'), isTrue);
+    final rows = guideModel(tester).filteredChannels;
+    final index = rows.indexWhere((channel) => channel.id == 'ch250');
+    expect(index, greaterThan(0));
+    expect(_focusedLabel(), 'GuideChannel:$index');
+  });
+
   testWidgets('Down from Sports Retry brings the first Now/Next station back into view', (tester) async {
     useLayout(InterfaceLayout.phone);
     channelCount = 35;
@@ -2534,6 +2560,23 @@ void main() {
     await _pumpFrames(tester);
     expect(station.hitTestable(), findsOneWidget);
     await tapAndPump(tester, station.hitTestable());
+    expect(find.text('Playing ch0'), findsOneWidget);
+  });
+
+  testWidgets('a long listings denial still leaves a phone station tappable with the keyboard closed', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    const reason = 'Programme listings are restricted for this viewer. Contact your server administrator '
+        'to check that your Live TV permissions and your subscription for this programme guide are still active.';
+    final request = RequestOptions();
+    when(() => _guideRequest(liveTvApi)).thenThrow(DioException(
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 403, data: {'message': reason}),
+    ));
+    await pumpRoutedGuide(tester, const Size(640, 360), guideWithPlayerRoute());
+    expect(find.textContaining(reason), findsOneWidget);
+    final station = find.byWidgetPredicate((widget) => widget is EpgChannelCell && widget.name == 'Channel 0');
+    expect(station.hitTestable(), findsOneWidget);
+    await tapAndPump(tester, station);
     expect(find.text('Playing ch0'), findsOneWidget);
   });
 

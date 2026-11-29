@@ -905,17 +905,18 @@ void main() {
       }),
     ));
     await tester.pumpAndSettle();
-    final openingIndex = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex;
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(selectedName(tester), 'Channel 1');
+    final beforeReorder = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex;
+    expect(beforeReorder, 1);
     update(() {
       tuned = channels[2].id;
-      channels = [channels[2], channels[1], channels[0]];
+      channels = [channels[1], channels[2], channels[0]];
     });
     await tester.pumpAndSettle();
-    expect(channels.indexWhere((channel) => channel.id == tuned), openingIndex);
-    expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, openingIndex);
+    expect(channels.indexWhere((channel) => channel.id == tuned), beforeReorder);
+    expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, beforeReorder);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pump();
     expect(selected, tuned);

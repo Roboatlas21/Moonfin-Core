@@ -461,7 +461,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _focusChannelRow(0, animate: false);
       }
     }
-    setState(_initializeMiniPlayerMode);
+    setState(() {});
+    unawaited(_initializeMiniPlayerMode());
     if (lineupChanged) {
       _refreshFocusedChannelAfterLineupChange(previousIds);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -771,7 +772,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_gridHasFocus) _focusSelectedCell(rebound, cells);
   }
 
-  void _initializeMiniPlayerMode() {
+  Future<void> _initializeMiniPlayerMode() async {
     if (!widget.miniPlayerMode ||
         _didInitializeMiniPlayerMode ||
         _vm.state != GuideState.ready) {
@@ -781,25 +782,48 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final channels = _vm.filteredChannels;
     if (channels.isEmpty) return;
 
-    var initialIndex = 0;
     final currentChannelId = widget.currentChannel?.id;
-    if (currentChannelId != null) {
-      final matchedIndex = channels.indexWhere(
-        (channel) => channel.id == currentChannelId,
-      );
-      if (matchedIndex >= 0) {
-        initialIndex = matchedIndex;
-      }
-    }
+    final filter = _vm.filter;
+    final windowRequest = _vm.windowRequestRevision;
+    final navigation = _navigationRevision;
+    bool current() =>
+        _mayTakeFocus &&
+        _vm.state == GuideState.ready &&
+        _vm.windowRequestRevision == windowRequest &&
+        _navigationRevision == navigation &&
+        !_pickerOpen &&
+        !_channelSearchFocus.hasFocus &&
+        widget.currentChannel?.id == currentChannelId;
 
     _didInitializeMiniPlayerMode = true;
-    final channel = channels[initialIndex];
+    if (currentChannelId != null &&
+        filter != GuideFilter.all &&
+        filter != GuideFilter.favorites &&
+        !channels.any((channel) => channel.id == currentChannelId)) {
+      try {
+        final found = await _vm.ensureCategoryChannel(currentChannelId);
+        if (found && current()) {
+          // Give the restored row time to mount before paging can move it.
+          _suppressPickerRestorePrefetch = true;
+        }
+      } catch (_) {
+        // The first loaded station remains available for initial focus.
+      }
+    }
+    if (!current()) return;
+    final rows = _vm.filteredChannels;
+    if (rows.isEmpty) return;
+    final channel = rows.firstWhere(
+      (channel) => channel.id == currentChannelId,
+      orElse: () => rows.first,
+    );
     _focusedChannel.value = channel;
     _focusedProgram.value = _currentProgramForChannel(channel.id);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _focusChannelRow(initialIndex, animate: false);
+      if (!current()) return;
+      final index = _vm.filteredChannels.indexWhere((row) => row.id == channel.id);
+      if (index >= 0) _focusChannelRow(index, animate: false);
     });
   }
 
@@ -1491,10 +1515,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         const SizedBox(height: 8),
         if (_showPartialCategoryRetry)
           _buildCategoryRetryButton(partial: true),
-        if (_mobileView == EpgMobileView.list &&
-            _vm.listingsAccessDenied &&
-            _vm.filteredChannels.isNotEmpty)
-          _buildListingsDeniedNotice(),
         Expanded(child: _buildMobileBody()),
       ],
     );
@@ -2452,13 +2472,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Widget _buildNowNextList(List<GuideChannel> channels) {
+    final denied = _vm.listingsAccessDenied;
     return ListView.builder(
       controller: _nowNextScrollController,
       physics: _vm.hasMorePrograms ? const AlwaysScrollableScrollPhysics() : null,
       key: ValueKey((_vm.filter, _vm.selectedGroup)),
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
-      itemCount: channels.length,
-      itemBuilder: (context, index) {
+      itemCount: channels.length + (denied ? 1 : 0),
+      itemBuilder: (context, row) {
+        if (denied && row == 0) return _buildListingsDeniedNotice();
+        final index = denied ? row - 1 : row;
         _maybeLoadMore(index);
         final channel = channels[index];
         final nowNext = _vm.nowNextForChannel(channel.id);
@@ -2899,10 +2922,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ? const AlwaysScrollableScrollPhysics()
         : null;
 
-    return Column(
+    Widget grid({Widget? deniedNotice}) => Column(
       children: [
-        if (_vm.listingsAccessDenied)
-          _buildListingsDeniedNotice()
+        if (deniedNotice != null)
+          deniedNotice
         else HorizontalScrollSection(
           title: '',
           scrollController: _timeHeaderHorizontalScrollController,
@@ -2966,6 +2989,20 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           ),
         ),
       ],
+    );
+    if (!_vm.listingsAccessDenied) return grid();
+    final notice = _buildListingsDeniedNotice();
+    if (!PlatformDetection.useMobileUi) return grid(deniedNotice: notice);
+    return LayoutBuilder(
+      builder: (context, constraints) => grid(
+        deniedNotice: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: constraints.maxHeight / 2),
+          child: SingleChildScrollView(
+            primary: false,
+            child: notice,
+          ),
+        ),
+      ),
     );
   }
 
