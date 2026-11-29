@@ -2889,6 +2889,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildGuideGrid(List<GuideChannel> channels) {
     final guideWidth = _totalGuideWidth();
     final profile = _layoutProfile;
+    final pagingPhysics = _vm.hasMorePrograms
+        ? const AlwaysScrollableScrollPhysics()
+        : null;
 
     return Column(
       children: [
@@ -2929,6 +2932,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                 width: profile.channelColumnWidth,
                 child: ListView.builder(
                   controller: _channelScrollController,
+                  physics: pagingPhysics,
                   itemCount: channels.length,
                   itemExtent: profile.rowHeight,
                   itemBuilder: (context, index) {
@@ -2947,6 +2951,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                   guideWidth: guideWidth,
                   rowHeight: profile.rowHeight,
                   verticalController: _programScrollController,
+                  verticalPhysics: pagingPhysics,
                   horizontalController: _guideHorizontalScrollController,
                   buildProgramRow: _buildProgramRow,
                 ),
@@ -4186,6 +4191,7 @@ class _GuideGridView extends StatelessWidget {
   final double guideWidth;
   final double rowHeight;
   final ScrollController verticalController;
+  final ScrollPhysics? verticalPhysics;
   final ScrollController horizontalController;
   final Widget Function(String channelId, int rowIndex) buildProgramRow;
 
@@ -4194,6 +4200,7 @@ class _GuideGridView extends StatelessWidget {
     required this.guideWidth,
     required this.rowHeight,
     required this.verticalController,
+    required this.verticalPhysics,
     required this.horizontalController,
     required this.buildProgramRow,
   });
@@ -4207,6 +4214,7 @@ class _GuideGridView extends StatelessWidget {
         width: guideWidth,
         child: ListView.builder(
           controller: verticalController,
+          physics: verticalPhysics,
           itemCount: channels.length,
           itemExtent: rowHeight,
           itemBuilder: (context, index) {

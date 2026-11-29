@@ -1505,11 +1505,15 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:47');
   });
 
-  testWidgets('swiping a short Sports list after closing Browse loads more stations', (tester) async {
+  Future<void> checkShortSportsSwipe(
+    WidgetTester tester,
+    EpgMobileView view,
+    Type rowType,
+  ) async {
     useLayout(InterfaceLayout.phone);
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
-    await prefs.set(UserPreferences.epgMobileView, EpgMobileView.list);
+    await prefs.set(UserPreferences.epgMobileView, view);
     channelCount = 1001;
     stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}, programmeCategories: {'sports'}));
     final pending = Completer<void>();
@@ -1543,11 +1547,20 @@ void main() {
     expect(vm.filteredChannels.map((c) => c.id), ['ch0']);
     expect(vm.hasMorePrograms, isTrue);
     expect(requestsForCh800, 0);
-    await tester.drag(find.byType(EpgNowNextCard).first, const Offset(0, -120));
+    await tester.drag(find.byType(rowType).hitTestable().first, const Offset(0, -120));
     await _pumpFrames(tester);
     expect(requestsForCh800, 1);
     expect(vm.filteredChannels.map((c) => c.id), contains('ch800'));
-  });
+  }
+
+  for (final (view, rowType) in [
+    (EpgMobileView.list, EpgNowNextCard),
+    (EpgMobileView.grid, EpgChannelCell),
+    (EpgMobileView.grid, EpgProgramCell),
+  ]) {
+    testWidgets('swiping a short Sports view after closing Browse loads more stations ($rowType)',
+        (tester) => checkShortSportsSwipe(tester, view, rowType));
+  }
 
   testWidgets('leaving Browse during a stale denied lookup keeps the newer Sports page', (tester) async {
     useTvLayout();
