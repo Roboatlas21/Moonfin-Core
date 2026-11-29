@@ -567,8 +567,11 @@ void main() {
           await prewarm.ensureVisibleChannels(['ch1', 'ch0']);
         }
         vm.requests.clear();
-        await tester.pump(const Duration(seconds: 1));
-        expect(vm.requests, contains(equals(['ch0'])));
+        const tick = Duration(milliseconds: 1);
+        await tester.pump(const Duration(seconds: 1) - tick);
+        expect(vm.requests, isNot(contains(equals(['ch0']))));
+        await tester.pump(tick);
+        expect(vm.requests.where((ids) => ids.length == 1 && ids.single == 'ch0'), hasLength(1));
       } finally {
         prewarm.dispose();
       }

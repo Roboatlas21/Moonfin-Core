@@ -1598,7 +1598,11 @@ void main() {
     verify(() => _guide(liveTv, start: start)).called(1);
     final next = vm.windowEnd;
     final target = Completer<Map<String, dynamic>>();
-    when(() => _guide(liveTv, start: next)).thenAnswer((_) => target.future);
+    var targetRequests = 0;
+    when(() => _guide(liveTv, start: next)).thenAnswer((_) async {
+      if (++targetRequests == 1) return target.future;
+      return {'Items': [_program('updated', 'c0', start: next)..['TimerId'] = 'timer']};
+    });
     final move = vm.setWindowStart(next);
     await pumpEventQueue();
     verify(() => _guide(liveTv, start: next)).called(1);
@@ -1607,13 +1611,16 @@ void main() {
     await pumpEventQueue();
     expect(vm.pendingWindowStart, next);
     verifyNever(() => _guide(liveTv, start: start));
-    target.complete({'Items': [_program('updated', 'c0', start: next)]});
+    target.complete({'Items': [_program('before-recording', 'c0', start: next)]});
     expect(await move, isTrue);
 
     opening.complete({'Items': [_program('old', 'c0', start: start)]});
     await Future.wait([loading, recording]);
+    expect(targetRequests, 2);
     expect(vm.windowStart, next);
-    expect(vm.programsForChannel('c0').single.id, 'updated');
+    final program = vm.programsForChannel('c0').single;
+    expect(program.id, 'updated');
+    expect(program.hasTimer, isTrue);
   });
 
   test('a denial from the current time move is shown', () async {
@@ -1696,11 +1703,11 @@ void main() {
     final stateAfterReplacement = vm.loadStateFor('c1');
     final second = vm.retryFailedPrograms();
     await pumpEventQueue();
+    expect(retryRequests, 2);
     oldReply.complete({'Items': []});
     await first;
     await second;
 
-    expect(retryRequests, 2);
     expect(stateAfterReplacement, GuideChannelLoadState.failed);
     expect(vm.programsForChannel('c1').single.id, 'retried');
   });
@@ -3175,8 +3182,11 @@ void main() {
           .thenAnswer(_serverFiltered((_) => true));
       final vm = await loadFilter(GuideFilter.sports);
       final search = pendingGuide(GuideFilter.sports);
+      clearInteractions(liveTv);
       vm.setChannelQuery('c200');
       expect(vm.state, GuideState.loading);
+      await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: GuideFilter.sports, captureChannelIds: true)).captured, [['c200']]);
 
       final sorted = pendingGuide(GuideFilter.sports);
       vm.setSortBy(ChannelSortBy.name);
