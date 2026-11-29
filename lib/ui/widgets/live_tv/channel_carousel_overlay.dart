@@ -90,6 +90,7 @@ class ChannelCarouselPrewarm {
   DateTime? _hourlyDueAt;
   Future<void>? _inFlight;
   String _tunedChannelId = '';
+  String _lastWarmChannelId = '';
   bool _warmPending = false;
   bool _hourlyPending = false;
   bool _disposed = false;
@@ -165,7 +166,10 @@ class ChannelCarouselPrewarm {
   }
 
   Future<void> _warmPrograms(List<String> ids) async {
-    if (viewModel.listingsAccessDenied) return;
+    final newTune = _tunedChannelId != _lastWarmChannelId;
+    _lastWarmChannelId = _tunedChannelId;
+    // Browsing and repeated warmups share a denial. A different tune can recheck.
+    if (viewModel.listingsAccessDenied && !newTune) return;
     if (isWarm) {
       final missing = _missingProgramIds(ids);
       if (missing.isNotEmpty) await viewModel.ensureProgramsForChannels(missing);

@@ -413,13 +413,16 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('browsing native cards keeps the server’s listings denial', (tester) async {
+  testWidgets('native browsing keeps a listings denial until a different station tunes', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
     final request = RequestOptions();
     var listingRequests = 0;
-    prepareNativePlayer(tester, beforeListings: (_) async {
+    var allowListings = false;
+    final metadata = prepareNativePlayer(tester, beforeListings: (_) async {
       listingRequests++;
-      throw DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403));
+      if (!allowListings) {
+        throw DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403));
+      }
     });
     await pumpNativeHost(tester, [ard, zdf]);
     await tester.pump(const Duration(seconds: 1));
@@ -431,6 +434,14 @@ void main() {
     await pumpNativeHost(tester, [zdf, ard]);
     await tester.pump(const Duration(seconds: 1));
     expect(listingRequests, 1);
+
+    allowListings = true;
+    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
+    expect(manager.playedChannelIds, [ard.id, zdf.id]);
+    await tester.pump(const Duration(seconds: 1));
+    expect(listingRequests, 2);
+    await sendNativeAction(tester, {'event': 'requestChannelList'});
+    expect(metadata['topSubtitle'], 'Now on zdf');
     await tester.pumpWidget(const SizedBox());
   });
 
