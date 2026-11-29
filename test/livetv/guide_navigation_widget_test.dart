@@ -1319,7 +1319,7 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:$index');
   });
 
-  testWidgets('the Sports playback Guide restores its station after a resize during lookup', (tester) async {
+  Future<void> checkSportsFocusDuringLookup(WidgetTester tester, {required bool resize}) async {
     useTvLayout();
     channelCount = 251;
     stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
@@ -1341,18 +1341,28 @@ void main() {
     );
     expect(targetedRequests, 1);
     final vm = guideModel(tester);
-    final originalWidth = vm.guideWindow;
-    tester.view.physicalSize = const Size(1800, 700);
-    await _pumpFrames(tester);
-    expect(vm.guideWindow, isNot(originalWidth));
+    if (resize) {
+      final originalWidth = vm.guideWindow;
+      tester.view.physicalSize = const Size(1800, 700);
+      await _pumpFrames(tester);
+      expect(vm.guideWindow, isNot(originalWidth));
+    } else {
+      await focusGuideNode(tester, 'GuideMiniPlayer');
+      await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    }
     originalLookup.complete();
     await _pumpFrames(tester);
 
-    expect(targetedRequests, 2);
+    expect(targetedRequests, resize ? 2 : 1);
     final index = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
     expect(index, greaterThan(0));
-    expect(_focusedLabel(), 'GuideChannel:$index');
-  });
+    expect(_focusedLabel(), resize ? 'GuideChannel:$index' : 'GuideChannel:0');
+  }
+
+  testWidgets('the Sports playback Guide restores its station after a resize during lookup',
+      (tester) => checkSportsFocusDuringLookup(tester, resize: true));
+  testWidgets('Down from the mini player keeps the chosen station after a Sports lookup',
+      (tester) => checkSportsFocusDuringLookup(tester, resize: false));
 
   Future<void> checkSportsRetryFocus(WidgetTester tester, {required bool compactSearch}) async {
     useLayout(InterfaceLayout.phone);

@@ -2714,6 +2714,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       onKeyEvent: (_, event) {
         if (!event.isActionable) return KeyEventResult.ignored;
         if (event.logicalKey.isDownKey) {
+          _onNavigationKey();
           _focusLastChannelRow();
           return KeyEventResult.handled;
         }
