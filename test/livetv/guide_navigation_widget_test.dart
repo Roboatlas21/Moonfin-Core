@@ -1717,6 +1717,30 @@ void main() {
     expect(_alertDialog, findsNothing);
   });
 
+  testWidgets('a tall keyboard keeps the compact filter picker open without overflow', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.groups,
+    );
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}));
+    await pumpGuide(tester, surface: const Size(640, 320));
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    final field = find.descendant(of: picker, matching: find.byType(TextField));
+    await tester.tap(field);
+    tester.view.padding = const FakeViewPadding(top: 24);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await _pumpFrames(tester);
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    tester.testTextInput.enterText('Local');
+    await _pumpFrames(tester);
+
+    tester.view.viewInsets = const FakeViewPadding();
+    await _pumpFrames(tester);
+    expect(find.widgetWithText(ListTile, 'Local').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('picker shows the first matches after a search with no results', (tester) async {
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.liveTvCategoryDisplay,

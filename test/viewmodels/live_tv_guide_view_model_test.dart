@@ -1626,6 +1626,38 @@ void main() {
     expect(vm.programsForChannel('c2').single.id, 'retried');
   });
 
+  test('Retry can restart after a replacement on a different station', () async {
+    stubNumberedChannels(2);
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('first', 'c0')], 'FailedChannelIds': ['c1'],
+    });
+    final vm = await loadFilter(GuideFilter.all);
+    final oldReply = Completer<Map<String, dynamic>>();
+    var retryRequests = 0;
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      if (_requestedIds(call).contains('c0')) {
+        return {'Items': [_program('refreshed', 'c0')]};
+      }
+      if (++retryRequests == 1) return oldReply.future;
+      return {'Items': [_program('retried', 'c1')]};
+    });
+    final first = vm.retryFailedPrograms();
+    await pumpEventQueue();
+    expect(await vm.replacePrograms(
+      channelIds: ['c0'], from: vm.windowStart, to: vm.windowEnd,
+    ), isTrue);
+    final stateAfterReplacement = vm.loadStateFor('c1');
+    final second = vm.retryFailedPrograms();
+    await pumpEventQueue();
+    oldReply.complete({'Items': []});
+    await first;
+    await second;
+
+    expect(retryRequests, 2);
+    expect(stateAfterReplacement, GuideChannelLoadState.failed);
+    expect(vm.programsForChannel('c1').single.id, 'retried');
+  });
+
   test('Retry can restart after a time move was canceled', () async {
     stubNumberedChannels(2);
     when(() => _guide(liveTv)).thenAnswer((_) async => {
@@ -2424,6 +2456,32 @@ void main() {
       await refresh;
       expect(vm.filteredChannels.map((c) => c.id), ['c1']);
       expect(vm.hasFailedCategoryListings, isFalse);
+    });
+
+    test('an older Sports focus lookup preserves a newer refresh failure', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(2);
+      when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
+        'Items': [_program('airing', 'c0', isSports: true)],
+        'FailedChannelIds': ['c1'],
+      });
+      final vm = await loadFilter(sports);
+      notifyLiveTvRecordingsChanged();
+      final held = pendingGuide(sports);
+      clearInteractions(liveTv);
+      final lookup = vm.ensureCategoryChannel('c1');
+      await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured,
+          [['c1']]);
+      when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
+        'Items': [_program('airing', 'c0', isSports: true)],
+        'FailedChannelIds': ['c1'],
+      });
+      await vm.reloadIfRecordingsChanged();
+      held.complete({'Items': [_program('old', 'c1', isSports: true)]});
+      expect(await lookup, isFalse);
+      expect(vm.hasFailedCategoryListings, isTrue);
+      expect(vm.programsForChannel('c1'), isEmpty);
     });
 
     test('an older Sports Retry keeps a station recovered while it was waiting', () async {

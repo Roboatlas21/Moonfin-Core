@@ -178,10 +178,15 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     final l10n = AppLocalizations.of(context);
     final direction = Directionality.of(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final heightAboveKeyboard = MediaQuery.sizeOf(context).height - keyboard;
     final compact =
         !widget.sidePanel &&
         keyboard > 0 &&
-        MediaQuery.sizeOf(context).height - keyboard < 240;
+        heightAboveKeyboard < 240;
+    const topPadding = 8.0;
+    final headerOnly = compact &&
+        heightAboveKeyboard - MediaQuery.paddingOf(context).vertical <
+            kMinInteractiveDimension + topPadding;
     final search = LocalSearchField(
       key: _searchFieldKey,
       controller: _search,
@@ -193,6 +198,20 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         setState(() => _query = value.trim().toLowerCase());
         if (_scroll?.hasClients == true) _scroll!.jumpTo(0);
       },
+    );
+    final header = Row(
+      children: [
+        if (!widget.sidePanel) const BackButton(),
+        Expanded(
+          child: compact
+              ? search
+              : Text(
+                  l10n.filters,
+                  style: Theme.of(context).textTheme.titleLarge,
+                  overflow: TextOverflow.ellipsis,
+                ),
+        ),
+      ],
     );
     final closeOnBack = createDialogBackCloseHandler(context);
     return Focus(
@@ -252,33 +271,24 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
           child: Padding(
             padding: EdgeInsets.fromLTRB(
               12,
-              8,
+              topPadding,
               12,
               (compact ? 0 : 8) + keyboard,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    if (!widget.sidePanel) const BackButton(),
-                    Expanded(
-                      child: compact
-                          ? search
-                          : Text(
-                              l10n.filters,
-                              style: Theme.of(context).textTheme.titleLarge,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                    ),
-                  ],
-                ),
+                // Keep the search alive while the keyboard covers the list.
+                if (headerOnly)
+                  Expanded(child: SingleChildScrollView(primary: false, child: header))
+                else
+                  header,
                 if (!compact) ...[
                   const SizedBox(height: 8),
                   search,
                   const SizedBox(height: 8),
                 ],
-                Expanded(
+                if (!headerOnly) Expanded(
                   child: ListenableBuilder(
                     listenable: widget.vm,
                     builder: (context, _) {

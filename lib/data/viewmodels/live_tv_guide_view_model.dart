@@ -328,7 +328,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   final Set<String> _failedReplacementIds = <String>{};
   bool _retryRollingRange = false;
   final Set<String> _retryingFailedProgramIds = <String>{};
-  ({int page, int window, Future<void> task})? _failedProgramsRetry;
+  ({int page, int window, int generation, Future<void> task})? _failedProgramsRetry;
 
   // Channel ids with a program request out, the generation it belongs to and
   // when it's done.
@@ -431,6 +431,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (hasProgramsFor(channelId)) return GuideChannelLoadState.loaded;
     if (!listingsAccessDenied &&
         _failedProgramsRetry?.window == _windowRequest &&
+        _failedProgramsRetry?.generation == _programGeneration &&
         _retryingFailedProgramIds.contains(channelId)) {
       return GuideChannelLoadState.loading;
     }
@@ -1324,11 +1325,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       test: _temporaryCategoryFailure,
     );
     if (reply == null || !current()) return false;
+    if (resultOrder() > readOrder) return _categoryPrograms.containsKey(channelId);
     final firstResult = _categoryQueriedIds.add(channelId);
     _advanceCategoryCursor();
     // Keep a newer confirmed page, or any confirmed page if this lookup failed.
     if (!firstResult && !_categoryFailedIds.contains(channelId) &&
-        (resultOrder() >= readOrder || reply.failedChannelIds.contains(channelId))) {
+        (resultOrder() == readOrder || reply.failedChannelIds.contains(channelId))) {
       return _categoryPrograms.containsKey(channelId);
     }
     if (reply.failedChannelIds.contains(channelId)) {
@@ -2338,8 +2340,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     final page = _pageGeneration;
     final windowRequest = _windowRequest;
+    final generation = _programGeneration;
     final active = _failedProgramsRetry;
-    if (active != null && active.page == page && active.window == windowRequest) {
+    if (active != null &&
+        active.page == page &&
+        active.window == windowRequest &&
+        active.generation == generation) {
       return active.task;
     }
     if (_disposed || _state != GuideState.ready) return Future<void>.value();
@@ -2348,7 +2354,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .toList();
     if (failed.isEmpty) return Future<void>.value();
 
-    final generation = _programGeneration;
     final session = userDataSync.session;
     bool current() =>
         !_disposed &&
@@ -2393,7 +2398,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
 
     task = Future<void>.microtask(retry);
-    _failedProgramsRetry = (page: page, window: windowRequest, task: task);
+    _failedProgramsRetry = (
+      page: page, window: windowRequest, generation: generation, task: task,
+    );
     _retryingFailedProgramIds
       ..clear()
       ..addAll(ids);
