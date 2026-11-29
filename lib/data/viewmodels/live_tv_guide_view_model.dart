@@ -1462,6 +1462,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             _categoryFailedIds.contains(id) ||
             (!failed.contains(id) && resultOrder < readOrder)) {
           queried.add(id);
+          _categoryResultOrder[id] = readOrder;
         }
       }
       fetched.programs.removeWhere((id, _) => !queried.contains(id));
@@ -1477,7 +1478,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final previousCount = _categoryPrograms.length;
       for (final id in queried) {
         if (failed.contains(id)) continue;
-        _categoryResultOrder[id] = readOrder;
         if (!fetched.programs.containsKey(id)) _categoryPrograms.remove(id);
       }
       if (fetched.programs.isEmpty && _categoryPrograms.length == previousCount) continue;
@@ -1746,9 +1746,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> goToNow({DateTime? windowStart}) async {
+  Future<void> goToNow({Duration? window, DateTime? windowStart}) async {
     _guideDate = _now();
-    await load(windowStart: windowStart, livePosition: true);
+    await load(window: window, windowStart: windowStart, livePosition: true);
   }
 
   /// Call when the guide becomes visible. A window left open past 30 minutes

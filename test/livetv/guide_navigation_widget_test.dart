@@ -564,15 +564,15 @@ void main() {
     expect(activations, 1);
   });
 
-  testWidgets('Retry at live time opens the current schedule after a lineup failure', (tester) async {
+  testWidgets('Retry after midnight shows the current date and schedule', (tester) async {
     useTvLayout();
-    var now = DateTime(2026, 9, 11, 10, 5);
+    var now = DateTime(2026, 9, 11, 23, 55);
     when(() => _channelsRequest(liveTvApi)).thenThrow(StateError('offline'));
     await openGuideRoute(tester, now: () => now);
     final vm = guideModel(tester);
     expect(vm.state, GuideState.error);
 
-    now = now.add(const Duration(hours: 2));
+    now = now.add(const Duration(minutes: 10));
     final liveStart = guideLeftEdge(now);
     when(() => _channelsRequest(liveTvApi)).thenAnswer(
       (_) async => {'Items': [for (var i = 0; i < 8; i++) _channelRaw(i)]},
@@ -584,6 +584,8 @@ void main() {
     expect(vm.state, GuideState.ready);
     expect(vm.windowStart, liveStart);
     expect(vm.atLivePosition, isTrue);
+    expect(DateUtils.isSameDay(vm.guideDate, now), isTrue);
+    expect(_windowRangeText(tester), contains('Sat'));
   });
 
   testWidgets('using Search during opening keeps focus on subsequent paging controls', (tester) async {
@@ -2500,6 +2502,37 @@ void main() {
     await tester.ensureVisible(station);
     await _pumpFrames(tester);
     expect(station.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a long listings denial leaves stations tappable above the keyboard', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    const reason = 'Programme listings are restricted for this viewer. Contact your server administrator '
+        'to check that your Live TV permissions and your subscription for this programme guide are still active.';
+    final request = RequestOptions();
+    when(() => _guideRequest(liveTvApi)).thenThrow(DioException(
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 403, data: {'message': reason}),
+    ));
+    await pumpRoutedGuide(tester, const Size(640, 500), guideWithPlayerRoute());
+    final station = find.byWidgetPredicate((widget) => switch (widget) {
+      EpgChannelCell(name: 'Channel 0') || ListTile(title: Text(data: 'Channel 0')) => true,
+      _ => false,
+    });
+    expect(guideModel(tester).filteredChannels.map((channel) => channel.id), contains('ch0'));
+    await tester.tap(find.byType(TextField));
+    tester.view.physicalSize = const Size(360, 280);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 132);
+    await _pumpFrames(tester);
+    expect(find.textContaining(reason), findsOneWidget);
+    final rows = find.byWidgetPredicate(
+      (widget) => widget is Scrollable && widget.axisDirection == AxisDirection.down,
+    );
+    expect(tester.getSize(rows.first).height, greaterThan(0));
+    await tester.scrollUntilVisible(station, 48, scrollable: rows.first, maxScrolls: 8);
+    await _pumpFrames(tester);
+    expect(station.hitTestable(), findsOneWidget);
+    await tapAndPump(tester, station.hitTestable());
+    expect(find.text('Playing ch0'), findsOneWidget);
   });
 
   testWidgets('Up from category Retry returns to search above a tall keyboard', (tester) async {

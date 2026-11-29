@@ -2276,6 +2276,28 @@ void main() {
       expect(vm.surfingChannels.any((channel) => channel.id == 'c200'), isFalse);
     });
 
+    test('an older Sports focus lookup cannot erase a failed next page', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(220);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      final held = pendingGuide(sports);
+      final lookup = vm.ensureCategoryChannel('c200');
+      await pumpEventQueue();
+
+      when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
+        'Items': [],
+        'FailedChannelIds': ['c200'],
+      });
+      await vm.loadMorePrograms();
+      expect(vm.hasFailedCategoryListings, isTrue);
+
+      held.complete({'Items': [_program('old-match', 'c200', isSports: true)]});
+      expect(await lookup, isFalse);
+      expect(vm.hasFailedCategoryListings, isTrue);
+      expect(vm.surfingChannels.any((channel) => channel.id == 'c200'), isFalse);
+    });
+
     test('an older Sports page cannot remove the station just found for focus', () async {
       stubNumberedChannels(220);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(_serverFiltered((_) => true));

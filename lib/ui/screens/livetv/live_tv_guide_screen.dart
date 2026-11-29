@@ -1307,7 +1307,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final minimumGridHeight = kMinInteractiveDimension + 2 + portraitControlsHeight +
             (_showPartialCategoryRetry ? kMinInteractiveDimension : 0) +
             profile.timeHeaderHeight + profile.rowHeight;
-        if (searchWithKeyboard && area.height < minimumGridHeight) {
+        if (searchWithKeyboard &&
+            (area.height < minimumGridHeight ||
+                (_vm.listingsAccessDenied && _vm.filteredChannels.isNotEmpty))) {
           final contentWidth = max(0.0, constraints.maxWidth - 8);
           // Touch search reserves space for both the search and Clear icons.
           final searchWidth = max(contentWidth / 3, min(180.0, contentWidth * 0.6));
@@ -2349,11 +2351,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final livePosition = _vm.atLivePosition;
     final target = livePosition ? guideLeftEdge(widget.now()) : _vm.windowStart;
     final request = _vm.windowRequestRevision;
-    await _vm.load(
-      window: _vm.guideWindow,
-      windowStart: target,
-      livePosition: livePosition,
-    );
+    if (livePosition) {
+      await _vm.goToNow(window: _vm.guideWindow, windowStart: target);
+    } else {
+      await _vm.load(
+        window: _vm.guideWindow,
+        windowStart: target,
+        livePosition: false,
+      );
+    }
     if (mounted &&
         request == _vm.windowRequestRevision &&
         _vm.state == GuideState.ready &&
