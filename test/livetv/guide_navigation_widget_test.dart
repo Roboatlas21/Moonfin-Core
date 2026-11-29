@@ -678,6 +678,7 @@ void main() {
     await tapAndPump(tester, find.byIcon(Icons.chevron_right).first);
     expect(vm.pendingWindowStart, floor.add(vm.guideWindow));
     await tapAndPump(tester, find.byIcon(Icons.chevron_left).first);
+    expect(vm.pendingWindowStart, isNull);
     releaseDeferredGuide.single();
     await _pumpFrames(tester);
     expect(vm.windowStart, floor);
