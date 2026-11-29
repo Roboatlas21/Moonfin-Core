@@ -31,6 +31,38 @@ class ChannelGroupLineup {
     this.unresolvedChannelIds,
     this.programmeCategories,
   });
+
+  /// Validates a station's identity and copies metadata the Guide and player use.
+  static Map<String, dynamic>? parseChannel(Object? row) {
+    if (row is! Map<String, dynamic> ||
+        row['Id'] is! String ||
+        (row['Id'] as String).isEmpty ||
+        row['Name'] is! String) {
+      return null;
+    }
+    final channel = Map<String, dynamic>.of(row);
+    if (channel['ChannelNumber'] is! String) channel.remove('ChannelNumber');
+    final userData = channel['UserData'];
+    if (userData is! Map<String, dynamic>) {
+      channel.remove('UserData');
+    } else if (userData.containsKey('IsFavorite') && userData['IsFavorite'] is! bool) {
+      channel['UserData'] = Map.of(userData)..remove('IsFavorite');
+    }
+    if (channel['ImageTags'] case Map<String, dynamic> tags) {
+      channel['ImageTags'] = {
+        for (final entry in tags.entries)
+          if (entry.value is String) entry.key: entry.value,
+      };
+    } else {
+      channel.remove('ImageTags');
+    }
+    return channel;
+  }
+
+  static Set<String> groupLabels(Iterable<Object?> values) => {
+    for (final value in values)
+      if (value is String && value.trim().isNotEmpty) value.trim(),
+  };
 }
 
 abstract class LiveTvApi {

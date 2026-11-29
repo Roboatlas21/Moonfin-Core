@@ -25,43 +25,18 @@ class EmbyLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
 
     final channels = <Map<String, dynamic>>[];
     final groups = <String, Set<String>>{};
-    Set<String> names(Iterable<dynamic> values) => {
-      for (final name in values)
-        if (name is String && name.trim().isNotEmpty) name.trim(),
-    };
     for (final item in items) {
-      if (item is! Map<String, dynamic> ||
-          item['Id'] is! String ||
-          (item['Id'] as String).isEmpty ||
-          item['Name'] is! String) {
-        continue;
-      }
-      // Optional metadata also travels to the player in the raw channel DTO.
-      final channel = Map<String, dynamic>.of(item);
-      if (channel['ChannelNumber'] is! String) channel.remove('ChannelNumber');
-      final userData = channel['UserData'];
-      if (userData is! Map<String, dynamic>) {
-        channel.remove('UserData');
-      } else if (userData.containsKey('IsFavorite') && userData['IsFavorite'] is! bool) {
-        channel['UserData'] = Map.of(userData)..remove('IsFavorite');
-      }
-      if (channel['ImageTags'] case Map<String, dynamic> tags) {
-        channel['ImageTags'] = {
-          for (final entry in tags.entries)
-            if (entry.value is String) entry.key: entry.value,
-        };
-      } else {
-        channel.remove('ImageTags');
-      }
+      final channel = ChannelGroupLineup.parseChannel(item);
+      if (channel == null) continue;
       channels.add(channel);
-      final tagged = item['TagItems'];
+      final tagged = channel['TagItems'];
       final labels = tagged is List
-          ? names(tagged.map((tag) => tag is Map ? tag['Name'] : null))
+          ? ChannelGroupLineup.groupLabels(tagged.map((tag) => tag is Map ? tag['Name'] : null))
           : <String>{};
-      if (labels.isEmpty && item['Tags'] is List) {
-        labels.addAll(names(item['Tags'] as List));
+      if (labels.isEmpty && channel['Tags'] is List) {
+        labels.addAll(ChannelGroupLineup.groupLabels(channel['Tags'] as List));
       }
-      if (labels.isNotEmpty) groups[item['Id'] as String] = labels;
+      if (labels.isNotEmpty) groups[channel['Id'] as String] = labels;
     }
     if (items.isNotEmpty && channels.isEmpty) {
       throw const FormatException('Invalid Emby Live TV channels response');

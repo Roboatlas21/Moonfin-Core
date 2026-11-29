@@ -56,37 +56,14 @@ class JellyfinLiveTvApi implements LiveTvApi, ChannelGroupApi {
       }
       final channels = <Map<String, dynamic>>[];
       final memberships = <String, Set<String>>{};
-      Set<String> labels(List values) => {
-        for (final value in values)
-          if (value is String && value.trim().isNotEmpty) value.trim(),
-      };
       for (final row in data['channels'] as List) {
-        if (row is! Map<String, dynamic> ||
-            row['Id'] is! String ||
-            (row['Id'] as String).isEmpty ||
-            row['Name'] is! String ||
-            row['groups'] is! List) {
+        final channel = ChannelGroupLineup.parseChannel(row);
+        if (channel == null || channel['groups'] is! List) {
           throw const FormatException('Invalid guide channel');
         }
-        final channel = Map<String, dynamic>.of(row);
-        if (channel['ChannelNumber'] is! String) channel.remove('ChannelNumber');
-        final userData = channel['UserData'];
-        if (userData is! Map<String, dynamic>) {
-          channel.remove('UserData');
-        } else if (userData.containsKey('IsFavorite') && userData['IsFavorite'] is! bool) {
-          channel['UserData'] = Map.of(userData)..remove('IsFavorite');
-        }
-        if (channel['ImageTags'] case Map<String, dynamic> tags) {
-          channel['ImageTags'] = {
-            for (final entry in tags.entries)
-              if (entry.value is String) entry.key: entry.value,
-          };
-        } else {
-          channel.remove('ImageTags');
-        }
         channels.add(channel);
-        final groups = labels(row['groups'] as List);
-        if (groups.isNotEmpty) memberships[row['Id'] as String] = groups;
+        final groups = ChannelGroupLineup.groupLabels(channel['groups'] as List);
+        if (groups.isNotEmpty) memberships[channel['Id'] as String] = groups;
       }
       final unresolved = data['unresolvedChannelIds'];
       final categories = data['programmeCategories'];
