@@ -3387,7 +3387,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _gridHasFocus && _vm.windowStart == clamped &&
             _navigationRevision == completedNavigation) {
-          _focusSelectedCell(updated, cells);
+          final currentCells = _cellsForChannel(updated.channelId);
+          if (currentCells.isNotEmpty) _focusSelectedCell(updated, currentCells);
         }
       });
     }

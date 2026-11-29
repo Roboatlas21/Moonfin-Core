@@ -1485,10 +1485,16 @@ void main() {
     channelCount = 1001;
     stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}, programmeCategories: {'sports'}));
     final pending = Completer<void>();
+    var enteredHeldPage = false;
+    var requestsForCh800 = 0;
     when(() => _guideRequest(liveTvApi)).thenAnswer((inv) async {
       final ids = (inv.namedArguments[#channelIds] as List).cast<String>();
       if (inv.namedArguments[#isSports] != true) return {'Items': []};
-      if (ids.contains('ch400')) await pending.future;
+      if (ids.contains('ch400')) {
+        enteredHeldPage = true;
+        await pending.future;
+      }
+      if (ids.contains('ch800')) requestsForCh800++;
       if (ids.contains('ch200') || ids.contains('ch400')) throw TimeoutException('listings');
       return {'Items': [
         for (final id in ['ch0', 'ch800'])
@@ -1503,12 +1509,15 @@ void main() {
     await tapAndPump(tester, find.byTooltip('Filters'));
     Navigator.of(tester.element(picker)).pop();
     await _pumpFrames(tester);
+    expect(enteredHeldPage, isTrue);
     pending.complete();
     await _pumpFrames(tester);
     expect(vm.filteredChannels.map((c) => c.id), ['ch0']);
     expect(vm.hasMorePrograms, isTrue);
+    expect(requestsForCh800, 0);
     await tester.drag(find.byType(EpgNowNextCard).first, const Offset(0, -120));
     await _pumpFrames(tester);
+    expect(requestsForCh800, 1);
     expect(vm.filteredChannels.map((c) => c.id), contains('ch800'));
   });
 
@@ -2011,6 +2020,50 @@ void main() {
 
     expect(vm.windowStart, target);
     expect(focusedTitle(), selectedTitle);
+  });
+
+  testWidgets('paging focuses the correct program after a refresh splits its row', (tester) async {
+    useTvLayout();
+    channelCount = 1;
+    await pumpGuide(tester);
+    final vm = guideModel(tester);
+    final start = vm.windowStart;
+    final target = start.add(const Duration(minutes: 30));
+    final anchor = vm.windowEnd;
+    final lastCell = _cellIndexForRow(0, vm.guideWindow.inMinutes - 1);
+    await focusGuideNode(tester, 'GuideProgramRow0:$lastCell');
+
+    final programs = _programsFor('ch0');
+    final first = programs[1];
+    final split = target.add(const Duration(minutes: 5)).toIso8601String();
+    final targetTitle = programs.lastWhere((program) =>
+        !DateTime.parse(program['StartDate'] as String).isAfter(anchor))['Name'];
+    final page = Completer<Map<String, dynamic>>();
+    var refresh = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((_) async {
+      if (!refresh) return page.future;
+      return {'Items': [
+        programs.first,
+        {...first, 'EndDate': split},
+        {...first, 'Id': 'inserted', 'Name': 'Inserted program', 'StartDate': split},
+        ...programs.skip(2),
+      ]};
+    });
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
+    expect(vm.pendingWindowStart, target);
+    page.complete({'Items': programs});
+    await tester.idle();
+    expect(vm.windowStart, target);
+    final visibleCount = vm.programsForChannel('ch0').length;
+    refresh = true;
+    await vm.recordingChanged();
+    expect(vm.programsForChannel('ch0').length, visibleCount + 1);
+    await _pumpFrames(tester);
+
+    final focused = tester.widget<EpgProgramCell>(find.byWidgetPredicate(
+      (widget) => widget is EpgProgramCell && widget.focused,
+    ));
+    expect(focused.title, targetTitle);
   });
 
   testWidgets('scrolling a Hebrew channel group keeps the program title visible', (tester) async {
