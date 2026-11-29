@@ -93,7 +93,7 @@ class ChannelCarouselPrewarm {
   DateTime? _hourlyDueAt;
   Future<void>? _inFlight;
   String _tunedChannelId = '';
-  String _lastWarmChannelId = '';
+  bool _hasNewTune = false;
   bool _warmPending = false;
   bool _hourlyPending = false;
   bool _disposed = false;
@@ -131,6 +131,7 @@ class ChannelCarouselPrewarm {
   /// After the viewer stops changing channels, load nearby guide listings.
   void tuned(List<GuideChannel> channels, String channelId) {
     if (_disposed) return;
+    if (_tunedChannelId != channelId) _hasNewTune = true;
     _tunedChannelId = channelId;
     viewModel.usePlaybackLineup(carouselChannelOrder(channels, _currentCarouselSort(viewModel)));
     _scheduleFailedVisibleRetry();
@@ -169,8 +170,8 @@ class ChannelCarouselPrewarm {
   }
 
   Future<void> _warmPrograms(List<String> ids) async {
-    final newTune = _tunedChannelId != _lastWarmChannelId;
-    _lastWarmChannelId = _tunedChannelId;
+    final newTune = _hasNewTune;
+    _hasNewTune = false;
     // Browsing and repeated warmups share a denial. A different tune can recheck.
     final denied = viewModel.listingsAccessDenied;
     if (denied && !newTune) return;

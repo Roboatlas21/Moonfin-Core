@@ -1325,6 +1325,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     final request = _categoryRequest;
     final session = userDataSync.session;
+    final window = _windowRequest;
+    final generation = _programGeneration;
     bool current() => !_disposed &&
         request == _categoryRequest && session == userDataSync.session;
     _categoryFetchInFlight = true;
@@ -1336,9 +1338,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final initialLineup = keepListings ? null : _channelRows('');
       if (!await _walkCategory(initialLineup: initialLineup) || !current()) return;
       _categoryLoadedFor = _filter;
-      // Typing during opening can move the match beyond the first batch.
-      // Wait for an actual time move to settle before fetching those rows.
-      bool needsSearch() => !keepListings && _channelQuery.isNotEmpty &&
+      // A pending or failed window move can interrupt a search. A successful
+      // move replaces the rows and advances the program generation.
+      bool needsSearch() =>
+          (!keepListings || (window != _windowRequest && generation == _programGeneration)) &&
+          _channelQuery.isNotEmpty &&
           hasMorePrograms && programsHighWater < _categoryMinRowsPerPage;
       var move = pendingWindowResult;
       while (move != null && needsSearch()) {

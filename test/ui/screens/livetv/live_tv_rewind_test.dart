@@ -461,6 +461,27 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('two quick native tunes still recheck denied listings', (tester) async {
+    final request = RequestOptions();
+    var reads = 0;
+    prepareNativePlayer(tester, beforeListings: (_) async {
+      if (++reads == 1) {
+        throw DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403));
+      }
+    });
+    await pumpNativeHost(tester, [ard, zdf]);
+    await tester.pump(const Duration(seconds: 1));
+    expect(reads, 1);
+
+    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
+    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': ard.id});
+    expect(manager.playedChannelIds, [ard.id, zdf.id, ard.id]);
+    expect(reads, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(reads, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('opening another Guide filter on the same station keeps the carousel denial', (tester) async {
     final api = _GroupedLiveTvApi();
     final client = GetIt.instance<MediaServerClient>();
@@ -496,14 +517,15 @@ void main() {
     vm.setFilter(GuideFilter.favorites);
     await tester.pumpAndSettle();
     expect(vm.surfingChannels.map((channel) => channel.id), [ard.id]);
+    final readsBeforeSelection = reads;
     await tester.tap(find.byWidgetPredicate((widget) => widget is EpgChannelCell && widget.name == ard.name));
     await tester.pumpAndSettle();
     expect(guide, findsNothing);
     expect(manager.playedChannelIds, [ard.id]);
-    final readsAfterGuide = reads;
+    expect(reads, readsBeforeSelection);
 
     await tester.pump(const Duration(seconds: 1));
-    expect(reads, readsAfterGuide);
+    expect(reads, readsBeforeSelection);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -534,20 +556,21 @@ void main() {
     final vm = (tester.state(guide) as dynamic).debugGuideViewModel as LiveTvGuideViewModel;
     vm.setGroup('Local');
     await tester.pumpAndSettle();
+    final readsBeforeSelection = reads;
     manager.failedChannel = zdf.id;
     await tester.tap(find.byWidgetPredicate((w) => w is EpgChannelCell && w.name == zdf.name));
     await tester.pumpAndSettle();
     expect(guide, findsNothing);
     expect(manager.playedChannelIds, [ard.id, zdf.id]);
-    final readsAfterGuide = reads;
+    expect(reads, readsBeforeSelection);
     await tester.pump(const Duration(seconds: 1));
-    expect(reads, readsAfterGuide);
+    expect(reads, readsBeforeSelection);
 
     manager.failedChannel = null;
     await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
     await tester.pump(const Duration(seconds: 1));
     expect(manager.playedChannelIds, [ard.id, zdf.id, zdf.id]);
-    expect(reads, greaterThan(readsAfterGuide));
+    expect(reads, greaterThan(readsBeforeSelection));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -967,15 +990,18 @@ void main() {
   });
 
   testWidgets('surfing after a failed guide tune wraps within the previous group', (tester) async {
-    await pumpPlayer(tester);
+    await pumpPlayer(tester, guideFilter: sports);
     const third = GuideChannel(id: 'third', name: 'Third', rawData: {});
     manager.failedChannel = third.id;
-    await pickFromGuide(tester, third);
+    await pickFromGuide(tester, third, expectedFilter: sports, selectedFilter: (GuideFilter.all, 'Local'));
     await tester.pump();
     expect(find.text(l10n.retry), findsOneWidget);
     await press(tester, LogicalKeyboardKey.channelDown);
     await press(tester, LogicalKeyboardKey.channelUp);
     expect(manager.playedChannelIds, [ard.id, third.id, zdf.id, ard.id]);
+    await tester.tap(find.byTooltip(l10n.guide));
+    await tester.pump();
+    expect(tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen)).initialFilter, sports);
     await tester.pumpWidget(const SizedBox());
   });
 

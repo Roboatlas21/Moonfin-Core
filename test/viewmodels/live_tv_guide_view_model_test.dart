@@ -2169,6 +2169,40 @@ void main() {
   });
 
   group('category filters', () {
+    test('a failed time move lets the Sports search read its later matches', () async {
+      const sports = GuideFilter.sports;
+      final start = DateTime.utc(2026, 9, 11, 10);
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 400; i++)
+          {..._channel('c$i', number: '$i'), if (i >= 200) 'Name': 'Weekend $i'},
+      ]);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports, start: start);
+      expect(vm.filteredChannels, hasLength(200));
+      final target = vm.windowEnd;
+      final firstSearch = Completer<Map<String, dynamic>>();
+      clearInteractions(liveTv);
+      when(() => _guide(liveTv, category: sports, start: start)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        if (ids.contains('c200')) return firstSearch.future;
+        return {'Items': [
+          if (ids.contains('c400')) _program('match', 'c400', isSports: true, start: start),
+        ]};
+      });
+      when(() => _guide(liveTv, category: sports, start: target))
+          .thenThrow(TimeoutException('New listings unavailable'));
+      vm.setChannelQuery('Weekend');
+      await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, start: start, captureChannelIds: true)).captured,
+          [[for (var i = 200; i < 400; i++) 'c$i']]);
+      expect(await vm.setWindowStart(target), isFalse);
+      firstSearch.complete({'Items': []});
+      await pumpEventQueue();
+
+      expect(vm.windowStart, start);
+      expect(vm.filteredChannels.map((channel) => channel.id), ['c400']);
+    });
+
     test('Sports Retry leaves the next page to the scroll already loading it', () async {
       stubNumberedChannels(401);
       final nextPage = Completer<Map<String, dynamic>>();
@@ -4090,25 +4124,31 @@ void main() {
 
     test('recording recovery restores the far page after a gap in a window move', () async {
       stubNumberedChannels(150);
-      final vm = await loadFilter(GuideFilter.all);
+      final vm = await loadFilter(GuideFilter.all, start: DateTime.utc(2026, 9, 11, 10));
       await vm.loadMorePrograms();
       await vm.loadMorePrograms();
+      final target = vm.windowEnd;
       when(() => _guide(liveTv)).thenAnswer((inv) async {
         final ids = _requestedIds(inv);
         return {'Items': [], if (ids.contains('c50')) 'FailedChannelIds': ids};
       });
-      expect(await vm.setWindowStart(vm.windowEnd), isTrue);
+      expect(await vm.setWindowStart(target), isTrue);
       expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
       expect(vm.loadStateFor('c149'), GuideChannelLoadState.loaded);
       var failRefresh = true;
+      final recoveryRanges = <(DateTime, DateTime)>[];
       when(() => _guide(liveTv)).thenAnswer((inv) async {
         if (failRefresh) {
           failRefresh = false;
           throw const FormatException('Invalid recording refresh');
         }
-        return {'Items': [for (final id in _requestedIds(inv)) _program('recovered-$id', id)]};
+        recoveryRanges.add((inv.namedArguments[#startDate] as DateTime, inv.namedArguments[#endDate] as DateTime));
+        return {'Items': [
+          for (final id in _requestedIds(inv)) _program('recovered-$id', id, start: target),
+        ]};
       });
       await vm.recordingChanged();
+      expect(recoveryRanges, List.filled(3, (target, vm.windowEnd)));
       expect(vm.programsForChannel('c149').map((p) => p.id), ['recovered-c149']);
       expect(vm.loadStateFor('c50'), GuideChannelLoadState.loaded);
     });
