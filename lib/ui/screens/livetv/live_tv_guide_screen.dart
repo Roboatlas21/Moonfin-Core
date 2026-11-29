@@ -3357,7 +3357,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final cell = cells[resolveCellIndexAt(cells, anchor)];
     final updated = GuideSelection.inCell(selection.channelId, cell, anchor);
     _selection = updated;
-    if (focusGrid && _gridHasFocus) {
+    if (focusGrid && _gridHasFocus && _pendingVerticalMove == null) {
       final completedNavigation = _navigationRevision;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _gridHasFocus && _vm.windowStart == clamped &&

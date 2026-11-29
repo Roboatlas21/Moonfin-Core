@@ -701,16 +701,17 @@ void main() {
       await prewarm.ensureVisibleChannels(['ch10']);
       const beforeBrowsingAway = Duration(seconds: 2);
       await advance(beforeBrowsingAway);
+      vm.requests.clear();
       vm.failTopUp = true;
       await expectLater(prewarm.ensureVisibleChannels(['ch15']), throwsStateError);
       vm.failTopUp = false;
       await advance(ChannelCarouselPrewarm.failedListingsRetryDelay - beforeBrowsingAway);
-      expect(retries('ch10'), 0);
       expect(retries('ch15'), 2); // The original top-up and its scheduled retry.
       await advance(const Duration(seconds: 29));
       expect(retries('ch15'), 2);
       await advance(const Duration(seconds: 1));
       expect(retries('ch15'), 3);
+      expect(vm.requests.expand((ids) => ids), isNot(contains('ch10')));
     } finally {
       prewarm.dispose();
     }
@@ -1110,7 +1111,7 @@ void main() {
     expectCentered(tester, 8);
 
     final grown = _lineup(22);
-    for (final channels in [grown, grown.sublist(3)]) {
+    for (final channels in [grown, grown.sublist(0, 9)]) {
       String? tuned;
       await pumpCarousel(
         tester, channels.length,

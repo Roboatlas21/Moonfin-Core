@@ -568,13 +568,23 @@ void main() {
     final previousButton = FocusNode();
     addTearDown(previousButton.dispose);
     var activations = 0;
+    var enterReleases = 0;
     final router = GoRouter(initialLocation: '/guide', routes: [
       GoRoute(
         path: '/',
-        builder: (_, _) => TextButton(
-          focusNode: previousButton,
-          onPressed: () => activations++,
-          child: const Text('Previous action'),
+        builder: (_, _) => Focus(
+          canRequestFocus: false,
+          onKeyEvent: (_, event) {
+            if (event is KeyUpEvent && event.logicalKey == LogicalKeyboardKey.enter) {
+              enterReleases++;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: TextButton(
+            focusNode: previousButton,
+            onPressed: () => activations++,
+            child: const Text('Previous action'),
+          ),
         ),
         routes: [GoRoute(path: 'guide', builder: (_, _) => const LiveTvGuideScreen())],
       ),
@@ -592,10 +602,11 @@ void main() {
 
     await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
-    final heldActivations = activations;
+    expect(activations, 0);
+    expect(enterReleases, 0);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
-    expect(heldActivations, 0);
     expect(activations, 1);
+    expect(enterReleases, 1);
   });
 
   testWidgets('Retry after midnight shows the current date and schedule', (tester) async {
@@ -2599,6 +2610,31 @@ void main() {
       }
     });
   }
+
+  testWidgets('a delayed guide page keeps a queued Down move', (tester) async {
+    await reachLoadedEdge(tester);
+    final vm = guideModel(tester);
+    final target = vm.windowStart.add(const Duration(minutes: 30));
+    final lastCell = _cellIndexForRow(49, vm.guideWindow.inMinutes - 1);
+    await focusGuideNode(tester, 'GuideProgramRow49:$lastCell');
+
+    final oldBatches = releaseDeferredGuide.length;
+    deferredChannelId = 'ch0';
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
+    expect(releaseDeferredGuide, hasLength(oldBatches + 1));
+    expect(vm.pendingWindowStart, target);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focusedCell()?.row, 49);
+    expect(vm.pendingWindowStart, target);
+
+    deferredChannelId = null;
+    releaseDeferredGuide.removeLast()();
+    await _pumpFrames(tester);
+    expect(vm.windowStart, target);
+    expect(_focusedCell()?.row, 50);
+    await releaseGuideData(tester);
+    expect(_focusedCell()?.row, 50);
+  });
 
   testWidgets('paging keeps the program selected while the new listings were pending', (tester) async {
     useTvLayout();

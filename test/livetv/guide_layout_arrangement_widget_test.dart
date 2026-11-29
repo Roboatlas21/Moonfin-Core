@@ -307,10 +307,11 @@ void main() {
     final mountedRows = channelCells.evaluate().length;
     expect(mountedRows, greaterThanOrEqualTo(5));
     final viewport = tester.getRect(find.ancestor(of: channelCells.first, matching: find.byType(Viewport)));
+    final visibleArea = viewport.intersect(Offset.zero & surface);
     final visibleRows = <Rect>[];
     for (var i = 0; i < mountedRows; i++) {
       final row = tester.getRect(channelCells.at(i));
-      if (row.top >= viewport.top && row.bottom <= viewport.bottom) {
+      if (row.top >= visibleArea.top && row.bottom <= visibleArea.bottom) {
         visibleRows.add(row);
       }
     }
