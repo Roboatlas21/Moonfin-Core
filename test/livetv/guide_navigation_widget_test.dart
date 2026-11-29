@@ -3322,7 +3322,9 @@ void main() {
     await _pumpFrames(tester);
     expect(vm.state, GuideState.error);
     when(() => _channelsRequest(liveTvApi)).thenThrow(StateError('Lineup unavailable'));
+    clearInteractions(liveTvApi);
     await tapAndPump(tester, find.text('Retry'));
+    verify(() => _channelsRequest(liveTvApi)).called(1);
     expect(vm.state, GuideState.error);
     expect(vm.windowStart, future);
     expect(vm.filteredChannels.map((channel) => channel.id), contains('ch3'));
