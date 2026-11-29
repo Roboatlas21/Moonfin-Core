@@ -1895,28 +1895,27 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final index = channels.indexWhere((channel) => channel.id == channelId);
     if (index < 0) return;
     final originalChannels = widget.channels;
+    var succeeded = true;
     if (_currentChannel.id != channelId || !_channelIsUp) {
       final originalFilter = widget.guideFilter;
-      final succeeded = await _switchChannel(channels[index].withSyncedUserData());
+      succeeded = await _switchChannel(channels[index].withSyncedUserData());
       if (!mounted || _isStopping || originalFilter != widget.guideFilter ||
           !GuideChannel.sameStations(originalChannels, widget.channels)) {
         return;
       }
-      if (!succeeded) {
-        _retryGuideLineup = lineup.afterPlayerUpdate(
-          originalChannels, widget.channels,
-          favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
-        );
-        return;
-      }
+    }
+    final updated = lineup.afterPlayerUpdate(
+      originalChannels, widget.channels,
+      favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
+    );
+    if (!succeeded) {
+      _retryGuideLineup = updated;
+      return;
     }
     setState(() {
       _retryGuideLineup = null;
-      _guideFilter = lineup.filter;
-      _syncedChannels = lineup.afterPlayerUpdate(
-        originalChannels, widget.channels,
-        favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
-      ).channels;
+      _guideFilter = updated.filter;
+      _syncedChannels = updated.channels;
       _currentChannel = _syncedChannels.firstWhere((channel) => channel.id == channelId);
     });
     _warmChannelCarousel();

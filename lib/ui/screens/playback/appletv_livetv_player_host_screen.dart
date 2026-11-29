@@ -440,21 +440,19 @@ class _AppleTvLiveTvPlayerHostScreenState
             !GuideChannel.sameStations(originalChannels, widget.channels)) {
           return;
         }
+      }
+      if (lineup != null) {
+        final updated = lineup.afterPlayerUpdate(
+          originalChannels, widget.channels,
+          favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
+        );
         if (!_channelIsUp) {
-          _retryGuideLineup = lineup.afterPlayerUpdate(
-            originalChannels, widget.channels,
-            favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
-          );
+          _retryGuideLineup = updated;
           _warmSchedule();
           return;
         }
-      }
-      if (lineup != null) {
-        _guideFilter = lineup.filter;
-        _syncedChannels = lineup.afterPlayerUpdate(
-          originalChannels, widget.channels,
-          favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
-        ).channels;
+        _guideFilter = updated.filter;
+        _syncedChannels = updated.channels;
         _currentChannel = _syncedChannels.firstWhere((channel) => channel.id == channelId);
         _logoUrlCache.clear();
         _nowPlayingByChannel.clear();
