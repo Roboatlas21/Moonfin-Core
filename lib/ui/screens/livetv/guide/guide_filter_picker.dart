@@ -255,7 +255,8 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
             event.logicalKey.isBackKey &&
             !(event.logicalKey == LogicalKeyboardKey.backspace &&
                 _searchFocus.hasFocus)) {
-          if (event is KeyDownEvent && !DialogBackSuppressor.dismissKeyboardFor(event)) {
+          if (event is KeyDownEvent &&
+              !DialogBackSuppressor.handleAppKeyboardBack(event, isAndroid: PlatformDetection.isAndroid)) {
             closeOnBack();
           }
           return KeyEventResult.handled;

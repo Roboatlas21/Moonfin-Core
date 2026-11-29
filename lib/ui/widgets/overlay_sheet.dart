@@ -19,15 +19,10 @@ class DialogBackSuppressor {
   static KeyDownEvent? _keyboardBack;
 
   /// The app and the focused dialog can receive the same hardware event.
-  static bool dismissKeyboardFor(KeyDownEvent event) {
+  static bool handleAppKeyboardBack(KeyDownEvent event, {required bool isAndroid}) {
     if (identical(_keyboardBack, event)) return true;
     if (!CustomTVTextField.closeTopKeyboard()) return false;
     _keyboardBack = event;
-    return true;
-  }
-
-  static bool handleAppKeyboardBack(KeyDownEvent event, {required bool isAndroid}) {
-    if (!dismissKeyboardFor(event)) return false;
     if (isAndroid && event.logicalKey == LogicalKeyboardKey.goBack) markDismissed();
     return true;
   }

@@ -62,8 +62,18 @@ class _MockPlaybackManager extends Mock implements PlaybackManager {}
 class _IdleScreensaver extends Mock implements ScreensaverController {
   @override
   final visible = ValueNotifier(false);
+  bool interceptNextBack = false;
+
   @override
-  bool handleKeyEvent(KeyEvent event) => false;
+  bool handleKeyEvent(KeyEvent event) {
+    if (!interceptNextBack ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.goBack) {
+      return false;
+    }
+    interceptNextBack = false;
+    return true;
+  }
   @override
   bool dismissIfVisible() => false;
 }
@@ -1941,10 +1951,11 @@ void main() {
     }
   });
 
-  for (final (apiLevel, keyboardHandlesUp, pickerHandlesUp) in [
-    (32, false, false), (32, true, true), (32, true, false), (33, false, false), (33, true, true),
+  for (final (apiLevel, keyboardHandlesUp, pickerHandlesUp, screensaverHandlesDown) in [
+    (32, false, false, false), (32, true, true, false), (32, true, false, false),
+    (33, false, false, false), (33, true, true, false), (33, false, false, true),
   ]) {
-    testWidgets('Back dismisses the native search keyboard before the picker on API $apiLevel (handled releases: $keyboardHandlesUp/$pickerHandlesUp)', (tester) async {
+    testWidgets('Back dismisses the native search keyboard before the picker on API $apiLevel (handled releases: $keyboardHandlesUp/$pickerHandlesUp, screensaver: $screensaverHandlesDown)', (tester) async {
       useTvLayout();
       final prefs = GetIt.instance<UserPreferences>();
       await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
@@ -1993,6 +2004,7 @@ void main() {
         await _pumpFrames(tester);
       }
 
+      screensaver.interceptNextBack = screensaverHandlesDown;
       await pressBack();
       expect(CustomTVTextField.isKeyboardVisibleNotifier.value, isFalse);
       expect(picker, findsOneWidget);

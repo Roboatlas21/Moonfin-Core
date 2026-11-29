@@ -336,6 +336,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       {};
 
   ({(GuideFilter?, int) key, Completer<void> completed})? _loadingMorePage;
+  ({int request, Completer<void> completed})? _runningCategoryRetry;
   int _pageGeneration = 0;
   int? _listingsStatePage;
   // If refreshes overlap, don't lose the rows already queued for loading.
@@ -1035,6 +1036,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _categoryResultOrder[id] = readOrder;
     }
     while (current() && hasMorePrograms && filteredChannels.isEmpty) {
+      final retry = _runningCategoryRetry;
+      if (retry != null && retry.request == request) {
+        await retry.completed.future;
+        continue;
+      }
       final page = _loadingMorePage;
       if (page != null && page.key == (filter, request)) {
         // A scroll may still own the slot with the previous recording revision.
@@ -1520,6 +1526,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         filter == _filter &&
         session == userDataSync.session &&
         recordingRevision == liveTvRecordingRevision.value;
+    final activeRetry = (request: request, completed: Completer<void>());
+    _runningCategoryRetry = activeRetry;
     _categoryFetchInFlight = true;
     _notifyListeners();
     try {
@@ -1581,6 +1589,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // Keep the failed IDs for the next explicit selection. An authorization
       // error is handled by _fetchGuide's existing guide-wide error path.
     } finally {
+      if (_runningCategoryRetry == activeRetry) _runningCategoryRetry = null;
+      activeRetry.completed.complete();
       if (!_disposed && request == _categoryRequest) {
         _categoryFetchInFlight = false;
         _notifyListeners();

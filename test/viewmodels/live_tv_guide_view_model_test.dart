@@ -2466,6 +2466,35 @@ void main() {
       expect(recovered.startDate, vm.windowStart);
     });
 
+    test('an empty Sports category resumes after a superseded Retry ends', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(401);
+      when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        if (ids.contains('c200')) throw TimeoutException('Listings unavailable');
+        return {'Items': [if (ids.contains('c0')) _program('last-sports', 'c0', isSports: true)]};
+      });
+      final vm = await loadFilter(sports);
+      expect(vm.filteredChannels.single.id, 'c0');
+      expect(vm.hasFailedCategoryListings, isTrue);
+      expect(vm.hasMorePrograms, isTrue);
+
+      final held = pendingGuide(sports);
+      clearInteractions(liveTv);
+      final retry = vm.retryFailedCategoryListings();
+      await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [
+        [for (var i = 200; i < 400; i++) 'c$i'],
+      ]);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id == 'c400'));
+      final recording = vm.recordingChanged();
+      await pumpEventQueue();
+      expect(vm.filteredChannels, isEmpty);
+      held.complete({'Items': []});
+      await Future.wait([retry, recording]);
+      expect(vm.filteredChannels.single.id, 'c400');
+    });
+
     test('a failed next Sports page leaves the recording refresh pending', () async {
       const sports = GuideFilter.sports;
       stubNumberedChannels(201);
