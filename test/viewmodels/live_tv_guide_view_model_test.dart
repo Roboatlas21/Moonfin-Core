@@ -2234,6 +2234,31 @@ void main() {
       expect(vm.hasMorePrograms, isFalse);
     });
 
+    test('a failed next Sports page leaves the recording refresh pending', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(201);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      expect(vm.filteredChannels, isNotEmpty);
+      expect(vm.hasMorePrograms, isTrue);
+
+      when(() => _guide(liveTv, category: sports)).thenAnswer((call) async => {
+        'Items': [],
+        if (_requestedIds(call).contains('c200')) 'FailedChannelIds': ['c200'],
+      });
+      await vm.recordingChanged();
+      expect(vm.filteredChannels, isEmpty);
+      expect(vm.hasFailedCategoryListings, isTrue);
+
+      clearInteractions(liveTv);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      await vm.reloadIfRecordingsChanged();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured,
+          [['c200']]);
+      expect(vm.filteredChannels.single.id, 'c200');
+      expect(vm.hasFailedCategoryListings, isFalse);
+    });
+
     test('a later Sports lookup can replace an earlier Retry with no match', () async {
       const sports = GuideFilter.sports;
       stubNumberedChannels(2);

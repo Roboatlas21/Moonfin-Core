@@ -2738,10 +2738,11 @@ void main() {
         } else {
           await focusGuideNode(tester, 'GuideChannel:3');
         }
-        final live = _windowRangeText(tester);
+        final vm = guideModel(tester);
+        final live = vm.windowStart;
         await focusGuideNode(tester, 'GuideWindowBar:0');
         await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
-        expect(_windowRangeText(tester), isNot(live));
+        expect(vm.windowStart.isBefore(live), isTrue);
         if (layout == InterfaceLayout.tv) {
           // Back from the TV header exits. Return to the grid to re-home it.
           await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
@@ -2749,7 +2750,8 @@ void main() {
         }
         await back(tester);
         expect(find.byType(LiveTvGuideScreen), findsOneWidget);
-        expect(guideModel(tester).atLivePosition, isTrue);
+        expect(vm.windowStart, live);
+        expect(vm.atLivePosition, isTrue);
         expect(_focusedLabel(), lastChannel == null ? 'GuideChannel:0' : 'GuideChannel:2');
       });
     }

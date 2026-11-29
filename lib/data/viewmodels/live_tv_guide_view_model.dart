@@ -1036,7 +1036,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (!current()) return null;
     }
     _notifyListeners();
-    return failed.isEmpty;
+    return _categoryFailedIds.isEmpty && _state != GuideState.error;
   }
 
   /// Records the showings of this program's series that [episodes] picks, or
