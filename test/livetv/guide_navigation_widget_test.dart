@@ -1298,6 +1298,41 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:$index');
   });
 
+  testWidgets('the Sports playback Guide restores its station after a resize during lookup', (tester) async {
+    useTvLayout();
+    channelCount = 251;
+    stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+    final originalLookup = Completer<void>();
+    var targetedRequests = 0;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      if (call.namedArguments[#isSports] != true) return {'Items': []};
+      if (ids.length == 1 && ids.single == 'ch250' && ++targetedRequests == 1) {
+        await originalLookup.future;
+      }
+      return {'Items': [for (final id in ids) _programsFor(id, sports: true).first]};
+    });
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
+      initialFilter: (GuideFilter.sports, null),
+    );
+    expect(targetedRequests, 1);
+    final vm = guideModel(tester);
+    final originalWidth = vm.guideWindow;
+    tester.view.physicalSize = const Size(1800, 700);
+    await _pumpFrames(tester);
+    expect(vm.guideWindow, isNot(originalWidth));
+    originalLookup.complete();
+    await _pumpFrames(tester);
+
+    expect(targetedRequests, 2);
+    final index = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
+    expect(index, greaterThan(0));
+    expect(_focusedLabel(), 'GuideChannel:$index');
+  });
+
   testWidgets('Down from Sports Retry brings the first Now/Next station back into view', (tester) async {
     useLayout(InterfaceLayout.phone);
     channelCount = 35;
@@ -1753,9 +1788,11 @@ void main() {
       UserPreferences.liveTvCategoryDisplay,
       LiveTvCategoryDisplay.groups,
     );
-    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}));
-    await pumpGuide(tester, surface: const Size(640, 320));
+    stubGroups(ChannelGroupLineup({'ch0': {for (var i = 10; i < 60; i++) 'Group $i'}}));
+    await pumpGuide(tester, surface: const Size(640, 320), initialFilter: (GuideFilter.all, 'Group 45'));
     await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(pickerOption('Group 45').hitTestable(), findsOneWidget);
+    expect(pickerOption('Group 10').hitTestable(), findsNothing);
     final field = find.descendant(of: picker, matching: find.byType(TextField));
     await tester.tap(field);
     tester.view.padding = const FakeViewPadding(top: 24);
@@ -1763,12 +1800,12 @@ void main() {
     await _pumpFrames(tester);
     expect(tester.takeException(), isNull);
     expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
-    tester.testTextInput.enterText('Local');
+    tester.testTextInput.enterText('Group');
     await _pumpFrames(tester);
 
     tester.view.viewInsets = const FakeViewPadding();
     await _pumpFrames(tester);
-    expect(find.widgetWithText(ListTile, 'Local').hitTestable(), findsOneWidget);
+    expect(pickerOption('Group 10').hitTestable(), findsOneWidget);
   });
 
   testWidgets('picker shows the first matches after a search with no results', (tester) async {

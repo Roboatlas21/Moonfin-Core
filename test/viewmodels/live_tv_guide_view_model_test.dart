@@ -2429,6 +2429,29 @@ void main() {
       expect(vm.hasMorePrograms, isFalse);
     });
 
+    test('a recording refresh resumes an empty Sports category after an old page settles', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(201);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id != 'c200'));
+      final vm = await loadFilter(sports);
+      expect(await vm.setWindowStart(vm.windowEnd), isTrue);
+      expect(vm.hasMorePrograms, isTrue);
+      final held = pendingGuide(sports);
+      clearInteractions(liveTv);
+      final scroll = vm.loadMorePrograms();
+      await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [['c200']]);
+
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id == 'c200'));
+      final recording = vm.recordingChanged();
+      await pumpEventQueue();
+      expect(vm.filteredChannels, isEmpty);
+      held.complete({'Items': [_program('stale-sports', 'c200', isSports: true)]});
+      await Future.wait([scroll, recording]);
+      expect(vm.filteredChannels.map((station) => station.id), ['c200']);
+      expect(vm.programsForChannel('c200').single.id, isNot('stale-sports'));
+    });
+
     test('a failed next Sports page leaves the recording refresh pending', () async {
       const sports = GuideFilter.sports;
       stubNumberedChannels(201);

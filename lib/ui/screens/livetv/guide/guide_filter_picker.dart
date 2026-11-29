@@ -46,6 +46,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   final _nodes = <_RowId, FocusNode>{};
   final _focusedRow = ValueNotifier<_RowId?>(null);
   ScrollController? _scroll;
+  bool _resetScrollOnAttach = false;
   String _query = '';
   List<_Row> _visibleRows = const [];
 
@@ -196,7 +197,11 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
           : l10n.guideSearchGroups,
       onChanged: (value) {
         setState(() => _query = value.trim().toLowerCase());
-        if (_scroll?.hasClients == true) _scroll!.jumpTo(0);
+        if (_scroll?.hasClients == true) {
+          _scroll!.jumpTo(0);
+        } else {
+          _resetScrollOnAttach = true;
+        }
       },
     );
     final header = Row(
@@ -305,6 +310,17 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                         initialScrollOffset: selected > 2
                             ? (selected - 2) * rowHeight
                             : 0,
+                        onAttach: (position) {
+                          if (!_resetScrollOnAttach) return;
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted &&
+                                _resetScrollOnAttach &&
+                                _scroll?.positions.contains(position) == true) {
+                              _resetScrollOnAttach = false;
+                              position.jumpTo(0);
+                            }
+                          });
+                        },
                       );
                       final list = ListView.builder(
                         controller: _scroll,

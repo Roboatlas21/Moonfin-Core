@@ -784,47 +784,55 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     final currentChannelId = widget.currentChannel?.id;
     final filter = _vm.filter;
-    final windowRequest = _vm.windowRequestRevision;
+    final group = _vm.selectedGroup;
     final navigation = _navigationRevision;
     bool current() =>
         _mayTakeFocus &&
         _vm.state == GuideState.ready &&
-        _vm.windowRequestRevision == windowRequest &&
+        filter == _vm.filter &&
+        group == _vm.selectedGroup &&
         _navigationRevision == navigation &&
         !_pickerOpen &&
+        !_usedChannelSearch &&
         !_channelSearchFocus.hasFocus &&
         widget.currentChannel?.id == currentChannelId;
 
     _didInitializeMiniPlayerMode = true;
-    if (currentChannelId != null &&
-        filter != GuideFilter.all &&
-        filter != GuideFilter.favorites &&
-        !channels.any((channel) => channel.id == currentChannelId)) {
-      try {
-        final found = await _vm.ensureCategoryChannel(currentChannelId);
-        if (found && current()) {
-          // Give the restored row time to mount before paging can move it.
-          _suppressPickerRestorePrefetch = true;
-        }
-      } catch (_) {
-        // The first loaded station remains available for initial focus.
+    while (current()) {
+      final pending = _vm.pendingWindowResult;
+      if (pending != null) {
+        await pending;
+        continue;
       }
-    }
-    if (!current()) return;
-    final rows = _vm.filteredChannels;
-    if (rows.isEmpty) return;
-    final channel = rows.firstWhere(
-      (channel) => channel.id == currentChannelId,
-      orElse: () => rows.first,
-    );
-    _focusedChannel.value = channel;
-    _focusedProgram.value = _currentProgramForChannel(channel.id);
+      final windowRequest = _vm.windowRequestRevision;
+      var foundOffPage = false;
+      if (currentChannelId != null &&
+          filter != GuideFilter.all &&
+          filter != GuideFilter.favorites &&
+          !_vm.filteredChannels.any((channel) => channel.id == currentChannelId)) {
+        try {
+          foundOffPage = await _vm.ensureCategoryChannel(currentChannelId);
+        } catch (_) {
+          // The first loaded station remains available for initial focus.
+        }
+      }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+      await WidgetsBinding.instance.endOfFrame;
       if (!current()) return;
-      final index = _vm.filteredChannels.indexWhere((row) => row.id == channel.id);
-      if (index >= 0) _focusChannelRow(index, animate: false);
-    });
+      if (_vm.windowRequestRevision != windowRequest) continue;
+      final rows = _vm.filteredChannels;
+      if (rows.isEmpty) return;
+      final index = max(0, rows.indexWhere((row) => row.id == currentChannelId));
+      final channel = rows[index];
+      if (foundOffPage) {
+        // Give the restored row time to mount before paging can move it.
+        _suppressPickerRestorePrefetch = true;
+      }
+      _focusedChannel.value = channel;
+      _focusedProgram.value = _currentProgramForChannel(channel.id);
+      _focusChannelRow(index, animate: false);
+      return;
+    }
   }
 
   void _scheduleInitialChannelFocus() {

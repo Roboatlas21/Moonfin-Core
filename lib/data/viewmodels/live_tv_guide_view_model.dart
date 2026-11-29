@@ -335,7 +335,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   final Map<String, ({int generation, bool Function() canJoin, Future<void> done})> _programsPending =
       {};
 
-  (GuideFilter?, int)? _loadingMorePage;
+  ({(GuideFilter?, int) key, Completer<void> completed})? _loadingMorePage;
   int _pageGeneration = 0;
   int? _listingsStatePage;
   // If refreshes overlap, don't lose the rows already queued for loading.
@@ -1034,10 +1034,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     for (final id in succeeded.followedBy(failed)) {
       _categoryResultOrder[id] = readOrder;
     }
-    if (hasMorePrograms && filteredChannels.isEmpty) {
-      await loadMorePrograms();
-      if (!current()) return null;
+    while (current() && hasMorePrograms && filteredChannels.isEmpty) {
+      final page = _loadingMorePage;
+      if (page != null && page.key == (filter, request)) {
+        // A scroll may still own the slot with the previous recording revision.
+        await page.completed.future;
+      } else {
+        await loadMorePrograms();
+        break;
+      }
     }
+    if (!current()) return null;
     _notifyListeners();
     return _categoryFailedIds.isEmpty && _state != GuideState.error;
   }
@@ -1566,7 +1573,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       // Scrolling may already own the next category page.
       if (windowRequest == _windowRequest &&
-          _loadingMorePage != (filter, request) &&
+          _loadingMorePage?.key != (filter, request) &&
           hasMorePrograms && programsHighWater < _categoryMinRowsPerPage) {
         await _walkCategory(recordingRevision: recordingRevision);
       }
@@ -2195,7 +2202,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         ? (_filter, _categoryRequest)
         : (null, pageGeneration);
     if (listingsAccessDenied ||
-        _loadingMorePage == page ||
+        _loadingMorePage?.key == page ||
         _categoryFetchInFlight ||
         (_state == GuideState.loading &&
             _listingsStatePage == pageGeneration) ||
@@ -2212,7 +2219,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _programsHighWater + _programBatchSize,
       _pageChannels.length,
     );
-    _loadingMorePage = page;
+    final activePage = (key: page, completed: Completer<void>());
+    _loadingMorePage = activePage;
     try {
       // Fetch the scroll batch for whichever window actually stays on screen.
       var move = _pendingWindow;
@@ -2247,8 +2255,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _state = GuideState.error;
       }
     } finally {
-      if (_loadingMorePage == page) {
-        _loadingMorePage = null;
+      final ownsPage = _loadingMorePage == activePage;
+      if (ownsPage) _loadingMorePage = null;
+      activePage.completed.complete();
+      if (ownsPage) {
         // If a reload interrupted this batch, continue once the guide is ready.
         if (!_disposed &&
             _state == GuideState.ready &&
