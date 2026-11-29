@@ -193,7 +193,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Timer? _channelSearchDebounce;
   bool _pickerOpen = false;
   GuideFilter? _pendingPickerFocus;
-  ({String channelId, int row, GuideFilter filter, String? group})?
+  ({String? channelId, int row, GuideFilter filter, String? group})?
   _pendingPickerRestore;
   bool _checkingPickerRestore = false;
   String? _pendingChannelRebindId;
@@ -484,11 +484,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       });
     }
     _scheduleInitialChannelFocus();
-    if (_pendingPickerRestore != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_restorePendingPickerFocus());
-      });
-    }
+    if (_pendingPickerRestore != null) _schedulePickerRestore();
     final pending = _pendingPickerFocus;
     if (pending != null && _vm.state != GuideState.loading) {
       _pendingPickerFocus = null;
@@ -1767,9 +1763,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
   }
 
-  void _restorePickerChannel(String channelId) {
-    _browseFocus.requestFocus();
-    unawaited(_rebindChannelFocus(channelId, fromControl: _browseFocus));
+  void _schedulePickerRestore() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_restorePendingPickerFocus());
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   /// A cancelled picker can outlive the search reset that started a category
@@ -1778,6 +1776,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Future<void> _restorePendingPickerFocus() async {
     final pending = _pendingPickerRestore;
     if (pending == null || _checkingPickerRestore) return;
+    final channelId = pending.channelId;
+    final isCategory =
+        pending.filter != GuideFilter.all && pending.filter != GuideFilter.favorites;
     bool canRestore() =>
         _mayTakeFocus &&
         !_pickerOpen &&
@@ -1789,18 +1790,21 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _suppressPickerRestorePrefetch = false;
       return;
     }
-    if (_vm.state == GuideState.loading) return;
+    if (channelId != null && _vm.state == GuideState.loading) {
+      _suppressPickerRestorePrefetch = true;
+      return;
+    }
     var rows = _vm.filteredChannels;
-    var index = rows.indexWhere((channel) => channel.id == pending.channelId);
+    var index = rows.indexWhere((channel) => channel.id == channelId);
 
-    if (index < 0 && _vm.state == GuideState.ready &&
+    if (channelId != null && index < 0 && isCategory && _vm.state == GuideState.ready &&
         (_vm.hasMorePrograms || _vm.hasFailedCategoryListings)) {
       _suppressPickerRestorePrefetch = true;
       // The category is ready after its first page, but the original channel
       // may be farther down. Check only that channel, not the entire lineup.
       _checkingPickerRestore = true;
       try {
-        await _vm.ensureCategoryChannel(pending.channelId);
+        await _vm.ensureCategoryChannel(channelId);
       } catch (_) {
         // A failed lookup can still fall back to a visible channel.
       } finally {
@@ -1818,20 +1822,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       if (_vm.state == GuideState.loading) return;
       rows = _vm.filteredChannels;
-      index = rows.indexWhere((channel) => channel.id == pending.channelId);
+      index = rows.indexWhere((channel) => channel.id == channelId);
     }
 
     _pendingPickerRestore = null;
-    _suppressPickerRestorePrefetch =
-        index >= 0 &&
-        _vm.filter != GuideFilter.all &&
-        _vm.filter != GuideFilter.favorites &&
-        _vm.hasMorePrograms;
-    if (index >= 0) {
-      _restorePickerChannel(pending.channelId);
-    } else if (rows.isNotEmpty) {
-      _restorePickerChannel(rows[pending.row.clamp(0, rows.length - 1)].id);
-    }
+    _suppressPickerRestorePrefetch = index >= 0 && isCategory && _vm.hasMorePrograms;
+    if (rows.isEmpty) return;
+    final row = index >= 0 ? index : pending.row.clamp(0, rows.length - 1);
+    unawaited(_rebindChannelFocus(rows[row].id, fromControl: _browseFocus));
   }
 
   Future<void> _openFilterPicker() async {
@@ -1889,41 +1887,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final navigation = _navigationRevision;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!_mayTakeFocus || _pickerOpen || _navigationRevision != navigation) return;
-          final rows = _vm.filteredChannels;
-          final index = rows.indexWhere(
-            (channel) => channel.id == previousChannelId,
-          );
-          if (index >= 0 && _vm.state != GuideState.loading) {
-            _suppressPickerRestorePrefetch =
-                _vm.filter != GuideFilter.all &&
-                _vm.filter != GuideFilter.favorites &&
-                _vm.hasMorePrograms;
-            _restorePickerChannel(rows[index].id);
-          } else if (previousChannelId != null &&
-              previousRow != null &&
-              (_vm.state == GuideState.loading ||
-                  (_vm.state == GuideState.ready &&
-                      _vm.filter != GuideFilter.all &&
-                      _vm.filter != GuideFilter.favorites &&
-                      (_vm.hasMorePrograms || _vm.hasFailedCategoryListings)))) {
-            // A category's first page can be ready before the original channel
-            // is checked, even when the picker was open through the reload.
+          if (previousRow != null) {
             _pendingPickerRestore = (
               channelId: previousChannelId,
               row: previousRow,
               filter: _vm.filter,
               group: _vm.selectedGroup,
             );
-            _suppressPickerRestorePrefetch = true;
             _browseFocus.requestFocus();
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) unawaited(_restorePendingPickerFocus());
-            });
-            WidgetsBinding.instance.scheduleFrame();
-          } else if (previousRow != null && rows.isNotEmpty) {
-            _restorePickerChannel(rows[previousRow.clamp(0, rows.length - 1)].id);
-          } else if (previousRow != null) {
-            _browseFocus.requestFocus();
+            _schedulePickerRestore();
           } else if (previousFocus?.context?.mounted == true) {
             previousFocus?.requestFocus();
           } else {
