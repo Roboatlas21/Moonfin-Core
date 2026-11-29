@@ -1521,7 +1521,7 @@ void main() {
     expect(vm.filteredChannels.map((c) => c.id), contains('ch800'));
   });
 
-  testWidgets('leaving Browse during a station lookup resumes Sports paging', (tester) async {
+  testWidgets('leaving Browse during a stale denied lookup keeps the newer Sports page', (tester) async {
     useTvLayout();
     channelCount = 601;
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
@@ -1536,12 +1536,17 @@ void main() {
       if (reloading) {
         if (ids.contains('ch0')) await firstPage.future;
         if (ids.contains('ch200')) throw TimeoutException('No listings');
-        if (ids.length == 1 && ids.single == 'ch600') {
+        if (ids.length == 1 && ids.single == 'ch600' && !checkingStation) {
           checkingStation = true;
           await lookup.future;
+          final request = RequestOptions();
+          throw DioException(
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: 403),
+          );
         }
       }
-      final matches = reloading ? ['ch0', 'ch400'] : ['ch600'];
+      final matches = reloading ? ['ch0', 'ch400', 'ch600'] : ['ch600'];
       return {'Items': [for (final id in matches.where(ids.contains)) ..._programsFor(id, sports: true)]};
     });
     await pumpGuide(tester, initialFilter: (GuideFilter.sports, null));
@@ -1561,9 +1566,11 @@ void main() {
     expect(checkingStation, isTrue);
     expect(_focusedLabel(), 'GuideBrowse');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+    expect(vm.filteredChannels.map((c) => c.id), ['ch0', 'ch400', 'ch600']);
     lookup.complete();
     await _pumpFrames(tester);
-    expect(vm.filteredChannels.map((c) => c.id), contains('ch400'));
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.map((c) => c.id), ['ch0', 'ch400', 'ch600']);
   });
 
   testWidgets('closing Browse restores the card selected after a lineup change', (tester) async {

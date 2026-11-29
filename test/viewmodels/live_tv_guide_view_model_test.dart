@@ -2461,8 +2461,8 @@ void main() {
       expect(vm.surfingChannels.map((c) => c.id), [for (var i = 0; i <= 200; i++) 'c$i']);
     });
 
-    for (final cancelMove in [false, true]) {
-      test('a search during Sports opening finds the later match (canceled move: $cancelMove)', () async {
+    for (final (query, cancelMove) in [('c200', false), ('c200', true), ('c0', false)]) {
+      test('a search for $query during Sports opening preserves both stations (canceled move: $cancelMove)', () async {
         const sports = GuideFilter.sports;
         stubNumberedChannels(201);
         final vm = await loadFilter(GuideFilter.all);
@@ -2481,7 +2481,7 @@ void main() {
         vm.setFilter(sports);
         await pumpEventQueue();
         expect(requests.single, [for (var i = 0; i < 200; i++) 'c$i']);
-        vm.setChannelQuery('c200');
+        vm.setChannelQuery(query);
         final move = cancelMove ? vm.setWindowStart(next, paging: true) : null;
         opening.complete({'Items': [_program('early', 'c0', isSports: true)]});
         await pumpEventQueue();
@@ -2495,7 +2495,7 @@ void main() {
         }
 
         expect(requests.last, ['c200']);
-        expect(vm.filteredChannels.single.id, 'c200');
+        expect(vm.filteredChannels.single.id, query);
         expect(vm.surfingChannels.map((channel) => channel.id), ['c0', 'c200']);
       });
     }

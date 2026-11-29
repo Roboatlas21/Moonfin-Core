@@ -1312,7 +1312,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         category == _filter &&
         recordingRevision == liveTvRecordingRevision.value &&
         _pageChannels.any((c) => c.id == channelId);
-    final reply = await _fetchPrograms([channel], category: category, current: current).onError<Object>(
+    int confirmedOrder() => _confirmedCategoryReadOrder[channelId] ?? readOrder;
+    final reply = await _fetchPrograms(
+      [channel],
+      category: category,
+      current: () => current() && confirmedOrder() <= readOrder,
+    ).onError<Object>(
       (_, _) => (programs: <String, List<GuideProgram>>{}, failedChannelIds: {channelId}),
       test: _temporaryCategoryFailure,
     );
@@ -1320,9 +1325,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final firstResult = _categoryQueriedIds.add(channelId);
     _advanceCategoryCursor();
     // Keep a newer confirmed page, or any confirmed page if this lookup failed.
-    final confirmedOrder = _confirmedCategoryReadOrder[channelId] ?? readOrder;
     if (!firstResult && !_categoryFailedIds.contains(channelId) &&
-        (confirmedOrder >= readOrder || reply.failedChannelIds.contains(channelId))) {
+        (confirmedOrder() >= readOrder || reply.failedChannelIds.contains(channelId))) {
       return _categoryPrograms.containsKey(channelId);
     }
     if (reply.failedChannelIds.contains(channelId)) {
@@ -1371,8 +1375,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         (recordingRevision == null || recordingRevision == liveTvRecordingRevision.value);
     final startRows = _categoryPrograms.length;
     var lineupOffset = 0;
+    // Opening reads use the full lineup even if the viewer searches mid-page.
+    bool canReadWindow() => initialLineup == null
+        ? windowRequest == _windowRequest
+        : pendingWindowResult == null;
     while (current() &&
-        windowRequest == _windowRequest &&
+        canReadWindow() &&
         _categoryPrograms.length - startRows < _categoryMinRowsPerPage) {
       final rows = initialLineup ?? _pageChannels;
       final start = initialLineup == null ? _categoryHighWater : lineupOffset;
@@ -1409,7 +1417,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         break;
       }
       var failed = fetched.failedChannelIds;
-      if (failed.isNotEmpty && windowRequest == _windowRequest) {
+      if (failed.isNotEmpty && canReadWindow()) {
         try {
           final retry = await _fetchPrograms(
             batch.where((channel) => failed.contains(channel.id)).toList(),
