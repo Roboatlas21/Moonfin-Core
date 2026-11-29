@@ -60,11 +60,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     // The TV route observer can give Search focus before the list lays out.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
-      final active = _visibleRows
-          .where((row) => row.id == _selected)
-          .firstOrNull
-          ?.id;
-      if (active != null) _focusRow(active);
+      _focusRow(_selected);
     });
   }
 
@@ -309,9 +305,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                         for (var i = 0; i < rows.length; i++)
                           if (rows[i].id != null) rows[i].id!: i,
                       };
-                      final selected = rows.indexWhere(
-                        (row) => row.id == _selected,
-                      );
+                      final selected = indices[_selected] ?? -1;
                       _scroll ??= ScrollController(
                         initialScrollOffset: selected > 2
                             ? (selected - 2) * rowHeight
