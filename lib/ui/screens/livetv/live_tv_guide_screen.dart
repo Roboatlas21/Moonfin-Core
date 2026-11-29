@@ -431,8 +431,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _onChanged() {
     if (!mounted) return;
-    if (_vm.filter != GuideFilter.all &&
-        _vm.filter != GuideFilter.favorites &&
+    if (_vm.filter.isProgrammeCategory &&
         (!_vm.availableProgrammeCategories.contains(_vm.filter) ||
             (_usesPicker &&
                 _categoryDisplay == LiveTvCategoryDisplay.groups))) {
@@ -819,8 +818,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       final windowRequest = _vm.windowRequestRevision;
       var foundOffPage = false;
       if (currentChannelId != null &&
-          filter != GuideFilter.all &&
-          filter != GuideFilter.favorites &&
+          filter.isProgrammeCategory &&
           !_vm.filteredChannels.any((channel) => channel.id == currentChannelId)) {
         try {
           foundOffPage = await _vm.ensureCategoryChannel(currentChannelId);
@@ -1746,8 +1744,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if ((_vm.selectedGroup != null && !_usesPicker) ||
         (_usesPicker &&
             mode == LiveTvCategoryDisplay.groups &&
-            _vm.filter != GuideFilter.all &&
-            _vm.filter != GuideFilter.favorites)) {
+            _vm.filter.isProgrammeCategory)) {
       _vm.setFilter(GuideFilter.all);
     }
   }
@@ -1778,8 +1775,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final pending = _pendingPickerRestore;
     if (pending == null) return;
     final channelId = pending.channelId;
-    final isCategory =
-        pending.filter != GuideFilter.all && pending.filter != GuideFilter.favorites;
+    final isCategory = pending.filter.isProgrammeCategory;
     bool canRestore() =>
         _mayTakeFocus &&
         !_pickerOpen &&
@@ -1911,8 +1907,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _pendingPickerRestore = null;
     final previous = (_vm.filter, _vm.selectedGroup);
     final (filter, group) = choice;
-    if (group != null || filter == GuideFilter.all ||
-        filter == GuideFilter.favorites ||
+    if (group != null || !filter.isProgrammeCategory ||
         _vm.availableProgrammeCategories.contains(filter)) {
       _selectGuideFilter(filter, group: group);
     }
