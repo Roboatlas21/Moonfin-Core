@@ -1803,13 +1803,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (account != _groupAccount) {
       // Keep the launching guide's group on the first load. A later account
       // change must discard it along with that account's group membership.
-      if (_groupAccount != null) _selectedGroup = null;
+      final keepSelection = _groupAccount == null;
       _groupAccount = account;
-      _programmeCategories = null;
-      _channelGroups = {};
-      _availableGroups = const [];
-      _groupCounts = const {};
-      _updatePageRows();
+      _clearGroupMetadata(keepSelection: keepSelection);
     }
     bool current() {
       if (_disposed ||
@@ -1845,11 +1841,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
       }
       if (!current()) return false;
-      if (lineup?.endpointAvailable == false) {
-        _programmeCategories = null;
-        _channelGroups = {};
-        _rebuildGroupChoices(complete: true);
-      }
+      if (lineup?.endpointAvailable == false) _clearGroupMetadata();
     }
     var items = lineup?.channels;
     if (items == null) {
@@ -1901,10 +1893,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _loadGeneration++;
     cancelBoundaryRefresh();
     _channels = const [];
-    _programmeCategories = null;
-    _channelGroups = {};
     _filter = GuideFilter.all;
-    _rebuildGroupChoices(complete: true);
+    _clearGroupMetadata();
     _resetPrograms();
     _error = error;
     _state = error == null ? GuideState.ready : GuideState.error;
@@ -1940,6 +1930,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             .map((channel) => channel.withSyncedUserData())
             .toList()
           ..sort(comparatorFor(_sortBy));
+  }
+
+  void _clearGroupMetadata({bool keepSelection = false}) {
+    _programmeCategories = null;
+    _channelGroups = {};
+    _availableGroups = const [];
+    _groupCounts = const {};
+    if (!keepSelection) _selectedGroup = null;
+    _updatePageRows();
   }
 
   void _rebuildGroupChoices({required bool complete}) {
