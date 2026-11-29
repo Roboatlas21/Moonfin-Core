@@ -841,6 +841,25 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a favorite badge keeps tied stations in the same Up strip order', (tester) async {
+    const current = GuideChannel(id: 'ard', name: 'Das Erste', number: '10', rawData: {});
+    const first = GuideChannel(id: 'other', name: 'Twin', number: '11', rawData: {});
+    final second = GuideChannel(id: zdf.id, name: 'Twin', number: '11', rawData: zdf.rawData);
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    await pumpPlayer(tester, channels: [current, first, second]);
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pump(const Duration(milliseconds: 200));
+    ChannelCarousel strip() => tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+    expect(strip().channels.map((channel) => channel.channelId), ['ard', 'other', 'zdf']);
+
+    userDataSync.publish(channelFavoriteKey(second.rawData)!, {'IsFavorite': true});
+    await tester.pump();
+    expect(strip().channels.singleWhere((channel) => channel.channelId == 'zdf').isFavorite, isTrue);
+    expect(strip().channels.map((channel) => channel.channelId), ['ard', 'other', 'zdf']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('reordering the parent lineup preserves the selected player group', (tester) async {
     const local = (GuideFilter.all, 'Local');
     await pumpPlayer(tester, channels: const [ard, zdf]);

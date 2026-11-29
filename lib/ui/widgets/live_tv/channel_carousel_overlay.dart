@@ -37,8 +37,11 @@ List<GuideChannel> carouselChannelOrder(
   ChannelSortBy sortBy,
 ) {
   if (sortBy != ChannelSortBy.favoritesFirst) return channels;
-  return List<GuideChannel>.of(channels)
-    ..sort(LiveTvGuideViewModel.comparatorFor(ChannelSortBy.number));
+  final byNumber = LiveTvGuideViewModel.comparatorFor(ChannelSortBy.number);
+  return List<GuideChannel>.of(channels)..sort((a, b) {
+    final order = byNumber(a, b);
+    return order == 0 ? a.id.compareTo(b.id) : order;
+  });
 }
 
 ChannelSortBy _currentCarouselSort(LiveTvGuideViewModel model) =>
