@@ -169,14 +169,15 @@ class ChannelCarouselPrewarm {
     final newTune = _tunedChannelId != _lastWarmChannelId;
     _lastWarmChannelId = _tunedChannelId;
     // Browsing and repeated warmups share a denial. A different tune can recheck.
-    if (viewModel.listingsAccessDenied && !newTune) return;
+    final denied = viewModel.listingsAccessDenied;
+    if (denied && !newTune) return;
     if (isWarm) {
       final missing = _missingProgramIds(ids);
       if (missing.isNotEmpty) await viewModel.ensureProgramsForChannels(missing);
       return;
     }
     await viewModel.load(
-      initialChannelIds: ids,
+      initialChannelIds: denied ? {...ids, ...?_visibleChannelIds}.toList() : ids,
       windowStart: guideLeftEdge(_now()),
       livePosition: true,
     );

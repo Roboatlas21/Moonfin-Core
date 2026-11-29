@@ -596,7 +596,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   void usePlaybackLineup(List<GuideChannel> channels) {
     if (_usesPlaybackLineup && identical(_channels, channels)) return;
     final sameStations = _usesPlaybackLineup && GuideChannel.sameStationOrder(_channels, channels);
-    final keepDenial = listingsAccessDenied && GuideChannel.sameStations(_channels, channels);
+    final keepDenial = listingsAccessDenied;
     _usesPlaybackLineup = true;
     if (!sameStations) _programGeneration++;
     _channels = channels;

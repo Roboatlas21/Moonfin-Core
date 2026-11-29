@@ -425,6 +425,89 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('native strip loads the visible station when a new tune clears denial', (tester) async {
+    final request = RequestOptions();
+    final reads = <List<String>>[];
+    var allowListings = false;
+    final metadata = prepareNativePlayer(tester, beforeListings: (ids) async {
+      reads.add(ids);
+      if (!allowListings) {
+        throw DioException(
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 403),
+        );
+      }
+    });
+    await pumpNativeHost(tester, [
+      ard,
+      zdf,
+      for (var i = 1; i <= 30; i++) GuideChannel(id: 'ch$i', name: 'Channel $i', rawData: const {}),
+    ]);
+    await tester.pump(const Duration(seconds: 1));
+    expect(reads, hasLength(1));
+
+    allowListings = true;
+    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
+    expect(manager.playedChannelIds, [ard.id, zdf.id]);
+    await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': ['ch15']});
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(reads, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 850));
+    expect(reads, hasLength(2));
+    expect(reads.last, contains('ch15'));
+    await tester.pump(const Duration(milliseconds: 500));
+    final cards = (metadata['channelList'] as List).cast<Map>();
+    expect(cards.singleWhere((card) => card['id'] == 'ch15')['programName'], 'Now on ch15');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('opening another Guide filter on the same station keeps the carousel denial', (tester) async {
+    final api = _GroupedLiveTvApi();
+    final client = GetIt.instance<MediaServerClient>();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup(
+      {ard.id: {'Sports'}, zdf.id: {'Sports'}},
+      channels: [
+        for (final channel in [ard, zdf])
+          {'Id': channel.id, 'Name': channel.name, 'UserData': {'IsFavorite': channel.id == ard.id}},
+      ],
+    ));
+    final request = RequestOptions();
+    var reads = 0;
+    var allowListings = false;
+    prepareNativePlayer(tester, beforeListings: (_) async {
+      reads++;
+      if (!allowListings) {
+        throw DioException(
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 403),
+        );
+      }
+    });
+    await pumpNativeHost(tester, [ard, zdf]);
+    await tester.pump(const Duration(seconds: 1));
+    expect(reads, 1);
+
+    allowListings = true;
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    final guide = find.byType(LiveTvGuideScreen);
+    final vm = (tester.state(guide) as dynamic).debugGuideViewModel as LiveTvGuideViewModel;
+    vm.setFilter(GuideFilter.favorites);
+    await tester.pumpAndSettle();
+    expect(vm.surfingChannels.map((channel) => channel.id), [ard.id]);
+    await tester.tap(find.byWidgetPredicate((widget) => widget is EpgChannelCell && widget.name == ard.name));
+    await tester.pumpAndSettle();
+    expect(guide, findsNothing);
+    expect(manager.playedChannelIds, [ard.id]);
+    final readsAfterGuide = reads;
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(reads, readsAfterGuide);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+
   testWidgets('native browsing keeps a listings denial until a different station tunes', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
     GuideChannel numbered(GuideChannel channel, String number) => GuideChannel.fromRawItem({
