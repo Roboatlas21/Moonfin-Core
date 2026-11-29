@@ -1541,7 +1541,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         const SizedBox(height: 8),
         if (_showPartialCategoryRetry)
           _buildCategoryRetryButton(partial: true),
-        Expanded(child: _buildMobileBody()),
+        Expanded(child: _buildBody(showNowNext: _mobileView != EpgMobileView.grid)),
       ],
     );
   }
@@ -2459,24 +2459,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  Widget _buildMobileBody() {
-    switch (_vm.state) {
-      case GuideState.loading:
-        return const Center(child: CircularProgressIndicator());
-      case GuideState.error
-          when !_vm.listingsAccessDenied || _vm.filteredChannels.isEmpty:
-        return _buildGuideError();
-      case GuideState.ready || GuideState.error:
-        final channels = _vm.filteredChannels;
-        if (channels.isEmpty) {
-          return _buildEmptyGuide();
-        }
-        return _mobileView == EpgMobileView.grid
-            ? _buildGuideGrid(channels)
-            : _buildNowNextList(channels);
-    }
-  }
-
   Widget _buildNowNextList(List<GuideChannel> channels) {
     final denied = _vm.listingsAccessDenied;
     return ListView.builder(
@@ -2909,7 +2891,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody({bool showNowNext = false}) {
     switch (_vm.state) {
       case GuideState.loading:
         return const Center(child: CircularProgressIndicator());
@@ -2921,7 +2903,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (channels.isEmpty) {
           return _buildEmptyGuide();
         }
-        return _buildGuideGrid(channels);
+        return showNowNext ? _buildNowNextList(channels) : _buildGuideGrid(channels);
     }
   }
 
