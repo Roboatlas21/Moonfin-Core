@@ -1234,6 +1234,25 @@ void main() {
     expect(focused == null ? _focusedLabel() : vm.filteredChannels[focused.row].id, targetId);
   });
 
+  testWidgets('Down from the window bar restores a channel scrolled out of view', (tester) async {
+    useLayout(InterfaceLayout.desktop);
+    channelCount = 48;
+    await pumpGuide(tester, surface: const Size(1280, 720));
+    await focusGuideNode(tester, 'GuideChannel:0');
+    final first = _nodeLabelled(tester, 'GuideChannel:0');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideWindowBar:0');
+
+    final program = tester.element(find.byType(EpgProgramCell).first);
+    final scroll = Scrollable.of(program, axis: Axis.vertical).position;
+    scroll.jumpTo(scroll.maxScrollExtent / 2);
+    await _pumpFrames(tester);
+    expect(first.context?.mounted, isNot(true));
+    expect(_focusedLabel(), 'GuideWindowBar:0');
+
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    expect(scroll.pixels, 0);
+  });
+
   testWidgets('category Retry returns focus to the visible rows after scrolling', (tester) async {
     useTvLayout();
     channelCount = 48;

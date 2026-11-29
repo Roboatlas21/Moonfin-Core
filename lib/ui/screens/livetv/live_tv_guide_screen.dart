@@ -1001,7 +1001,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
     }
 
-    _focusChannelRow(targetIndex.clamp(0, channels.length - 1));
+    final index = targetIndex.clamp(0, channels.length - 1);
+    final scroll = _channelScrollController.positions.firstOrNull;
+    if (scroll != null) {
+      final rowTop = index * _layoutProfile.rowHeight;
+      if (rowTop < scroll.pixels ||
+          rowTop + _layoutProfile.rowHeight > scroll.pixels + scroll.viewportDimension) {
+        _lastFocusedRowIndex = null;
+      }
+    }
+    _focusChannelRow(index);
   }
 
   Future<void> _openDatePicker() async {
