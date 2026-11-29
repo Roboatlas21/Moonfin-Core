@@ -2295,42 +2295,35 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Text(
-        l10n.failedToLoadGuide(describeError(_vm.error!, l10n)),
+        _guideErrorMessage(l10n),
         textAlign: TextAlign.center,
       ),
     );
   }
 
+  String _guideErrorMessage(AppLocalizations l10n) =>
+      l10n.failedToLoadGuide(describeError(_vm.error!, l10n));
+
   Widget _buildGuideError() {
     final l10n = AppLocalizations.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            l10n.failedToLoadGuide(describeError(_vm.error!, l10n)),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white.withAlpha(179)),
-          ),
-          const SizedBox(height: 16),
-          Focus(
-            canRequestFocus: false,
-            onKeyEvent: (_, event) {
-              if (event.isActionable && event.logicalKey.isUpKey) {
-                _focusWindowBarFromGrid();
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
-            child: OutlinedButton.icon(
-              autofocus: true,
-              focusNode: _guideErrorRetryFocus,
-              onPressed: _retryGuideLoad,
-              icon: const Icon(Icons.refresh),
-              label: Text(l10n.retry),
-            ),
-          ),
-        ],
+    return _buildGuideFailure(
+      _guideErrorMessage(l10n),
+      Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event.isActionable && event.logicalKey.isUpKey) {
+            _focusWindowBarFromGrid();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: OutlinedButton.icon(
+          autofocus: true,
+          focusNode: _guideErrorRetryFocus,
+          onPressed: _retryGuideLoad,
+          icon: const Icon(Icons.refresh),
+          label: Text(l10n.retry),
+        ),
       ),
     );
   }
@@ -2360,8 +2353,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// Show Retry for failed listings instead of treating the category as empty.
   Widget _buildEmptyGuide() {
     final l10n = AppLocalizations.of(context);
-    final failed = _vm.hasFailedCategoryListings;
-    if (!failed) {
+    if (!_vm.hasFailedCategoryListings) {
       return Center(
         child: Text(
           l10n.noChannelsFound,
@@ -2369,21 +2361,23 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ),
       );
     }
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            l10n.failedToLoad,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white.withAlpha(179)),
-          ),
-          const SizedBox(height: 16),
-          _buildCategoryRetryButton(),
-        ],
-      ),
-    );
+    return _buildGuideFailure(l10n.failedToLoad, _buildCategoryRetryButton());
   }
+
+  Widget _buildGuideFailure(String message, Widget retry) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white.withAlpha(179)),
+        ),
+        const SizedBox(height: 16),
+        retry,
+      ],
+    ),
+  );
 
   Widget _buildCategoryRetryButton({bool partial = false, bool inSearchResults = false}) {
     final l10n = AppLocalizations.of(context);
@@ -3710,9 +3704,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             if (_vm.listingsAccessDenied) {
               final l10n = AppLocalizations.of(context);
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(l10n.failedToLoadGuide(
-                  describeError(_vm.error!, l10n),
-                ))),
+                SnackBar(content: Text(_guideErrorMessage(l10n))),
               );
             } else {
               unawaited(_vm.retryFailedPrograms());
