@@ -510,17 +510,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         maxHeight: _layoutProfile.rowHeight.toInt(),
         tag: tag,
       );
-      if (url.isEmpty || !_precachedGuideLogoUrls.add(url)) continue;
-      unawaited(
-        BoundedNetworkImage.precache(
-          context,
-          url,
-          layoutWidth: 34,
-          maxWidth: 128,
-        ).catchError((_) {
-          _precachedGuideLogoUrls.remove(url);
-        }),
-      );
+      _precacheGuideLogoUrl(url, layoutWidth: 34, maxWidth: 128);
     }
   }
 
@@ -1700,14 +1690,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  void _precacheGuideLogoUrl(String url, {required double layoutWidth}) {
+  void _precacheGuideLogoUrl(String url, {required double layoutWidth, int maxWidth = 256}) {
     if (!mounted || url.isEmpty || !_precachedGuideLogoUrls.add(url)) return;
     unawaited(
       BoundedNetworkImage.precache(
         context,
         url,
         layoutWidth: layoutWidth,
-        maxWidth: 256,
+        maxWidth: maxWidth,
       ).catchError((_) {
         _precachedGuideLogoUrls.remove(url);
       }),
