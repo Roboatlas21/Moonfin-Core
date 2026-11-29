@@ -2269,7 +2269,7 @@ void main() {
 
 
     for (final manual in [false, true]) {
-      test('a partly stale ${manual ? 'manual' : 'automatic'} Sports Retry denial only clears its own rows', () async {
+      test('a partly stale ${manual ? 'manual' : 'automatic'} Sports Retry denial hides results but keeps newer cache entries', () async {
         const sports = GuideFilter.sports;
         final recovered = manual ? 'c0' : 'c200';
         final denied = manual ? 'c1' : 'c201';
@@ -2311,6 +2311,8 @@ void main() {
         ));
         await retrying;
         expect(vm.listingsAccessDenied, isTrue);
+        expect(vm.filteredChannels, isEmpty);
+        expect(vm.surfingChannels, isEmpty);
         expect(vm.programsForChannel(recovered).map((program) => program.id), ['newer']);
         expect(vm.programsForChannel(denied), isEmpty);
       });
@@ -3925,13 +3927,17 @@ void main() {
           expect(vm.hasFailedCategoryListings, isTrue);
         }
         final stale = pendingGuide(kids);
+        final targetWindow = vm.windowEnd;
         if (retry) clearInteractions(liveTv);
         final earlier = retry ? vm.retryFailedCategoryListings() :
-            action == 'window' ? vm.setWindowStart(vm.windowEnd) : vm.recordingChanged();
+            action == 'window' ? vm.setWindowStart(targetWindow) : vm.recordingChanged();
         await pumpEventQueue();
         if (retry) {
           expect(verify(() => _guide(liveTv, category: kids, captureChannelIds: true)).captured,
               [['c0']]);
+        } else if (action == 'window') {
+          verify(() => _guide(liveTv, category: kids, start: targetWindow)).called(1);
+          expect(vm.pendingWindowStart, targetWindow);
         }
         await finishRecording(vm, kids, stale, earlier.then((_) {}), staleSuccess: action == 'late retry');
       });

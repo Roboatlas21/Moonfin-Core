@@ -602,6 +602,7 @@ void main() {
 
     await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
     expect(activations, 0);
     expect(enterReleases, 0);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
@@ -1734,6 +1735,31 @@ void main() {
     await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
     expect(requests, [['ch0', 'ch1'], ['ch0', 'ch1']]);
     expect(retry, findsNothing);
+  });
+
+  testWidgets('holding Retry on a Now/Next card does not favorite the station', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    channelCount = 1;
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgMobileView, EpgMobileView.list);
+    final api = _MockUserLibrary();
+    when(() => client.userLibraryApi).thenReturn(api);
+    when(() => api.markFavorite('ch0')).thenAnswer((_) async {});
+    when(() => _guideRequest(liveTvApi)).thenAnswer((_) async => {
+      'Items': [], 'FailedChannelIds': ['ch0'],
+    });
+    await pumpGuide(tester, surface: phone);
+    final card = find.byType(EpgNowNextCard);
+    final retry = find.descendant(of: card, matching: find.text('Retry'));
+    when(() => _guideRequest(liveTvApi)).thenAnswer((_) async => {'Items': _programsFor('ch0')});
+
+    await tester.longPress(retry);
+    await _pumpFrames(tester);
+    verifyNever(() => api.markFavorite('ch0'));
+    expect(retry, findsNothing);
+
+    await tester.longPress(find.descendant(of: card, matching: find.text('Channel 0')));
+    await _pumpFrames(tester);
+    verify(() => api.markFavorite('ch0')).called(1);
   });
 
   testWidgets('a keyboard Retry recovers two rows and keeps its Now/Next card focused', (tester) async {

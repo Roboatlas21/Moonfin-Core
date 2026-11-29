@@ -508,6 +508,49 @@ void main() {
   });
 
 
+  testWidgets('a failed native Guide tune keeps the listings denial until Retry succeeds', (tester) async {
+    final api = _GroupedLiveTvApi();
+    when(() => GetIt.instance<MediaServerClient>().liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup(
+      {ard.id: {'Sports'}, zdf.id: {'Local'}},
+      channels: [
+        for (final channel in [ard, zdf]) {'Id': channel.id, 'Name': channel.name},
+      ],
+    ));
+    final request = RequestOptions();
+    var reads = 0;
+    prepareNativePlayer(tester, beforeListings: (_) async {
+      if (++reads == 1) {
+        throw DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403));
+      }
+    });
+    await pumpNativeHost(tester, [ard]);
+    await tester.pump(const Duration(seconds: 1));
+    expect(reads, 1);
+
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    final guide = find.byType(LiveTvGuideScreen);
+    final vm = (tester.state(guide) as dynamic).debugGuideViewModel as LiveTvGuideViewModel;
+    vm.setGroup('Local');
+    await tester.pumpAndSettle();
+    manager.failedChannel = zdf.id;
+    await tester.tap(find.byWidgetPredicate((w) => w is EpgChannelCell && w.name == zdf.name));
+    await tester.pumpAndSettle();
+    expect(guide, findsNothing);
+    expect(manager.playedChannelIds, [ard.id, zdf.id]);
+    final readsAfterGuide = reads;
+    await tester.pump(const Duration(seconds: 1));
+    expect(reads, readsAfterGuide);
+
+    manager.failedChannel = null;
+    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
+    await tester.pump(const Duration(seconds: 1));
+    expect(manager.playedChannelIds, [ard.id, zdf.id, zdf.id]);
+    expect(reads, greaterThan(readsAfterGuide));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('native browsing keeps a listings denial until a different station tunes', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
     GuideChannel numbered(GuideChannel channel, String number) => GuideChannel.fromRawItem({

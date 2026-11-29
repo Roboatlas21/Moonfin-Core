@@ -141,6 +141,7 @@ class EpgNowNextCard extends StatelessWidget {
                         },
                         child: TextButton.icon(
                           onPressed: onRetry,
+                          onLongPress: onRetry,
                           icon: const Icon(Icons.refresh, size: 16),
                           label: Text(AppLocalizations.of(context).retry),
                         ),

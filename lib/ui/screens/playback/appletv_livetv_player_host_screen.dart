@@ -416,7 +416,7 @@ class _AppleTvLiveTvPlayerHostScreenState
         );
         if (!_channelIsUp) {
           _retryGuideLineup = updated;
-          _warmSchedule();
+          if (_carouselPrewarm?.viewModel.listingsAccessDenied != true) _warmSchedule();
           return;
         }
         _activeLineup = updated;
