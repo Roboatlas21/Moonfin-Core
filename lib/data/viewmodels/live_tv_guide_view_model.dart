@@ -35,17 +35,20 @@ class GuideChannel {
   GuideChannel withSyncedUserData() {
     final stateId = channelFavoriteKey(rawData) ?? id;
     final synced = userDataSync.favoriteFor(stateId);
-    if (synced == null || synced == isFavorite) return this;
+    return synced == null || synced == isFavorite ? this : _withFavorite(synced);
+  }
+
+  GuideChannel _withFavorite(bool favorite) {
     final current = rawData['UserData'];
     return GuideChannel(
       id: id,
       name: name,
       number: number,
       imageTag: imageTag,
-      isFavorite: synced,
+      isFavorite: favorite,
       rawData: {
         ...rawData,
-        'UserData': {if (current is Map) ...current, 'IsFavorite': synced},
+        'UserData': {if (current is Map) ...current, 'IsFavorite': favorite},
       },
     );
   }
@@ -851,23 +854,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
     final current = _channels[index];
     final next = !current.isFavorite;
-
-    final optimisticRaw = Map<String, dynamic>.from(current.rawData);
-    final userData = Map<String, dynamic>.from(
-      (optimisticRaw['UserData'] as Map?) ?? const <String, dynamic>{},
-    );
-    userData['IsFavorite'] = next;
-    optimisticRaw['UserData'] = userData;
-
-    final updated = GuideChannel(
-      id: current.id,
-      name: current.name,
-      number: current.number,
-      imageTag: current.imageTag,
-      isFavorite: next,
-      rawData: optimisticRaw,
-    );
-
+    final updated = current._withFavorite(next);
     _applyChannelUpdate(updated);
     try {
       await ItemMutationRepository(
