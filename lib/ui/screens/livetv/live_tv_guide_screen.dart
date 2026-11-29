@@ -3504,25 +3504,28 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     try {
       _cancelPendingVerticalMove();
       final liveStart = guideLeftEdge(widget.now());
+      final alreadyLive = _vm.windowStart == liveStart && _vm.atLivePosition;
       if (_vm.listingsAccessDenied) {
         // Back can restore focus locally at live time. Returning from another
         // window needs a fresh request because the denial blocks paging.
-        if (_vm.windowStart != liveStart || !_vm.atLivePosition) {
-          await _goToNow();
-        }
+        if (!alreadyLive) await _goToNow();
       } else {
-        final failureRevision = _vm.failedWindowMoveRevision;
-        final move = _vm.setWindowStart(liveStart, livePosition: true);
-        final request = _vm.windowRequestRevision;
-        if (!await move) {
-          // Back should exit only after a failed live-window load. If another
-          // request took over, let it finish instead.
-          if (request == _vm.windowRequestRevision &&
-              _vm.failedWindowMoveRevision != failureRevision) {
-            _failedLiveReset = true;
+        // A failed resize can leave a different requested width. Focus can
+        // return locally when the displayed listings are already live.
+        if (!alreadyLive || _vm.pendingWindowResult != null) {
+          final failureRevision = _vm.failedWindowMoveRevision;
+          final move = _vm.setWindowStart(liveStart, livePosition: true);
+          final request = _vm.windowRequestRevision;
+          if (!await move) {
+            // Back should exit only after a failed live-window load. If another
+            // request took over, let it finish instead.
+            if (request == _vm.windowRequestRevision &&
+                _vm.failedWindowMoveRevision != failureRevision) {
+              _failedLiveReset = true;
+            }
+            _resettingToEntryState = false;
+            return;
           }
-          _resettingToEntryState = false;
-          return;
         }
         _failedLiveReset = false;
         if (mounted) _anchorToWindowStart();

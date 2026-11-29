@@ -2379,6 +2379,30 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:3');
   });
 
+  testWidgets('Back at the live time restores focus after a failed resize', (tester) async {
+    useTvLayout();
+    channelCount = 8;
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch3');
+    await openGuideRoute(tester);
+    final vm = guideModel(tester);
+    final start = vm.windowStart;
+    final width = vm.guideWindow;
+    final failures = vm.failedWindowMoveRevision;
+    guideFailure = TimeoutException('offline');
+    tester.view.physicalSize = const Size(1700, 700);
+    await _pumpFrames(tester);
+    expect(vm.failedWindowMoveRevision, failures + 1);
+    expect(vm.atLivePosition, isTrue);
+    expect(vm.windowStart, start);
+    expect(vm.guideWindow, width);
+
+    await focusGuideNode(tester, 'GuideChannel:4');
+    clearInteractions(liveTvApi);
+    await back(tester);
+    verifyZeroInteractions(liveTvApi);
+    expect(_focusedLabel(), 'GuideChannel:3');
+  });
+
   testWidgets('TV back returns to the tuned channel, then header, then exits', (
     tester,
   ) async {
