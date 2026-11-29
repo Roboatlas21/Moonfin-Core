@@ -1329,9 +1329,10 @@ void main() {
     final observed = <String>[];
     vm.addListener(() => observed.addAll(vm.programsForChannel('c49').map((p) => p.id)));
     openingReply.complete({'Items': [_program('opening-show', 'c49')]});
-    await opening;
+    await pumpEventQueue();
     final displayedBeforeReorderedReply = observed.contains('opening-show');
     reorderedReply.complete({'Items': []});
+    await opening;
     await pumpEventQueue();
     expect(displayedBeforeReorderedReply, isTrue);
   });
@@ -2708,8 +2709,12 @@ void main() {
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(_serverFiltered((_) => true));
       final vm = await loadFilter(GuideFilter.sports);
       final held = pendingGuide(GuideFilter.sports);
+      clearInteractions(liveTv);
       final page = vm.loadMorePrograms();
       await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: GuideFilter.sports, captureChannelIds: true)).captured, [
+        [for (var i = 200; i < 220; i++) 'c$i'],
+      ]);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(_serverFiltered((_) => true));
       expect(await vm.ensureCategoryChannel('c200'), isTrue);
       held.complete({'Items': []});
@@ -4230,17 +4235,23 @@ void main() {
         return {'Items': [for (final id in ids) _program('recovered-$id', id)]};
       });
 
-      final recovery = vm.recordingChanged();
+      var recoveryFinished = false;
+      final recovery = vm.recordingChanged().then((_) {
+        recoveryFinished = true;
+      });
       await pumpEventQueue();
       expect(oldBatches.single.last, 'c49');
       final move = vm.setWindowStart(target, paging: true);
       await pumpEventQueue();
       expect(vm.pendingWindowStart, target);
       firstOldPage.complete({'Items': []});
-      await recovery;
+      await pumpEventQueue();
+      final finishedBeforeMove = recoveryFinished;
       firstNewPage.complete({'Items': [], 'FailedChannelIds': oldBatches.first});
       expect(await move, isFalse);
+      await recovery;
 
+      expect(finishedBeforeMove, isTrue);
       expect(vm.windowStart, start);
       expect(oldBatches.map((batch) => batch.last), ['c49', 'c99', 'c119']);
       expect(vm.loadStateFor('c119'), GuideChannelLoadState.loaded);
