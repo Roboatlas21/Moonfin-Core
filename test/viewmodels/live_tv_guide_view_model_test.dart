@@ -2876,7 +2876,7 @@ void main() {
       expect(vm.filteredChannels.map((station) => station.id), ['c200']);
       final recovered = vm.programsForChannel('c200').single;
       expect(recovered.id, 'recovered-sports');
-      expect(recovered.startDate, vm.windowStart);
+      expect(recovered.startDate.isAtSameMomentAs(vm.windowStart), isTrue);
     });
 
     test('an empty Sports category resumes after a superseded Retry ends', () async {
