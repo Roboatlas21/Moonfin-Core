@@ -1433,6 +1433,32 @@ void main() {
     expect(vm.programsForChannel('c0').single.id, 'later');
   });
 
+  for (final filter in [GuideFilter.all, GuideFilter.sports]) {
+    test('sorting a Guide with denied listings preserves the denial (${filter.name})', () async {
+      stubNumberedChannels(12);
+      final request = RequestOptions();
+      final denied = DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 403),
+      );
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        if (filter == GuideFilter.all || call.namedArguments[#isSports] == true) {
+          throw denied;
+        }
+        return {'Items': []};
+      });
+      final vm = await loadFilter(filter);
+      expect(vm.listingsAccessDenied, isTrue);
+      clearInteractions(liveTv);
+
+      vm.setSortBy(ChannelSortBy.name);
+      expect(vm.sortBy, ChannelSortBy.name);
+      expect(vm.listingsAccessDenied, isTrue);
+      await pumpEventQueue();
+      verifyNever(() => _guide(liveTv));
+    });
+  }
+
   test('a new channel search does not inherit a denied scroll request', () async {
     stubNumberedChannels(51);
     final vm = await loadFilter(GuideFilter.all);

@@ -185,13 +185,15 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         keyboard > 0 &&
         heightAboveKeyboard < 240;
     const topPadding = 8.0;
-    final headerOnly = compact &&
-        heightAboveKeyboard - MediaQuery.paddingOf(context).vertical <
-            kMinInteractiveDimension + topPadding;
+    final availableHeight = (heightAboveKeyboard -
+            MediaQuery.paddingOf(context).vertical - topPadding)
+        .clamp(0.0, double.infinity);
+    final headerOnly = compact && availableHeight < kMinInteractiveDimension;
     final search = LocalSearchField(
       key: _searchFieldKey,
       controller: _search,
       focusNode: _searchFocus,
+      compact: compact,
       hint: widget.includeCategories
           ? l10n.guideSearchGroupsAndCategories
           : l10n.guideSearchGroups,
@@ -285,8 +287,11 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Keep the search alive while the keyboard covers the list.
-                if (headerOnly)
-                  Expanded(child: SingleChildScrollView(primary: false, child: header))
+                if (compact)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: availableHeight),
+                    child: SingleChildScrollView(primary: false, child: header),
+                  )
                 else
                   header,
                 if (!compact) ...[

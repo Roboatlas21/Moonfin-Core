@@ -478,7 +478,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _windowRequest++;
     _finishPendingWindow();
     _programGeneration++;
-    _advancePage();
+    _advancePage(keepListingsDenial: true);
     _sortBy = value;
     _channels = List<GuideChannel>.from(_channels)..sort(comparatorFor(value));
     _updatePageRows();
@@ -487,7 +487,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _programsHighWater = 0;
     final categoryLoaded = _categoryLoadedFor == _filter;
     final sortingDuringSearch = _categoryFetchInFlight && _state == GuideState.loading;
-    if (_isCategory(_filter) && (!categoryLoaded || sortingDuringSearch)) {
+    if (_isCategory(_filter) && !listingsAccessDenied &&
+        (!categoryLoaded || sortingDuringSearch)) {
       unawaited(_loadCategoryPrograms(keepListings: categoryLoaded));
       return;
     }
@@ -685,13 +686,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  void _advancePage() {
+  void _advancePage({bool keepListingsDenial = false}) {
     _retryingFailedProgramIds.clear();
-    // Don't carry loading or error states over to the next page.
+    // A sort changes station order while the current access decision stays valid.
     if (_listingsStatePage == _pageGeneration) {
-      _state = GuideState.ready;
-      _error = null;
-      _listingsStatePage = null;
+      if (keepListingsDenial && listingsAccessDenied) {
+        _listingsStatePage = _pageGeneration + 1;
+      } else {
+        _state = GuideState.ready;
+        _error = null;
+        _listingsStatePage = null;
+      }
     }
     _reloadDepth = 0;
     _pageGeneration++;

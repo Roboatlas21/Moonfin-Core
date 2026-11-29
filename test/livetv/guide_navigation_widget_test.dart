@@ -1844,6 +1844,27 @@ void main() {
     expect(pickerOption('Group 10').hitTestable(), findsOneWidget);
   });
 
+  testWidgets('filter search stays usable at large text sizes above the keyboard', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}));
+    await pumpGuide(tester, surface: const Size(640, 320));
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    final field = find.descendant(of: picker, matching: find.byType(TextField));
+    await tester.tap(field);
+    tester.platformDispatcher.textScaleFactorTestValue = 2.4;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await _pumpFrames(tester);
+    tester.testTextInput.enterText('Local');
+    await _pumpFrames(tester);
+
+    expect(tester.takeException(), isNull);
+    final input = tester.widget<TextField>(field);
+    expect(input.focusNode!.hasFocus, isTrue);
+    expect(input.controller!.text, 'Local');
+  });
+
   testWidgets('picker shows the first matches after a search with no results', (tester) async {
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.liveTvCategoryDisplay,
