@@ -1895,10 +1895,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   void _publishChannels(List<Map<String, dynamic>> items, int revision) {
-    final channels = [for (final item in items) withServerChannelKey(_client, item)];
+    final channels = [
+      for (final item in items)
+        if (item['Id']?.toString().isNotEmpty == true)
+          withServerChannelKey(_client, item),
+    ];
     final fresh = <String, Map<String, dynamic>>{};
     for (final item in channels) {
-      final id = channelFavoriteKey(item) ?? item['Id']?.toString();
+      final id = channelFavoriteKey(item);
       final data = item['UserData'];
       if (id != null && data is Map && data['IsFavorite'] is bool) {
         fresh[id] = Map<String, dynamic>.from(data);

@@ -149,6 +149,19 @@ void main() {
     return vm;
   }
 
+  test('the ordinary lineup ignores rows without a station ID', () async {
+    _stubChannels(liveTv, [
+      {'Name': 'Missing station ID', 'UserData': {'IsFavorite': true}},
+      {..._channel(''), 'UserData': {'IsFavorite': true}},
+      {..._channel('news'), 'UserData': {'IsFavorite': true}},
+    ]);
+    final vm = await loadFilter(GuideFilter.all);
+
+    expect(vm.playbackChannels.single.id, 'news');
+    expect(userDataSync.favoriteFor(serverChannelKeyFor(client, 'news')), isTrue);
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['news']]);
+  });
+
   for (final type in [ServerType.emby, ServerType.jellyfin]) {
     test('${type.name} guide accepts good rows and drops malformed optional fields', () async {
       final jellyfin = type == ServerType.jellyfin;

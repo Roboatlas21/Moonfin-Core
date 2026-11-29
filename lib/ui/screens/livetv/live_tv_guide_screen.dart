@@ -643,12 +643,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
   }
 
-  void _scheduleChannelFocusRebind(String channelId, {bool fromPicker = false}) {
+  void _scheduleChannelFocusRebind(String channelId, {FocusNode? fromControl}) {
     _pendingChannelRebindId = channelId;
     final binding = WidgetsBinding.instance;
     bool canRestore() {
       if (!_mayTakeFocus || _pickerOpen || _pendingChannelRebindId != channelId) return false;
-      if (fromPicker) return _browseFocus.hasFocus;
+      if (fromControl != null) return fromControl.hasFocus;
       // Focus can briefly be unset while the replacement row mounts.
       return _channelRailFocused.value &&
           (FocusManager.instance.primaryFocus == null || _gridHasFocus);
@@ -670,7 +670,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       if (!_nowNextScrollController.hasClients) _scrollToRow(index, animate: false);
       // The destination may be offscreen until the list rebuilds.
       binding.addPostFrameCallback((_) {
-        if (!canRestore() || (!fromPicker && _focusedChannel.value?.id != channelId)) {
+        if (!canRestore() ||
+            (fromControl == null && _focusedChannel.value?.id != channelId)) {
           if (_pendingChannelRebindId == channelId) {
             _pendingChannelRebindId = null;
           }
@@ -682,7 +683,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (latest >= 0 && _nowNextScrollController.hasClients) {
           // Variable-height cards can move again while a frame is pending.
           if (_scrollTowardNowNextCard(latest)) {
-            _scheduleChannelFocusRebind(channelId, fromPicker: fromPicker);
+            _scheduleChannelFocusRebind(channelId, fromControl: fromControl);
             return;
           }
           if (_channelFocusNodes[latest]?.context?.mounted != true) {
@@ -1706,7 +1707,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _restorePickerRow(int index) {
     if (_nowNextScrollController.hasClients) {
       _browseFocus.requestFocus();
-      _scheduleChannelFocusRebind(_vm.filteredChannels[index].id, fromPicker: true);
+      _scheduleChannelFocusRebind(
+        _vm.filteredChannels[index].id,
+        fromControl: _browseFocus,
+      );
     } else {
       _focusChannelRow(index, animate: false);
     }
@@ -2398,7 +2402,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (partial && event.logicalKey.isDownKey) {
-          _focusChannelRow(0);
+          if (_nowNextScrollController.hasClients) {
+            final first = _vm.filteredChannels.firstOrNull;
+            if (first != null) {
+              _scheduleChannelFocusRebind(first.id, fromControl: _categoryRetryFocus);
+            }
+          } else {
+            _focusChannelRow(0);
+          }
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;

@@ -1268,6 +1268,34 @@ void main() {
     });
   }
 
+  testWidgets('Down from Sports Retry brings the first Now/Next station back into view', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    channelCount = 35;
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.epgMobileView, EpgMobileView.list);
+    when(() => _guideRequest(liveTvApi)).thenAnswer((inv) async {
+      final ids = (inv.namedArguments[#channelIds] as List).cast<String>();
+      if (inv.namedArguments[#isSports] != true) return {'Items': []};
+      return {
+        'Items': [
+          for (final id in ids)
+            if (id != 'ch34') ..._programsFor(id, sports: true),
+        ],
+        if (ids.contains('ch34')) 'FailedChannelIds': ['ch34'],
+      };
+    });
+    await pumpGuide(tester, surface: phone, initialFilter: (GuideFilter.sports, null));
+    final firstCard = find.widgetWithText(EpgNowNextCard, 'Channel 0');
+    expect(firstCard.hitTestable(), findsOneWidget);
+    await tester.drag(firstCard, const Offset(0, -1800));
+    await _pumpFrames(tester);
+    expect(firstCard, findsNothing);
+
+    await focusGuideNode(tester, 'GuideCategoryRetry');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    expect(firstCard.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('Select on a guide card Retry requests the failed listings', (tester) async {
     channelCount = 2;
     final prefs = GetIt.instance<UserPreferences>();
