@@ -1380,11 +1380,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         ? windowRequest == _windowRequest
         : pendingWindowResult == null;
     while (current() &&
-        canReadWindow() &&
         _categoryPrograms.length - startRows < _categoryMinRowsPerPage) {
       final rows = initialLineup ?? _pageChannels;
       final start = initialLineup == null ? _categoryHighWater : lineupOffset;
       if (start >= rows.length) break;
+      if (!canReadWindow()) {
+        final move = pendingWindowResult;
+        if (initialLineup == null || move == null) break;
+        // A canceled move leaves the opening page responsible for these rows.
+        await move;
+        continue;
+      }
       final size = _batchSizeFor(filter);
       final end = min(start + size, rows.length);
       lineupOffset = end;

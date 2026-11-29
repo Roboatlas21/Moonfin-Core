@@ -2474,8 +2474,11 @@ void main() {
       expect(vm.surfingChannels.map((c) => c.id), [for (var i = 0; i <= 200; i++) 'c$i']);
     });
 
-    for (final (query, cancelMove) in [('c200', false), ('c200', true), ('c0', false)]) {
-      test('a search for $query during Sports opening preserves both stations (canceled move: $cancelMove)', () async {
+    for (final (query, cancelMove) in [
+      ('c200', false), ('c200', true), ('c0', false), ('c0', true), ('', true),
+    ]) {
+      final search = query.isEmpty ? 'without a search' : 'with a search for $query';
+      test('opening Sports keeps both stations $search (canceled move: $cancelMove)', () async {
         const sports = GuideFilter.sports;
         stubNumberedChannels(201);
         final vm = await loadFilter(GuideFilter.all);
@@ -2508,7 +2511,8 @@ void main() {
         }
 
         expect(requests.last, ['c200']);
-        expect(vm.filteredChannels.single.id, query);
+        expect(vm.filteredChannels.map((channel) => channel.id),
+            query.isEmpty ? ['c0', 'c200'] : [query]);
         expect(vm.surfingChannels.map((channel) => channel.id), ['c0', 'c200']);
       });
     }
