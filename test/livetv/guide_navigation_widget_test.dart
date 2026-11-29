@@ -1613,7 +1613,7 @@ void main() {
     stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}, programmeCategories: {'sports'}));
     final pending = Completer<void>();
     var enteredHeldPage = false;
-    var requestsForCh800 = 0;
+    final laterPages = <String>[];
     when(() => _guideRequest(liveTvApi)).thenAnswer((inv) async {
       final ids = (inv.namedArguments[#channelIds] as List).cast<String>();
       if (inv.namedArguments[#isSports] != true) return {'Items': []};
@@ -1621,7 +1621,9 @@ void main() {
         enteredHeldPage = true;
         await pending.future;
       }
-      if (ids.contains('ch800')) requestsForCh800++;
+      for (final id in ['ch600', 'ch800']) {
+        if (ids.contains(id)) laterPages.add(id);
+      }
       if (ids.contains('ch200') || ids.contains('ch400')) throw TimeoutException('listings');
       return {'Items': [
         for (final id in ['ch0', 'ch800'])
@@ -1641,10 +1643,10 @@ void main() {
     await _pumpFrames(tester);
     expect(vm.filteredChannels.map((c) => c.id), ['ch0']);
     expect(vm.hasMorePrograms, isTrue);
-    expect(requestsForCh800, 0);
+    expect(laterPages, isEmpty);
     await tester.drag(find.byType(rowType).hitTestable().first, const Offset(0, -120));
     await _pumpFrames(tester);
-    expect(requestsForCh800, 1);
+    expect(laterPages, ['ch600', 'ch800']);
     expect(vm.filteredChannels.map((c) => c.id), contains('ch800'));
   }
 

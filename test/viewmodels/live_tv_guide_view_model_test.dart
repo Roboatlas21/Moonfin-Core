@@ -293,6 +293,10 @@ void main() {
       events.add(UserDataChangedMessage(userId: 'user', userDataList: [
         for (var i = 0; i < 2000; i++) {'ItemId': 'episode$i', 'IsFavorite': false},
       ]));
+      expect(
+        List.generate(2000, (i) => userDataSync.favoriteFor(serverChannelKeyFor(client, 'episode$i'))),
+        everyElement(isFalse),
+      );
 
       final observed = <bool?>[];
       void observeFavorite() => observed.add(userDataSync.favoriteFor(key));
