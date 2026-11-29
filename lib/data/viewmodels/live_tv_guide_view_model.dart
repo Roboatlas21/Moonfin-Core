@@ -327,9 +327,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   // Already-loaded rows keep their programs if a later refresh fails.
   final Set<String> _failedReplacementIds = <String>{};
   bool _retryRollingRange = false;
-  final Set<String> _retryingFailedProgramIds = <String>{};
-  final Set<String> _untriedRowRetryIds = <String>{};
-  ({int page, int window, int generation, Future<void> task})? _failedProgramsRetry;
+  ({bool Function() current, Future<void> task})? _gridRefresh;
 
   // Channel ids with a program request out, the generation it belongs to and
   // when it's done.
@@ -432,13 +430,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   GuideChannelLoadState loadStateFor(String channelId) {
     if (hasProgramsFor(channelId)) return GuideChannelLoadState.loaded;
-    if (!listingsAccessDenied &&
-        _failedProgramsRetry?.window == _windowRequest &&
-        _failedProgramsRetry?.generation == _programGeneration &&
-        _retryingFailedProgramIds.contains(channelId)) {
-      return GuideChannelLoadState.loading;
-    }
-    return listingsAccessDenied || _failedProgramIds.contains(channelId)
+    if (listingsAccessDenied) return GuideChannelLoadState.failed;
+    return _failedProgramIds.contains(channelId) && _gridRefresh?.current() != true
         ? GuideChannelLoadState.failed
         : GuideChannelLoadState.loading;
   }
@@ -689,8 +682,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   void _advancePage({bool keepListingsDenial = false}) {
-    _retryingFailedProgramIds.clear();
-    _untriedRowRetryIds.clear();
     // A sort changes station order while the current access decision stays valid.
     if (_listingsStatePage == _pageGeneration) {
       if (keepListingsDenial && listingsAccessDenied) {
@@ -1704,7 +1695,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_pendingWindow?.paging != true) return;
     _windowRequest++;
     _finishPendingWindow();
-    if (_retryingFailedProgramIds.isNotEmpty) _notifyListeners();
+    if (_gridRefresh != null) _notifyListeners();
   }
 
   void _finishPendingWindow({bool moved = false}) {
@@ -2206,7 +2197,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _failedProgramIds.clear();
     _failedReplacementIds.clear();
     _retryRollingRange = false;
-    _retryingFailedProgramIds.clear();
     _programsHighWater = 0;
     _processedBoundaries.clear();
     _resetCategory(keepListings: keepCategoryListings);
@@ -2369,98 +2359,58 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
   }
 
-  /// Retries failed listings in the current filter without reloading
-  /// the lineup or channels that already have programs.
+  /// Refreshes the listings for the rows already reached in the current grid.
   Future<void> retryFailedPrograms() {
     final move = pendingWindowResult;
     if (move != null) {
       return _runAfterWindow(move, retryFailedPrograms);
     }
-    final page = _pageGeneration;
-    final windowRequest = _windowRequest;
-    final generation = _programGeneration;
-    final active = _failedProgramsRetry;
-    if (active != null &&
-        active.page == page &&
-        active.window == windowRequest &&
-        active.generation == generation) {
-      return active.task;
+    final active = _gridRefresh;
+    if (active != null && active.current()) return active.task;
+    if (_disposed || _state != GuideState.ready || _isCategory(_filter)) {
+      return Future<void>.value();
     }
-    if (_disposed || _state != GuideState.ready) return Future<void>.value();
-    final visibleFailures = filteredChannels
-        .where((c) => _failedProgramIds.contains(c.id) && !hasProgramsFor(c.id))
-        .toList();
-    if (visibleFailures.isEmpty) return Future<void>.value();
-    final failed = [
-      for (final channel in visibleFailures)
-        if (_untriedRowRetryIds.contains(channel.id)) channel,
-      for (final channel in visibleFailures)
-        if (!_untriedRowRetryIds.contains(channel.id)) channel,
-    ];
-    _untriedRowRetryIds.clear();
+    final reached = _pageChannels
+        .map((channel) => channel.id)
+        .where((id) =>
+            _programsLoadedIds.contains(id) || _failedProgramIds.contains(id))
+        .toSet();
+    if (!reached.any(_failedProgramIds.contains)) return Future<void>.value();
 
+    final page = _pageGeneration;
+    final window = _windowRequest;
     final session = userDataSync.session;
+    final refresh = replacePrograms(
+      channelIds: {
+        ..._failedReplacementIds.where(reached.contains),
+        ...reached,
+      }.toList(),
+      from: _windowStart,
+      to: _windowEnd,
+      gridPage: page,
+    );
+    final generation = _programGeneration;
     bool current() =>
         !_disposed &&
         page == _pageGeneration &&
         generation == _programGeneration &&
-        windowRequest == _windowRequest &&
+        window == _windowRequest &&
         session == userDataSync.session;
-    final ids = failed.map((c) => c.id).toSet();
     late final Future<void> task;
-
-    Future<void> retry() async {
-      var consecutiveTransportFailures = 0;
+    Future<void> finishRefresh() async {
       try {
-        for (var i = 0; i < failed.length; i += _programBatchSize) {
-          if (!current()) return;
-          final batch = failed.sublist(
-            i,
-            min(i + _programBatchSize, failed.length),
-          );
-          var transportFailed = false;
-          try {
-            await _loadProgramsBatch(
-              batch,
-              stillCurrent: current,
-              onTransportFailure: () => transportFailed = true,
-            );
-          } catch (_) {
-            // Keep network failures retryable; permission errors already put the
-            // whole guide into an error state.
-            if (current() && !listingsAccessDenied) {
-              _failedProgramIds.addAll(batch.map((c) => c.id));
-            }
-          } finally {
-            if (current()) {
-              _advanceProgramsCursor();
-              _retryingFailedProgramIds.removeAll(batch.map((c) => c.id));
-              _notifyListeners();
-            }
-          }
-          if (!current()) return;
-          consecutiveTransportFailures = transportFailed ? consecutiveTransportFailures + 1 : 0;
-          if (consecutiveTransportFailures >= 2) {
-            _untriedRowRetryIds.addAll(failed.skip(i + batch.length).map((channel) => channel.id));
-            return;
-          }
-        }
+        await refresh;
+      } catch (_) {
+        // Failed rows can be retried again. The loader handles access denial.
       } finally {
-        if (identical(_failedProgramsRetry?.task, task)) {
-          _retryingFailedProgramIds.removeAll(ids);
-          _failedProgramsRetry = null;
+        if (identical(_gridRefresh?.task, task)) {
+          _gridRefresh = null;
           _notifyListeners();
         }
       }
     }
-
-    task = Future<void>.microtask(retry);
-    _failedProgramsRetry = (
-      page: page, window: windowRequest, generation: generation, task: task,
-    );
-    _retryingFailedProgramIds
-      ..clear()
-      ..addAll(ids);
+    task = finishRefresh();
+    _gridRefresh = (current: current, task: task);
     _notifyListeners();
     return task;
   }
@@ -2473,19 +2423,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     required List<String> channelIds,
     required DateTime from,
     required DateTime to,
+    int? gridPage,
   }) async {
     if (channelIds.isEmpty) return true;
     final generation = ++_programGeneration;
     final session = userDataSync.session;
+    final window = _windowRequest;
     final replacements = await _fetchProgramReplacements(
       List.of(channelIds),
       from: from,
       to: to,
       generation: generation,
+      gridPage: gridPage,
     );
     if (replacements == null ||
         _disposed ||
         generation != _programGeneration ||
+        (gridPage != null &&
+            (gridPage != _pageGeneration || window != _windowRequest)) ||
         session != userDataSync.session) {
       return false;
     }
@@ -2495,6 +2450,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _failedReplacementIds.removeAll(channelIds);
     _failedReplacementIds.addAll(replacements.failedChannelIds);
     if (_failedReplacementIds.isEmpty) _retryRollingRange = false;
+    if (gridPage != null) _advanceProgramsCursor();
     _notifyListeners();
     if (replacements.failedChannelIds.isNotEmpty &&
         _boundarySchedulingEnabled) {
@@ -2820,12 +2776,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     required DateTime from,
     required DateTime to,
     required int generation,
+    int? gridPage,
   }) async {
     final session = userDataSync.session;
     final windowRequest = _windowRequest;
     bool current() =>
         !_disposed &&
         generation == _programGeneration &&
+        (gridPage == null || gridPage == _pageGeneration) &&
         session == userDataSync.session &&
         windowRequest == _windowRequest;
     final replacements = <String, List<GuideProgram>>{};
@@ -2834,9 +2792,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     for (var i = 0; i < ids.length; i += _programBatchSize) {
       if (!current()) return null;
       final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
-      final Map<String, dynamic>? response;
       try {
-        response = await _fetchGuide(channelIds: chunk, from: from, to: to, current: current);
+        final response = await _fetchGuide(channelIds: chunk, from: from, to: to, current: current);
+        if (response == null || !current()) return null;
+        final failedInBatch = _failedGuideIds(response);
+        final parsed = _parsePrograms(response);
+        consecutiveTransportFailures = 0;
+        failed.addAll(failedInBatch);
+        for (final id in chunk) {
+          if (!failedInBatch.contains(id)) {
+            replacements[id] = parsed[id] ?? <GuideProgram>[];
+          }
+        }
       } catch (error) {
         if (session != userDataSync.session ||
             windowRequest != _windowRequest ||
@@ -2852,18 +2819,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           }
           continue;
         }
-        rethrow;
-      }
-      if (response == null || !current()) return null;
-      // Merge healthy channels; retain cached programs for failed ones.
-      consecutiveTransportFailures = 0;
-      final failedInBatch = _failedGuideIds(response);
-      failed.addAll(failedInBatch);
-      final parsed = _parsePrograms(response);
-      for (final id in chunk) {
-        if (!failedInBatch.contains(id)) {
-          replacements[id] = parsed[id] ?? <GuideProgram>[];
-        }
+        if (gridPage == null || _accessDenied(error)) rethrow;
+        failed.addAll(chunk);
+        consecutiveTransportFailures = 0;
       }
     }
     return (programs: replacements, failedChannelIds: failed);
@@ -3294,9 +3252,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// merges them into the cache.
   Future<bool> _loadProgramsBatch(
     List<GuideChannel> batch, {
-    bool Function()? stillCurrent,
     bool keepSearchListings = false,
-    VoidCallback? onTransportFailure,
   }) async {
     final generation = _programGeneration;
     final session = userDataSync.session;
@@ -3305,8 +3261,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool current() =>
         !_disposed &&
         generation == _programGeneration &&
-        session == userDataSync.session &&
-        (stillCurrent?.call() ?? true);
+        session == userDataSync.session;
     bool canJoin() =>
         page == _pageGeneration && windowRequest == _windowRequest && current();
     // Two requests out for one channel would append its programs twice, so a
@@ -3391,7 +3346,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (!transientFailure && !carouselFailure && !malformedSearch) rethrow;
         if (!current() || page != _pageGeneration) return false;
         _failedProgramIds.addAll(ids.where(ownsRead));
-        if (transientFailure) onTransportFailure?.call();
       } finally {
         for (final id in ids) {
           if (ownsRead(id)) {

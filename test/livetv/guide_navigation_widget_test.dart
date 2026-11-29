@@ -1440,23 +1440,25 @@ void main() {
         (tester) => checkSportsRetryFocus(tester, compactSearch: compactSearch));
   }
 
-  testWidgets('Select on a guide card Retry requests the failed listings', (tester) async {
+  testWidgets('Select on a guide card Retry refreshes listings in the current grid', (tester) async {
     channelCount = 2;
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(UserPreferences.epgMobileView, EpgMobileView.list);
     final requests = <List<String>>[];
     final firstRetry = Completer<void>();
+    var canRetry = false;
     when(() => _guideRequest(liveTvApi)).thenAnswer((inv) async {
       final ids = (inv.namedArguments[#channelIds] as List).cast<String>();
       requests.add(ids);
-      if (ids.length == 1 && !firstRetry.isCompleted) {
+      if (canRetry && !firstRetry.isCompleted) {
         await firstRetry.future;
         throw TimeoutException('Listings unavailable');
       }
-      if (ids.length == 1) return {'Items': _programsFor(ids.single)};
+      if (canRetry) return {'Items': ids.expand(_programsFor).toList()};
       return {'Items': _programsFor('ch1'), 'FailedChannelIds': ['ch0']};
     });
     await pumpGuide(tester, surface: phone);
+    canRetry = true;
     final retry = find.descendant(of: find.byType(EpgNowNextCard), matching: find.text('Retry'));
     final node = Focus.of(tester.element(retry));
     final api = _MockUserLibrary();
@@ -1473,7 +1475,7 @@ void main() {
     verifyNever(() => api.markFavorite('ch0'));
     requests.clear();
     await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
-    expect(requests, [['ch0']]);
+    expect(requests, [['ch0', 'ch1']]);
     firstRetry.complete();
     await _pumpFrames(tester);
     final retryAgain = Focus.of(tester.element(retry));
@@ -1481,25 +1483,30 @@ void main() {
     if (!retryAgain.hasPrimaryFocus) await _sendKeyAndPump(tester, LogicalKeyboardKey.tab);
     expect(retryAgain.hasPrimaryFocus, isTrue);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
-    expect(requests, [['ch0'], ['ch0']]);
+    expect(requests, [['ch0', 'ch1'], ['ch0', 'ch1']]);
     expect(retry, findsNothing);
   });
 
-  testWidgets('a keyboard Retry keeps focus on the Now/Next card it reloads', (tester) async {
+  testWidgets('a keyboard Retry recovers two rows and keeps its Now/Next card focused', (tester) async {
     useLayout(InterfaceLayout.phone);
-    channelCount = 2;
+    channelCount = 3;
     final reply = Completer<Map<String, dynamic>>();
-    var retryRequested = false;
+    var canRetry = false;
+    final retryRequests = <List<String>>[];
     when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
       final ids = (call.namedArguments[#channelIds] as List).cast<String>();
-      if (ids.length == 1 && ids.single == 'ch0') {
-        retryRequested = true;
+      if (canRetry) {
+        retryRequests.add(ids);
         return reply.future;
       }
-      return {'Items': _programsFor('ch1'), 'FailedChannelIds': ['ch0']};
+      return {'Items': _programsFor('ch1'), 'FailedChannelIds': ['ch0', 'ch2']};
     });
     await pumpGuide(tester, surface: phone);
-    final retry = find.descendant(of: find.byType(EpgNowNextCard), matching: find.text('Retry'));
+    canRetry = true;
+    final retry = find.descendant(of: find.byType(EpgNowNextCard), matching: find.text('Retry')).first;
+    final vm = guideModel(tester);
+    final cached = vm.programsForChannel('ch1').map((program) => program.id).toList();
+    expect(cached, isNotEmpty);
     await focusGuideNode(tester, 'GuideChannel:1');
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.tab);
@@ -1507,10 +1514,18 @@ void main() {
     expect(Focus.of(tester.element(retry)).hasPrimaryFocus, isTrue);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
     final duringRetry = _focusedLabel();
-    expect(retryRequested, isTrue);
-    expect(guideModel(tester).loadStateFor('ch0'), GuideChannelLoadState.loading);
-    reply.complete({'Items': _programsFor('ch0')});
+    expect(retryRequests, [['ch0', 'ch1', 'ch2']]);
+    expect(vm.loadStateFor('ch0'), GuideChannelLoadState.loading);
+    expect(vm.loadStateFor('ch2'), GuideChannelLoadState.loading);
+    expect(vm.programsForChannel('ch1').map((program) => program.id), cached);
+    reply.complete({
+      'Items': [..._programsFor('ch0'), ..._programsFor('ch2')],
+      'FailedChannelIds': ['ch1'],
+    });
     await _pumpFrames(tester);
+    expect(vm.loadStateFor('ch0'), GuideChannelLoadState.loaded);
+    expect(vm.loadStateFor('ch2'), GuideChannelLoadState.loaded);
+    expect(vm.programsForChannel('ch1').map((program) => program.id), cached);
     expect(duringRetry, 'GuideChannel:0');
     expect(_focusedLabel(), 'GuideChannel:0');
   });

@@ -1475,9 +1475,17 @@ void main() {
     expect(vm.programsForChannel('c5').single.id, 'cached');
     expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
 
-    when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': []});
     await vm.retryFailedPrograms();
-    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c50']]);
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c5', 'c50']]);
+    expect(vm.programsForChannel('c5').single.id, 'cached');
+    expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
+
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [], 'FailedChannelIds': ['c5'],
+    });
+    await vm.retryFailedPrograms();
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c5', 'c50']]);
+    expect(vm.programsForChannel('c5').single.id, 'cached');
     expect(vm.loadStateFor('c50'), GuideChannelLoadState.loaded);
     expect(vm.programsForChannel('c50'), isEmpty);
   });
@@ -1664,7 +1672,7 @@ void main() {
     expect(vm.listingsAccessDenied, isTrue);
   });
 
-  test('Retry waits for a pending time move and uses its failed rows', () async {
+  test('Retry waits for a pending time move and refreshes the resulting grid', () async {
     stubNumberedChannels(3);
     when(() => _guide(liveTv)).thenAnswer((_) async => {
       'Items': [_program('first', 'c0')], 'FailedChannelIds': ['c1'],
@@ -1674,10 +1682,14 @@ void main() {
     final next = vm.windowEnd;
     final reply = Completer<Map<String, dynamic>>();
     final retries = <(DateTime, List<String>)>[];
+    var requestedMove = false;
     when(() => _guide(liveTv)).thenAnswer((call) async {
       final from = call.namedArguments[#startDate] as DateTime;
       final ids = _requestedIds(call);
-      if (from == next && ids.contains('c0')) return reply.future;
+      if (from == next && !requestedMove) {
+        requestedMove = true;
+        return reply.future;
+      }
       retries.add((from, ids));
       if (from == start) {
         final request = RequestOptions();
@@ -1688,18 +1700,19 @@ void main() {
     final move = vm.setWindowStart(next);
     await pumpEventQueue();
     final retry = vm.retryFailedPrograms();
+    final repeatedRetry = vm.retryFailedPrograms();
     await pumpEventQueue();
     final requestsDuringMove = retries.toList();
     reply.complete({
       'Items': [_program('later', 'c0', start: next)], 'FailedChannelIds': ['c2'],
     });
     final moved = await move;
-    await retry;
+    await Future.wait([retry, repeatedRetry]);
     expect(requestsDuringMove, isEmpty);
     expect(moved, isTrue);
     expect(retries, hasLength(1));
     expect(retries.single.$1, next);
-    expect(retries.single.$2, ['c2']);
+    expect(retries.single.$2, ['c0', 'c1', 'c2']);
     expect(vm.programsForChannel('c2').single.id, 'retried');
   });
 
@@ -1712,7 +1725,7 @@ void main() {
     final oldReply = Completer<Map<String, dynamic>>();
     var retryRequests = 0;
     when(() => _guide(liveTv)).thenAnswer((call) async {
-      if (_requestedIds(call).contains('c0')) {
+      if (_requestedIds(call).length == 1) {
         return {'Items': [_program('refreshed', 'c0')]};
       }
       if (++retryRequests == 1) return oldReply.future;
@@ -1859,7 +1872,7 @@ void main() {
     await pumpEventQueue();
     expect(
       verify(() => _guide(liveTv, start: vm.windowStart, captureChannelIds: true)).captured,
-      [['c1']],
+      [['c0', 'c1']],
     );
     final move = vm.setWindowStart(next);
     await pumpEventQueue();
@@ -1887,7 +1900,7 @@ void main() {
     when(() => _guide(liveTv)).thenAnswer((_) => oldReply.future);
     final retry = vm.retryFailedPrograms();
     await pumpEventQueue();
-    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c1']]);
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c0', 'c1']]);
 
     final searchRequests = <List<String>>[];
     when(() => _guide(liveTv)).thenAnswer((call) async {
