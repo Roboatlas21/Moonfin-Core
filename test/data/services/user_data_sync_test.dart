@@ -442,6 +442,35 @@ void main() {
       expect(sync.favoriteFor(serverChannelKeyFor(fake.client, 'sports')), isFalse);
     });
 
+    for (final acceptedWrite in [false, true]) {
+      test('a rejected channel favorite preserves pending refresh order (accepted write: $acceptedWrite)', () async {
+        final fake = clientReturning([]);
+        when(() => fake.client.baseUrl).thenReturn('http://media.test');
+        final reply = Completer<Map<String, dynamic>>();
+        when(() => fake.itemsApi.getItems(
+          ids: any(named: 'ids'), fields: 'UserData', recursive: true,
+          limit: 1, enableTotalRecordCount: false,
+        )).thenAnswer((_) => reply.future);
+        final key = serverChannelKeyFor(fake.client, 'news');
+        sync.publish(key, {'IsFavorite': false});
+        final refreshing = sync.refreshFromServer(fake.client, ['news']);
+        sync.requestFavorite(key, true);
+        expect(sync.favoriteFor(key), isTrue);
+        if (acceptedWrite) {
+          sync.requestFavorite(key, false);
+          sync.confirmFavorite(key, true);
+        }
+        sync.failFavoriteChange(key);
+        expect(sync.favoriteFor(key), acceptedWrite);
+
+        reply.complete({'Items': [
+          {'Id': 'news', 'Type': 'TvChannel', 'UserData': {'IsFavorite': !acceptedWrite}},
+        ]});
+        await refreshing;
+        expect(sync.favoriteFor(key), isTrue);
+      });
+    }
+
     for (final newerFinishesFirst in [false, true]) {
       test('latest channel favorite read wins (newer finishes first: $newerFinishesFirst)', () async {
         final fake = clientReturning([]);

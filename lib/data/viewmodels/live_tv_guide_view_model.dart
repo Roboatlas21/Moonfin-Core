@@ -383,6 +383,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Identifies the current time-window request, including cancellations.
   int get windowRequestRevision => _windowRequest;
+  int get lineupRequestRevision => _lineupRequest;
 
   /// Increases only when all channel listings for a requested time failed,
   /// not when the move was cancelled or superseded.

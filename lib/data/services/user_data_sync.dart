@@ -101,7 +101,7 @@ class UserDataSync extends ChangeNotifier {
       _confirmedFavorites[itemId] = favoriteFor(itemId) ?? !value;
     }
     _pendingFavorites[itemId] = value;
-    publish(itemId, {'IsFavorite': value});
+    _publishFavoriteDisplay(itemId, value);
   }
 
   /// The flag the user last asked for, while the server is catching up.
@@ -113,19 +113,24 @@ class UserDataSync extends ChangeNotifier {
   /// The server now holds [value]. The change ends if that's what was asked.
   void confirmFavorite(String itemId, bool value) {
     _confirmedFavorites[itemId] = value;
-    if (_pendingFavorites[itemId] != value) return;
+    final settles = _pendingFavorites[itemId] == value;
+    if (settles || _isServerChannelKey(itemId)) _itemRevisions[itemId] = ++_revision;
+    if (!settles) return;
     _pendingFavorites.remove(itemId);
     _confirmedFavorites.remove(itemId);
-    _itemRevisions[itemId] = ++_revision;
   }
 
   /// Drops the change and shows what the server last confirmed.
   void failFavoriteChange(String itemId) {
     final confirmed = _confirmedFavorites.remove(itemId);
     if (_pendingFavorites.remove(itemId) == null) return;
-    _itemRevisions[itemId] = ++_revision;
-    if (confirmed != null) publish(itemId, {'IsFavorite': confirmed});
+    if (!_isServerChannelKey(itemId)) _itemRevisions[itemId] = ++_revision;
+    if (confirmed != null) _publishFavoriteDisplay(itemId, confirmed);
   }
+
+  // Local display changes leave the last confirmed channel read revision intact.
+  void _publishFavoriteDisplay(String itemId, bool value) =>
+      _publishAll({itemId: {'IsFavorite': value}}, channelObservation: false);
 
   bool favoriteChangePending(String itemId) =>
       _pendingFavorites.containsKey(itemId);
@@ -149,6 +154,13 @@ class UserDataSync extends ChangeNotifier {
     Map<String, Map<String, dynamic>> changes, {
     bool replace = false,
     int? channelReadRevision,
+  }) => _publishAll(changes, replace: replace, channelReadRevision: channelReadRevision);
+
+  void _publishAll(
+    Map<String, Map<String, dynamic>> changes, {
+    bool replace = false,
+    int? channelReadRevision,
+    bool channelObservation = true,
   }) {
     if (changes.isEmpty) return;
     var changed = false;
@@ -182,7 +194,9 @@ class UserDataSync extends ChangeNotifier {
       if (scoped) cache.remove(itemId);
       cache[itemId] = merged;
       if (existing != null && mapEquals(existing, merged)) return;
-      if (readAt == null) _itemRevisions[itemId] = ++_revision;
+      if (readAt == null && (!scoped || channelObservation)) {
+        _itemRevisions[itemId] = ++_revision;
+      }
       changed = true;
     });
     if (!changed) return;

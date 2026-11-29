@@ -737,6 +737,34 @@ void main() {
     expect(vm.windowStart, _fixtureWindowStart);
   });
 
+  testWidgets('a denied Now reload does not report failure for the canceled Next page', (tester) async {
+    useTvLayout();
+    channelCount = 8;
+    await pumpGuide(tester);
+    final vm = guideModel(tester);
+    final start = vm.windowStart;
+    deferredChannelId = 'ch0';
+    await tapAndPump(tester, find.byIcon(Icons.chevron_right).first);
+    expect(vm.pendingWindowStart, vm.windowEnd);
+    expect(releaseDeferredGuide, hasLength(1));
+
+    deferredChannelId = null;
+    final request = RequestOptions();
+    when(() => _guideRequest(liveTvApi, start: start)).thenThrow(DioException(
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 403),
+    ));
+    await tapAndPump(tester, find.text('Now'));
+    expect(vm.listingsAccessDenied, isTrue);
+    expect(find.textContaining('Couldn’t load'), findsNothing);
+    releaseDeferredGuide.single();
+    await _pumpFrames(tester);
+
+    expect(vm.windowStart, start);
+    expect(vm.listingsAccessDenied, isTrue);
+    expect(find.textContaining('Couldn’t load'), findsNothing);
+  });
+
   for (final timing in ['before', 'after']) {
     testWidgets('paging uses the original width when restored $timing a resize failure', (tester) async {
       await pumpGuide(tester);

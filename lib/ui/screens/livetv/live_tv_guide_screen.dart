@@ -3477,16 +3477,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final failureRevision = _vm.failedWindowMoveRevision;
     final result = move();
     // Starting the move assigns its revision before the listings fetch awaits.
-    final request = _vm.windowRequestRevision;
+    final request = (_vm.windowRequestRevision, _vm.lineupRequestRevision);
+    bool ownsMove() => request == (_vm.windowRequestRevision, _vm.lineupRequestRevision);
     bool failed;
     try {
-      if (await result) return request == _vm.windowRequestRevision;
+      if (await result) return ownsMove();
       failed = _vm.listingsAccessDenied ||
           _vm.failedWindowMoveRevision != failureRevision;
     } catch (_) {
       failed = true;
     }
-    if (failed && request == _vm.windowRequestRevision) {
+    if (failed && ownsMove()) {
       _showWindowFailure(target, dateOnly: dateOnly);
     }
     return false;
