@@ -601,7 +601,7 @@ void main() {
     }
   });
 
-  testWidgets('stations keep independent retry deadlines while visible', (tester) async {
+  testWidgets('visible failures share one retry and wait for it to finish', (tester) async {
     final client = _CarouselClient();
     final vm = _CarouselGuide(client, _guideChannels(3))..failedChannels.add('ch0');
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm, now: tester.binding.clock.now);
@@ -615,19 +615,21 @@ void main() {
       vm.requests.clear();
       final firstRetry = vm.nextTopUpGate = Completer<void>();
       await tester.pump(const Duration(seconds: 1));
-      expect(vm.requests, [['ch0']]);
-      await tester.pump(const Duration(seconds: 4));
-      expect(vm.requests, [['ch0'], ['ch2']]);
-      await tester.pump(const Duration(seconds: 27));
-      expect(vm.requests.where((ids) => ids.contains('ch0')).length, 1);
+      expect(vm.requests, [['ch0', 'ch2']]);
+      vm.failedChannels.add('ch1');
+      await prewarm.ensureVisibleChannels(['ch1', 'ch2']);
+      await tester.pump(const Duration(seconds: 31));
+      expect(vm.requests, [['ch0', 'ch2']]);
       firstRetry.complete();
       await tester.pump();
+      await tester.pump(ChannelCarouselPrewarm.failedListingsRetryDelay);
+      expect(vm.requests, [['ch0', 'ch2'], ['ch1', 'ch2']]);
     } finally {
       prewarm.dispose();
     }
   });
 
-  testWidgets('retuning a closed carousel gives its new station a fresh retry deadline', (tester) async {
+  testWidgets('retuning a closed carousel keeps its shared retry cooldown', (tester) async {
     final client = _CarouselClient();
     final channels = _guideChannels(20);
     final vm = _CarouselGuide(client, channels)..failedChannels.addAll(['ch0', 'ch10']);
@@ -642,11 +644,14 @@ void main() {
       expect(vm.requests.last, ['ch0']);
       prewarm.tuned(channels, 'ch10');
       const tick = Duration(milliseconds: 1);
-      await tester.pump(ChannelCarouselPrewarm.failedListingsRetryDelay - tick);
-      final ch10Retries = () => vm.requests.where((ids) => ids.length == 1 && ids.single == 'ch10');
-      expect(ch10Retries(), isEmpty);
+      vm.requests.clear();
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await tester.pump(const Duration(seconds: 30) - ChannelCarouselPrewarm.settleDelay - tick);
+      final retried = vm.requests.where((ids) => ids.length == 1 && ids.single == 'ch10');
+      expect(retried, isEmpty);
       await tester.pump(tick);
-      expect(ch10Retries(), hasLength(1));
+      expect(retried, hasLength(1));
+      expect(vm.requests.expand((ids) => ids), isNot(contains('ch0')));
     } finally {
       prewarm.dispose();
     }

@@ -80,9 +80,9 @@ class ChannelCarouselPrewarm {
 
   Timer? _timer;
   Timer? _hourlyTimer;
-  ({Timer timer, DateTime due})? _failedListingsRetry;
-  final _retryDeadlines = <String, ({DateTime due, bool attempted})>{};
-  final _retriesInFlight = <String>{};
+  Timer? _failedListingsRetry;
+  DateTime? _failedListingsRetryNotBefore;
+  bool _retryingFailedListings = false;
   Set<String>? _visibleChannelIds;
   @visibleForTesting
   static const failedListingsRetryDelay = Duration(seconds: 5);
@@ -306,61 +306,44 @@ class ChannelCarouselPrewarm {
     }
   }
 
+  List<String> get _failedVisibleIds => [
+    for (final id in visibleOrNearbyChannelIds)
+      if (viewModel.loadStateFor(id) == GuideChannelLoadState.failed) id,
+  ];
+
   void _scheduleFailedVisibleRetry() {
-    if (_disposed || !isWarm) return;
-    final now = _now();
-    final visible = visibleOrNearbyChannelIds;
-    final failed = {
-      for (final id in visible)
-        if (!viewModel.listingsAccessDenied && viewModel.loadStateFor(id) == GuideChannelLoadState.failed) id,
-    };
-    // Keep an attempted station's cooldown when it briefly leaves view.
-    _retryDeadlines.removeWhere((id, retry) => !failed.contains(id) &&
-        (visible.contains(id) || !retry.attempted || !retry.due.isAfter(now)));
-    DateTime? earliest;
-    for (final id in failed) {
-      if (_retriesInFlight.contains(id)) continue;
-      final retry = _retryDeadlines.putIfAbsent(id, () => (due: now.add(failedListingsRetryDelay), attempted: false));
-      if (earliest == null || retry.due.isBefore(earliest)) earliest = retry.due;
+    if (_disposed || !isWarm || viewModel.listingsAccessDenied ||
+        _failedListingsRetry != null || _retryingFailedListings ||
+        _failedVisibleIds.isEmpty) {
+      return;
     }
-    if (_failedListingsRetry?.due == earliest) return;
-    _failedListingsRetry?.timer.cancel();
+    final now = _now();
+    final cooldownUntil = _failedListingsRetryNotBefore;
+    final delay = cooldownUntil != null && cooldownUntil.isAfter(now)
+        ? cooldownUntil.difference(now)
+        : failedListingsRetryDelay;
+    _failedListingsRetry = Timer(delay, () => unawaited(_retryFailedVisibleListings()));
+  }
+
+  Future<void> _retryFailedVisibleListings() async {
     _failedListingsRetry = null;
-    if (earliest == null) return;
-    final scheduledAt = earliest;
-    final wait = scheduledAt.difference(now);
-    final timer = Timer(wait.isNegative ? Duration.zero : wait, () {
-      _failedListingsRetry = null;
-      if (_disposed || !isWarm || viewModel.listingsAccessDenied) return;
-      final eligible = [
-        for (final id in visibleOrNearbyChannelIds)
-          if (!_retriesInFlight.contains(id) &&
-              viewModel.loadStateFor(id) == GuideChannelLoadState.failed &&
-              _retryDeadlines[id]?.due.isAfter(scheduledAt) == false)
-            id,
-      ];
-      if (eligible.isEmpty) {
+    if (_disposed || !isWarm || viewModel.listingsAccessDenied) return;
+    final failed = _failedVisibleIds;
+    if (failed.isEmpty) return;
+
+    _retryingFailedListings = true;
+    _failedListingsRetryNotBefore = _now().add(_failedListingsRetryCooldown);
+    try {
+      await viewModel.ensureProgramsForChannels(failed);
+    } catch (_) {
+      // Keep the cached cards and retry any remaining failures after cooldown.
+    } finally {
+      _retryingFailedListings = false;
+      if (!_disposed) {
+        viewModel.scheduleBoundaryRefresh();
         _scheduleFailedVisibleRetry();
-        return;
       }
-      for (final id in eligible) {
-        _retryDeadlines[id] = (due: _now().add(_failedListingsRetryCooldown), attempted: true);
-      }
-      _retriesInFlight.addAll(eligible);
-      _scheduleFailedVisibleRetry();
-      // A completed attempt can still leave channels failed; schedule the
-      // next retry after cooldown, but stop on denial or disposal.
-      unawaited(
-        viewModel.ensureProgramsForChannels(eligible).catchError((Object _) {})
-            .whenComplete(() {
-          _retriesInFlight.removeAll(eligible);
-          if (_disposed) return;
-          viewModel.scheduleBoundaryRefresh();
-          _scheduleFailedVisibleRetry();
-        }),
-      );
-    });
-    _failedListingsRetry = (timer: timer, due: scheduledAt);
+    }
   }
 
   Future<void> ensureReady() async {
@@ -387,7 +370,7 @@ class ChannelCarouselPrewarm {
     liveTvRecordingRevision.removeListener(_onRecordingsChanged);
     userDataSync.removeListener(viewModel.syncChannelUserData);
     _timer?.cancel();
-    _failedListingsRetry?.timer.cancel();
+    _failedListingsRetry?.cancel();
     _hourlyTimer?.cancel();
     _hourlyTimer = null;
     _hourlyDueAt = null;
