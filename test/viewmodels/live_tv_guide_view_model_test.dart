@@ -81,12 +81,13 @@ Future<Map<String, dynamic>> _guide(
   GuideFilter? category,
   bool captureChannelIds = false,
   DateTime? start,
+  DateTime? end,
 }) {
   bool? flag(GuideFilter f, String name) =>
       category == null ? any(named: name) : (category == f ? true : null);
   return api.getGuide(
     startDate: start ?? any(named: 'startDate'),
-    endDate: any(named: 'endDate'),
+    endDate: end ?? any(named: 'endDate'),
     channelIds: captureChannelIds
         ? captureAny(named: 'channelIds')
         : any(named: 'channelIds'),
@@ -2821,14 +2822,25 @@ void main() {
       const sports = GuideFilter.sports;
       stubNumberedChannels(201);
       when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id != 'c200'));
-      final vm = await loadFilter(sports);
+      final vm = await loadFilter(sports, start: DateTime.utc(2026, 9, 11, 10));
       expect(vm.filteredChannels, isNotEmpty);
       expect(vm.hasMorePrograms, isTrue);
 
       when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id == 'c200'));
+      clearInteractions(liveTv);
       await vm.recordingChanged();
       expect(vm.filteredChannels.map((station) => station.id), ['c200']);
       expect(vm.hasMorePrograms, isFalse);
+      expect(
+        verify(() => _guide(
+          liveTv,
+          category: sports,
+          start: vm.windowStart,
+          end: vm.windowEnd,
+          captureChannelIds: true,
+        )).captured.last,
+        ['c200'],
+      );
     });
 
     test('a recording refresh resumes an empty Sports category after an old page settles', () async {
