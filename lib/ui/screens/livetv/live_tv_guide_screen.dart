@@ -1865,25 +1865,24 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _vm.availableProgrammeCategories.contains(filter)) {
       _selectGuideFilter(filter, group: group);
     }
-    if (!_sidePanel && previous != _vm.filterChoice) {
-      _selection = null;
-      _lastFocusedRowIndex = null;
+    final sidePanel = _sidePanel;
+    if (!sidePanel && previous == _vm.filterChoice) return;
+    _selection = null;
+    _lastFocusedRowIndex = null;
+    if (!sidePanel) {
       _scrollToRow(0, animate: false);
+      return;
     }
-    if (_sidePanel) {
-      _selection = null;
-      _lastFocusedRowIndex = null;
-      final navigation = _navigationRevision;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_mayTakeFocus ||
-            _pickerOpen ||
-            _navigationRevision != navigation ||
-            _vm.filterChoice != choice) {
-          return;
-        }
-        _queuePickerRestore(0);
-      });
-    }
+    final navigation = _navigationRevision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_mayTakeFocus ||
+          _pickerOpen ||
+          _navigationRevision != navigation ||
+          _vm.filterChoice != choice) {
+        return;
+      }
+      _queuePickerRestore(0);
+    });
   }
 
   void _selectGuideFilter(GuideFilter filter, {String? group}) {
