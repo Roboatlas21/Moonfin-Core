@@ -151,56 +151,65 @@ class _LocalSearchFieldState extends State<LocalSearchField> {
         : null;
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: widget.controller,
-      builder: (context, value, _) {
-        return TextField(
-          controller: widget.controller,
-          focusNode: widget.focusNode,
-          style: TextStyle(color: foreground, fontSize: 17),
-          decoration: InputDecoration(
-            hintText: effectiveHint,
-            hintStyle: TextStyle(color: foreground.withValues(alpha: 0.62)),
-            prefixIcon: Icon(
-              Icons.search,
-              color: foreground,
-              size: widget.compact ? 18 : null,
-            ),
-            prefixIconConstraints: compactConstraints,
-            suffixIconConstraints: compactConstraints,
-            suffixIcon: value.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: l10n.clear,
-                    onPressed: widget.controller.clear,
-                    padding: widget.compact ? EdgeInsets.zero : null,
-                    constraints: compactConstraints,
-                    icon: Icon(
-                      Icons.close,
+      builder: (context, value, _) => LayoutBuilder(
+        builder: (context, constraints) {
+          final hideSearchIcon = widget.compact &&
+              value.text.isNotEmpty &&
+              constraints.maxWidth < 2 * targetSize + kMinInteractiveDimension;
+          return TextField(
+            controller: widget.controller,
+            focusNode: widget.focusNode,
+            style: TextStyle(color: foreground, fontSize: 17),
+            decoration: InputDecoration(
+              hintText: effectiveHint,
+              hintStyle: TextStyle(color: foreground.withValues(alpha: 0.62)),
+              prefixIcon: hideSearchIcon
+                  ? null
+                  : Icon(
+                      Icons.search,
                       color: foreground,
                       size: widget.compact ? 18 : null,
                     ),
-                  ),
-            filled: true,
-            fillColor: fillColor,
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: widget.compact ? 5 : 10,
+              prefixIconConstraints: compactConstraints,
+              suffixIconConstraints: compactConstraints,
+              suffixIcon: value.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: l10n.clear,
+                      onPressed: widget.controller.clear,
+                      padding: widget.compact ? EdgeInsets.zero : null,
+                      constraints: compactConstraints,
+                      icon: Icon(
+                        Icons.close,
+                        color: foreground,
+                        size: widget.compact ? 18 : null,
+                      ),
+                    ),
+              filled: true,
+              fillColor: fillColor,
+              isDense: true,
+              contentPadding: hideSearchIcon
+                  ? const EdgeInsetsDirectional.only(start: 6, top: 5, bottom: 5)
+                  : EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: widget.compact ? 5 : 10,
+                    ),
+              border: const OutlineInputBorder(
+                borderRadius: BorderRadius.all(Radius.circular(24)),
+                borderSide: BorderSide(color: Colors.transparent, width: 2),
+              ),
+              enabledBorder: const OutlineInputBorder(
+                borderRadius: BorderRadius.all(Radius.circular(24)),
+                borderSide: BorderSide(color: Colors.transparent, width: 2),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: const BorderRadius.all(Radius.circular(24)),
+                borderSide: BorderSide(color: focusColor, width: 2),
+              ),
             ),
-            border: const OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(24)),
-              borderSide: BorderSide(color: Colors.transparent, width: 2),
-            ),
-            enabledBorder: const OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(24)),
-              borderSide: BorderSide(color: Colors.transparent, width: 2),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: const BorderRadius.all(Radius.circular(24)),
-              borderSide: BorderSide(color: focusColor, width: 2),
-            ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

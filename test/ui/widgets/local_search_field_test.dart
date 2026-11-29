@@ -86,4 +86,32 @@ void main() {
 
     expect(reported, ['alto', 'alto']);
   });
+
+  testWidgets('a narrow compact phone field leaves room for the query and Clear', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
+    controller.text = 'Channel 4';
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 111,
+            child: LocalSearchField(
+              controller: controller,
+              focusNode: focusNode,
+              compact: true,
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(48));
+    final clear = find.byTooltip('Clear');
+    expect(tester.getSize(clear).shortestSide, greaterThanOrEqualTo(kMinInteractiveDimension));
+    await tester.tap(clear);
+    await tester.pump();
+    expect(controller.text, isEmpty);
+  });
 }
