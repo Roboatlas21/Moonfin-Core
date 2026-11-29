@@ -11538,6 +11538,7 @@
   "@guideSavedFilterSaveFailed": {
     "description": "Error message shown inside the Live TV filter picker when saving a group or category shortcut fails."
   },
+  "profileSavedWithPinErrors": "Profile saved. Some guide pins could not be synced.",
   "guideGroupShortcut": "{name} (group)",
   "@guideGroupShortcut": {
     "description": "Pinned channel-group shortcut; distinguishes a group from a program category with the same name.",
