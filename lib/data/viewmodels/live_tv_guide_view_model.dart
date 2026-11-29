@@ -723,6 +723,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   GuideFilter _filter;
   GuideFilter get filter => _filter;
+  GuideFilterChoice get filterChoice => (_filter, _selectedGroup);
 
   /// The filters the guide offers
   /// ([FeatureDetector.supportsGuideCategoryFilters]).

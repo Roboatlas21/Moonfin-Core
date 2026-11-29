@@ -196,8 +196,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     Object request,
     String? channelId,
     int row,
-    GuideFilter filter,
-    String? group,
+    GuideFilterChoice choice,
     int navigation,
   })? _pendingPickerRestore;
   bool _checkingPickerRestore = false;
@@ -637,15 +636,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Future<void> _rebindChannelFocus(String channelId, {FocusNode? fromControl}) async {
     _pendingChannelRebindId = channelId;
     final navigation = _navigationRevision;
-    final filter = _vm.filter;
-    final group = _vm.selectedGroup;
+    final choice = _vm.filterChoice;
     bool canRestore() {
       if (!_mayTakeFocus ||
           _pickerOpen ||
           _pendingChannelRebindId != channelId ||
           _navigationRevision != navigation ||
-          _vm.filter != filter ||
-          _vm.selectedGroup != group) {
+          _vm.filterChoice != choice) {
         return false;
       }
       if (fromControl != null) return fromControl.hasFocus;
@@ -779,14 +776,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (channels.isEmpty) return;
 
     final currentChannelId = widget.currentChannel?.id;
-    final filter = _vm.filter;
-    final group = _vm.selectedGroup;
+    final choice = _vm.filterChoice;
     final navigation = _navigationRevision;
     bool current() =>
         mounted &&
         _vm.state == GuideState.ready &&
-        filter == _vm.filter &&
-        group == _vm.selectedGroup &&
+        choice == _vm.filterChoice &&
         _navigationRevision == navigation &&
         !_pickerOpen &&
         !_usedChannelSearch &&
@@ -803,7 +798,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       final windowRequest = _vm.windowRequestRevision;
       var foundOffPage = false;
       if (currentChannelId != null &&
-          filter.isProgrammeCategory &&
+          choice.$1.isProgrammeCategory &&
           !_vm.filteredChannels.any((channel) => channel.id == currentChannelId)) {
         try {
           foundOffPage = await _vm.ensureCategoryChannel(currentChannelId);
@@ -849,13 +844,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     _didRestoreInitialChannelFocus = true;
     final navigation = _navigationRevision;
-    final filter = (_vm.filter, _vm.selectedGroup);
+    final choice = _vm.filterChoice;
     unawaited(_restoreChannelFocus(
       _prefs.get(UserPreferences.liveTvLastChannelId).trim(),
       () => _mayTakeFocus &&
           !_pickerOpen &&
           _navigationRevision == navigation &&
-          (_vm.filter, _vm.selectedGroup) == filter &&
+          _vm.filterChoice == choice &&
           !_usedChannelSearch &&
           !_channelSearchFocus.hasFocus &&
           _vm.state == GuideState.ready,
@@ -1715,8 +1710,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       request: Object(),
       channelId: channelId,
       row: row,
-      filter: _vm.filter,
-      group: _vm.selectedGroup,
+      choice: _vm.filterChoice,
       navigation: _navigationRevision,
     );
     if (_usesPicker) _browseFocus.requestFocus();
@@ -1736,14 +1730,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final pending = _pendingPickerRestore;
     if (pending == null) return;
     final channelId = pending.channelId;
-    final isCategory = pending.filter.isProgrammeCategory;
+    final isCategory = pending.choice.$1.isProgrammeCategory;
     bool canRestore() =>
         _mayTakeFocus &&
         !_pickerOpen &&
         _navigationRevision == pending.navigation &&
         (!_usesPicker || _browseFocus.hasFocus) &&
-        _vm.filter == pending.filter &&
-        _vm.selectedGroup == pending.group;
+        _vm.filterChoice == pending.choice;
     if (!canRestore()) {
       _pendingPickerRestore = null;
       _suppressPickerRestorePrefetch = false;
@@ -1866,13 +1859,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _applyPickerChoice(GuideFilterChoice choice) {
     _pendingPickerRestore = null;
-    final previous = (_vm.filter, _vm.selectedGroup);
+    final previous = _vm.filterChoice;
     final (filter, group) = choice;
     if (group != null || !filter.isProgrammeCategory ||
         _vm.availableProgrammeCategories.contains(filter)) {
       _selectGuideFilter(filter, group: group);
     }
-    if (!_sidePanel && previous != (_vm.filter, _vm.selectedGroup)) {
+    if (!_sidePanel && previous != _vm.filterChoice) {
       _selection = null;
       _lastFocusedRowIndex = null;
       _scrollToRow(0, animate: false);
@@ -1885,8 +1878,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (!_mayTakeFocus ||
             _pickerOpen ||
             _navigationRevision != navigation ||
-            _vm.filter != filter ||
-            _vm.selectedGroup != group) {
+            _vm.filterChoice != choice) {
           return;
         }
         _queuePickerRestore(0);
@@ -1895,7 +1887,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   void _selectGuideFilter(GuideFilter filter, {String? group}) {
-    if (_vm.filter != filter || _vm.selectedGroup != group) {
+    if (_vm.filterChoice != (filter, group)) {
       _suppressPickerRestorePrefetch = false;
     }
     _vm.setFilter(filter, group: group, clearSearch: true);
@@ -2005,7 +1997,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   ) {
     Widget chip(int index) {
       final choice = choices[index];
-      final active = choice == (_vm.filter, _vm.selectedGroup);
+      final active = choice == _vm.filterChoice;
       final node = _shortcutNode(choice);
       final label = _filterLabel(choice.$1);
       return Focus(
@@ -2415,7 +2407,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return ListView.builder(
       controller: compactSearch ? _channelScrollController : _nowNextScrollController,
       physics: _vm.hasMorePrograms ? const AlwaysScrollableScrollPhysics() : null,
-      key: compactSearch ? null : ValueKey((_vm.filter, _vm.selectedGroup)),
+      key: compactSearch ? null : ValueKey(_vm.filterChoice),
       padding: compactSearch ? null : const EdgeInsets.fromLTRB(8, 4, 8, 16),
       itemCount: channels.length + (denied ? 1 : 0) + (retry ? 1 : 0),
       itemBuilder: (context, row) {
@@ -3770,7 +3762,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
-    final filter = (_vm.filter, _vm.selectedGroup);
+    final filter = _vm.filterChoice;
     if (widget.embedded || widget.miniPlayerMode) {
       widget.onChannelSelected?.call(
         channelId,

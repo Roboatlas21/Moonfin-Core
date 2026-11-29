@@ -50,9 +50,6 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   String _query = '';
   List<_Row> _visibleRows = const [];
 
-  GuideFilterChoice get _selected =>
-      (widget.vm.filter, widget.vm.selectedGroup);
-
   @override
   void initState() {
     super.initState();
@@ -60,7 +57,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     // The TV route observer can give Search focus before the list lays out.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
-      _focusRow(_selected);
+      _focusRow(widget.vm.filterChoice);
     });
   }
 
@@ -305,7 +302,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                         for (var i = 0; i < rows.length; i++)
                           if (rows[i].id != null) rows[i].id!: i,
                       };
-                      final selected = indices[_selected] ?? -1;
+                      final selected = indices[widget.vm.filterChoice] ?? -1;
                       _scroll ??= ScrollController(
                         initialScrollOffset: selected > 2
                             ? (selected - 2) * rowHeight
@@ -341,7 +338,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                             );
                           }
                           final choice = id;
-                          final active = choice == _selected;
+                          final active = choice == widget.vm.filterChoice;
                           return ListTile(
                             key: ValueKey(id),
                             focusNode: _nodes.putIfAbsent(id, FocusNode.new),
