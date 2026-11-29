@@ -332,7 +332,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   // Channel ids with a program request out, the generation it belongs to and
   // when it's done.
-  final Map<String, ({int generation, bool Function() current, Future<void> done})> _programsPending =
+  final Map<String, ({int generation, bool Function() canJoin, Future<void> done})> _programsPending =
       {};
 
   (GuideFilter?, int)? _loadingMorePage;
@@ -2583,7 +2583,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (!await _refreshLoadedChannels(now) || _disposed) {
         _boundaryRefreshInFlight = false;
         // A retry is already scheduled for failed channels. Don't replace it.
-        if (_boundaryDueAt == null) _rearmBoundaryIfEnabled();
+        if (_boundaryDueAt == null && _boundarySchedulingEnabled) {
+          if (pendingWindowResult != null) {
+            _armRetry(failureBackoff);
+          } else {
+            _rearmBoundaryIfEnabled();
+          }
+        }
         return;
       }
     } catch (error) {
@@ -3187,12 +3193,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }) async {
     final generation = _programGeneration;
     final session = userDataSync.session;
+    final page = _pageGeneration;
     final windowRequest = _windowRequest;
     bool current() =>
         !_disposed &&
         generation == _programGeneration &&
         session == userDataSync.session &&
         (stillCurrent?.call() ?? true);
+    bool canJoin() =>
+        page == _pageGeneration && windowRequest == _windowRequest && current();
     // Two requests out for one channel would append its programs twice, so a
     // channel already asked for waits on that request instead.
     final ids = <String>[];
@@ -3200,7 +3209,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     for (final c in batch) {
       if (_programsLoadedIds.contains(c.id)) continue;
       final pending = _programsPending[c.id];
-      if (pending != null && pending.current()) {
+      if (pending != null && pending.canJoin()) {
         inFlight.add(pending.done);
       } else {
         ids.add(c.id);
@@ -3209,7 +3218,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (ids.isNotEmpty) {
       final done = Completer<void>();
       for (final id in ids) {
-        _programsPending[id] = (generation: generation, current: current, done: done.future);
+        _programsPending[id] = (generation: generation, canJoin: canJoin, done: done.future);
       }
       try {
         // A channel can keep playing after its original guide window has passed.
@@ -3235,7 +3244,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             : await read();
         if (!current()) return false;
         if (response == null) {
-          if (!_usesPlaybackLineup) {
+          if (!_usesPlaybackLineup && page == _pageGeneration) {
             _failedProgramIds.addAll(
               ids.where((id) => !_programsLoadedIds.contains(id)),
             );
@@ -3245,12 +3254,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
         final parsed = _parsePrograms(response);
         final failed = _failedGuideIds(response);
-        _failedProgramIds.removeAll(ids);
         for (final id in ids) {
           if (failed.contains(id)) {
-            _failedProgramIds.add(id);
+            if (page == _pageGeneration) _failedProgramIds.add(id);
             continue;
           }
+          _failedProgramIds.remove(id);
           // Don't overwrite newer listings if a page refresh finished first.
           if (_programsLoadedIds.add(id)) {
             _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
@@ -3265,7 +3274,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             !_accessDenied(error) &&
             error.type != DioExceptionType.cancel;
         if (!transientFailure && !carouselFailure) rethrow;
-        if (!current()) return false;
+        if (!current() || page != _pageGeneration) return false;
         _failedProgramIds.addAll(ids);
       } finally {
         for (final id in ids) {

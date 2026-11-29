@@ -677,6 +677,43 @@ void main() {
       expect(vm.boundaryDueAt, clock.add(LiveTvGuideViewModel.noNewCoverageRetry));
     });
 
+    test('a superseded boundary denial backs off while a time move is pending', () async {
+      seedLapsingSchedule();
+      await vm.load();
+      vm.scheduleBoundaryRefresh();
+      final start = vm.windowStart;
+      final next = vm.windowEnd;
+      final target = Completer<Map<String, dynamic>>();
+      var attempts = 0;
+      final request = RequestOptions();
+      when(() => _guide(liveTv, category: GuideFilter.all, start: start)).thenAnswer((_) async {
+        if (++attempts == 1) {
+          throw DioException(
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: 403),
+          );
+        }
+        return {'Items': items};
+      });
+      when(() => _guide(liveTv, category: GuideFilter.all, start: next))
+          .thenAnswer((_) => target.future);
+
+      final move = vm.setWindowStart(next);
+      await pumpEventQueue();
+      verify(() => _guide(liveTv, category: GuideFilter.all, start: next)).called(1);
+      clock = at(31);
+      await vm.handleBoundaryElapsed();
+      await pumpEventQueue();
+      final due = vm.boundaryDueAt;
+      final boundaryAttempts = attempts;
+      target.complete({'Items': [_span('new-window', 'c0', next, next.add(vm.guideWindow))]});
+      expect(await move, isTrue);
+
+      expect(boundaryAttempts, 1);
+      expect(due, clock.add(LiveTvGuideViewModel.failureBackoff));
+      expect(vm.listingsAccessDenied, isFalse);
+    });
+
     test('a cached future start promotes while browsing ahead', () async {
       items = [_span('upcoming', 'c0', at(30), at(60))];
       await vm.load(windowStart: at(15), livePosition: false);
@@ -1332,6 +1369,36 @@ void main() {
     expect(await move, isTrue);
     expect(vm.listingsAccessDenied, isFalse);
     expect(vm.programsForChannel('c0').single.id, 'later');
+  });
+
+  test('a new channel search does not inherit a denied scroll request', () async {
+    stubNumberedChannels(51);
+    final vm = await loadFilter(GuideFilter.all);
+    final oldReply = Completer<Map<String, dynamic>>();
+    clearInteractions(liveTv);
+    when(() => _guide(liveTv)).thenAnswer((_) => oldReply.future);
+    final oldScroll = vm.loadMorePrograms();
+    await pumpEventQueue();
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c50']]);
+
+    final searchRequests = <List<String>>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      searchRequests.add(_requestedIds(call));
+      return {'Items': [_program('search-result', 'c50')]};
+    });
+    vm.setChannelQuery('c50');
+    await pumpEventQueue();
+    final request = RequestOptions();
+    oldReply.completeError(DioException(
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 403),
+    ));
+    await oldScroll;
+    await pumpEventQueue();
+
+    expect(searchRequests, [['c50']]);
+    expect(vm.programsForChannel('c50').single.id, 'search-result');
+    expect(vm.listingsAccessDenied, isFalse);
   });
 
   test('canceling a move leaves a denied opening row retryable', () async {

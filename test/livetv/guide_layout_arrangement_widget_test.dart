@@ -298,8 +298,10 @@ void main() {
     expect(search.top, greaterThanOrEqualTo(0));
     expect(search.bottom, lessThanOrEqualTo(hero.top));
     expect(search.height, greaterThanOrEqualTo(minimumSearchHeight));
-    expect(hero.height + search.height, closeTo(EpgHeroPreview.compactHeight + 36, 0.1));
     final toolbarBottom = rail.bottom > search.bottom ? rail.bottom : search.bottom;
+    final toolbarTop = rail.top < search.top ? rail.top : search.top;
+    expect(hero.height + toolbarBottom - toolbarTop,
+        closeTo(EpgHeroPreview.compactHeight + 36, 0.1));
     expect(hero.top - toolbarBottom, inInclusiveRange(0, 8));
     expect(now.top - hero.bottom, lessThanOrEqualTo(8));
     expect(channelCells.evaluate().length, greaterThanOrEqualTo(5));
