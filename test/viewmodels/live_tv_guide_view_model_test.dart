@@ -2236,7 +2236,7 @@ void main() {
       expect(vm.programsForChannel('c0').single.id, 'new-window');
     });
 
-    test('Sports Retry uses the failed rows from the new window', () async {
+    test('Sports Retry refreshes the new window and retains a working row on failure', () async {
       const sports = GuideFilter.sports;
       stubNumberedChannels(2);
       when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
@@ -2255,6 +2255,7 @@ void main() {
         if (reads.length == 1) return target.future;
         return {
           'Items': [_program('recovered', 'c0', start: next, isSports: true)],
+          'FailedChannelIds': ['c1'],
         };
       });
       clearInteractions(liveTv);
@@ -2271,8 +2272,9 @@ void main() {
       });
       expect(await move, isTrue);
       await retry;
-      expect(reads, [['c0', 'c1'], ['c0']]);
+      expect(reads, [['c0', 'c1'], ['c0', 'c1']]);
       expect(vm.programsForChannel('c0').single.id, 'recovered');
+      expect(vm.programsForChannel('c1').single.id, 'new-window');
     });
 
     test('Sports Retry asks for the station in the current search', () async {
@@ -2308,13 +2310,22 @@ void main() {
             if (timeout) throw TimeoutException('station listings');
             return {'Items': [], 'FailedChannelIds': ['c200']};
           }
-          return {'Items': [_program('recovered', 'c200', isSports: true)]};
+          return {
+            'Items': [
+              for (final id in requested.last)
+                _program(id == 'c200' ? 'recovered' : 'refreshed-$id', id, isSports: true),
+            ],
+          };
         });
         expect(vm.hasFailedCategoryListings, isFalse);
         expect(await vm.ensureCategoryChannel('c200'), isFalse);
         expect(vm.hasFailedCategoryListings, isTrue);
         await vm.retryFailedCategoryListings();
-        expect(requested, [['c200'], ['c200']]);
+        expect(requested, [
+          ['c200'],
+          ['c200', for (var i = 0; i < 199; i++) 'c$i'],
+          ['c199'],
+        ]);
         expect(vm.programsForChannel('c200').single.id, 'recovered');
         expect(vm.hasFailedCategoryListings, isFalse);
       });
@@ -2465,7 +2476,7 @@ void main() {
         final older = retry ? vm.retryFailedCategoryListings() : vm.loadMorePrograms();
         await pumpEventQueue();
         expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured,
-            [['c200']]);
+            [['c200', if (retry) for (var i = 0; i < 199; i++) 'c$i']]);
 
         when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
         expect(await vm.ensureCategoryChannel('c200'), isTrue);
@@ -2730,7 +2741,10 @@ void main() {
 
       when(() => _guide(liveTv, category: sports)).thenThrow(TimeoutException('Retry timed out'));
       await vm.retryFailedCategoryListings();
-      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [['c200']]);
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [
+        ['c200', for (var i = 0; i < 199; i++) 'c$i'],
+        ['c199'],
+      ]);
       held.complete({'Items': [_program('old-match', 'c200', isSports: true)]});
 
       expect(await lookup, isFalse);
@@ -2781,7 +2795,7 @@ void main() {
           await pumpEventQueue();
           expect(
             verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured,
-            [['c1']],
+            [['c1', 'c0']],
           );
 
           when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
@@ -3175,10 +3189,7 @@ void main() {
     };
     for (final failure in retryFailures.entries) {
       test('a targeted retry with ${failure.key} keeps healthy category programs', () async {
-        var recovered = false;
-        stubSportsRetry(() => recovered
-            ? {'Items': [_program('sport-c1', 'c1', isSports: true)]}
-            : failure.value());
+        stubSportsRetry(failure.value);
         final vm = await loadFilter(GuideFilter.sports);
 
         expect(vm.state, GuideState.ready);
@@ -3187,16 +3198,22 @@ void main() {
         expect(vm.hasMorePrograms, isFalse);
         final requests = verify(() => _guide(liveTv, category: GuideFilter.sports, captureChannelIds: true)).captured;
         expect(requests, [['c0', 'c1', 'c2'], ['c1']]);
-        recovered = true;
+        when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((_) async => {
+          'Items': [
+            _program('updated-c0', 'c0', isSports: true),
+            _program('sport-c1', 'c1', isSports: true),
+          ],
+        });
         if (failure.key == 'missing station') {
           vm.setFilter(GuideFilter.sports); // Choosing Sports again also retries its missing listings.
           await pumpEventQueue();
         } else {
           await vm.retryFailedCategoryListings();
         }
-        expect(verify(() => _guide(liveTv, category: GuideFilter.sports, captureChannelIds: true)).captured, [['c1']]);
+        expect(verify(() => _guide(liveTv, category: GuideFilter.sports, captureChannelIds: true)).captured,
+            [['c1', 'c0']]);
         expect(vm.filteredChannels.map((channel) => channel.id), ['c0', 'c1']);
-        expect(vm.programsForChannel('c0').single.id, 'sport-c0');
+        expect(vm.programsForChannel('c0').single.id, 'updated-c0');
         expect(vm.hasFailedCategoryListings, isFalse);
       });
     }
@@ -3207,10 +3224,14 @@ void main() {
         final offline = {if (!firstAvailable) 'c0', 'c200', 'c400'};
         final requests = <String>[];
         when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((inv) async {
-          final station = _requestedIds(inv).first;
+          final ids = _requestedIds(inv);
+          final station = ids.first;
           requests.add(station);
           if (offline.contains(station)) throw TimeoutException('tuner offline');
-          return {'Items': [_program('p-$station', station, isSports: true)]};
+          return {'Items': [
+            for (final id in ['c0', 'c200', 'c400'])
+              if (ids.contains(id)) _program('p-$id', id, isSports: true),
+          ]};
         });
         final vm = await loadFilter(GuideFilter.sports);
         expect(vm.filteredChannels.map((c) => c.id), firstAvailable ? ['c0'] : isEmpty);
@@ -3438,7 +3459,7 @@ void main() {
       await vm.retryFailedCategoryListings();
       expect(requested, contains('c50'));
       expect(requested, isNot(contains('c498')));
-      expect(requested, isNot(contains('c499')));
+      expect(requested, contains('c499')); // This row is already visible.
     });
 
     test('switching chips drops a stale in-flight category response', () async {
