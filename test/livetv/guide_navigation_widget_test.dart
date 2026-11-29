@@ -1984,6 +1984,34 @@ void main() {
     });
   }
 
+  testWidgets('paging keeps the program selected while the new listings were pending', (tester) async {
+    useTvLayout();
+    channelCount = 3;
+    await pumpGuide(tester);
+    final vm = guideModel(tester);
+    final start = vm.windowStart;
+    final target = start.add(const Duration(minutes: 30));
+    final lastCell = _cellIndexForRow(0, vm.guideWindow.inMinutes - 1);
+    await focusGuideNode(tester, 'GuideProgramRow0:$lastCell');
+    String? focusedTitle() => tester.widget<EpgProgramCell>(find.byWidgetPredicate(
+      (widget) => widget is EpgProgramCell && widget.focused,
+    )).title;
+    final originalTitle = focusedTitle();
+    deferredChannelId = 'ch0';
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
+    expect(vm.pendingWindowStart, target);
+
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    final selectedTitle = focusedTitle();
+    expect(selectedTitle, isNot(originalTitle));
+    expect(vm.pendingWindowStart, target);
+    deferredChannelId = null;
+    await releaseGuideData(tester);
+
+    expect(vm.windowStart, target);
+    expect(focusedTitle(), selectedTitle);
+  });
+
   testWidgets('scrolling a Hebrew channel group keeps the program title visible', (tester) async {
     useLayout(InterfaceLayout.phone);
     final prefs = GetIt.instance<UserPreferences>();

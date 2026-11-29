@@ -3266,6 +3266,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         for (final id in ids) {
           final owner = _programsPending[id];
           if (owner != null && owner.done != done.future && owner.canJoin()) continue;
+          // A newer page can finish with a retryable failure before this read.
+          if (page != _pageGeneration && _failedProgramIds.contains(id)) continue;
           if (failed.contains(id)) {
             if (page == _pageGeneration) _failedProgramIds.add(id);
             continue;

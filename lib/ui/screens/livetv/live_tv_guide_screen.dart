@@ -271,6 +271,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   /// When the last d-pad event arrived, or null before the first one.
   DateTime? _lastDpadEventAt;
+  int _navigationRevision = 0;
 
   /// Mounted program rows by row index, so the screen can focus a cell in a
   /// row whose focus nodes are private to that row's state.
@@ -3214,6 +3215,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// Records the input so a re-anchor can stay out of the way, then drops the
   /// deferred move.
   void _onNavigationKey({bool keepChannelRebind = false}) {
+    _navigationRevision++;
     _pendingPickerRestore = null;
     if (!keepChannelRebind) _pendingChannelRebindId = null;
     _lastDpadEventAt = widget.now();
@@ -3343,6 +3345,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     if (clamped == _vm.pendingWindowStart) return;
 
+    final navigation = _navigationRevision;
     final moved = await _moveWithWindowNotice(
       clamped,
       () => _vm.setWindowStart(
@@ -3360,15 +3363,24 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final edgeAnchor = amount.isNegative
         ? oldStart.subtract(const Duration(microseconds: 1))
         : oldEnd;
-    final index = resolveCellIndexAt(cells, edgeAnchor);
+    final anchor = _navigationRevision == navigation ? edgeAnchor : selection.anchorTime;
+    final index = resolveCellIndexAt(cells, anchor);
     final cell = cells[index];
     final updated = selection.copyWith(
-      anchorTime: clampAnchorInto(cell, edgeAnchor),
+      anchorTime: clampAnchorInto(cell, anchor),
       programId: cell.program?.id,
       clearProgramId: cell.program == null,
     );
     _selection = updated;
-    if (focusGrid && _gridHasFocus) _focusSelectedCell(updated, cells);
+    if (focusGrid && _gridHasFocus) {
+      final completedNavigation = _navigationRevision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _gridHasFocus && _vm.windowStart == clamped &&
+            _navigationRevision == completedNavigation) {
+          _focusSelectedCell(updated, cells);
+        }
+      });
+    }
   }
 
   Future<bool> _moveWithWindowNotice(

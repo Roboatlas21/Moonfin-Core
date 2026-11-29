@@ -32,6 +32,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   bool ready = false;
   bool failTopUp = false;
   bool recoverOnTopUp = false;
+  bool showOnlyLoadedPrograms = false;
   Completer<void>? nextTopUpGate;
   Completer<void>? refreshGate;
   final Set<String> failedChannels = {};
@@ -55,7 +56,10 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   @override
   List<GuideProgram> unfilteredProgramsForChannel(String channelId) {
     programLookups++;
-    if (failedChannels.contains(channelId)) return [];
+    if (failedChannels.contains(channelId) ||
+        (showOnlyLoadedPrograms && !loadedChannels.contains(channelId))) {
+      return [];
+    }
     final now = DateTime.now();
     return [
       GuideProgram(
@@ -314,6 +318,7 @@ void main() {
     final gate = Completer<void>();
     final guide = _CarouselGuide(client, _guideChannels(20))
       ..ready = true
+      ..showOnlyLoadedPrograms = true
       ..refreshGate = gate;
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => guide);
     try {
@@ -326,11 +331,13 @@ void main() {
       expect(selectedName(tester), 'Channel 11');
       await tester.pump(const Duration(milliseconds: 200));
       expect(guide.requests, isEmpty);
+      final topUp = Completer<void>();
+      guide.nextTopUpGate = topUp;
       gate.complete();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(guide.requests.single, ['ch15']);
-      expect(guide.loadStateFor('ch15'), GuideChannelLoadState.loaded);
+      expect(guide.loadStateFor('ch15'), GuideChannelLoadState.loading);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
       for (var i = 0; i < 5; i++) {
@@ -341,6 +348,10 @@ void main() {
       final newCard = find.byWidgetPredicate(
         (widget) => widget is ChannelCarouselCard && widget.channelName == 'Channel 15',
       );
+      expect(tester.widget<ChannelCarouselCard>(newCard).programTitle, isNull);
+      topUp.complete();
+      await tester.pumpAndSettle();
+      expect(guide.loadStateFor('ch15'), GuideChannelLoadState.loaded);
       expect(tester.widget<ChannelCarouselCard>(newCard).programTitle, 'Show ch15');
       expect(guide.requests.expand((ids) => ids).where((id) => id == 'ch15'), hasLength(1));
     } finally {

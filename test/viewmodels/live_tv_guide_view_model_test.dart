@@ -1431,6 +1431,32 @@ void main() {
     expect(vm.programsForChannel('c50').single.id, 'current-search');
   });
 
+  test('a completed search failure stays retryable after an older scroll succeeds', () async {
+    stubNumberedChannels(51);
+    final vm = await loadFilter(GuideFilter.all);
+    final olderReply = Completer<Map<String, dynamic>>();
+    final searchReply = Completer<Map<String, dynamic>>();
+    final requests = <List<String>>[];
+    when(() => _guide(liveTv)).thenAnswer((call) {
+      requests.add(_requestedIds(call));
+      return requests.length == 1 ? olderReply.future : searchReply.future;
+    });
+    final scrolling = vm.loadMorePrograms();
+    await pumpEventQueue();
+    expect(requests, [['c50']]);
+    vm.setChannelQuery('c50');
+    await pumpEventQueue();
+    expect(requests, [['c50'], ['c50']]);
+    searchReply.complete({'Items': [], 'FailedChannelIds': ['c50']});
+    await pumpEventQueue();
+    expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
+
+    olderReply.complete({'Items': [_program('old-scroll', 'c50')]});
+    await scrolling;
+    expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
+    expect(vm.programsForChannel('c50'), isEmpty);
+  });
+
   test('canceling a move leaves a denied opening row retryable', () async {
     stubNumberedChannels(1);
     final vm = LiveTvGuideViewModel(client);
