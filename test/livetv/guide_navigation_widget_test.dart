@@ -1546,6 +1546,62 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:$index');
   });
 
+  for (final lookupFinishesFirst in [false, true]) {
+    testWidgets('Sports mini Guide restores after reload (lookup first: $lookupFinishesFirst)', (tester) async {
+      useTvLayout();
+      channelCount = 251;
+      stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+      var now = DateTime(2026, 9, 11, 10, 10);
+      final firstLookup = Completer<void>();
+      var targetedRequests = 0;
+      when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+        final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+        if (call.namedArguments[#isSports] != true) return {'Items': []};
+        if (ids.length == 1 && ids.single == 'ch250' && ++targetedRequests == 1) {
+          await firstLookup.future;
+        }
+        return {'Items': [for (final id in ids) _programsFor(id, sports: true).first]};
+      });
+      await pumpGuide(
+        tester,
+        now: () => now,
+        miniPlayerMode: true,
+        currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
+        initialFilter: (GuideFilter.sports, null),
+      );
+      expect(targetedRequests, 1);
+      final vm = guideModel(tester);
+      final waitingLineup = Completer<Map<String, dynamic>>();
+      when(() => _channelsRequest(liveTvApi)).thenAnswer((_) => waitingLineup.future);
+      clearInteractions(liveTvApi);
+      now = now.add(const Duration(minutes: 31));
+      _fixtureWindowStart = guideLeftEdge(now);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _pumpFrames(tester);
+      verify(() => _channelsRequest(liveTvApi)).called(1);
+      expect(vm.state, GuideState.loading);
+
+      if (lookupFinishesFirst) {
+        firstLookup.complete();
+        await _pumpFrames(tester);
+        expect(vm.state, GuideState.loading);
+      }
+      waitingLineup.complete({'Items': [for (var i = 0; i < channelCount; i++) _channelRaw(i)]});
+      await _pumpFrames(tester);
+      expect(vm.state, GuideState.ready);
+      if (!lookupFinishesFirst) {
+        expect(targetedRequests, 1);
+        firstLookup.complete();
+        await _pumpFrames(tester);
+      }
+      expect(targetedRequests, 2);
+      final index = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
+      expect(index, greaterThan(0));
+      expect(_focusedLabel(), 'GuideChannel:$index');
+    });
+  }
+
   testWidgets('the mini Guide follows the playing station when its row moves during the jump', (tester) async {
     useTvLayout();
     channelCount = 251;

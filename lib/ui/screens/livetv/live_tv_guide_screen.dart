@@ -783,7 +783,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final navigation = _navigationRevision;
     bool current() =>
         mounted &&
-        _vm.state == GuideState.ready &&
         choice == _vm.filterChoice &&
         _navigationRevision == navigation &&
         !_pickerOpen &&
@@ -791,14 +790,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         !_channelSearchFocus.hasFocus &&
         widget.currentChannel?.id == currentChannelId;
 
+    bool ready() => current() && _vm.state == GuideState.ready;
+
     _didInitializeMiniPlayerMode = true;
-    while (current() && _mayTakeFocus) {
+    while (ready() && _mayTakeFocus) {
       final pending = _vm.pendingWindowResult;
       if (pending != null) {
         await pending;
         continue;
       }
-      final windowRequest = _vm.windowRequestRevision;
+      final request = (_vm.windowRequestRevision, _vm.lineupRequestRevision);
+      bool sameRequest() => request == (_vm.windowRequestRevision, _vm.lineupRequestRevision);
       var foundOffPage = false;
       if (currentChannelId != null &&
           choice.$1.isProgrammeCategory &&
@@ -810,10 +812,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
       }
 
-      bool canRestore() =>
-          current() &&
-          _mayTakeFocus &&
-          _vm.windowRequestRevision == windowRequest;
+      bool canRestore() => ready() && _mayTakeFocus && sameRequest();
       // Give the restored row time to mount before paging can move it.
       final suppressPrefetch = foundOffPage && canRestore();
       if (suppressPrefetch) _suppressPickerRestorePrefetch = true;
@@ -823,14 +822,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         fallbackToFirst: true,
       );
       if (restored == null && suppressPrefetch) _suppressPickerRestorePrefetch = false;
-      if (!current()) return;
+      if (!ready()) break;
       if (restored != null) {
         _focusedChannel.value = restored;
         _focusedProgram.value = _currentProgramForChannel(restored.id);
         return;
       }
       if (!_mayTakeFocus) break;
-      if (_vm.windowRequestRevision == windowRequest) return;
+      if (sameRequest()) return;
     }
     if (current()) _didInitializeMiniPlayerMode = false;
   }
