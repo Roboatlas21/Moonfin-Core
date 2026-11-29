@@ -881,36 +881,20 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// navigation keeps the animated version so a one-row move still reads as
   /// a scroll.
   void _scrollToRow(int index, {bool animate = true}) {
+    if (_lastFocusedRowIndex == index) return;
+    _lastFocusedRowIndex = index;
     final offset = index * _layoutProfile.rowHeight;
-    final targetRow = index;
-    if (_lastFocusedRowIndex == targetRow) {
-      return;
-    }
-    _lastFocusedRowIndex = targetRow;
-    if (_channelScrollController.hasClients) {
-      final max = _channelScrollController.position.maxScrollExtent;
-      final clamped = offset.clamp(0.0, max);
+    for (final controller in [_channelScrollController, _programScrollController]) {
+      if (!controller.hasClients) continue;
+      final clamped = offset.clamp(0.0, controller.position.maxScrollExtent);
       if (animate) {
-        _channelScrollController.animateTo(
+        controller.animateTo(
           clamped,
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
         );
       } else {
-        _channelScrollController.jumpTo(clamped);
-      }
-    }
-    if (_programScrollController.hasClients) {
-      final max = _programScrollController.position.maxScrollExtent;
-      final clamped = offset.clamp(0.0, max);
-      if (animate) {
-        _programScrollController.animateTo(
-          clamped,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        );
-      } else {
-        _programScrollController.jumpTo(clamped);
+        controller.jumpTo(clamped);
       }
     }
   }
