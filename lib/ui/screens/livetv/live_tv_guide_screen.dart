@@ -2065,6 +2065,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final compactBrowse = compact &&
         (PlatformDetection.isTV || PlatformDetection.useDesktopUi);
     final browseHeight = compactBrowse ? 36.0 : kMinInteractiveDimension;
+    final minSearchWidth = compact
+        ? 2 * kMinInteractiveDimension + 16
+        : 3 * kMinInteractiveDimension + 8;
     final filterButtonStyle = FilledButton.styleFrom(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       minimumSize: Size(0, browseHeight),
@@ -2096,7 +2099,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: shortcuts.isEmpty
-                  ? constraints.maxWidth * 0.48
+                  ? min(
+                      constraints.maxWidth * 0.48,
+                      max(72.0, constraints.maxWidth - 8 - minSearchWidth),
+                    )
                   : min(
                       constraints.maxWidth * 0.48,
                       max(96.0, constraints.maxWidth - 476),

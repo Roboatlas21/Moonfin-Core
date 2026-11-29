@@ -71,7 +71,7 @@ void main() {
     expect(await stale, isFalse);
     expect(await available('one'), isTrue);
     expect(replies, isEmpty);
-  });
+  }, testOn: 'vm');
 
   group('JellyfinLiveTvApi.getGuide /LiveTv/Programs transport', () {
     test('small channel list → GET with comma-joined ChannelIds string', () async {

@@ -1,3 +1,6 @@
+@TestOn('vm')
+library;
+
 import 'package:dio/dio.dart';
 import 'package:server_core/server_core.dart';
 import 'package:server_jellyfin/src/api/jellyfin_live_tv_api.dart';

@@ -3203,6 +3203,22 @@ void main() {
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
   });
 
+  testWidgets('narrow portrait Browse keeps space to enter a query', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    const group = 'US | Regional Sports and Local Stations';
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups,
+    );
+    stubGroups(const ChannelGroupLineup({'ch1': {group}}));
+    await pumpGuide(tester, surface: const Size(280, 720), initialFilter: (GuideFilter.all, group));
+    final field = find.byType(TextField);
+    final browse = find.descendant(of: find.byTooltip('Filters'), matching: find.byType(FilledButton));
+    expect(browse.hitTestable(), findsOneWidget);
+    await tester.enterText(field, 'Station');
+    await _pumpFrames(tester);
+    expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(kMinInteractiveDimension));
+  });
+
   testWidgets('landscape phones can tap the full-height Browse button', (tester) async {
     useLayout(InterfaceLayout.phone);
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
