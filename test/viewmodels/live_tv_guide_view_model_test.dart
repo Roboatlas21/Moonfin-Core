@@ -4166,8 +4166,10 @@ void main() {
           for (final id in _requestedIds(inv)) _program('recovered-$id', id, start: target),
         ]};
       });
+      final expectedEnd = vm.windowEnd;
       await vm.recordingChanged();
-      expect(recoveryRanges, List.filled(3, (target, vm.windowEnd)));
+      expect(recoveryRanges, List.filled(3, (target, expectedEnd)));
+      expect(vm.windowEnd, expectedEnd);
       expect(vm.programsForChannel('c149').map((p) => p.id), ['recovered-c149']);
       expect(vm.loadStateFor('c50'), GuideChannelLoadState.loaded);
     });
@@ -4210,13 +4212,15 @@ void main() {
           for (final id in _requestedIds(call)) _program('recovered-$id', id, start: target),
         ]};
       });
+      final expectedEnd = vm.windowEnd;
       await vm.recordingChanged();
       final recovered = vm.programsForChannel('c99').map((program) => program.id).toList();
       scrolling.complete({'Items': []});
       await oldPage;
 
       expect(recovered, ['recovered-c99']);
-      expect(recoveryRanges, [(target, vm.windowEnd), (target, vm.windowEnd)]);
+      expect(recoveryRanges, [(target, expectedEnd), (target, expectedEnd)]);
+      expect(vm.windowEnd, expectedEnd);
       expect(vm.programsForChannel('c99').map((program) => program.id), recovered);
       expect(vm.programsForChannel('c99').single.startDate.isAtSameMomentAs(target), isTrue);
       expect(vm.loadStateFor('c0'), GuideChannelLoadState.loaded);
