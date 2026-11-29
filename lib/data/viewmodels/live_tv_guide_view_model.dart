@@ -359,7 +359,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   final Map<String, List<GuideProgram>> _categoryPrograms = {};
   int _categoryHighWater = 0;
   final Set<String> _categoryQueriedIds = <String>{};
-  final _confirmedCategoryReadOrder = <String, int>{};
+  final _categoryResultOrder = <String, int>{};
   int _categoryReadOrder = 0;
   // A category may hide channels whose listings failed. Keep these retryable
   // without re-querying the rest of the category on selection.
@@ -1015,10 +1015,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     if (!current()) return null;
-    // Preserve results confirmed by a newer category read while this one waited.
+    // Preserve results already applied by a newer category read.
     final superseded = {
       for (final channel in channels)
-        if ((_confirmedCategoryReadOrder[channel.id] ?? readOrder) > readOrder)
+        if ((_categoryResultOrder[channel.id] ?? readOrder) > readOrder)
           channel.id,
     };
     succeeded.removeAll(superseded);
@@ -1030,8 +1030,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _categoryPrograms.addAll(refreshed);
     _categoryFailedIds.removeAll(succeeded);
     _categoryFailedIds.addAll(failed);
-    for (final id in succeeded) {
-      _confirmedCategoryReadOrder[id] = readOrder;
+    for (final id in succeeded.followedBy(failed)) {
+      _categoryResultOrder[id] = readOrder;
     }
     if (hasMorePrograms && filteredChannels.isEmpty) {
       await loadMorePrograms();
@@ -1314,11 +1314,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         category == _filter &&
         recordingRevision == liveTvRecordingRevision.value &&
         _pageChannels.any((c) => c.id == channelId);
-    int confirmedOrder() => _confirmedCategoryReadOrder[channelId] ?? readOrder;
+    int resultOrder() => _categoryResultOrder[channelId] ?? readOrder;
     final reply = await _fetchPrograms(
       [channel],
       category: category,
-      current: () => current() && confirmedOrder() <= readOrder,
+      current: () => current() && resultOrder() <= readOrder,
     ).onError<Object>(
       (_, _) => (programs: <String, List<GuideProgram>>{}, failedChannelIds: {channelId}),
       test: _temporaryCategoryFailure,
@@ -1328,14 +1328,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _advanceCategoryCursor();
     // Keep a newer confirmed page, or any confirmed page if this lookup failed.
     if (!firstResult && !_categoryFailedIds.contains(channelId) &&
-        (confirmedOrder() >= readOrder || reply.failedChannelIds.contains(channelId))) {
+        (resultOrder() >= readOrder || reply.failedChannelIds.contains(channelId))) {
       return _categoryPrograms.containsKey(channelId);
     }
     if (reply.failedChannelIds.contains(channelId)) {
       if (_categoryFailedIds.add(channelId)) _notifyListeners();
       return _categoryPrograms.containsKey(channelId);
     }
-    _confirmedCategoryReadOrder[channelId] = readOrder;
+    _categoryResultOrder[channelId] = readOrder;
     final recovered = _categoryFailedIds.remove(channelId);
     final previous = _categoryPrograms.remove(channelId);
     final matches = reply.programs[channelId];
@@ -1454,11 +1454,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final queried = <String>{};
       for (final channel in batch) {
         final id = channel.id;
-        final confirmedOrder = _confirmedCategoryReadOrder[id] ?? readOrder;
-        if (confirmedOrder > readOrder) continue;
+        final resultOrder = _categoryResultOrder[id] ?? readOrder;
+        if (resultOrder > readOrder) continue;
         if (!_categoryQueriedIds.contains(id) ||
             _categoryFailedIds.contains(id) ||
-            (!failed.contains(id) && confirmedOrder < readOrder)) {
+            (!failed.contains(id) && resultOrder < readOrder)) {
           queried.add(id);
         }
       }
@@ -1475,7 +1475,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final previousCount = _categoryPrograms.length;
       for (final id in queried) {
         if (failed.contains(id)) continue;
-        _confirmedCategoryReadOrder[id] = readOrder;
+        _categoryResultOrder[id] = readOrder;
         if (!fetched.programs.containsKey(id)) _categoryPrograms.remove(id);
       }
       if (fetched.programs.isEmpty && _categoryPrograms.length == previousCount) continue;
@@ -1547,17 +1547,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
         // Keep any newer result a focus lookup confirmed while Retry waited.
         final recovered = requested.where((id) {
-          final confirmedOrder = _confirmedCategoryReadOrder[id] ?? readOrder;
+          final resultOrder = _categoryResultOrder[id] ?? readOrder;
           return !reply.failedChannelIds.contains(id) &&
-              confirmedOrder <= readOrder &&
-              (_categoryFailedIds.contains(id) || confirmedOrder < readOrder);
+              resultOrder <= readOrder &&
+              (_categoryFailedIds.contains(id) || resultOrder < readOrder);
         }).toSet();
         _categoryQueriedIds.addAll(recovered);
         _advanceCategoryCursor();
         _categoryPrograms.removeWhere((id, _) => recovered.contains(id));
         _categoryFailedIds.removeAll(recovered);
         for (final id in recovered) {
-          _confirmedCategoryReadOrder[id] = readOrder;
+          _categoryResultOrder[id] = readOrder;
         }
         _categoryPrograms.addEntries(reply.programs.entries.where((e) => recovered.contains(e.key)));
         _notifyListeners();
@@ -1586,7 +1586,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _categoryLoadedFor = null;
     }
     _categoryQueriedIds.clear();
-    _confirmedCategoryReadOrder.clear();
+    _categoryResultOrder.clear();
     _categoryFailedIds.clear();
     _categoryHighWater = 0;
     _categoryRequest++;

@@ -2444,9 +2444,9 @@ void main() {
       expect(vm.hasFailedCategoryListings, isFalse);
     });
 
-    for (final hasNewListing in [true, false]) {
+    for (final outcome in ['listing', 'empty', 'failure']) {
       test(
-        'a newer recording refresh wins over Sports Retry (listing: $hasNewListing)',
+        'a newer recording refresh wins over Sports Retry ($outcome)',
         () async {
           const sports = GuideFilter.sports;
           stubNumberedChannels(2);
@@ -2473,19 +2473,24 @@ void main() {
           when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
             'Items': [
               _program('still-airing', 'c0', isSports: true),
-              if (hasNewListing) _program('recovered', 'c1', isSports: true),
+              if (outcome == 'listing') _program('recovered', 'c1', isSports: true),
             ],
+            if (outcome == 'failure') 'FailedChannelIds': ['c1'],
           });
           await vm.reloadIfRecordingsChanged();
-          final expected = [if (hasNewListing) 'recovered'];
+          final expected = switch (outcome) {
+            'listing' => ['recovered'],
+            'failure' => ['p-c1'],
+            _ => <String>[],
+          };
           expect(vm.programsForChannel('c1').map((program) => program.id), expected);
           held.complete({
-            'Items': [if (!hasNewListing) _program('old', 'c1', isSports: true)],
+            'Items': [if (outcome == 'empty') _program('old', 'c1', isSports: true)],
           });
           await retry;
 
           expect(vm.programsForChannel('c1').map((program) => program.id), expected);
-          expect(vm.hasFailedCategoryListings, isFalse);
+          expect(vm.hasFailedCategoryListings, outcome == 'failure');
         },
       );
     }
