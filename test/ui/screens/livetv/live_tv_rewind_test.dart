@@ -401,15 +401,27 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(milliseconds: 500));
 
+    void expectPublished(String id) {
+      final cards = (metadata['channelList'] as List).cast<Map>();
+      expect(metadata['partialChannelList'], isTrue);
+      expect(cards.singleWhere((card) => card['id'] == id)['programName'], 'Now on $id');
+    }
+
     for (final id in ['ch15', 'ch16']) {
       await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': [id]});
       await tester.pump(const Duration(milliseconds: 150));
       expect(requests.last, [id]);
       await tester.pump(const Duration(milliseconds: 200));
     }
-    final cards = (metadata['channelList'] as List).cast<Map>();
-    expect(metadata['partialChannelList'], isTrue);
-    expect(cards.any((card) => card['id'] == 'ch16' && card['programName'] == 'Now on ch16'), isTrue);
+    expectPublished('ch16');
+
+    // Returning to the first station should publish its cached listing.
+    final requestCount = requests.length;
+    await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': ['ch15']});
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(requests, hasLength(requestCount));
+    expectPublished('ch15');
     await tester.pumpWidget(const SizedBox());
   });
 

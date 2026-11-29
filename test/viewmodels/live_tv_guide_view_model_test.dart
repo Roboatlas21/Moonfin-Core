@@ -399,6 +399,7 @@ void main() {
     expect(vm.hasMorePrograms, false);
     expect(pages.map((p) => p.length), [50, 50, 12]);
     expect(pages.last.first, 'c150');
+    verify(() => _guide(grouped, category: GuideFilter.all)).called(pages.length);
     for (final channel in vm.filteredChannels) {
       expect(vm.programsForChannel(channel.id).map((p) => p.name),
           ['news-${channel.id}', 'sport-${channel.id}']);
