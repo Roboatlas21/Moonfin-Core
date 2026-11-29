@@ -3105,10 +3105,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       },
       onFocusChange: (focused) {
         if (!focused) return;
+        final focusedChannel = _vm.filteredChannels.elementAtOrNull(index);
+        if (focusedChannel == null) return;
         _scrollToRow(index);
         _channelRailFocused.value = true;
         _focusedProgram.value = null;
-        _focusedChannel.value = channel;
+        _focusedChannel.value = focusedChannel;
       },
       builder: (focused) => Container(
         height: _layoutProfile.rowHeight,

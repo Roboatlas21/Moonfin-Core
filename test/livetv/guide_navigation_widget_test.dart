@@ -1247,6 +1247,41 @@ void main() {
     expect(grid.position.pixels, offset);
   });
 
+  testWidgets('Sports Retry focuses and previews the newly inserted first station', (tester) async {
+    useTvLayout();
+    channelCount = 2;
+    stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+    final release = Completer<void>();
+    var retrying = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      final sports = call.namedArguments[#isSports] == true;
+      if (sports && retrying) await release.future;
+      return {
+        'Items': [
+          for (final id in ids)
+            if (!sports || retrying || id == 'ch1') ..._programsFor(id, sports: true),
+        ],
+        if (sports && !retrying && ids.contains('ch0')) 'FailedChannelIds': ['ch0'],
+      };
+    });
+    await pumpGuide(tester, initialFilter: (GuideFilter.sports, null));
+    final vm = guideModel(tester);
+    expect(vm.filteredChannels.single.id, 'ch1');
+    expect(vm.hasFailedCategoryListings, isTrue);
+    await focusGuideNode(tester, 'GuideCategoryRetry');
+    retrying = true;
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(vm.retryingCategoryListings, isTrue);
+    release.complete();
+    await _pumpFrames(tester);
+
+    expect(vm.filteredChannels.first.id, 'ch0');
+    expect(_focusedLabel(), 'GuideChannel:0');
+    expect(tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title, 'Channel 0');
+  });
+
+
   testWidgets('category Retry retains focus when paging completes', (tester) async {
     useTvLayout();
     channelCount = 2;
