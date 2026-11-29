@@ -266,25 +266,51 @@ typedef GuidePlaybackLineup = ({
 });
 
 extension GuidePlaybackLineupUpdates on GuidePlaybackLineup {
+  /// Compares the filter and station membership regardless of row order.
+  bool hasSameGroup(GuidePlaybackLineup other) =>
+      filter == other.filter && GuideChannel.sameStations(channels, other.channels);
+
+  GuidePlaybackLineup withSyncedUserData() => (
+    channels: [for (final channel in channels) channel.withSyncedUserData()],
+    filter: filter,
+  );
+
+  /// A different parent group replaces the active lineup and clears Retry.
+  /// Refreshes of the same group keep both selections and merge newer data.
+  ({GuidePlaybackLineup active, GuidePlaybackLineup? retry})? afterParentUpdate(
+    GuidePlaybackLineup before,
+    GuidePlaybackLineup after, {
+    required GuidePlaybackLineup? retry,
+    required bool favoritesFirst,
+  }) {
+    if (!before.hasSameGroup(after)) {
+      return (active: after.withSyncedUserData(), retry: null);
+    }
+    if (identical(before.channels, after.channels)) return null;
+    GuidePlaybackLineup merge(GuidePlaybackLineup lineup) =>
+        lineup.afterPlayerUpdate(before, after, favoritesFirst: favoritesFirst);
+    return (active: merge(this), retry: retry == null ? null : merge(retry));
+  }
+
   /// Merge only parent records refreshed since selection. The guide may have
   /// newer data of its own, and may have selected a different group.
   GuidePlaybackLineup afterPlayerUpdate(
-    List<GuideChannel> before,
-    List<GuideChannel> after, {
+    GuidePlaybackLineup before,
+    GuidePlaybackLineup after, {
     required bool favoritesFirst,
-    required GuideFilterChoice parentFilter,
   }) {
-    final previous = {for (final c in before) c.id: c};
+    final previous = {for (final c in before.channels) c.id: c};
     final refreshed = <String, GuideChannel>{
-      if (!identical(before, after))
-        for (final c in after)
+      if (!identical(before.channels, after.channels))
+        for (final c in after.channels)
           if (!identical(previous[c.id], c)) c.id: c,
     };
     var stations = channels;
-    if (filter == parentFilter && !GuideChannel.sameStationOrder(before, after) &&
-        GuideChannel.sameStations(channels, after)) {
+    if (filter == after.filter &&
+        !GuideChannel.sameStationOrder(before.channels, after.channels) &&
+        GuideChannel.sameStations(channels, after.channels)) {
       final active = {for (final c in channels) c.id: c};
-      stations = [for (final c in after) active[c.id]!];
+      stations = [for (final c in after.channels) active[c.id]!];
     }
     final updated = [for (final c in stations) (refreshed[c.id] ?? c).withSyncedUserData()];
     if (favoritesFirst) {

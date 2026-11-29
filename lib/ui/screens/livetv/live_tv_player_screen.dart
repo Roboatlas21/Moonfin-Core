@@ -58,6 +58,8 @@ class LiveTvPlayerScreen extends StatefulWidget {
   final int startIndex;
   final GuideFilterChoice guideFilter;
 
+  GuidePlaybackLineup get _guideLineup => (channels: channels, filter: guideFilter);
+
   const LiveTvPlayerScreen({
     super.key,
     required this.channels,
@@ -71,8 +73,8 @@ class LiveTvPlayerScreen extends StatefulWidget {
 
 class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     with WidgetsBindingObserver, ImmersiveSystemUi {
-  late List<GuideChannel> _syncedChannels;
-  late GuideFilterChoice _guideFilter = widget.guideFilter;
+  late GuidePlaybackLineup _activeLineup;
+  List<GuideChannel> get _syncedChannels => _activeLineup.channels;
   GuidePlaybackLineup? _retryGuideLineup;
   final _manager = GetIt.instance<PlaybackManager>();
   // media_kit isn't registered on platforms that run a different backend, so
@@ -249,9 +251,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   @override
   void initState() {
     super.initState();
-    _syncedChannels = [
-      for (final channel in widget.channels) channel.withSyncedUserData(),
-    ];
+    _activeLineup = widget._guideLineup.withSyncedUserData();
     userDataSync.addListener(_onChannelUserDataChanged);
     _screensaverController.setPlaybackActive(true);
     _screensaverPlayingSub = _state.playingStream.listen(
@@ -833,29 +833,17 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   @override
   void didUpdateWidget(covariant LiveTvPlayerScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final sameGroup = widget.guideFilter == oldWidget.guideFilter &&
-        GuideChannel.sameStations(oldWidget.channels, widget.channels);
-    if (!sameGroup) {
-      _guideFilter = widget.guideFilter;
-      _retryGuideLineup = null;
-      _syncedChannels = [for (final c in widget.channels) c.withSyncedUserData()];
-    } else if (!identical(oldWidget.channels, widget.channels)) {
-      final active = (channels: _syncedChannels, filter: _guideFilter);
-      _syncedChannels = active.afterPlayerUpdate(
-        oldWidget.channels, widget.channels,
-        favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
-      ).channels;
-      _retryGuideLineup = _retryGuideLineup?.afterPlayerUpdate(
-        oldWidget.channels, widget.channels,
-        favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
-      );
-    }
-    if (!sameGroup || !identical(oldWidget.channels, widget.channels)) {
-      _currentChannel = _syncedChannels.firstWhere(
-        (channel) => channel.id == _currentChannel.id,
-        orElse: () => _currentChannel,
-      );
-    }
+    final updated = _activeLineup.afterParentUpdate(
+      oldWidget._guideLineup, widget._guideLineup,
+      retry: _retryGuideLineup, favoritesFirst: _favoritesFirst,
+    );
+    if (updated == null) return;
+    _activeLineup = updated.active;
+    _retryGuideLineup = updated.retry;
+    _currentChannel = _syncedChannels.firstWhere(
+      (channel) => channel.id == _currentChannel.id,
+      orElse: () => _currentChannel,
+    );
   }
 
   bool get _favoritesFirst =>
@@ -867,7 +855,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final playing = _currentChannel.withSyncedUserData();
     if (updated == null && identical(playing, _currentChannel)) return;
     setState(() {
-      if (updated != null) _syncedChannels = updated;
+      if (updated != null) _activeLineup = (channels: updated, filter: _activeLineup.filter);
       _currentChannel = playing;
     });
   }
@@ -1872,19 +1860,16 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final channels = lineup.channels;
     final index = channels.indexWhere((channel) => channel.id == channelId);
     if (index < 0) return;
-    final originalChannels = widget.channels;
+    final before = widget._guideLineup;
     var succeeded = true;
     if (_currentChannel.id != channelId || !_channelIsUp) {
-      final originalFilter = widget.guideFilter;
       succeeded = await _switchChannel(channels[index].withSyncedUserData());
-      if (!mounted || _isStopping || originalFilter != widget.guideFilter ||
-          !GuideChannel.sameStations(originalChannels, widget.channels)) {
+      if (!mounted || _isStopping || !before.hasSameGroup(widget._guideLineup)) {
         return;
       }
     }
     final updated = lineup.afterPlayerUpdate(
-      originalChannels, widget.channels,
-      favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
+      before, widget._guideLineup, favoritesFirst: _favoritesFirst,
     );
     if (!succeeded) {
       _retryGuideLineup = updated;
@@ -1892,8 +1877,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     setState(() {
       _retryGuideLineup = null;
-      _guideFilter = updated.filter;
-      _syncedChannels = updated.channels;
+      _activeLineup = updated;
       _currentChannel = _syncedChannels.firstWhere((channel) => channel.id == channelId);
     });
     _warmChannelCarousel();
@@ -2349,7 +2333,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         embedded: true,
         miniPlayerMode: true,
         currentChannel: _currentChannel,
-        initialFilter: _guideFilter,
+        initialFilter: _activeLineup.filter,
         onChannelSelected: _onGuideChannelSelected,
         onClose: _closeGuideOverlay,
         onOpenRecordings: _openRecordings,

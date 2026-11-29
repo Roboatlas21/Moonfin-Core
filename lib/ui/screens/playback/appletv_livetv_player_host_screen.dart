@@ -38,6 +38,8 @@ class AppleTvLiveTvPlayerHostScreen extends StatefulWidget {
   final int startIndex;
   final GuideFilterChoice guideFilter;
 
+  GuidePlaybackLineup get _guideLineup => (channels: channels, filter: guideFilter);
+
   const AppleTvLiveTvPlayerHostScreen({
     super.key,
     required this.channels,
@@ -118,8 +120,8 @@ class _AppleTvLiveTvPlayerHostScreenState
     }
   }
 
-  late List<GuideChannel> _syncedChannels;
-  late GuideFilterChoice _guideFilter = widget.guideFilter;
+  late GuidePlaybackLineup _activeLineup;
+  List<GuideChannel> get _syncedChannels => _activeLineup.channels;
   GuidePlaybackLineup? _retryGuideLineup;
 
   bool get _canRecordCurrentProgram =>
@@ -133,7 +135,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       _screensaverController = GetIt.instance<ScreensaverController>();
     } catch (_) {}
     _screensaverController?.setNativePlayerPresented(true);
-    _syncedChannels = [for (final c in widget.channels) c.withSyncedUserData()];
+    _activeLineup = widget._guideLineup.withSyncedUserData();
     _currentChannel = _syncedChannels[widget.startIndex];
     userDataSync.addListener(_onChannelUserDataChanged);
     if (PlatformDetection.isIOS) {
@@ -232,31 +234,19 @@ class _AppleTvLiveTvPlayerHostScreenState
   @override
   void didUpdateWidget(covariant AppleTvLiveTvPlayerHostScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final sameGroup = widget.guideFilter == oldWidget.guideFilter &&
-        GuideChannel.sameStations(oldWidget.channels, widget.channels);
-    if (!sameGroup) {
-      _guideFilter = widget.guideFilter;
-      _retryGuideLineup = null;
-      _syncedChannels = [for (final c in widget.channels) c.withSyncedUserData()];
-    } else if (!identical(oldWidget.channels, widget.channels)) {
-      final active = (channels: _syncedChannels, filter: _guideFilter);
-      _syncedChannels = active.afterPlayerUpdate(
-        oldWidget.channels, widget.channels,
-        favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
-      ).channels;
-      _retryGuideLineup = _retryGuideLineup?.afterPlayerUpdate(
-        oldWidget.channels, widget.channels,
-        favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
-      );
-    }
-    if (!sameGroup || !identical(oldWidget.channels, widget.channels)) {
-      _currentChannel = _syncedChannels.firstWhere(
-        (channel) => channel.id == _currentChannel.id,
-        orElse: () => _currentChannel,
-      );
-      _warmSchedule();
-      _pushMetadata();
-    }
+    final updated = _activeLineup.afterParentUpdate(
+      oldWidget._guideLineup, widget._guideLineup,
+      retry: _retryGuideLineup, favoritesFirst: _favoritesFirst,
+    );
+    if (updated == null) return;
+    _activeLineup = updated.active;
+    _retryGuideLineup = updated.retry;
+    _currentChannel = _syncedChannels.firstWhere(
+      (channel) => channel.id == _currentChannel.id,
+      orElse: () => _currentChannel,
+    );
+    _warmSchedule();
+    _pushMetadata();
   }
 
   @override
@@ -404,8 +394,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     final index = channels.indexWhere((c) => c.id == channelId);
     if (index < 0) return;
     final alreadyPlaying = _currentChannel.id == channelId && _channelIsUp;
-    final originalChannels = widget.channels;
-    final originalFilter = widget.guideFilter;
+    final before = widget._guideLineup;
     _retryGuideLineup = null;
     _switching = true;
     try {
@@ -417,23 +406,20 @@ class _AppleTvLiveTvPlayerHostScreenState
         _pushMetadata();
         await (starting ?? _playCurrentChannel());
         if (!mounted || _exiting || lineup == null ||
-            originalFilter != widget.guideFilter ||
-            !GuideChannel.sameStations(originalChannels, widget.channels)) {
+            !before.hasSameGroup(widget._guideLineup)) {
           return;
         }
       }
       if (lineup != null) {
         final updated = lineup.afterPlayerUpdate(
-          originalChannels, widget.channels,
-          favoritesFirst: _favoritesFirst, parentFilter: widget.guideFilter,
+          before, widget._guideLineup, favoritesFirst: _favoritesFirst,
         );
         if (!_channelIsUp) {
           _retryGuideLineup = updated;
           _warmSchedule();
           return;
         }
-        _guideFilter = updated.filter;
-        _syncedChannels = updated.channels;
+        _activeLineup = updated;
         _currentChannel = _syncedChannels.firstWhere((channel) => channel.id == channelId);
         _logoUrlCache.clear();
         _nowPlayingByChannel.clear();
@@ -468,7 +454,7 @@ class _AppleTvLiveTvPlayerHostScreenState
           builder: (_) => LiveTvGuideScreen(
             miniPlayerMode: true,
             currentChannel: _currentChannel,
-            initialFilter: _guideFilter,
+            initialFilter: _activeLineup.filter,
             appleTvTextureId: _guideTexture,
             onChannelSelected: (_, selection) => lineup = selection,
           ),
@@ -1080,7 +1066,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels, favoritesFirst: _favoritesFirst);
     final playing = _currentChannel.withSyncedUserData();
     if (updated == null && identical(playing, _currentChannel)) return;
-    if (updated != null) _syncedChannels = updated;
+    if (updated != null) _activeLineup = (channels: updated, filter: _activeLineup.filter);
     _currentChannel = playing;
     _pushMetadata();
   }
