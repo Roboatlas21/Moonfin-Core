@@ -762,11 +762,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       final cells = _cellsForChannel(channelId);
       if (cells.isEmpty) return;
       final cell = cells[resolveCellIndexAt(cells, selection.anchorTime)];
-      _selection = GuideSelection(
-        channelId: channelId,
-        anchorTime: clampAnchorInto(cell, selection.anchorTime),
-        programId: cell.program?.id,
-      );
+      _selection = GuideSelection.inCell(channelId, cell, selection.anchorTime);
     }
     final rebound = _selection!;
     final cells = _cellsForChannel(rebound.channelId);
@@ -3199,12 +3195,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ? _vm.windowEnd.subtract(const Duration(microseconds: 1))
         : rawAnchor;
     final index = resolveCellIndexAt(cells, anchor);
-    final cell = cells[index];
-    _selection = GuideSelection(
-      channelId: channels[rowIndex].id,
-      anchorTime: clampAnchorInto(cell, anchor),
-      programId: cell.program?.id,
-    );
+    _selection = GuideSelection.inCell(channels[rowIndex].id, cells[index], anchor);
     rowState.focusCellAt(index);
   }
 
@@ -3420,13 +3411,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ? oldStart.subtract(const Duration(microseconds: 1))
         : oldEnd;
     final anchor = _navigationRevision == navigation ? edgeAnchor : selection.anchorTime;
-    final index = resolveCellIndexAt(cells, anchor);
-    final cell = cells[index];
-    final updated = selection.copyWith(
-      anchorTime: clampAnchorInto(cell, anchor),
-      programId: cell.program?.id,
-      clearProgramId: cell.program == null,
-    );
+    final cell = cells[resolveCellIndexAt(cells, anchor)];
+    final updated = GuideSelection.inCell(selection.channelId, cell, anchor);
     _selection = updated;
     if (focusGrid && _gridHasFocus) {
       final completedNavigation = _navigationRevision;
@@ -3520,11 +3506,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     final cell = cells[resolveCellIndexAt(cells, _vm.windowStart)];
-    final updated = selection.copyWith(
-      anchorTime: clampAnchorInto(cell, _vm.windowStart),
-      programId: cell.program?.id,
-      clearProgramId: cell.program == null,
-    );
+    final updated = GuideSelection.inCell(selection.channelId, cell, _vm.windowStart);
     _selection = updated;
     if (focusGrid) _focusSelectedCell(updated, cells);
   }
@@ -3707,12 +3689,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   /// Anchor for the first focused cell: now while the window covers it, and
   /// the window start otherwise.
-  DateTime _seedAnchorInto(GuideCell cell) {
+  DateTime _initialAnchorTime() {
     final now = widget.now();
-    final base = !now.isBefore(_vm.windowStart) && now.isBefore(_vm.windowEnd)
+    return !now.isBefore(_vm.windowStart) && now.isBefore(_vm.windowEnd)
         ? now
         : _vm.windowStart;
-    return clampAnchorInto(cell, base);
   }
 
   /// A horizontal move is the only navigation that rewrites the anchor.
@@ -3787,11 +3768,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _scrollToRow(rowIndex);
         final current = _selection;
         _selection = current == null
-            ? GuideSelection(
-                channelId: channelId,
-                anchorTime: _seedAnchorInto(cell),
-                programId: cell.program?.id,
-              )
+            ? GuideSelection.inCell(channelId, cell, _initialAnchorTime())
             : current.copyWith(
                 channelId: channelId,
                 programId: cell.program?.id,
