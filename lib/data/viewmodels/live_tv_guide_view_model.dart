@@ -1971,7 +1971,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       var consecutiveTransportFailures = 0;
       var supersededRead = false;
       bool canFetchMore() =>
-          windowRequest == _windowRequest &&
+          (windowStart == null || windowRequest == _windowRequest) &&
           !supersededRead &&
           consecutiveTransportFailures < 2;
       Future<void> fetchBatch(List<GuideChannel> batch) async {

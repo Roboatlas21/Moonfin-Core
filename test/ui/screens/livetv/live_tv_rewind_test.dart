@@ -289,6 +289,7 @@ void main() {
 
   Map<dynamic, dynamic> prepareNativePlayer(WidgetTester tester, {
     Future<void> Function(List<String>)? beforeListings,
+    ValueChanged<Map>? onMessage,
   }) {
     useSavedPlexAccount();
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -299,6 +300,7 @@ void main() {
       if (call.method == 'setUiMetadata') {
         metadata..clear()..addAll(call.arguments as Map);
       }
+      if (call.method == 'showMessage') onMessage?.call(call.arguments as Map);
       return null;
     });
     final api = GetIt.instance<MediaServerClient>().liveTvApi;
@@ -487,7 +489,8 @@ void main() {
           {'Id': channel.id, 'Name': channel.name, 'UserData': {'IsFavorite': channel.id != ard.id}},
       ],
     ));
-    final metadata = prepareNativePlayer(tester);
+    final messages = <Map>[];
+    final metadata = prepareNativePlayer(tester, onMessage: messages.add);
     const favorites = (GuideFilter.favorites, null);
     Future<void> pumpHost(List<GuideChannel> channels) => pumpNativeHost(tester, channels);
     Future<void> send(Map<String, Object> action) => sendNativeAction(tester, action);
@@ -516,6 +519,7 @@ void main() {
     manager.failedTune!.complete();
     await tester.pumpAndSettle();
     expect(manager.playedChannelIds, [ard.id]);
+    await send({'event': 'presented'});
 
     await openGuide();
     final vm = (tester.state(guide) as dynamic).debugGuideViewModel as LiveTvGuideViewModel;
@@ -523,6 +527,7 @@ void main() {
     await tester.pumpAndSettle();
     manager.failedChannel = zdf.id;
     await selectStation(zdf);
+    expect(messages.single['actionLabel'], 'Retry');
     await pumpHost([zdf, ard]);
     manager.failedChannel = null;
     await send({'event': 'messageAction'});

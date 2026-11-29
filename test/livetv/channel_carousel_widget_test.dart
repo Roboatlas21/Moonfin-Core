@@ -1164,14 +1164,15 @@ void main() {
         }
         expect(movesAt900ms, greaterThanOrEqualTo(6));
         expect(moves.length, greaterThan(movesAt900ms));
-        final atLastRepeat = moves.length;
-        await tester.pump(const Duration(milliseconds: 900));
-        expect(moves.length, greaterThan(atLastRepeat));
+        await tester.pump(const Duration(milliseconds: 600));
       } else {
         await tester.pump(const Duration(milliseconds: 400));
         expect(moves, [1, 2]);
-        await tester.pump(const Duration(milliseconds: 490));
+        await tester.pump(const Duration(milliseconds: 200));
       }
+      final beforeWatchdog = moves.length;
+      await tester.pump(const Duration(milliseconds: 290));
+      expect(moves.length, greaterThan(beforeWatchdog));
       final atWatchdog = moves.length;
       await tester.pump(const Duration(seconds: 2));
       expect(moves.length, atWatchdog);

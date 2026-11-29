@@ -3231,9 +3231,14 @@ void main() {
           expect(vm.hasFailedCategoryListings, isTrue);
         }
         final stale = pendingGuide(kids);
+        if (retry) clearInteractions(liveTv);
         final earlier = retry ? vm.retryFailedCategoryListings() :
             action == 'window' ? vm.setWindowStart(vm.windowEnd) : vm.recordingChanged();
         await pumpEventQueue();
+        if (retry) {
+          expect(verify(() => _guide(liveTv, category: kids, captureChannelIds: true)).captured,
+              [['c0']]);
+        }
         await finishRecording(vm, kids, stale, earlier.then((_) {}), staleSuccess: action == 'late retry');
       });
     }
@@ -3384,6 +3389,50 @@ void main() {
       expect(recovered, ['recovered-c99']);
       expect(vm.programsForChannel('c99').map((program) => program.id), recovered);
       expect(vm.loadStateFor('c0'), GuideChannelLoadState.loaded);
+    });
+
+    test('a failed time move lets recording recovery finish reloading the displayed rows', () async {
+      stubNumberedChannels(120);
+      final vm = await loadFilter(GuideFilter.all);
+      await vm.loadMorePrograms();
+      await vm.loadMorePrograms();
+      expect(vm.programsHighWater, 120);
+      final start = vm.windowStart;
+      final target = vm.windowEnd;
+      final firstOldPage = Completer<Map<String, dynamic>>();
+      final firstNewPage = Completer<Map<String, dynamic>>();
+      final oldBatches = <List<String>>[];
+      var failRefresh = true;
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        if (failRefresh) {
+          failRefresh = false;
+          throw const FormatException('Invalid recording refresh');
+        }
+        if (call.namedArguments[#startDate] == target) {
+          if (ids.contains('c0')) return firstNewPage.future;
+          return {'Items': [], 'FailedChannelIds': ids};
+        }
+        oldBatches.add(ids);
+        if (ids.contains('c0')) return firstOldPage.future;
+        return {'Items': [for (final id in ids) _program('recovered-$id', id)]};
+      });
+
+      final recovery = vm.recordingChanged();
+      await pumpEventQueue();
+      expect(oldBatches.single.last, 'c49');
+      final move = vm.setWindowStart(target, paging: true);
+      await pumpEventQueue();
+      expect(vm.pendingWindowStart, target);
+      firstOldPage.complete({'Items': []});
+      await recovery;
+      firstNewPage.complete({'Items': [], 'FailedChannelIds': oldBatches.first});
+      expect(await move, isFalse);
+
+      expect(vm.windowStart, start);
+      expect(oldBatches.map((batch) => batch.last), ['c49', 'c99', 'c119']);
+      expect(vm.loadStateFor('c119'), GuideChannelLoadState.loaded);
+      expect(vm.programsForChannel('c119').single.id, 'recovered-c119');
     });
 
     test('a recording recovery stops after two timeouts and retains the reached rows for Retry', () async {
