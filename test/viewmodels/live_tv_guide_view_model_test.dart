@@ -217,6 +217,40 @@ void main() {
     }, skip: type == ServerType.jellyfin && kIsWeb); // The plugin endpoint is native-only.
   }
 
+  test('an incomplete Emby lineup keeps the selected group until a complete reply', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    final news = {..._channel('news'), 'Tags': ['Local']};
+    final sports = {..._channel('sports'), 'Tags': ['Sports']};
+    var items = [news, sports];
+    final dio = Dio(BaseOptions(baseUrl: 'https://guide.test'))..interceptors.add(
+      InterceptorsWrapper(onRequest: (request, handler) {
+        handler.resolve(Response(
+          requestOptions: request,
+          data: {'Items': request.path == '/LiveTv/Channels' ? items : []},
+        ));
+      }),
+    );
+    addTearDown(dio.close);
+    when(() => client.liveTvApi).thenReturn(EmbyLiveTvApi(dio));
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setGroup('Sports');
+    await pumpEventQueue();
+    expect(vm.filteredChannels.single.id, 'sports');
+
+    items = [news, {...sports, 'Name': 42}];
+    await vm.load();
+    expect(vm.selectedGroup, 'Sports');
+    expect(vm.filteredChannels, isEmpty);
+
+    items = [news];
+    await vm.load();
+    expect(vm.selectedGroup, isNull);
+    expect(vm.filteredChannels.single.id, 'news');
+  });
+
+
   test('a search of cached stations keeps a listings denial until a fresh read', () async {
     stubNumberedChannels(51);
     final request = RequestOptions();
@@ -2200,6 +2234,37 @@ void main() {
         expect(vm.programsForChannel('c200').single.id, 'newer-result');
       });
     }
+
+
+    test('an older manual Sports Retry denial keeps a newer station result', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(1);
+      when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
+        'Items': [],
+        'FailedChannelIds': ['c0'],
+      });
+      final vm = await loadFilter(sports);
+      expect(vm.hasFailedCategoryListings, isTrue);
+      final oldRetry = pendingGuide(sports);
+      clearInteractions(liveTv);
+      final retrying = vm.retryFailedCategoryListings();
+      await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [['c0']]);
+      when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
+        'Items': [_program('newer-station', 'c0', isSports: true)],
+      });
+      expect(await vm.ensureCategoryChannel('c0'), isTrue);
+      expect(vm.programsForChannel('c0').single.id, 'newer-station');
+
+      final request = RequestOptions();
+      oldRetry.completeError(DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 403),
+      ));
+      await retrying;
+      expect(vm.listingsAccessDenied, isFalse);
+      expect(vm.programsForChannel('c0').single.id, 'newer-station');
+    });
 
 
     test('an old Sports page denial cannot cancel a time move', () async {

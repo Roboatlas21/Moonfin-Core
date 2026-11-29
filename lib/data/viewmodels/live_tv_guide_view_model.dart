@@ -1026,7 +1026,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     for (var i = 0; i < channelIds.length; i += size) {
       final batch = channelIds.sublist(i, min(i + size, channelIds.length));
       var transportFailed = false;
-      final fetched = await _fetchPrograms(batch, category: filter, current: current)
+      final fetched = await _fetchCategoryPrograms(batch, filter, readOrder, current)
           .onError<Object>(
         (error, _) {
           transportFailed = _temporaryListingsFailure(error);
@@ -1432,6 +1432,27 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     return cause is FormatException || cause is TypeError ? cause : null;
   }
 
+  Future<({
+    Map<String, List<GuideProgram>> programs,
+    Set<String> failedChannelIds,
+  })?> _fetchCategoryPrograms(
+    List<String> ids,
+    GuideFilter filter,
+    int readOrder,
+    bool Function() current,
+  ) {
+    bool ownsRows() =>
+        ids.any((id) => (_categoryResultOrder[id] ?? readOrder) <= readOrder);
+    return _fetchPrograms(
+      ids,
+      category: filter,
+      current: () => current() && ownsRows(),
+    ).onError<DioException>(
+      (_, _) => null,
+      test: (error) => _accessDenied(error) && !ownsRows(),
+    );
+  }
+
   Future<bool> _walkCategory({
     int? recordingRevision,
     List<GuideChannel>? initialLineup,
@@ -1473,26 +1494,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           .where((id) => !_categoryQueriedIds.contains(id))
           .toList();
       final readOrder = ++_categoryReadOrder;
-      Future<({
-        Map<String, List<GuideProgram>> programs,
-        Set<String> failedChannelIds,
-      })?> fetchPage(List<String> ids) {
-        bool ownsRows() =>
-            ids.any((id) => (_categoryResultOrder[id] ?? readOrder) <= readOrder);
-        return _fetchPrograms(
-          ids,
-          category: filter,
-          current: () => current() && ownsRows(),
-        ).onError<DioException>(
-          (_, _) => null,
-          test: (error) => _accessDenied(error) && !ownsRows(),
-        );
-      }
 
       final keepSearchListings = _categoryLoadedFor == filter &&
           _channelQuery.isNotEmpty && _categoryPrograms.isNotEmpty;
       var transportFailed = false;
-      final fetched = await fetchPage(batch).onError<Object>(
+      final fetched = await _fetchCategoryPrograms(batch, filter, readOrder, current).onError<Object>(
         (_, _) {
           transportFailed = true;
           return (
@@ -1511,7 +1517,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       var failed = fetched.failedChannelIds;
       if (failed.isNotEmpty && canReadWindow()) {
         try {
-          final retry = await fetchPage(batch.where(failed.contains).toList());
+          final retry = await _fetchCategoryPrograms(
+            batch.where(failed.contains).toList(), filter, readOrder, current,
+          );
           if (!current()) return false;
           if (retry != null) {
             fetched.programs.addAll(retry.programs);

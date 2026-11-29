@@ -2346,7 +2346,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return _buildGuideFailure(l10n.failedToLoad, _buildCategoryRetryButton());
   }
 
-  Widget _buildGuideFailure(String message, Widget retry) => Center(
+  Widget _buildGuideFailure(String message, Widget detail) => Center(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2356,7 +2356,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           style: TextStyle(color: Colors.white.withAlpha(179)),
         ),
         const SizedBox(height: 16),
-        retry,
+        detail,
       ],
     ),
   );
@@ -2818,6 +2818,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final channels = _vm.filteredChannels;
     final placeholder = switch (_vm.state) {
       GuideState.loading => const Center(child: CircularProgressIndicator()),
+      GuideState.error
+          when _vm.listingsAccessDenied &&
+              channels.isEmpty &&
+              _channelSearch.text.trim().isNotEmpty =>
+        _buildGuideFailure(
+          AppLocalizations.of(context).noChannelsFound,
+          _buildListingsDeniedNotice(),
+        ),
       GuideState.error when !_vm.listingsAccessDenied || channels.isEmpty =>
         _buildGuideError(),
       _ when channels.isEmpty => _buildEmptyGuide(),

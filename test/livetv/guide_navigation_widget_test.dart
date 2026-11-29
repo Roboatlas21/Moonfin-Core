@@ -516,6 +516,30 @@ void main() {
     expect(tester.getRect(find.text('Favorites')).right, lessThanOrEqualTo(rail.right + 1));
   });
 
+  testWidgets('a denied search with no matching stations shows no matches without Retry', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    const reason = 'Programme listings are restricted for this viewer';
+    final request = RequestOptions();
+    when(() => _guideRequest(liveTvApi)).thenThrow(DioException(
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 403, data: {'message': reason}),
+    ));
+    await pumpGuide(tester, surface: phone);
+    final field = find.byType(TextField);
+    final l10n = AppLocalizations.of(tester.element(field));
+    await tester.enterText(field, 'station that does not exist');
+    await tester.pump(const Duration(milliseconds: 350));
+    await _pumpFrames(tester);
+
+    final vm = guideModel(tester);
+    expect(vm.listingsAccessDenied, isTrue);
+    expect(vm.filteredChannels, isEmpty);
+    expect(find.text(l10n.noChannelsFound), findsOneWidget);
+    expect(find.textContaining(reason), findsOneWidget);
+    expect(find.text(l10n.retry), findsNothing);
+  });
+
+
   testWidgets('TV guide error Retry is reachable from the window bar', (
     tester,
   ) async {
