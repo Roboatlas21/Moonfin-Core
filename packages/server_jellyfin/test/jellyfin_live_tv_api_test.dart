@@ -42,8 +42,10 @@ void main() {
     final dio = Dio(BaseOptions(baseUrl: 'https://one.test'));
     final late404 = Completer<int>();
     final started = Completer<void>();
+    final requests = <Uri>[];
     final replies = <FutureOr<int>>[404, 503, 200, 200, 200, late404.future, 200, 200];
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) async {
+      requests.add(request.uri);
       final next = replies.removeAt(0);
       if (next == late404.future) started.complete();
       final status = await next;
@@ -71,6 +73,11 @@ void main() {
     expect(await stale, isFalse);
     expect(await available('one'), isTrue);
     expect(replies, isEmpty);
+    expect(requests.map((uri) => uri.path).toSet(), {'/Moonfin/LiveTv/ChannelGroups'});
+    expect(requests.map((uri) => uri.host), [
+      'one.test', 'one.test', 'one.test', 'two.test',
+      'one.test', 'one.test', 'one.test', 'one.test',
+    ]);
   }, testOn: 'vm');
 
   group('JellyfinLiveTvApi.getGuide /LiveTv/Programs transport', () {
