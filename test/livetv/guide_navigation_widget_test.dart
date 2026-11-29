@@ -2438,8 +2438,8 @@ void main() {
     expect(vm.atLivePosition, isTrue);
   });
 
-  for (final recovers in [true, false]) {
-    testWidgets('Back after a failed live reset follows the resume result (recovered: $recovers)', (tester) async {
+  for (final recovery in ['resume', 'Retry', 'none']) {
+    testWidgets('Back after a failed live reset follows the recovery result ($recovery)', (tester) async {
       useTvLayout();
       channelCount = 8;
       await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch3');
@@ -2457,7 +2457,8 @@ void main() {
       expect(vm.failedWindowMoveRevision, failures + 1);
       expect(vm.atLivePosition, isFalse);
 
-      if (recovers) {
+      final resumes = recovery == 'resume';
+      if (resumes) {
         guideFailure = null;
       } else {
         when(() => _channelsRequest(liveTvApi)).thenThrow(StateError('offline'));
@@ -2465,7 +2466,17 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await _pumpFrames(tester);
-      expect(vm.state, recovers ? GuideState.ready : GuideState.error);
+      expect(vm.state, resumes ? GuideState.ready : GuideState.error);
+      if (recovery == 'Retry') {
+        guideFailure = null;
+        when(() => _channelsRequest(liveTvApi)).thenAnswer((_) async => {
+          'Items': [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
+        });
+        await tapAndPump(tester, find.text('Retry'));
+        expect(vm.state, GuideState.ready);
+        expect(vm.windowStart, liveStart);
+      }
+      final recovers = recovery != 'none';
       if (recovers) {
         expect(vm.atLivePosition, isTrue);
         await focusGuideNode(tester, 'GuideChannel:4');

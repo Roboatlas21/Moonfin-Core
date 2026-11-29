@@ -2331,15 +2331,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             child: OutlinedButton.icon(
               autofocus: true,
               focusNode: _guideErrorRetryFocus,
-              onPressed: () => unawaited(
-                _vm.load(
-                  window: _vm.guideWindow,
-                  windowStart: _vm.atLivePosition
-                      ? guideLeftEdge(widget.now())
-                      : _vm.windowStart,
-                  livePosition: _vm.atLivePosition,
-                ),
-              ),
+              onPressed: _retryGuideLoad,
               icon: const Icon(Icons.refresh),
               label: Text(l10n.retry),
             ),
@@ -2347,6 +2339,24 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ],
       ),
     );
+  }
+
+  Future<void> _retryGuideLoad() async {
+    final livePosition = _vm.atLivePosition;
+    final target = livePosition ? guideLeftEdge(widget.now()) : _vm.windowStart;
+    final request = _vm.windowRequestRevision;
+    await _vm.load(
+      window: _vm.guideWindow,
+      windowStart: target,
+      livePosition: livePosition,
+    );
+    if (mounted &&
+        request == _vm.windowRequestRevision &&
+        _vm.state == GuideState.ready &&
+        _vm.atLivePosition &&
+        _vm.windowStart == target) {
+      _failedLiveReset = false;
+    }
   }
 
   /// Show Retry for failed listings instead of treating the category as empty.
