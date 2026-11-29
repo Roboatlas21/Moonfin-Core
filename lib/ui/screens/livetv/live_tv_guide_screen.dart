@@ -231,6 +231,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final ValueNotifier<GuideProgram?> _focusedProgram = ValueNotifier(null);
   final ValueNotifier<GuideChannel?> _focusedChannel = ValueNotifier(null);
   final ValueNotifier<bool> _channelRailFocused = ValueNotifier(false);
+  late final _previewListenable = Listenable.merge([
+    _focusedProgram,
+    _focusedChannel,
+    _channelRailFocused,
+  ]);
 
   /// Debounces the hero's per-program artwork lookup (see
   /// [LiveTvGuideViewModel.artworkSourceFor]) so scrolling through the
@@ -1511,11 +1516,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildTopSection({required bool showHero}) {
     if (widget.miniPlayerMode) {
       return ListenableBuilder(
-        listenable: Listenable.merge([
-          _focusedProgram,
-          _focusedChannel,
-          _channelRailFocused,
-        ]),
+        listenable: _previewListenable,
         builder: (context, _) {
           final (:channel, :program) = _currentPreview();
           return _buildProgramInfoHeader(program: program, channel: channel);
@@ -1595,11 +1596,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   Widget _buildHero() {
     return ListenableBuilder(
-      listenable: Listenable.merge([
-        _focusedProgram,
-        _focusedChannel,
-        _channelRailFocused,
-      ]),
+      listenable: _previewListenable,
       builder: (context, _) {
         final (:channel, program: preview) = _currentPreview();
         final now = widget.now();
