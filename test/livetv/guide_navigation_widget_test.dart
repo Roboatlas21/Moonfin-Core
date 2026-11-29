@@ -1354,11 +1354,11 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:$index');
   });
 
-  testWidgets('Down from Sports Retry brings the first Now/Next station back into view', (tester) async {
+  Future<void> checkSportsRetryFocus(WidgetTester tester, {required bool compactSearch}) async {
     useLayout(InterfaceLayout.phone);
     channelCount = 35;
     final prefs = GetIt.instance<UserPreferences>();
-    await prefs.set(UserPreferences.epgMobileView, EpgMobileView.list);
+    await prefs.set(UserPreferences.epgMobileView, compactSearch ? EpgMobileView.grid : EpgMobileView.list);
     when(() => _guideRequest(liveTvApi)).thenAnswer((inv) async {
       final ids = (inv.namedArguments[#channelIds] as List).cast<String>();
       if (inv.namedArguments[#isSports] != true) return {'Items': []};
@@ -1371,16 +1371,36 @@ void main() {
       };
     });
     await pumpGuide(tester, surface: phone, initialFilter: (GuideFilter.sports, null));
-    final firstCard = find.widgetWithText(EpgNowNextCard, 'Channel 0');
+    if (compactSearch) {
+      await focusGuideNode(tester, 'GuideChannel:0');
+      await tester.tap(find.byType(TextField));
+      tester.view.viewInsets = FakeViewPadding(bottom: phone.height - 170);
+      await _pumpFrames(tester);
+    }
+    final firstCard = find.widgetWithText(compactSearch ? ListTile : EpgNowNextCard, 'Channel 0');
     expect(firstCard.hitTestable(), findsOneWidget);
-    await tester.drag(firstCard, const Offset(0, -1800));
+    if (compactSearch) {
+      final results = find.byWidgetPredicate(
+        (widget) => widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      );
+      final label = AppLocalizations.of(tester.element(firstCard)).retryMissingGuideListings;
+      await tester.scrollUntilVisible(find.text(label), 420, scrollable: results);
+    } else {
+      await tester.drag(firstCard, const Offset(0, -1800));
+    }
     await _pumpFrames(tester);
     expect(firstCard, findsNothing);
 
     await focusGuideNode(tester, 'GuideCategoryRetry');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
     expect(firstCard.hitTestable(), findsOneWidget);
-  });
+  }
+
+  for (final compactSearch in [false, true]) {
+    final view = compactSearch ? 'compact search' : 'Now/Next';
+    testWidgets('Down from Sports Retry brings the first $view station back into view',
+        (tester) => checkSportsRetryFocus(tester, compactSearch: compactSearch));
+  }
 
   testWidgets('Select on a guide card Retry requests the failed listings', (tester) async {
     channelCount = 2;

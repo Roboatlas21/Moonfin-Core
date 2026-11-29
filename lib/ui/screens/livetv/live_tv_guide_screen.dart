@@ -2425,7 +2425,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  Widget _buildCategoryRetryButton({bool partial = false}) {
+  Widget _buildCategoryRetryButton({bool partial = false, bool inSearchResults = false}) {
     final l10n = AppLocalizations.of(context);
     return Focus(
       canRequestFocus: false,
@@ -2436,7 +2436,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (partial && event.logicalKey.isDownKey) {
-          if (_nowNextScrollController.hasClients) {
+          if (inSearchResults) {
+            _lastFocusedRowIndex = null;
+            _focusChannelRow(0, animate: false);
+          } else if (_nowNextScrollController.hasClients) {
             final first = _vm.filteredChannels.firstOrNull;
             if (first != null) {
               _scheduleChannelFocusRebind(first.id, fromControl: _categoryRetryFocus);
@@ -2890,7 +2893,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       itemBuilder: (_, row) {
         if (denied && row == 0) return _buildListingsDeniedNotice();
         final index = denied ? row - 1 : row;
-        if (index == channels.length) return _buildCategoryRetryButton(partial: true);
+        if (index == channels.length) {
+          return _buildCategoryRetryButton(partial: true, inSearchResults: true);
+        }
         _maybeLoadMore(index);
         final channel = channels[index];
         return ListTile(
