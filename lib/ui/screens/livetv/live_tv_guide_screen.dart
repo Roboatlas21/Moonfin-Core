@@ -192,8 +192,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _channelSearch = TextEditingController();
   Timer? _channelSearchDebounce;
   bool _pickerOpen = false;
-  ({Object request, String? channelId, int row, GuideFilter filter, String? group})?
-  _pendingPickerRestore;
+  ({
+    Object request,
+    String? channelId,
+    int row,
+    GuideFilter filter,
+    String? group,
+    int navigation,
+  })? _pendingPickerRestore;
   bool _checkingPickerRestore = false;
   String? _pendingChannelRebindId;
   bool _suppressPickerRestorePrefetch = false;
@@ -1753,8 +1759,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       row: row,
       filter: _vm.filter,
       group: _vm.selectedGroup,
+      navigation: _navigationRevision,
     );
-    _browseFocus.requestFocus();
+    if (_usesPicker) _browseFocus.requestFocus();
     _schedulePickerRestore();
   }
 
@@ -1766,7 +1773,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   /// Wait for the chosen filter's first row or the station from before Browse.
-  /// Only the browse control may hand focus back after loading.
+  /// While Browse is visible, only that control may hand focus back.
   Future<void> _restorePendingPickerFocus() async {
     final pending = _pendingPickerRestore;
     if (pending == null) return;
@@ -1776,7 +1783,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     bool canRestore() =>
         _mayTakeFocus &&
         !_pickerOpen &&
-        _browseFocus.hasFocus &&
+        _navigationRevision == pending.navigation &&
+        (!_usesPicker || _browseFocus.hasFocus) &&
         _vm.filter == pending.filter &&
         _vm.selectedGroup == pending.group;
     if (!canRestore()) {
@@ -1824,7 +1832,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _suppressPickerRestorePrefetch = index >= 0 && isCategory && _vm.hasMorePrograms;
     if (rows.isEmpty) return;
     final row = index >= 0 ? index : pending.row.clamp(0, rows.length - 1);
-    unawaited(_rebindChannelFocus(rows[row].id, fromControl: _browseFocus));
+    if (_usesPicker) {
+      unawaited(_rebindChannelFocus(rows[row].id, fromControl: _browseFocus));
+    } else {
+      unawaited(_restoreChannelFocus(rows[row].id, canRestore));
+    }
   }
 
   Future<void> _openFilterPicker() async {

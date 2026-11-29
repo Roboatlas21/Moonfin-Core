@@ -1990,8 +1990,8 @@ void main() {
     expect(checkingStation, isTrue);
     expect(_focusedLabel(), 'GuideBrowse');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
-    final focusAfterNavigation = _focusedLabel();
-    expect(focusAfterNavigation, isNot('GuideBrowse'));
+    final focusAfterNavigation = FocusManager.instance.primaryFocus;
+    expect(focusAfterNavigation?.debugLabel, 'GuideWindowBar:0');
     expect(vm.filteredChannels.map((c) => c.id), ['ch0', 'ch400', 'ch600']);
     expect(vm.listingsAccessDenied, isFalse);
     lookup.complete();
@@ -1999,7 +1999,40 @@ void main() {
     expect(vm.state, GuideState.ready);
     expect(vm.listingsAccessDenied, isFalse);
     expect(vm.filteredChannels.map((c) => c.id), ['ch0', 'ch400', 'ch600']);
-    expect(_focusedLabel(), focusAfterNavigation);
+    expect(FocusManager.instance.primaryFocus, same(focusAfterNavigation));
+  });
+
+  testWidgets('closing Browse after the last group disappears restores the station', (tester) async {
+    useTvLayout();
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+    stubGroups(const ChannelGroupLineup({'ch3': {'Local'}}));
+    var clock = DateTime(2026, 9, 11, 10, 10);
+    await pumpGuide(tester, now: () => clock);
+    final vm = guideModel(tester);
+    await focusGuideNode(tester, 'GuideChannel:3');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    expect(picker, findsOneWidget);
+
+    stubGroups(const ChannelGroupLineup({}));
+    when(() => _channelsRequest(liveTvApi)).thenAnswer((_) async => {
+      'Items': [
+        for (var i = 0; i < channelCount; i++)
+          if (i == 3) {..._channelRaw(i), 'ChannelNumber': '101'} else _channelRaw(i),
+      ],
+    });
+    clock = clock.add(const Duration(minutes: 31));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _pumpFrames(tester);
+    expect(vm.availableGroups, isEmpty);
+    final target = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch3');
+    expect(target, greaterThan(3));
+    Navigator.of(tester.element(picker)).pop();
+    await _pumpFrames(tester);
+
+    expect(picker, findsNothing);
+    expect(_focusedLabel(), 'GuideChannel:$target');
   });
 
   testWidgets('closing Browse restores the card selected after a lineup change', (tester) async {
@@ -2289,6 +2322,7 @@ void main() {
         expect(handledUp, consumeRelease);
         final sendsPopRoute = apiLevel >= 33 || !handledUp;
         if (sendsPopRoute) {
+          expect(screensaver.interceptNextBack, isFalse);
           await tester.binding.handlePopRoute();
           expect(DialogBackSuppressor.consume(), isFalse);
         }
