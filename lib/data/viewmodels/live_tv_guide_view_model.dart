@@ -1374,7 +1374,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       !_accessDenied(error) &&
       (error is TimeoutException || isTransientTransportFailure(error));
 
-  Object? _categoryDecodeError(Object error) {
+  Object? _listingsDecodeError(Object error) {
     // Dio can wrap the decoder exception before it reaches the guide.
     final cause = error is DioException && error.type == DioExceptionType.unknown
         ? error.error
@@ -1434,7 +1434,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           );
         },
         test: (error) => !current() || _temporaryCategoryFailure(error) ||
-            (keepSearchListings && _categoryDecodeError(error) != null),
+            (keepSearchListings && _listingsDecodeError(error) != null),
       );
       if (!current()) return false;
       if (fetched == null) {
@@ -1462,7 +1462,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         } catch (error) {
           if (!current()) return false;
           if (!_temporaryCategoryFailure(error)) {
-            final cause = _categoryDecodeError(error);
+            final cause = _listingsDecodeError(error);
             final hasListings =
                 keepSearchListings || fetched.programs.isNotEmpty || programsHighWater > 0;
             if (cause == null || !hasListings) rethrow;
@@ -1556,7 +1556,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             transportFailed = _temporaryCategoryFailure(error);
             return (programs: <String, List<GuideProgram>>{}, failedChannelIds: requested);
           },
-          test: (error) => _temporaryCategoryFailure(error) || _categoryDecodeError(error) != null,
+          test: (error) => _temporaryCategoryFailure(error) || _listingsDecodeError(error) != null,
         );
         if (reply == null || !current()) return;
         consecutiveTransportFailures = transportFailed ? consecutiveTransportFailures + 1 : 0;
@@ -2300,8 +2300,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .sublist(_programsHighWater, end)
         .where((c) => !_programsLoadedIds.contains(c.id))
         .toList();
+    final keepSearchListings = _channelQuery.isNotEmpty &&
+        rows.any((channel) => _programsLoadedIds.contains(channel.id));
     // Failed rows remain retryable without blocking later channel batches.
-    if (await _loadProgramsBatch(batch) &&
+    if (await _loadProgramsBatch(batch, keepSearchListings: keepSearchListings) &&
         pageGeneration == _pageGeneration &&
         batch.every((c) =>
             _programsLoadedIds.contains(c.id) ||
@@ -3264,6 +3266,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<bool> _loadProgramsBatch(
     List<GuideChannel> batch, {
     bool Function()? stillCurrent,
+    bool keepSearchListings = false,
   }) async {
     final generation = _programGeneration;
     final session = userDataSync.session;
@@ -3352,7 +3355,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             error is DioException &&
             !_accessDenied(error) &&
             error.type != DioExceptionType.cancel;
-        if (!transientFailure && !carouselFailure) rethrow;
+        final malformedSearch = keepSearchListings &&
+            !_accessDenied(error) &&
+            _listingsDecodeError(error) != null;
+        if (!transientFailure && !carouselFailure && !malformedSearch) rethrow;
         if (!current() || page != _pageGeneration) return false;
         _failedProgramIds.addAll(ids.where(ownsRead));
       } finally {

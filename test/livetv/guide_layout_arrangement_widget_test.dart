@@ -304,15 +304,19 @@ void main() {
         closeTo(EpgHeroPreview.compactHeight + 36, 0.1));
     expect(hero.top - toolbarBottom, inInclusiveRange(0, 8));
     expect(now.top - hero.bottom, lessThanOrEqualTo(8));
-    expect(channelCells.evaluate().length, greaterThanOrEqualTo(5));
-
-    final fifthCell = channelCells.at(4);
-    final fifth = tester.getRect(fifthCell);
-    final viewport = tester.getRect(find.ancestor(of: fifthCell, matching: find.byType(Viewport)));
+    final mountedRows = channelCells.evaluate().length;
+    expect(mountedRows, greaterThanOrEqualTo(5));
+    final viewport = tester.getRect(find.ancestor(of: channelCells.first, matching: find.byType(Viewport)));
+    final visibleRows = <Rect>[];
+    for (var i = 0; i < mountedRows; i++) {
+      final row = tester.getRect(channelCells.at(i));
+      if (row.top >= viewport.top && row.bottom <= viewport.bottom) {
+        visibleRows.add(row);
+      }
+    }
+    expect(visibleRows, hasLength(greaterThanOrEqualTo(5)));
     // The parent row reserves one pixel for its bottom divider.
-    expect(fifth.height, closeTo(profile.rowHeight - 1, 0.1));
-    expect(fifth.top, greaterThanOrEqualTo(viewport.top));
-    expect(fifth.bottom, lessThanOrEqualTo(viewport.bottom));
+    expect(visibleRows[4].height, closeTo(profile.rowHeight - 1, 0.1));
   }
 
   for (final layout in [InterfaceLayout.phone, InterfaceLayout.tv]) {

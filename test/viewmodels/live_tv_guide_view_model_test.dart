@@ -1459,6 +1459,29 @@ void main() {
     });
   }
 
+  test('a malformed search batch keeps cached stations and offers row Retry', () async {
+    stubNumberedChannels(51);
+    when(() => _guide(liveTv)).thenAnswer((call) async => {
+      'Items': [if (_requestedIds(call).contains('c5')) _program('cached', 'c5')],
+    });
+    final vm = await loadFilter(GuideFilter.all);
+    clearInteractions(liveTv);
+    when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': 'malformed listings'});
+
+    vm.setChannelQuery('c5');
+    await pumpEventQueue();
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c50']]);
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c5').single.id, 'cached');
+    expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
+
+    when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': []});
+    await vm.retryFailedPrograms();
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c50']]);
+    expect(vm.loadStateFor('c50'), GuideChannelLoadState.loaded);
+    expect(vm.programsForChannel('c50'), isEmpty);
+  });
+
   test('a new channel search does not inherit a denied scroll request', () async {
     stubNumberedChannels(51);
     final vm = await loadFilter(GuideFilter.all);
