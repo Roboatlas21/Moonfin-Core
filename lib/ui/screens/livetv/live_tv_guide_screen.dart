@@ -359,7 +359,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
+    if (state != AppLifecycleState.resumed) {
+      _channelHold.cancelAction();
+      return;
+    }
     final now = widget.now();
     _scheduleReanchor();
     unawaited(_resumeGuide(now));

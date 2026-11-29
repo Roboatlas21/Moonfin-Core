@@ -389,6 +389,38 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('native carousel publishes a cached card before its neighbor loads', (tester) async {
+    final heldNeighbor = Completer<void>();
+    final requests = <List<String>>[];
+    final metadata = prepareNativePlayer(tester, beforeListings: (ids) async {
+      requests.add(ids);
+      if (ids.contains('ch20')) await heldNeighbor.future;
+    });
+    await pumpNativeHost(tester, [
+      ard,
+      for (var i = 1; i <= 30; i++) GuideChannel(id: 'ch$i', name: 'Channel $i', rawData: const {}),
+    ]);
+    await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': ['ch15']});
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(requests.expand((ids) => ids), contains('ch1'));
+    List<Map> cards() => (metadata['channelList'] as List).cast<Map>();
+    expect(cards().map((card) => card['id']), isNot(contains('ch1')));
+
+    await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': ['ch1', 'ch20']});
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(requests.last, ['ch20']);
+    await tester.pump(const Duration(milliseconds: 600));
+    final cachedTitle = cards().where((card) => card['id'] == 'ch1').singleOrNull?['programName'];
+    heldNeighbor.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(cards().singleWhere((card) => card['id'] == 'ch20')['programName'], 'Now on ch20');
+    await tester.pumpWidget(const SizedBox());
+    expect(cachedTitle, 'Now on ch1');
+  });
+
   testWidgets('native carousel publishes listings during repeated browsing', (tester) async {
     final requests = <List<String>>[];
     final metadata = prepareNativePlayer(tester, beforeListings: (ids) async {

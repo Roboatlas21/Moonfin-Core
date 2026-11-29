@@ -2524,6 +2524,30 @@ void main() {
     });
   }
 
+  testWidgets('an inactive Guide cancels a pending Select hold', (tester) async {
+    useTvLayout();
+    userDataSync.reset();
+    addTearDown(userDataSync.reset);
+    final api = _MockUserLibrary();
+    when(() => client.userLibraryApi).thenReturn(api);
+    when(() => api.markFavorite('ch0')).thenAnswer((_) async {});
+    await pumpGuide(tester);
+    await focusGuideNode(tester, 'GuideChannel:0');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 100));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(milliseconds: 500));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await _pumpFrames(tester);
+
+    verifyNever(() => api.markFavorite('ch0'));
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _holdSelect(tester);
+    verify(() => api.markFavorite('ch0')).called(1);
+  });
+
   testWidgets('holding Select updates Favorites and rolls back failures', (tester) async {
     useTvLayout();
     userDataSync.reset();

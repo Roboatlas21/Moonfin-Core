@@ -565,6 +565,8 @@ class _AppleTvLiveTvPlayerHostScreenState
     final ids = _visibleChannelIds;
     prewarm.updateVisibleChannels(ids);
     if (ids.isEmpty) return;
+    // Publish cached cards while any missing listings are still loading.
+    _onScheduleChanged();
     _carouselBrowseDebounce = Timer(const Duration(milliseconds: 150), () async {
       try {
         await prewarm.ensureVisibleChannels(ids);

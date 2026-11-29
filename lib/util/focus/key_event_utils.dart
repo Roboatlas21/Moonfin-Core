@@ -149,8 +149,11 @@ class FocusedKeyHold {
   }
 
   void _onFocusChange() {
-    if (_origin?.hasPrimaryFocus == true) return;
-    // Consume the key-up even if focus returns to this station.
+    if (_origin?.hasPrimaryFocus != true) cancelAction();
+  }
+
+  /// Drop the action but keep consuming events until the held key is released.
+  void cancelAction() {
     _timer?.cancel();
     _tap = null;
   }
@@ -188,8 +191,7 @@ class FocusedKeyHold {
     _origin = null;
     if (_key != null) FocusManager.instance.removeEarlyKeyEventHandler(_finish);
     _key = null;
-    _timer?.cancel();
-    _tap = null;
+    cancelAction();
   }
 }
 
