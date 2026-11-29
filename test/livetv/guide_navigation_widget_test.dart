@@ -2469,7 +2469,7 @@ void main() {
 
   testWidgets('narrow landscape search leaves room to read and edit its query', (tester) async {
     useLayout(InterfaceLayout.phone);
-    await pumpGuide(tester, surface: const Size(640, 360));
+    await pumpRoutedGuide(tester, const Size(640, 360), guideWithPlayerRoute());
     final field = find.byType(TextField);
     await tester.tap(field);
     tester.view.physicalSize = const Size(320, 280);
@@ -2479,7 +2479,10 @@ void main() {
     await _pumpFrames(tester);
     expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
     expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(48));
-    expect(find.widgetWithText(ListTile, 'Channel 4').hitTestable(), findsOneWidget);
+    final station = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
+    expect(station, findsOneWidget);
+    await tapAndPump(tester, station);
+    expect(find.text('Playing ch4'), findsOneWidget);
   });
 
   testWidgets('compact landscape search explains denied listings and keeps stations accessible', (tester) async {

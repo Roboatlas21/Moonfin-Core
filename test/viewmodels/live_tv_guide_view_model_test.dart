@@ -1500,6 +1500,14 @@ void main() {
     await scrolling;
     expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
     expect(vm.programsForChannel('c50'), isEmpty);
+
+    clearInteractions(liveTv);
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('search-recovered', 'c50', start: vm.windowStart)],
+    });
+    await vm.retryFailedPrograms();
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c50']]);
+    expect(vm.programsForChannel('c50').single.id, 'search-recovered');
   });
 
   test('canceling a move leaves a denied opening row retryable', () async {
