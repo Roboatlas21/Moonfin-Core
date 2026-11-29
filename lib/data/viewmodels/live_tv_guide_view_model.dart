@@ -1435,14 +1435,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (!current()) return false;
       // A newer confirmed lookup can settle one station while this page waits.
-      final queried = {
-        for (final channel in batch)
-          if (!_categoryQueriedIds.contains(channel.id) ||
-              _categoryFailedIds.contains(channel.id) ||
-              (!failed.contains(channel.id) &&
-                  (_confirmedCategoryReadOrder[channel.id] ?? readOrder) < readOrder))
-            channel.id,
-      };
+      final queried = <String>{};
+      for (final channel in batch) {
+        final id = channel.id;
+        final confirmedOrder = _confirmedCategoryReadOrder[id] ?? readOrder;
+        if (confirmedOrder > readOrder) continue;
+        if (!_categoryQueriedIds.contains(id) ||
+            _categoryFailedIds.contains(id) ||
+            (!failed.contains(id) && confirmedOrder < readOrder)) {
+          queried.add(id);
+        }
+      }
       fetched.programs.removeWhere((id, _) => !queried.contains(id));
       _categoryFailedIds
         ..removeAll(queried)
@@ -1527,13 +1530,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           return;
         }
         // Keep any newer result a focus lookup confirmed while Retry waited.
-        final recovered = {
-          for (final id in requested)
-            if (!reply.failedChannelIds.contains(id) &&
-                (_categoryFailedIds.contains(id) ||
-                    (_confirmedCategoryReadOrder[id] ?? readOrder) < readOrder))
-              id,
-        };
+        final recovered = requested.where((id) {
+          final confirmedOrder = _confirmedCategoryReadOrder[id] ?? readOrder;
+          return !reply.failedChannelIds.contains(id) &&
+              confirmedOrder <= readOrder &&
+              (_categoryFailedIds.contains(id) || confirmedOrder < readOrder);
+        }).toSet();
         _categoryQueriedIds.addAll(recovered);
         _advanceCategoryCursor();
         _categoryPrograms.removeWhere((id, _) => recovered.contains(id));
@@ -2046,7 +2048,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (samePage() || (current() && identical(error, _error))) rethrow;
       }
       if (!samePage()) continue;
-      final reachedDepth = _requestedPageDepth;
+      var reachedDepth = _requestedPageDepth;
+      if (category == null && windowStart != null) {
+        // The move can pick up rows an old scroll has requested but not filled.
+        final lastRequested = _pageChannels.lastIndexWhere(
+          (channel) => requestedIds.contains(channel.id),
+        );
+        reachedDepth = max(reachedDepth, lastRequested + 1);
+      }
       // Keep the current listings and time if every channel request failed.
       if (windowStart != null &&
           requestedIds.isNotEmpty &&

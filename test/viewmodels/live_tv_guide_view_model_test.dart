@@ -2095,6 +2095,46 @@ void main() {
       expect(vm.filteredChannels.any((c) => c.id == 'c200'), isTrue);
     });
 
+    for (final retry in [false, true]) {
+      test('an older Sports response cannot clear a newer match marked for Retry (retry: $retry)', () async {
+        const sports = GuideFilter.sports;
+        stubNumberedChannels(201);
+        when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+        final vm = await loadFilter(sports);
+        if (retry) {
+          when(() => _guide(liveTv, category: sports)).thenAnswer(
+            (_) async => {'Items': [], 'FailedChannelIds': ['c200']},
+          );
+          expect(await vm.ensureCategoryChannel('c200'), isFalse);
+        }
+        notifyLiveTvRecordingsChanged();
+        clearInteractions(liveTv);
+        final held = pendingGuide(sports);
+        final older = retry ? vm.retryFailedCategoryListings() : vm.loadMorePrograms();
+        await pumpEventQueue();
+        expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured,
+            [['c200']]);
+
+        when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+        expect(await vm.ensureCategoryChannel('c200'), isTrue);
+        when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
+          final ids = _requestedIds(call);
+          return {
+            'Items': [for (final id in ids.where((id) => id != 'c200')) _program('p-$id', id, isSports: true)],
+            if (ids.contains('c200')) 'FailedChannelIds': ['c200'],
+          };
+        });
+        await vm.reloadIfRecordingsChanged();
+        expect(vm.hasFailedCategoryListings, isTrue);
+        expect(vm.programsForChannel('c200').single.id, 'p-c200');
+
+        held.complete({'Items': []});
+        await older;
+        expect(vm.hasFailedCategoryListings, isTrue);
+        expect(vm.programsForChannel('c200').single.id, 'p-c200');
+      });
+    }
+
     test('a newer focus lookup can find a Sports match after an older page completes', () async {
       const sports = GuideFilter.sports;
       stubNumberedChannels(220);
@@ -3240,6 +3280,45 @@ void main() {
       await vm.recordingChanged();
       expect(vm.programsForChannel('c149').map((p) => p.id), ['recovered-c149']);
       expect(vm.loadStateFor('c50'), GuideChannelLoadState.loaded);
+    });
+
+    test('recording recovery restores rows a time move took from pending scrolling', () async {
+      stubNumberedChannels(100);
+      final vm = await loadFilter(GuideFilter.all);
+      final scrolling = Completer<Map<String, dynamic>>();
+      clearInteractions(liveTv);
+      when(() => _guide(liveTv)).thenAnswer((_) => scrolling.future);
+      final oldPage = vm.loadMorePrograms();
+      await pumpEventQueue();
+      expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured,
+          [[for (var i = 50; i < 100; i++) 'c$i']]);
+
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        return {
+          'Items': [if (ids.contains('c99')) _program('moved', 'c99')],
+          if (ids.contains('c0')) 'FailedChannelIds': ids,
+        };
+      });
+      expect(await vm.setWindowStart(vm.windowEnd), isTrue);
+      expect(vm.loadStateFor('c0'), GuideChannelLoadState.failed);
+      expect(vm.programsForChannel('c99').single.id, 'moved');
+
+      var failRefresh = true;
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        if (failRefresh) {
+          failRefresh = false;
+          throw const FormatException('Invalid recording refresh');
+        }
+        return {'Items': [for (final id in _requestedIds(call)) _program('recovered-$id', id)]};
+      });
+      await vm.recordingChanged();
+      final recovered = vm.programsForChannel('c99').map((program) => program.id).toList();
+      scrolling.complete({'Items': []});
+      await oldPage;
+
+      expect(recovered, ['recovered-c99']);
+      expect(vm.loadStateFor('c0'), GuideChannelLoadState.loaded);
     });
 
     test('a recording recovery stops after two timeouts and retains the reached rows for Retry', () async {
