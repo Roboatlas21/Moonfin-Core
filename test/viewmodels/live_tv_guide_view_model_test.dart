@@ -4263,6 +4263,46 @@ void main() {
       });
     }
 
+    test('a favorite reorder does not lose the reached Guide page during recording recovery', () async {
+      _stubChannels(liveTv, [for (var i = 0; i < 160; i++) _channel('c$i', number: '$i')]);
+      final start = DateTime.utc(2026, 9, 11, 10);
+      Map<String, dynamic> listings(List<String> ids) => {'Items': [
+        for (final id in ids) _program('kept-$id', id, start: start),
+      ]};
+      when(() => _guide(liveTv)).thenAnswer((call) async => listings(_requestedIds(call)));
+      final vm = LiveTvGuideViewModel(client, now: () => start, initialSortBy: ChannelSortBy.favoritesFirst);
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: start);
+      await vm.loadMorePrograms();
+      await vm.loadMorePrograms();
+      expect(vm.programsHighWater, 150);
+      expect(vm.hasProgramsFor('c129'), isTrue);
+
+      final held = Completer<Map<String, dynamic>>();
+      final requests = <List<String>>[];
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requests.add(ids);
+        if (requests.length == 1) return {'Items': 'malformed'};
+        if (requests.length == 2) return held.future;
+        return listings(ids);
+      });
+      final recording = vm.recordingChanged();
+      await pumpEventQueue();
+      expect(requests, hasLength(2));
+      expect(vm.state, GuideState.loading);
+      final key = channelFavoriteKey(vm.channelForId('c149')!.rawData)!;
+      userDataSync.publish(key, {'IsFavorite': true});
+      vm.syncChannelUserData();
+      expect(vm.filteredChannels.first.id, 'c149');
+      held.complete(listings(requests[1]));
+      await recording;
+      await pumpEventQueue();
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.hasProgramsFor('c129'), isTrue, reason: 'the original third page should still have its listings');
+    });
+
     test('a malformed recording refresh cannot cancel an already pending time move', () async {
       stubNumberedChannels(1);
       final start = DateTime.utc(2026, 9, 11, 10);

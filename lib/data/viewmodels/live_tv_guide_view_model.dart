@@ -900,8 +900,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   void _updateFavoriteRows() {
     _updatePageRows();
     if (_sortReadsFavorite || _filter == GuideFilter.favorites) {
-      // Reordering favorites shouldn't restart a program category that's still loading.
-      _resetPageCursor(advancePage: !_filter.isProgrammeCategory && !(_usesPlaybackLineup && listingsAccessDenied));
+      // A reorder can keep the rows a full recovery is already fetching.
+      // The Favorites filter can change membership, so still reset that page.
+      final recoveringSameRows = _state == GuideState.loading &&
+          _reloadDepth > 0 &&
+          _filter != GuideFilter.favorites;
+      _resetPageCursor(
+        advancePage: !_filter.isProgrammeCategory &&
+            !recoveringSameRows &&
+            !(_usesPlaybackLineup && listingsAccessDenied),
+      );
     }
   }
 
