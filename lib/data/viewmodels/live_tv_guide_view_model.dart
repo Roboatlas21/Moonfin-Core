@@ -1445,12 +1445,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       ids,
       category: filter,
       current: current,
-      channelsForDenial: () => [
-        for (final id in ids)
-          if ((_categoryResultOrder[id] ?? readOrder) <= readOrder) id,
-      ],
+      channelsForDenial: () => _categoryIdsForDenial(ids, readOrder),
     );
   }
+
+  List<String> _categoryIdsForDenial(List<String> ids, int readOrder) => [
+    for (final id in ids)
+      if ((_categoryResultOrder[id] ?? readOrder) <= readOrder) id,
+  ];
 
   Future<bool> _walkCategory({
     int? recordingRevision,
@@ -2020,6 +2022,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             current: samePage,
             from: from,
             to: to,
+            channelsForDenial: readOrder == null
+                ? null
+                : () => _categoryIdsForDenial(channelIds, readOrder),
             forWindowMove: windowStart != null,
           );
           if (reply == null) {
@@ -2188,7 +2193,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _channelGroups = updated;
     // An unresolved channel in this user's lineup may still belong to the
     // selected group, even when the playback guide has no cached membership.
-    _rebuildGroupChoices(complete: !hasUnresolvedChannels);
+    _rebuildGroupChoices(complete: lineup.channelsComplete && !hasUnresolvedChannels);
   }
 
   void _resetPrograms({bool keepCategoryListings = false}) {

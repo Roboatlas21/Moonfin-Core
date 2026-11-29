@@ -44,7 +44,7 @@ class EmbyLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     return ChannelGroupLineup(
       groups,
       channels: channels,
-      partial: channels.length != items.length,
+      channelsComplete: channels.length == items.length,
     );
   }
 

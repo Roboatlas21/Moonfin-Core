@@ -239,10 +239,11 @@ void main() {
     await pumpEventQueue();
     expect(vm.filteredChannels.single.id, 'sports');
 
-    items = [news, {...sports, 'Name': 42}];
+    items = [{...news, 'Tags': []}, {...sports, 'Name': 42}];
     await vm.load();
     expect(vm.selectedGroup, 'Sports');
     expect(vm.filteredChannels, isEmpty);
+    expect(vm.groupsForChannel('news'), isEmpty);
 
     items = [news];
     await vm.load();
@@ -3961,8 +3962,8 @@ void main() {
       });
     }
 
-    for (final lookupFinishesFirst in [false, true]) {
-      test('same-window recording recovery keeps a newer Sports lookup (lookup first: $lookupFinishesFirst)', () async {
+    for (final (lookupFinishesFirst, lateDenial) in [(false, false), (true, false), (true, true)]) {
+      test('same-window recording recovery keeps a newer Sports lookup (lookup first: $lookupFinishesFirst, denial: $lateDenial)', () async {
         const sports = GuideFilter.sports;
         stubNumberedChannels(201);
         when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id != 'c200'));
@@ -4002,7 +4003,15 @@ void main() {
           stationReply.complete(station);
           expect(await lookup, isTrue);
         }
-        replacement.complete({'Items': []});
+        if (lateDenial) {
+          final request = RequestOptions();
+          replacement.completeError(DioException(
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: 403),
+          ));
+        } else {
+          replacement.complete({'Items': []});
+        }
         await recovery;
         if (!lookupFinishesFirst) {
           stationReply.complete(station);

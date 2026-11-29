@@ -14,6 +14,11 @@ class ChannelGroupLineup {
 
   /// Channels this viewer can access, or null if Moonbase doesn't provide them.
   final List<Map<String, dynamic>>? channels;
+
+  /// False if unreadable rows were omitted from the supplied channel list.
+  final bool channelsComplete;
+
+  /// Whether group membership is uncertain for channels in the lineup.
   final bool partial;
 
   /// False if the server doesn't support the channel-group endpoint.
@@ -28,6 +33,7 @@ class ChannelGroupLineup {
   const ChannelGroupLineup(
     this.groupsByChannelId, {
     this.channels,
+    this.channelsComplete = true,
     this.partial = false,
     this.endpointAvailable = true,
     this.unresolvedChannelIds,
