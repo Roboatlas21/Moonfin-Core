@@ -2158,13 +2158,15 @@ void main() {
     expect(vm.filteredChannels, isEmpty);
     expect(vm.availableGroups, isEmpty);
 
-    when(() => grouped.getChannelGroups(userId: 'user')).thenAnswer(
+    when(() => client.userId).thenReturn('new-viewer');
+    when(() => grouped.getChannelGroups(userId: 'new-viewer')).thenAnswer(
       (_) async => ChannelGroupLineup({'new': {'New group'}}, channels: [_channel('new')]),
     );
     when(() => _guide(grouped)).thenAnswer((_) async => {
       'Items': [_program('new-show', 'new', start: now)],
     });
     await vm.reloadIfStale();
+    verify(() => grouped.getChannelGroups(userId: 'new-viewer')).called(1);
     expect(vm.filteredChannels.map((channel) => channel.id), ['new']);
     expect(vm.availableGroups, ['New group']);
     expect(vm.programsForChannel('new').single.id, 'new-show');
@@ -4421,12 +4423,13 @@ void main() {
       final id = inv.positionalArguments.first as String;
       return {..._program(id, id == first.id ? 'c0' : 'c1'), 'Name': first.name, 'ImageTags': {'Primary': 'tag-$id'}};
     });
+    var redraws = 0;
+    vm.addListener(() => redraws++);
     expect((await vm.artworkSourceFor(first))?.tag, 'tag-p1');
     expect(vm.hasArtworkResult(first.id), isTrue);
     expect((await vm.artworkSourceFor(second))?.tag, 'tag-p2');
     verify(lookup).called(3);
-    var redraws = 0;
-    vm.addListener(() => redraws++);
+    expect(redraws, 0);
     await tester.pump(const Duration(milliseconds: 200));
     expect(redraws, 1);
   });
