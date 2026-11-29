@@ -789,6 +789,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Future<void> _initializeMiniPlayerMode() async {
     if (!widget.miniPlayerMode ||
         _didInitializeMiniPlayerMode ||
+        !_mayTakeFocus ||
         _vm.state != GuideState.ready) {
       return;
     }
@@ -801,7 +802,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final group = _vm.selectedGroup;
     final navigation = _navigationRevision;
     bool current() =>
-        _mayTakeFocus &&
+        mounted &&
         _vm.state == GuideState.ready &&
         filter == _vm.filter &&
         group == _vm.selectedGroup &&
@@ -812,7 +813,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         widget.currentChannel?.id == currentChannelId;
 
     _didInitializeMiniPlayerMode = true;
-    while (current()) {
+    while (current() && _mayTakeFocus) {
       final pending = _vm.pendingWindowResult;
       if (pending != null) {
         await pending;
@@ -833,6 +834,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
       await WidgetsBinding.instance.endOfFrame;
       if (!current()) return;
+      if (!_mayTakeFocus) break;
       if (_vm.windowRequestRevision != windowRequest) continue;
       final rows = _vm.filteredChannels;
       if (rows.isEmpty) return;
@@ -847,6 +849,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _focusChannelRow(index, animate: false);
       return;
     }
+    if (current()) _didInitializeMiniPlayerMode = false;
   }
 
   void _scheduleInitialChannelFocus() {
@@ -1139,7 +1142,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     } finally {
       _isOpeningRecordings = false;
     }
-    if (mounted) await _vm.reloadIfRecordingsChanged();
+    if (!mounted) return;
+    await _vm.reloadIfRecordingsChanged();
+    if (mounted) unawaited(_initializeMiniPlayerMode());
   }
 
   @override

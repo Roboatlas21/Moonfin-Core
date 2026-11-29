@@ -1396,6 +1396,63 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:$index');
   });
 
+  testWidgets('the Sports playback Guide restores its off-page station after Recordings', (tester) async {
+    useTvLayout();
+    channelCount = 251;
+    stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+    final lookup = Completer<void>();
+    var lookupStarted = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      if (call.namedArguments[#isSports] != true) return {'Items': []};
+      if (ids.length == 1 && ids.single == 'ch250') {
+        lookupStarted = true;
+        await lookup.future;
+      }
+      return {'Items': [for (final id in ids) _programsFor(id, sports: true).first]};
+    });
+    final recordingsFocus = FocusNode(debugLabel: 'Recordings');
+    addTearDown(recordingsFocus.dispose);
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => const Scaffold(body: Text('Player host'))),
+      GoRoute(
+        path: Destinations.liveTvRecordings,
+        builder: (_, _) => Scaffold(
+          body: Focus(focusNode: recordingsFocus, autofocus: true, child: const Text('Recordings route')),
+        ),
+      ),
+    ]);
+    await pumpRoutedGuide(tester, const Size(900, 700), router);
+    final host = tester.element(find.text('Player host'));
+    unawaited(Navigator.of(host).push<void>(MaterialPageRoute(builder: (_) => LiveTvGuideScreen(
+      now: () => DateTime(2026, 9, 11, 10, 10),
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
+      initialFilter: (GuideFilter.sports, null),
+    ))));
+    await _pumpFrames(tester);
+    expect(lookupStarted, isTrue);
+    final vm = guideModel(tester);
+    await focusGuideNode(tester, 'GuideMiniPlayer');
+    await tester.sendKeyEvent(LogicalKeyboardKey.dvr, physicalKey: PhysicalKeyboardKey.keyR);
+    await _pumpFrames(tester);
+    expect(find.text('Recordings route').hitTestable(), findsOneWidget);
+    expect(recordingsFocus.hasPrimaryFocus, isTrue);
+
+    lookup.complete();
+    await _pumpFrames(tester);
+    final row = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
+    expect(row, greaterThan(0));
+    expect(recordingsFocus.hasPrimaryFocus, isTrue);
+
+    Navigator.of(tester.element(find.text('Recordings route'))).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await _pumpFrames(tester);
+    expect(find.text('Recordings route'), findsNothing);
+    expect(_focusedLabel(), 'GuideChannel:$row');
+  });
+
   Future<void> checkSportsFocusDuringLookup(WidgetTester tester, {required bool resize}) async {
     useTvLayout();
     channelCount = 251;

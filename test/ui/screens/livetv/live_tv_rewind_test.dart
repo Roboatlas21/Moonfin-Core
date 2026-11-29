@@ -452,6 +452,8 @@ void main() {
     await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': [zdf.id]});
     await tester.pump(const Duration(milliseconds: 150));
     expect(listingRequests, 1);
+    final cards = (metadata['channelList'] as List).cast<Map>();
+    expect(cards.singleWhere((card) => card['id'] == zdf.id)['isFavorite'], isTrue);
     await pumpNativeHost(tester, [second, numbered(ard, '3')]);
     await sendNativeAction(tester, {'event': 'requestChannelList'});
     expect(metadata['channelCarouselOrder'], [zdf.id, ard.id]);
