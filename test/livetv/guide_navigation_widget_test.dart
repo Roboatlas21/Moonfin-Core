@@ -577,6 +577,16 @@ void main() {
     when(() => _channelsRequest(liveTvApi)).thenAnswer(
       (_) async => {'Items': [for (var i = 0; i < 8; i++) _channelRaw(i)]},
     );
+    when(() => _guideRequest(liveTvApi, start: liveStart)).thenAnswer((_) async => {
+      'Items': [
+        {
+          ..._programsFor('ch0').first,
+          'Name': 'After midnight',
+          'StartDate': liveStart.toIso8601String(),
+          'EndDate': liveStart.add(const Duration(hours: 1)).toIso8601String(),
+        },
+      ],
+    });
     await focusGuideNode(tester, 'GuideErrorRetry');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
 
@@ -586,6 +596,7 @@ void main() {
     expect(vm.atLivePosition, isTrue);
     expect(DateUtils.isSameDay(vm.guideDate, now), isTrue);
     expect(_windowRangeText(tester), contains('Sat'));
+    expect(find.text('After midnight'), findsWidgets);
   });
 
   testWidgets('using Search during opening keeps focus on subsequent paging controls', (tester) async {
@@ -842,8 +853,8 @@ void main() {
     expect(find.text(AppLocalizations.of(context).guideWindowLoadFailed(date)), findsOneWidget);
   });
 
-  GoRouter guideWithPlayerRoute() => GoRouter(routes: [
-    GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
+  GoRouter guideWithPlayerRoute({GuideFilterChoice initialFilter = (GuideFilter.all, null)}) => GoRouter(routes: [
+    GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(initialFilter: initialFilter)),
     GoRoute(path: Destinations.liveTvPlayer, builder: (_, state) {
       final extra = state.extra as Map;
       final channels = extra['channels'] as List<GuideChannel>;
@@ -2523,13 +2534,20 @@ void main() {
     await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
     await prefs.set(UserPreferences.epgMobileView, EpgMobileView.grid);
     stubGroups(const ChannelGroupLineup({'ch4': {'Sports'}}));
-    await pumpRoutedGuide(tester, const Size(360, 780), guideWithPlayerRoute());
+    await pumpRoutedGuide(
+      tester,
+      const Size(360, 780),
+      guideWithPlayerRoute(initialFilter: (GuideFilter.all, 'Sports')),
+    );
+    final vm = guideModel(tester);
+    expect(vm.selectedGroup, 'Sports');
     final field = find.byType(TextField);
     await tester.tap(field);
     tester.view.viewInsets = const FakeViewPadding(bottom: 620);
     await _pumpFrames(tester);
-    tester.testTextInput.enterText('Channel 4');
+    tester.testTextInput.enterText('Channel');
     await _pumpFrames(tester);
+    expect(vm.filteredChannels.map((channel) => channel.id), ['ch4']);
     final station = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
     expect(station, findsOneWidget);
     await tapAndPump(tester, station);

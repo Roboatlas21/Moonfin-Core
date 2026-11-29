@@ -2446,14 +2446,24 @@ void main() {
       await pumpEventQueue();
       expect(verify(() => _guide(liveTv, category: sports, captureChannelIds: true)).captured, [['c200']]);
 
-      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((id) => id == 'c200'));
+      when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
+        final start = call.namedArguments[#startDate] as DateTime;
+        return {
+          'Items': [
+            if (_requestedIds(call).contains('c200'))
+              _program('recovered-sports', 'c200', start: start, isSports: true),
+          ],
+        };
+      });
       final recording = vm.recordingChanged();
       await pumpEventQueue();
       expect(vm.filteredChannels, isEmpty);
       held.complete({'Items': [_program('stale-sports', 'c200', isSports: true)]});
       await Future.wait([scroll, recording]);
       expect(vm.filteredChannels.map((station) => station.id), ['c200']);
-      expect(vm.programsForChannel('c200').single.id, isNot('stale-sports'));
+      final recovered = vm.programsForChannel('c200').single;
+      expect(recovered.id, 'recovered-sports');
+      expect(recovered.startDate, vm.windowStart);
     });
 
     test('a failed next Sports page leaves the recording refresh pending', () async {
