@@ -475,7 +475,13 @@ void main() {
     when(() => _guide(liveTv)).thenAnswer((inv) async {
       final ids = _requestedIds(inv);
       visited.addAll(ids);
-      return {'Items': [if (ids.contains('c0')) _program('old', 'c0', start: start)]};
+      return {
+        'Items': [
+          if (ids.contains('c0')) _program('old', 'c0', start: start),
+          if (ids.contains('c100')) _program('old-last-page', 'c100', start: start),
+        ],
+        if (ids.contains('c50')) 'FailedChannelIds': ids,
+      };
     });
     await vm.load(windowStart: start);
     while (vm.hasMorePrograms) {
@@ -485,6 +491,8 @@ void main() {
       expect(visited.length, lessThanOrEqualTo(120));
     }
     expect(visited, {for (var i = 0; i < 120; i++) 'c$i'});
+    expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
+    expect(vm.programsForChannel('c100').single.id, 'old-last-page');
     final next = vm.windowEnd;
     var offline = true;
     when(() => _guide(liveTv)).thenAnswer((inv) async {

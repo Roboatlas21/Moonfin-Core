@@ -590,19 +590,21 @@ void main() {
 
   testWidgets('using Search during opening keeps focus on subsequent paging controls', (tester) async {
     useTvLayout();
+    channelCount = 8;
     deferredChannelId = 'ch0';
     await pumpGuide(tester);
     final vm = guideModel(tester);
     expect(vm.state, GuideState.loading);
     await focusGuideNode(tester, 'GuideSearch');
+    tester.widget<LocalSearchField>(find.byType(LocalSearchField)).controller.text = 'Channel 4';
+    await _pumpFrames(tester);
     deferredChannelId = null;
     expect(releaseDeferredGuide, hasLength(1));
     releaseDeferredGuide.removeAt(0)();
     await _pumpFrames(tester);
     expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.map((channel) => channel.id), ['ch4']);
     expect(_focusedLabel(), 'GuideSearch');
-    tester.widget<LocalSearchField>(find.byType(LocalSearchField)).controller.text = 'Channel 4';
-    await _pumpFrames(tester);
 
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
     expect(_focusedLabel(), startsWith('GuideWindowBar:'));

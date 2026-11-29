@@ -427,6 +427,14 @@ void main() {
 
   testWidgets('native browsing keeps a listings denial until a different station tunes', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    GuideChannel numbered(GuideChannel channel, String number) => GuideChannel.fromRawItem({
+      ...channel.rawData,
+      'Id': channel.id,
+      'Name': channel.name,
+      'ChannelNumber': number,
+    });
+    final first = numbered(ard, '1');
+    final second = numbered(zdf, '2');
     final request = RequestOptions();
     var listingRequests = 0;
     var allowListings = false;
@@ -436,14 +444,17 @@ void main() {
         throw DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403));
       }
     });
-    await pumpNativeHost(tester, [ard, zdf]);
+    await pumpNativeHost(tester, [first, second]);
     await tester.pump(const Duration(seconds: 1));
     expect(listingRequests, 1);
+    expect(metadata['channelCarouselOrder'], [ard.id, zdf.id]);
     userDataSync.publish(channelFavoriteKey(zdf.rawData)!, {'IsFavorite': true});
     await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': [zdf.id]});
     await tester.pump(const Duration(milliseconds: 150));
     expect(listingRequests, 1);
-    await pumpNativeHost(tester, [zdf, ard]);
+    await pumpNativeHost(tester, [second, numbered(ard, '3')]);
+    await sendNativeAction(tester, {'event': 'requestChannelList'});
+    expect(metadata['channelCarouselOrder'], [zdf.id, ard.id]);
     await tester.pump(const Duration(seconds: 1));
     expect(listingRequests, 1);
 

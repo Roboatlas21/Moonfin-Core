@@ -108,6 +108,7 @@ final class RunnerTests: XCTestCase {
         carousel.stepFromTimer()
         XCTAssertEqual(carousel.centeredChannel?.channelId, "C")
         carousel.update(entries: [channels[0], channels[3], channels[1]], theme: theme)
+        XCTAssertEqual(carousel.centeredChannel?.channelId, "A")
         carousel.stepFromTimer()
         XCTAssertEqual(carousel.centeredChannel?.channelId, "A")
     }

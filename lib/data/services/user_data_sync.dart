@@ -257,7 +257,7 @@ class UserDataSync extends ChangeNotifier {
   ) async {
     final all = <String>{
       for (final id in itemIds)
-        if (id.isNotEmpty) id,
+        if (id.isNotEmpty && !_isServerChannelKey(id)) id,
     }.toList();
     // A server that reads items one at a time narrows the list to what may
     // have changed (Silo).
@@ -290,7 +290,7 @@ class UserDataSync extends ChangeNotifier {
             if (raw is! Map) continue;
             final id = raw['Id']?.toString();
             final userData = raw['UserData'];
-            if (id == null || id.isEmpty || userData is! Map) continue;
+            if (id == null || id.isEmpty || _isServerChannelKey(id) || userData is! Map) continue;
             changes[id] = Map<String, dynamic>.from(userData);
             if (userData['IsFavorite'] is bool && MediaStreamResolver.isLiveTvItem(raw)) {
               final key = serverChannelKeyFor(client, id);
@@ -324,7 +324,8 @@ class UserDataSync extends ChangeNotifier {
       final changes = <String, Map<String, dynamic>>{};
       for (final entry in event.userDataList) {
         final id = entry['ItemId']?.toString();
-        if (id == null || id.isEmpty) continue;
+        // Preserve the app-owned channel key namespace at the server boundary.
+        if (id == null || id.isEmpty || _isServerChannelKey(id)) continue;
         final patch = Map<String, dynamic>.from(entry)..remove('ItemId');
         if (patch.isNotEmpty) changes[id] = patch;
         if (serverId != null && patch['IsFavorite'] is bool) {
