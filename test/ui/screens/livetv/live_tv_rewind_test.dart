@@ -411,9 +411,9 @@ void main() {
       await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': [id]});
       await tester.pump(const Duration(milliseconds: 150));
       expect(requests.last, [id]);
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 500));
+      expectPublished(id);
     }
-    expectPublished('ch16');
 
     // Returning to the first station should publish its cached listing.
     final requestCount = requests.length;

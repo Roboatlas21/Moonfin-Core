@@ -2128,6 +2128,40 @@ void main() {
       expect(vm.hasFailedCategoryListings, isFalse);
     });
 
+    for (final retry in [false, true]) {
+      test('an older Sports ${retry ? 'page retry' : 'page'} denial keeps a newer station result', () async {
+        const sports = GuideFilter.sports;
+        stubNumberedChannels(201);
+        when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+        final vm = await loadFilter(sports);
+        final oldPage = Completer<Map<String, dynamic>>();
+        var reads = 0;
+        when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
+          expect(_requestedIds(call), ['c200']);
+          reads++;
+          if (retry && reads == 1) return {'Items': [], 'FailedChannelIds': ['c200']};
+          if (reads == (retry ? 2 : 1)) return oldPage.future;
+          return {'Items': [_program('newer-result', 'c200', isSports: true)]};
+        });
+
+        final paging = vm.loadMorePrograms();
+        await pumpEventQueue();
+        expect(reads, retry ? 2 : 1);
+        expect(await vm.ensureCategoryChannel('c200'), isTrue);
+        expect(vm.programsForChannel('c200').single.id, 'newer-result');
+
+        final request = RequestOptions();
+        oldPage.completeError(DioException(
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 403),
+        ));
+        await paging;
+        expect(vm.listingsAccessDenied, isFalse);
+        expect(vm.programsForChannel('c200').single.id, 'newer-result');
+      });
+    }
+
+
     test('an old Sports page denial cannot cancel a time move', () async {
       const sports = GuideFilter.sports;
       stubNumberedChannels(201);

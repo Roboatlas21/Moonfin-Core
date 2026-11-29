@@ -1446,10 +1446,26 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           .where((id) => !_categoryQueriedIds.contains(id))
           .toList();
       final readOrder = ++_categoryReadOrder;
+      Future<({
+        Map<String, List<GuideProgram>> programs,
+        Set<String> failedChannelIds,
+      })?> fetchPage(List<String> ids) {
+        bool ownsRows() =>
+            ids.any((id) => (_categoryResultOrder[id] ?? readOrder) <= readOrder);
+        return _fetchPrograms(
+          ids,
+          category: filter,
+          current: () => current() && ownsRows(),
+        ).onError<DioException>(
+          (_, _) => null,
+          test: (error) => _accessDenied(error) && !ownsRows(),
+        );
+      }
+
       final keepSearchListings = _categoryLoadedFor == filter &&
           _channelQuery.isNotEmpty && _categoryPrograms.isNotEmpty;
       var transportFailed = false;
-      final fetched = await _fetchPrograms(batch, category: filter, current: current).onError<Object>(
+      final fetched = await fetchPage(batch).onError<Object>(
         (_, _) {
           transportFailed = true;
           return (
@@ -1468,11 +1484,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       var failed = fetched.failedChannelIds;
       if (failed.isNotEmpty && canReadWindow()) {
         try {
-          final retry = await _fetchPrograms(
-            batch.where(failed.contains).toList(),
-            category: filter,
-            current: current,
-          );
+          final retry = await fetchPage(batch.where(failed.contains).toList());
           if (!current()) return false;
           if (retry != null) {
             fetched.programs.addAll(retry.programs);

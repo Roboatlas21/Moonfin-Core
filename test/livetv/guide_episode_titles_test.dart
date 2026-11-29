@@ -370,7 +370,8 @@ void main() {
       expect(tester.takeException(), isNull);
       final cardContext = tester.element(find.byType(EpgNowNextCard));
       expect(Localizations.localeOf(cardContext).languageCode, 'de');
-      await tester.tap(find.widgetWithText(TextButton, 'Erneut versuchen'));
+      final retry = AppLocalizations.of(cardContext).retry;
+      await tester.tap(find.widgetWithText(TextButton, retry));
       expect(retries, 1);
     });
   }
