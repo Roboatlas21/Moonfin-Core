@@ -1,6 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:server_core/server_core.dart';
 
+import 'channel_group_transport_stub.dart'
+    if (dart.library.js_interop) 'channel_group_transport_web.dart';
+
 class JellyfinLiveTvApi implements LiveTvApi, ChannelGroupApi {
   final Dio _dio;
   final DateTime Function() _now;
@@ -9,7 +12,9 @@ class JellyfinLiveTvApi implements LiveTvApi, ChannelGroupApi {
   static const _missingEndpointTtl = Duration(minutes: 5);
   static const _postChannelIdsThreshold = 1800;
 
-  JellyfinLiveTvApi(this._dio, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  JellyfinLiveTvApi(this._dio, {DateTime Function()? now}) : _now = now ?? DateTime.now {
+    configureChannelGroupTransport(_dio);
+  }
 
   @override
   Future<ChannelGroupLineup> getChannelGroups({String? userId}) async {
@@ -35,10 +40,6 @@ class JellyfinLiveTvApi implements LiveTvApi, ChannelGroupApi {
   }
 
   Future<ChannelGroupLineup> _fetchChannelGroups() async {
-    // Browser adapters follow redirects before the same-origin guard can inspect them.
-    if (const bool.fromEnvironment('dart.library.js_interop')) {
-      return ChannelGroupLineup.unavailable;
-    }
     try {
       final response = await _dio.get(
         '/Moonfin/LiveTv/ChannelGroups',
