@@ -23,6 +23,8 @@ class _CarouselClient extends Mock implements MediaServerClient {
   ServerType get serverType => ServerType.jellyfin;
 }
 
+class _CarouselLiveTvApi extends Mock implements LiveTvApi {}
+
 class _CarouselGuide extends LiveTvGuideViewModel {
   final List<List<String>> requests = [];
   bool disposed = false;
@@ -288,6 +290,66 @@ void main() {
     await tester.pump();
     expect(selectedName(tester), 'Eleven');
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a cold carousel recovers from a malformed first listings response', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+    await tester.binding.setSurfaceSize(Size(ChannelCarouselCard.cardPitch * 5 + 66, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final client = _CarouselClient();
+    final liveTv = _CarouselLiveTvApi();
+    when(() => client.userId).thenReturn('user');
+    when(() => client.baseUrl).thenReturn('http://server');
+    when(() => client.liveTvApi).thenReturn(liveTv);
+    const channel = GuideChannel(id: 'a', name: 'Station', rawData: {});
+    final initial = Completer<Map<String, dynamic>>();
+    var requests = 0;
+    when(() => liveTv.getGuide(
+      startDate: any(named: 'startDate'),
+      endDate: any(named: 'endDate'),
+      channelIds: any(named: 'channelIds'),
+      isMovie: any(named: 'isMovie'),
+      isSeries: any(named: 'isSeries'),
+      isSports: any(named: 'isSports'),
+      isNews: any(named: 'isNews'),
+      isKids: any(named: 'isKids'),
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      enableImages: any(named: 'enableImages'),
+      enableUserData: any(named: 'enableUserData'),
+      userId: any(named: 'userId'),
+    )).thenAnswer((_) async {
+      if (++requests == 1) return initial.future;
+      final now = DateTime.now().toUtc();
+      return {'Items': [{
+        'Id': 'listing', 'ChannelId': channel.id, 'Name': 'Current showing',
+        'StartDate': now.subtract(const Duration(minutes: 15)).toIso8601String(),
+        'EndDate': now.add(const Duration(minutes: 45)).toIso8601String(),
+      }]};
+    });
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      theme: AppTheme.buildTheme(ThemeRegistry.active),
+      home: Scaffold(body: ChannelCarouselOverlay(
+        client: client,
+        channels: const [channel],
+        currentChannelId: channel.id,
+        onChannelSelected: (_) {},
+        onDismiss: () {},
+        onShowControls: () {},
+        inactivityDuration: const Duration(minutes: 1),
+      )),
+    ));
+    expect(requests, 1);
+    await tester.pump(const Duration(milliseconds: 300));
+    initial.complete({'Items': 'broken'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    final card = tester.widget<ChannelCarouselCard>(selectedCard);
+    expect((requests, card.programTitle), (2, 'Current showing'));
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('a cold carousel retries a failed visible channel at a stable width', (

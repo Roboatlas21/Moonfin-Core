@@ -650,7 +650,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         _neighborhood().any((id) =>
             !initialIds.contains(id) ||
             (!_vm.listingsAccessDenied &&
-                _vm.loadStateFor(id) == GuideChannelLoadState.failed))) {
+                _vm.loadStateFor(id) != GuideChannelLoadState.loaded))) {
       _lineupChangedDuringLoad = false;
       _scheduleVisibleLoad();
     }

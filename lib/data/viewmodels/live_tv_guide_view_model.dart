@@ -1439,7 +1439,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       current: () => current() && (_categoryResultOrder[channelId] ?? readOrder) <= readOrder,
     ).onError<Object>(
       (_, _) => (programs: <String, List<GuideProgram>>{}, failedChannelIds: {channelId}),
-      test: _temporaryListingsFailure,
+      test: (error) => _temporaryListingsFailure(error) || _listingsDecodeError(error) != null,
     );
     if (reply == null || !current()) return false;
     final changed = _applyCategoryResult(

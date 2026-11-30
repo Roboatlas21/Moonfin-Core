@@ -2813,6 +2813,24 @@ void main() {
       expect(vm.programsForChannel('c200'), isEmpty);
     });
 
+    test('a broken off-page Sports focus reply is available to Retry', () async {
+      const sports = GuideFilter.sports;
+      stubNumberedChannels(201);
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      final vm = await loadFilter(sports);
+      expect(vm.filteredChannels.any((channel) => channel.id == 'c200'), isFalse);
+
+      when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {'Items': 'broken'});
+      expect(await vm.ensureCategoryChannel('c200'), isFalse);
+      expect(vm.hasFailedCategoryListings, isTrue);
+      expect(vm.filteredChannels.any((channel) => channel.id == 'c200'), isFalse);
+
+      when(() => _guide(liveTv, category: sports)).thenAnswer(_serverFiltered((_) => true));
+      await vm.retryFailedCategoryListings();
+      expect(vm.hasFailedCategoryListings, isFalse);
+      expect(vm.programsForChannel('c200').single.id, 'p-c200');
+    });
+
     test('an older Sports page cannot remove the station just found for focus', () async {
       stubNumberedChannels(220);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(_serverFiltered((_) => true));
