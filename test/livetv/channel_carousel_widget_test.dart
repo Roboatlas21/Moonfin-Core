@@ -562,14 +562,14 @@ void main() {
         await tester.pump(ChannelCarouselPrewarm.settleDelay);
         if (open) await prewarm.ensureVisibleChannels(['ch0', 'ch1']);
         await tester.pump(const Duration(seconds: 4));
+        vm.requests.clear();
         prewarm.tuned(channels.reversed.toList(), 'ch0');
         if (open) {
           await prewarm.ensureVisibleChannels(['ch1', 'ch0']);
         }
-        vm.requests.clear();
         const tick = Duration(milliseconds: 1);
         await tester.pump(const Duration(seconds: 1) - tick);
-        expect(vm.requests, isNot(contains(equals(['ch0']))));
+        expect(vm.requests.expand((ids) => ids), isNot(contains('ch0')));
         await tester.pump(tick);
         expect(vm.requests.where((ids) => ids.length == 1 && ids.single == 'ch0'), hasLength(1));
       } finally {
