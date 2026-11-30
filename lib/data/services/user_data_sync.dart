@@ -241,7 +241,7 @@ class UserDataSync extends ChangeNotifier {
     final scopedFavorite = scopedKey is String
         ? pendingFavorite(scopedKey) ??
               favoriteOverride?.call(item) ??
-              (_userData[scopedKey]?['IsFavorite'] as bool?) ??
+              favoriteFor(scopedKey) ??
               favoriteFallback?.call(item)
         : null;
     if (original == null && scopedFavorite == null) return item;
