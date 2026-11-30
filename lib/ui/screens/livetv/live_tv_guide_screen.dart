@@ -3047,6 +3047,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     return _GuideFocusableSurface(
+      gestureKey: ValueKey(channel.id),
       focusNode: _channelFocusNodeFor(index),
       onPressed: () => _watchChannel(channel.id),
       onLongPress: () => _toggleGuideChannelFavorite(channel.id, index),
@@ -4287,6 +4288,7 @@ class _GuidePillButtonState extends State<_GuidePillButton> {
 }
 
 class _GuideFocusableSurface extends StatefulWidget {
+  final Key? gestureKey;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
   final ValueChanged<bool>? onFocusChange;
@@ -4296,6 +4298,7 @@ class _GuideFocusableSurface extends StatefulWidget {
   final FocusOnKeyEventCallback? onKeyEvent;
 
   const _GuideFocusableSurface({
+    this.gestureKey,
     required this.builder,
     this.onPressed,
     this.onLongPress,
@@ -4349,6 +4352,7 @@ class _GuideFocusableSurfaceState extends State<_GuideFocusableSurface> {
         widget.onFocusChange?.call(focused);
       },
       child: GestureDetector(
+        key: widget.gestureKey,
         behavior: HitTestBehavior.opaque,
         onTap: widget.onPressed,
         onLongPress: widget.onLongPress,

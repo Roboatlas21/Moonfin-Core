@@ -1334,6 +1334,59 @@ void main() {
     expect(grid.position.pixels, offset);
   });
 
+  testWidgets('a Sports retry cannot transfer a touch hold to the inserted station', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgMobileView, EpgMobileView.grid);
+    channelCount = 2;
+    stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+    final api = _MockUserLibrary();
+    when(() => client.userLibraryApi).thenReturn(api);
+    when(() => api.markFavorite(any())).thenAnswer((_) async {});
+    final release = Completer<void>();
+    var retrying = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      final sports = call.namedArguments[#isSports] == true;
+      if (sports && retrying) await release.future;
+      return {
+        'Items': [
+          for (final id in ids)
+            if (!sports || retrying || id == 'ch1') ..._programsFor(id, sports: true),
+        ],
+        if (sports && !retrying && ids.contains('ch0')) 'FailedChannelIds': ['ch0'],
+      };
+    });
+    await pumpGuide(tester, initialFilter: (GuideFilter.sports, null), surface: phone);
+    final vm = guideModel(tester);
+    expect(vm.filteredChannels.single.id, 'ch1');
+    expect(vm.hasFailedCategoryListings, isTrue);
+
+    retrying = true;
+    final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
+    await tester.tap(find.text(l10n.retryMissingGuideListings).hitTestable());
+    await tester.pump();
+    expect(vm.retryingCategoryListings, isTrue);
+    Finder station(String name) => find.byWidgetPredicate(
+      (widget) => widget is EpgChannelCell && widget.name == name,
+    );
+    final original = tester.getCenter(station('Channel 1').hitTestable());
+    final finger = await tester.startGesture(original);
+    release.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(vm.filteredChannels.first.id, 'ch0');
+    expect(station('Channel 0').hitTestable(), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 550));
+    await finger.up();
+    await tester.pump();
+    verifyNever(() => api.markFavorite(any()));
+
+    await tester.longPress(station('Channel 0'));
+    await tester.pump();
+    verify(() => api.markFavorite('ch0')).called(1);
+  });
+
   testWidgets('Sports Retry focuses and previews the newly inserted first station', (tester) async {
     useTvLayout();
     channelCount = 2;
