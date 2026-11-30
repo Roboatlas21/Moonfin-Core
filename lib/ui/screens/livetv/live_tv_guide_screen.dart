@@ -640,6 +640,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _pendingChannelRebindId = channelId;
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
+    final originalRow = _channelFocusNodes.values.where((node) => node.hasFocus).firstOrNull;
     bool canRestore() {
       if (!_mayTakeFocus ||
           _pickerOpen ||
@@ -650,7 +651,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       if (fromControl != null) return fromControl.hasFocus;
       // Focus can briefly be unset while the replacement row mounts.
-      return _focusedChannel.value?.id == channelId &&
+      final movedToAnotherRow = _channelFocusNodes.values.any(
+        (node) => node != originalRow && node.hasFocus,
+      );
+      return !movedToAnotherRow &&
+          _focusedChannel.value?.id == channelId &&
           _channelRailFocused.value &&
           (FocusManager.instance.primaryFocus == null || _gridHasFocus);
     }

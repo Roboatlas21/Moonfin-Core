@@ -2414,6 +2414,31 @@ void main() {
     });
   }
 
+  testWidgets('a pending Now Next restore leaves the next card focused after Tab', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    userDataSync.reset();
+    addTearDown(userDataSync.reset);
+    channelCount = 3;
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.epgMobileView, EpgMobileView.list);
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    await pumpGuide(tester, surface: phone);
+    final vm = guideModel(tester);
+    expect(vm.filteredChannels.map((channel) => channel.id), ['ch0', 'ch1', 'ch2']);
+    await focusGuideNode(tester, 'GuideChannel:0');
+
+    final key = channelFavoriteKey(vm.channelForId('ch1')!.rawData)!;
+    userDataSync.publish(key, {'IsFavorite': true});
+    expect(vm.filteredChannels.map((channel) => channel.id), ['ch1', 'ch0', 'ch2']);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.idle();
+    expect(_focusedLabel(), 'GuideChannel:2');
+
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:2');
+  });
+
   testWidgets('leaving a channel cancels a held Select even after focus returns', (tester) async {
     useTvLayout();
     userDataSync.reset();
