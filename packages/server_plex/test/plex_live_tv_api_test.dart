@@ -1230,8 +1230,8 @@ void main() {
 
   test('Plex On Now uses a cached hub after the DVR lineup', () async {
     const hubPath = '/hubs/sections/home/whatsOnNow';
-    final (dio, server) = _server(liveDvr: true);
-    final cloud = PlexLiveTvApi(dio, cloudOnly: true);
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final cloud = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
     final free = (await cloud.getRecommendedPrograms(limit: 15))['Items'] as List;
     expect(free, hasLength(1));
     expect(free.single['ChannelId'], 'channel-plex-abc-66635fc0');
@@ -1240,7 +1240,7 @@ void main() {
     expect(server.reads(hubPath), 1);
     expect(server.requests.any((r) => r.uri.path == '/grid'), isFalse);
 
-    final dvr = PlexLiveTvApi(dio);
+    final dvr = PlexLiveTvApi(dio, now: () => _liveDvrTime);
     expect((await dvr.getRecommendedPrograms(limit: 1))['Items'], hasLength(1));
     expect(server.reads(hubPath), 1);
     // Past and future repeats of the DVR show must leave room for Free TV.
