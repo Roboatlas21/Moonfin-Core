@@ -754,7 +754,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a recreated native player gets the full lineup after a partial update', (tester) async {
+  testWidgets('a native lineup request gets a full snapshot after a partial update', (tester) async {
     final metadata = prepareNativePlayer(tester);
     const third = GuideChannel(id: 'third', name: 'Third', rawData: {});
     final lineup = [ard, zdf, third, for (var i = 3; i < 18; i++) GuideChannel(id: 'ch$i', name: 'Channel $i', rawData: const {})];
