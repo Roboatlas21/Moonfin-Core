@@ -2569,6 +2569,7 @@ void main() {
 
   for (final (apiLevel, keyboardHandlesUp, pickerHandlesUp, screensaverHandlesDown) in [
     (32, false, false, false), (32, true, true, false), (32, true, false, false),
+    (32, true, false, true),
     (33, false, false, false), (33, true, true, false), (33, false, false, true),
     (null, false, false, false),
   ]) {
@@ -2620,8 +2621,8 @@ void main() {
           expect(handledUp, consumeRelease);
           sendsPopRoute = apiLevel >= 33 || !handledUp;
         }
+        expect(screensaver.interceptNextBack, isFalse);
         if (sendsPopRoute) {
-          expect(screensaver.interceptNextBack, isFalse);
           await tester.binding.handlePopRoute();
           expect(DialogBackSuppressor.consume(), isFalse);
         }
