@@ -977,11 +977,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final categoryRequest = _categoryRequest;
     final windowRequest = _windowRequest;
     final session = userDataSync.session;
-    bool current() =>
+    final scope = (filterChoice, _loadGeneration);
+    bool sameRecording() =>
         !_disposed &&
-        categoryRequest == _categoryRequest &&
         recordingRevision == liveTvRecordingRevision.value &&
         session == userDataSync.session;
+    bool current() => sameRecording() && categoryRequest == _categoryRequest;
+    bool canResume() => sameRecording() && scope == (filterChoice, _loadGeneration);
     try {
       final categoryResult = _filter.isProgrammeCategory
           ? await _refreshCategoryRows(recordingRevision, windowRequest: windowRequest)
@@ -1007,15 +1009,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
       }
     } finally {
-      if (windowRequest != _windowRequest && current()) {
-        // If the time move was canceled or failed, the old rows still need
-        // their recording badges. A committed move owns its replacement rows.
+      if (windowRequest != _windowRequest && canResume()) {
+        // A canceled time move or a search can leave cached rows visible.
+        // Refresh those badges if the current listings haven't caught up.
         final move = pendingWindowResult;
         if (move == null) {
           await reloadIfRecordingsChanged();
         } else {
           unawaited(_runAfterWindow(move, () async {
-            if (current()) await reloadIfRecordingsChanged();
+            if (canResume()) await reloadIfRecordingsChanged();
           }));
         }
       }

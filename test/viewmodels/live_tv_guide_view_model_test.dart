@@ -4414,6 +4414,39 @@ void main() {
       });
     }
 
+    test('a channel search keeps recording badges current when it reuses cached rows', () async {
+      final start = DateTime.utc(2026, 9, 11, 10);
+      _stubChannels(liveTv, [
+        {..._channel('c0'), 'Name': 'First station'},
+        {..._channel('c1'), 'Name': 'Target station'},
+      ]);
+      final show = _program('show', 'c1', start: start);
+      when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': [show]});
+      final vm = LiveTvGuideViewModel(client, now: () => start);
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: start);
+      expect(vm.programsForChannel('c1').single.hasTimer, isFalse);
+
+      final earlier = Completer<Map<String, dynamic>>();
+      final latest = {'Items': [{...show, 'TimerId': 'recording'}]};
+      var requests = 0;
+      when(() => _guide(liveTv)).thenAnswer((_) async =>
+          ++requests == 1 ? await earlier.future : latest);
+      final refresh = vm.recordingChanged();
+      await pumpEventQueue();
+      expect(requests, 1);
+      vm.setChannelQuery('Target');
+      await pumpEventQueue();
+      expect(vm.filteredChannels.single.id, 'c1');
+      expect(requests, 1, reason: 'search uses the already loaded listing');
+      earlier.complete(latest);
+      await refresh;
+      await pumpEventQueue();
+
+      expect(vm.programsForChannel('c1').single.hasTimer, isTrue);
+      expect(requests, 2);
+    });
+
     test('a favorite reorder does not lose the reached Guide page during recording recovery', () async {
       _stubChannels(liveTv, [for (var i = 0; i < 160; i++) _channel('c$i', number: '$i')]);
       final start = DateTime.utc(2026, 9, 11, 10);
