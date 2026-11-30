@@ -2687,7 +2687,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _boundaryRefreshInFlight = false;
         // A retry is already scheduled for failed channels. Don't replace it.
         if (_boundaryDueAt == null && _boundarySchedulingEnabled) {
-          if (pendingWindowResult != null) {
+          final expired = _nextBoundary(_now()) == null && _boundaries().isNotEmpty;
+          if (pendingWindowResult != null || expired) {
             _armRetry(failureBackoff);
           } else {
             _rearmBoundaryIfEnabled();
@@ -2695,9 +2696,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
         return;
       }
-    } catch (error) {
+    } catch (_) {
       _boundaryRefreshInFlight = false;
-      if (_boundarySchedulingEnabled && !_accessDenied(error)) _armRetry(failureBackoff);
+      if (_boundarySchedulingEnabled && !listingsAccessDenied) _armRetry(failureBackoff);
       return;
     }
 

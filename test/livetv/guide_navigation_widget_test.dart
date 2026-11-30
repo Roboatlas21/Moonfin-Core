@@ -1557,10 +1557,15 @@ void main() {
       when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
         final ids = (call.namedArguments[#channelIds] as List).cast<String>();
         if (call.namedArguments[#isSports] != true) return {'Items': []};
-        if (ids.length == 1 && ids.single == 'ch250' && ++targetedRequests == 1) {
-          await firstLookup.future;
-        }
-        return {'Items': [for (final id in ids) _programsFor(id, sports: true).first]};
+        final original = ids.length == 1 && ids.single == 'ch250' && ++targetedRequests == 1;
+        final listings = [for (final id in ids)
+          if (id == 'ch250')
+            {..._programsFor(id, sports: true).first, 'Id': original ? 'old-station' : 'reloaded-station'}
+          else
+            _programsFor(id, sports: true).first,
+        ];
+        if (original) await firstLookup.future;
+        return {'Items': listings};
       });
       await pumpGuide(
         tester,
@@ -1598,6 +1603,7 @@ void main() {
       expect(targetedRequests, 2);
       final index = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
       expect(index, greaterThan(0));
+      expect(vm.programsForChannel('ch250').single.id, 'reloaded-station');
       expect(_focusedLabel(), 'GuideChannel:$index');
     });
   }

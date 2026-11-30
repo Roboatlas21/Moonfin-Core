@@ -816,6 +816,66 @@ void main() {
       expect(vm.listingsAccessDenied, isFalse);
     });
 
+    test('a stale boundary denial after favorite reordering keeps the timer active', () async {
+      _stubChannels(liveTv, [_channel('c0'), _channel('c1')]);
+      vm.setSortBy(ChannelSortBy.favoritesFirst);
+      seedLapsingSchedule();
+      await vm.load();
+      vm.scheduleBoundaryRefresh();
+      clock = at(31);
+      final reply = Completer<Map<String, dynamic>>();
+      when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((_) => reply.future);
+      clearInteractions(liveTv);
+      final boundary = vm.handleBoundaryElapsed();
+      await pumpEventQueue();
+      verify(() => _guide(liveTv, category: GuideFilter.all)).called(1);
+      final key = channelFavoriteKey(vm.channelForId('c1')!.rawData)!;
+      userDataSync.publish(key, {'IsFavorite': true});
+      vm.syncChannelUserData();
+      expect(vm.filteredChannels.first.id, 'c1');
+
+      final request = RequestOptions();
+      reply.completeError(DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 403),
+      ));
+      await boundary;
+      expect(vm.listingsAccessDenied, isFalse);
+      expect(vm.boundaryDueAt, clock.add(LiveTvGuideViewModel.failureBackoff));
+    });
+
+    test('a superseded boundary read lets the newer replacement finish', () async {
+      seedLapsingSchedule();
+      await vm.load();
+      vm.scheduleBoundaryRefresh();
+      clock = at(31);
+      final older = Completer<Map<String, dynamic>>();
+      final newer = Completer<Map<String, dynamic>>();
+      var reads = 0;
+      when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((_) async {
+        switch (++reads) {
+          case 1: return older.future;
+          case 2: return newer.future;
+          default: return {'Items': items};
+        }
+      });
+      final boundary = vm.handleBoundaryElapsed();
+      await pumpEventQueue();
+      expect(reads, 1);
+      final replacement = vm.replacePrograms(channelIds: ['c0'], from: at(30), to: at(60));
+      await pumpEventQueue();
+      expect(reads, 2);
+      older.complete({'Items': items});
+      await boundary;
+      await pumpEventQueue();
+      final readsBeforeReplacement = reads;
+      newer.complete({'Items': [_span('newer', 'c0', at(30), at(60))]});
+      final replaced = await replacement;
+      expect(readsBeforeReplacement, 2);
+      expect(replaced, isTrue);
+      expect(vm.programsForChannel('c0').single.id, 'newer');
+    });
+
     test('a cached future start promotes while browsing ahead', () async {
       items = [_span('upcoming', 'c0', at(30), at(60))];
       await vm.load(windowStart: at(15), livePosition: false);
