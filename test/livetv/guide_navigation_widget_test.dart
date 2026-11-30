@@ -248,6 +248,7 @@ void main() {
 
   setUp(() async {
     await GetIt.instance.reset();
+    userDataSync.reset();
     SharedPreferences.setMockInitialValues(const {});
     final store = PreferenceStore();
     await store.init();
@@ -585,14 +586,16 @@ void main() {
     addTearDown(previousButton.dispose);
     var activations = 0;
     var enterReleases = 0;
+    var enterRepeats = 0;
     final router = GoRouter(initialLocation: '/guide', routes: [
       GoRoute(
         path: '/',
         builder: (_, _) => Focus(
           canRequestFocus: false,
           onKeyEvent: (_, event) {
-            if (event is KeyUpEvent && event.logicalKey == LogicalKeyboardKey.enter) {
-              enterReleases++;
+            if (event.logicalKey == LogicalKeyboardKey.enter) {
+              if (event is KeyUpEvent) enterReleases++;
+              if (event is KeyRepeatEvent) enterRepeats++;
             }
             return KeyEventResult.ignored;
           },
@@ -621,6 +624,7 @@ void main() {
     await tester.pump();
     expect(activations, 0);
     expect(enterReleases, 0);
+    expect(enterRepeats, 0);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
     expect(activations, 1);
     expect(enterReleases, 1);
