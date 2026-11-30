@@ -948,6 +948,7 @@ void main() {
     _fixtureWindowStart = DateTime(2026, 9, 12, vm.windowStart.hour);
     await tapAndPump(tester, find.text('OK'));
     expect(releaseDeferredGuide, hasLength(1));
+    verify(() => _guideRequest(liveTvApi, start: _fixtureWindowStart)).called(1);
     await focusGuideNode(tester, 'GuideSearch');
     expect(_focusedLabel(), 'GuideSearch');
     releaseDeferredGuide.single();
