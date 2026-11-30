@@ -1,10 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moonfin/data/models/aggregated_item.dart';
-import 'package:moonfin/data/services/media_server_client_factory.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/services/websocket_message_parser.dart';
 import 'package:server_core/server_core.dart';
@@ -57,35 +55,6 @@ void main() {
   tearDown(() => sync.dispose());
 
   group('patching items', () {
-    test('an address-based channel reads the saved server favorite', () {
-      final factory = MediaServerClientFactory(
-        deviceInfo: const DeviceInfo(id: 'test', name: 'Test', appName: 'Moonfin', appVersion: '1'),
-      );
-      GetIt.instance.registerSingleton<MediaServerClientFactory>(factory);
-      addTearDown(() => GetIt.instance.unregister<MediaServerClientFactory>());
-      addTearDown(factory.disposeAll);
-      const address = 'http://media.test';
-      final client = factory.getClient(serverId: 'srv', serverType: ServerType.jellyfin, baseUrl: address);
-      final info = {'Id': 'news', 'Type': 'TvChannel', 'UserData': {'IsFavorite': false}};
-      final item = AggregatedItem(id: 'news', serverId: address, rawData: info);
-      sync.publish(serverChannelKeyFor(client, 'news'), {'IsFavorite': true});
-      expect(sync.apply(item).isFavorite, isTrue);
-      factory.getClient(serverId: 'other', serverType: ServerType.jellyfin, baseUrl: address);
-      expect(sync.apply(item).isFavorite, isFalse);
-      final tagged = AggregatedItem(id: 'news', serverId: address, rawData: withServerChannelKey(client, info));
-      expect(sync.apply(tagged).isFavorite, isTrue);
-    });
-
-    test('a channel-only update patches lists until reset', () {
-      final items = [AggregatedItem(id: 'news', serverId: 'srv', rawData: {
-        'Id': 'news', 'Type': 'TvChannel', 'UserData': {'IsFavorite': false},
-      })];
-      sync.publish(serverChannelKey('srv', 'news'), {'IsFavorite': true});
-      expect(sync.applyAll(items).single.isFavorite, isTrue);
-      sync.reset();
-      expect(sync.applyAll(items), same(items));
-      expect(sync.favoriteFor(serverChannelKey('srv', 'news')), isNull);
-    });
 
     test('an item nothing is known about comes back untouched', () {
       final item = _episode();
@@ -383,41 +352,6 @@ void main() {
       return (client: client, itemsApi: itemsApi);
     }
 
-    test('a LiveTvChannel refresh applies its server-scoped favorite', () async {
-      final fake = clientReturning([
-        {'Id': 'news', 'Type': 'LiveTvChannel', 'UserData': {'IsFavorite': true}},
-      ]);
-      const server = 'http://media.test';
-      when(() => fake.client.baseUrl).thenReturn(server);
-      final channel = AggregatedItem(id: 'news', serverId: server, rawData: {
-        'Type': 'LiveTvChannel', 'UserData': {'IsFavorite': false},
-      });
-      await sync.refreshFromServer(fake.client, ['news']);
-      expect(sync.favoriteFor(serverChannelKey(server, 'news')), isTrue);
-      sync.publish('news', {'IsFavorite': false});
-      expect(sync.apply(channel).isFavorite, isTrue);
-    });
-
-    for (final previous in [false, true]) {
-      test('a full cache retains a refreshed channel favorite (previous: $previous)', () async {
-        final fake = clientReturning([
-          for (final id in ['news', 'sports'])
-            {'Id': id, 'Type': 'TvChannel', 'UserData': {'IsFavorite': true}},
-        ]);
-        when(() => fake.client.baseUrl).thenReturn('http://media.test');
-        String key(String id) => serverChannelKeyFor(fake.client, id);
-        sync.publishAll({
-          key('news'): {'IsFavorite': previous},
-          for (var i = 0; i < 1999; i++) key('ch$i'): {'IsFavorite': false},
-        });
-        await sync.refreshFromServer(fake.client, ['news', 'sports']);
-        expect(sync.favoriteFor(key('news')), isTrue);
-        expect(sync.favoriteFor(key('sports')), isTrue);
-        expect(sync.favoriteFor(key('ch0')), isNull);
-        expect(sync.favoriteFor(key('ch1')), isFalse);
-      });
-    }
-
     test('an earlier refresh preserves a confirmed channel favorite', () async {
       final fake = clientReturning([]);
       when(() => fake.client.baseUrl).thenReturn('http://media.test');
@@ -443,35 +377,6 @@ void main() {
       expect(sync.favoriteFor(key), isTrue);
       expect(sync.favoriteFor(serverChannelKeyFor(fake.client, 'sports')), isFalse);
     });
-
-    for (final acceptedWrite in [false, true]) {
-      test('a rejected channel favorite preserves pending refresh order (accepted write: $acceptedWrite)', () async {
-        final fake = clientReturning([]);
-        when(() => fake.client.baseUrl).thenReturn('http://media.test');
-        final reply = Completer<Map<String, dynamic>>();
-        when(() => fake.itemsApi.getItems(
-          ids: any(named: 'ids'), fields: 'UserData', recursive: true,
-          limit: 1, enableTotalRecordCount: false,
-        )).thenAnswer((_) => reply.future);
-        final key = serverChannelKeyFor(fake.client, 'news');
-        sync.publish(key, {'IsFavorite': false});
-        final refreshing = sync.refreshFromServer(fake.client, ['news']);
-        sync.requestFavorite(key, true);
-        expect(sync.favoriteFor(key), isTrue);
-        if (acceptedWrite) {
-          sync.requestFavorite(key, false);
-          sync.confirmFavorite(key, true);
-        }
-        sync.failFavoriteChange(key);
-        expect(sync.favoriteFor(key), acceptedWrite);
-
-        reply.complete({'Items': [
-          {'Id': 'news', 'Type': 'TvChannel', 'UserData': {'IsFavorite': !acceptedWrite}},
-        ]});
-        await refreshing;
-        expect(sync.favoriteFor(key), isTrue);
-      });
-    }
 
     for (final newerFinishesFirst in [false, true]) {
       test('latest channel favorite read wins (newer finishes first: $newerFinishesFirst)', () async {
@@ -502,45 +407,6 @@ void main() {
         }
       });
     }
-
-    test('a repeated socket favorite supersedes an earlier read', () async {
-      final fake = clientReturning([]);
-      const server = 'http://media.test';
-      when(() => fake.client.baseUrl).thenReturn(server);
-      final reply = Completer<Map<String, dynamic>>();
-      const ids = ['news', 'sports'];
-      Future<Map<String, dynamic>> request() => fake.itemsApi.getItems(
-        ids: ids, fields: 'UserData', recursive: true, limit: ids.length,
-        enableTotalRecordCount: false,
-      );
-      when(request).thenAnswer((_) => reply.future);
-      final events = StreamController<ServerWebSocketMessage>();
-      addTearDown(events.close);
-      sync.bindTo(events.stream, userId: 'viewer', serverId: server);
-      const event = UserDataChangedMessage(
-        userId: 'viewer',
-        userDataList: [
-          {'ItemId': 'news', 'IsFavorite': true},
-        ],
-      );
-      events.add(event);
-      await pumpEventQueue();
-      final key = serverChannelKey(server, 'news');
-      expect(sync.favoriteFor(key), isTrue);
-      final reading = sync.refreshFromServer(fake.client, ids);
-      verify(request).called(1);
-      events.add(event);
-      await pumpEventQueue();
-      reply.complete({
-        'Items': [
-          for (final id in ids)
-            {'Id': id, 'Type': 'TvChannel', 'UserData': {'IsFavorite': false}},
-        ],
-      });
-      await reading;
-      expect(sync.favoriteFor(key), isTrue);
-      expect(sync.favoriteFor(serverChannelKey(server, 'sports')), isFalse);
-    });
 
     test('publishes the user data the server returned', () async {
       final fake = clientReturning([

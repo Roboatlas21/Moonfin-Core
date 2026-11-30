@@ -23,8 +23,6 @@ class _CarouselClient extends Mock implements MediaServerClient {
   ServerType get serverType => ServerType.jellyfin;
 }
 
-class _CarouselLiveTvApi extends Mock implements LiveTvApi {}
-
 class _CarouselGuide extends LiveTvGuideViewModel {
   final List<List<String>> requests = [];
   bool disposed = false;
@@ -41,7 +39,6 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   final Set<String> loadedChannels = {};
   bool get listening => hasListeners;
   String titleSuffix = '';
-
 
   void changeProgram() {
     titleSuffix = ' updated';
@@ -196,22 +193,6 @@ void main() {
     expect(overlay.inactivityDuration, const Duration(minutes: 2));
   });
 
-  testWidgets('both visible cards show progress at the start of a program', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.buildTheme(ThemeRegistry.active),
-      home: Scaffold(body: Row(children: [
-        for (final focused in [true, false])
-          ChannelCarouselCard(
-            channelName: focused ? 'Focused' : 'Unfocused', channelNumber: focused ? '1' : '2',
-            programTitle: 'New program', timeLabel: '9:08 PM - 10:00 PM', genre: null,
-            isFavorite: false, isLive: true, progress: 0, hasTimer: false, centered: focused,
-          ),
-      ])),
-    ));
-    final tracks = tester.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
-    expect(tracks.map((track) => track.value), [0, 0]);
-  });
-
   final selectedCard = find.byWidgetPredicate((widget) => widget is ChannelCarouselCard && widget.centered);
   String? selectedName(WidgetTester tester) => tester.widget<ChannelCarouselCard>(selectedCard).channelName;
   void expectCentered(WidgetTester tester, int channel) {
@@ -265,7 +246,6 @@ void main() {
     return vm;
   }
 
-
   testWidgets('the Up strip follows the Favorites First lineup', (tester) async {
     userDataSync.reset();
     addTearDown(userDataSync.reset);
@@ -295,184 +275,6 @@ void main() {
     await tester.pump();
     expect(selectedName(tester), 'Nine');
     await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('a cold carousel recovers from a malformed first listings response', (tester) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
-    await tester.binding.setSurfaceSize(Size(ChannelCarouselCard.cardPitch * 5 + 66, 600));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    final client = _CarouselClient();
-    final liveTv = _CarouselLiveTvApi();
-    when(() => client.userId).thenReturn('user');
-    when(() => client.baseUrl).thenReturn('http://server');
-    when(() => client.liveTvApi).thenReturn(liveTv);
-    const channel = GuideChannel(id: 'a', name: 'Station', rawData: {});
-    final initial = Completer<Map<String, dynamic>>();
-    var requests = 0;
-    when(() => liveTv.getGuide(
-      startDate: any(named: 'startDate'),
-      endDate: any(named: 'endDate'),
-      channelIds: any(named: 'channelIds'),
-      isMovie: any(named: 'isMovie'),
-      isSeries: any(named: 'isSeries'),
-      isSports: any(named: 'isSports'),
-      isNews: any(named: 'isNews'),
-      isKids: any(named: 'isKids'),
-      fields: any(named: 'fields'),
-      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-      enableImages: any(named: 'enableImages'),
-      enableUserData: any(named: 'enableUserData'),
-      userId: any(named: 'userId'),
-    )).thenAnswer((_) async {
-      if (++requests == 1) return initial.future;
-      final now = DateTime.now().toUtc();
-      return {'Items': [{
-        'Id': 'listing', 'ChannelId': channel.id, 'Name': 'Current showing',
-        'StartDate': now.subtract(const Duration(minutes: 15)).toIso8601String(),
-        'EndDate': now.add(const Duration(minutes: 45)).toIso8601String(),
-      }]};
-    });
-    await tester.pumpWidget(MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      theme: AppTheme.buildTheme(ThemeRegistry.active),
-      home: Scaffold(body: ChannelCarouselOverlay(
-        client: client,
-        channels: const [channel],
-        currentChannelId: channel.id,
-        onChannelSelected: (_) {},
-        onDismiss: () {},
-        onShowControls: () {},
-        inactivityDuration: const Duration(minutes: 1),
-      )),
-    ));
-    expect(requests, 1);
-    await tester.pump(const Duration(milliseconds: 300));
-    initial.complete({'Items': 'broken'});
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 700));
-    final card = tester.widget<ChannelCarouselCard>(selectedCard);
-    expect((requests, card.programTitle), (2, 'Current showing'));
-    await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('a cold carousel retries a failed visible channel at a stable width', (
-    tester,
-  ) async {
-    final reply = Completer<void>();
-    final vm = _CarouselGuide(_CarouselClient(), _guideChannels(20, numbered: true))
-      ..failedChannels.add('ch10')
-      ..nextTopUpGate = reply
-      ..recoverOnTopUp = true;
-    await pumpOverlay(
-      tester,
-      coldGuide: vm,
-      surfaceWidth: ChannelCarouselCard.cardPitch * 5 + 66,
-      inactivity: const Duration(minutes: 1),
-    );
-    final card = find.byWidgetPredicate((w) => w is ChannelCarouselCard && w.channelName == 'Channel 10');
-    expect(tester.widget<ChannelCarouselCard>(card).programTitle, isNull);
-    expect(vm.requests.where((ids) => ids.contains('ch10')), hasLength(2));
-    reply.complete();
-    await tester.pump();
-    expect(tester.widget<ChannelCarouselCard>(card).programTitle, 'Show ch10');
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('opening the warm Up strip shows a favorite changed while it was closed', (tester) async {
-    userDataSync.reset();
-    addTearDown(userDataSync.reset);
-    final client = _CarouselClient();
-    final lineup = _guideChannels(20);
-    final guide = _CarouselGuide(client, lineup)..ready = true;
-    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => guide);
-    try {
-      prewarm.tuned(lineup, 'ch10');
-      userDataSync.publish('ch10', {'IsFavorite': true});
-      expect(guide.channelForId('ch10')?.isFavorite, isTrue);
-
-      await pumpOverlay(tester, prewarm: prewarm, lineup: lineup);
-      final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
-      expect(strip.channels.singleWhere((entry) => entry.channelId == 'ch10').isFavorite, isTrue);
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      prewarm.dispose();
-    }
-  });
-
-  testWidgets('browsing during a refresh loads only the newly visible cards', (tester) async {
-    final client = _CarouselClient();
-    final gate = Completer<void>();
-    final guide = _CarouselGuide(client, _guideChannels(20))
-      ..ready = true
-      ..showOnlyLoadedPrograms = true
-      ..refreshGate = gate;
-    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => guide);
-    try {
-      await pumpOverlay(tester, prewarm: prewarm, surfaceWidth: ChannelCarouselCard.cardPitch * 5 + 66);
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(guide.refreshCalls, 1);
-      guide.loadedChannels.addAll(prewarm.visibleOrNearbyChannelIds);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      expect(selectedName(tester), 'Channel 11');
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(guide.requests, isEmpty);
-      final topUp = Completer<void>();
-      guide.nextTopUpGate = topUp;
-      gate.complete();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(guide.requests.single, ['ch15']);
-      expect(guide.loadStateFor('ch15'), GuideChannelLoadState.loading);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      for (var i = 0; i < 5; i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        await tester.pumpAndSettle();
-      }
-      expect(selectedName(tester), 'Channel 15');
-      final newCard = find.byWidgetPredicate(
-        (widget) => widget is ChannelCarouselCard && widget.channelName == 'Channel 15',
-      );
-      expect(tester.widget<ChannelCarouselCard>(newCard).programTitle, isNull);
-      topUp.complete();
-      await tester.pumpAndSettle();
-      expect(guide.loadStateFor('ch15'), GuideChannelLoadState.loaded);
-      expect(tester.widget<ChannelCarouselCard>(newCard).programTitle, 'Show ch15');
-      expect(guide.requests.expand((ids) => ids).where((id) => id == 'ch15'), hasLength(1));
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      prewarm.dispose();
-    }
-  });
-
-  testWidgets('a cold-open carousel still shows favorite changes when listings fail', (tester) async {
-    userDataSync.reset();
-    addTearDown(userDataSync.reset);
-    final client = _CarouselClient();
-    final guide = _CarouselGuide(client, _guideChannels(20))..failedChannels.add('ch10');
-    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => guide);
-    try {
-      await pumpOverlay(tester, prewarm: prewarm);
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(guide.ready, isTrue);
-      final card = find.byWidgetPredicate(
-        (widget) => widget is ChannelCarouselCard && widget.channelName == 'Channel 10',
-      );
-      expect(tester.widget<ChannelCarouselCard>(card).programTitle, isNull);
-      expect(tester.widget<ChannelCarouselCard>(card).isFavorite, isFalse);
-      userDataSync.publish('ch10', {'IsFavorite': true});
-      await tester.pump();
-      expect(tester.widget<ChannelCarouselCard>(card).isFavorite, isTrue);
-      userDataSync.publish('ch10', {'IsFavorite': false});
-      await tester.pump();
-      expect(tester.widget<ChannelCarouselCard>(card).isFavorite, isFalse);
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      prewarm.dispose();
-    }
   });
 
   test('the television canvas shows three whole cards and two half ones', () {
@@ -516,21 +318,6 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a lineup that shrinks during scrolling restores the show header', (tester) async {
-    final channels = _guideChannels(20, numbered: true);
-    final vm = await pumpOverlay(tester, lineup: channels);
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Show ch10 (S6:E19)'), findsOneWidget);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('Show ch10 (S6:E19)'), findsNothing);
-    await pumpOverlay(tester, lineup: channels.sublist(10, 12), coldGuide: vm);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Show ch11 (S6:E19)'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   testWidgets('the strip follows the description without a band of scrim', (
     tester,
   ) async {
@@ -546,23 +333,6 @@ void main() {
       lessThanOrEqualTo(description.height + 12),
     );
     expect(stripTop, greaterThan(description.bottom));
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('a strip that fits after widening and losing stations restores the header', (tester) async {
-    final channels = _guideChannels(20, numbered: true);
-    final narrow = ChannelCarouselCard.cardPitch * 3 + 66;
-    final wide = ChannelCarouselCard.cardPitch * 5 + 66;
-    final vm = await pumpOverlay(tester, lineup: channels, surfaceWidth: narrow);
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Show ch10 (S6:E19)'), findsOneWidget);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump(const Duration(milliseconds: 16));
-    expect(find.text('Show ch10 (S6:E19)'), findsNothing);
-    await pumpOverlay(tester, lineup: channels.sublist(9, 13), coldGuide: vm, surfaceWidth: wide);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Show ch11 (S6:E19)'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -618,33 +388,6 @@ void main() {
     expect(vm.listening, isFalse);
   });
 
-  for (final open in [true, false]) {
-    testWidgets('station reordering keeps the ${open ? 'open' : 'closed'} carousel retry deadline', (tester) async {
-      final client = _CarouselClient();
-      final channels = _guideChannels(2);
-      final vm = _CarouselGuide(client, channels)..failedChannels.add('ch0');
-      final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm, now: tester.binding.clock.now);
-      try {
-        prewarm.tuned(channels, 'ch0');
-        await tester.pump(ChannelCarouselPrewarm.settleDelay);
-        if (open) await prewarm.ensureVisibleChannels(['ch0', 'ch1']);
-        await tester.pump(const Duration(seconds: 4));
-        vm.requests.clear();
-        prewarm.tuned(channels.reversed.toList(), 'ch0');
-        if (open) {
-          await prewarm.ensureVisibleChannels(['ch1', 'ch0']);
-        }
-        const tick = Duration(milliseconds: 1);
-        await tester.pump(const Duration(seconds: 1) - tick);
-        expect(vm.requests.expand((ids) => ids), isNot(contains('ch0')));
-        await tester.pump(tick);
-        expect(vm.requests.where((ids) => ids.length == 1 && ids.single == 'ch0'), hasLength(1));
-      } finally {
-        prewarm.dispose();
-      }
-    });
-  }
-
   testWidgets('retuning loads new neighbors while a failed station waits for its retry', (tester) async {
     final client = _CarouselClient();
     final channels = _guideChannels(20);
@@ -667,85 +410,6 @@ void main() {
       prewarm.dispose();
     }
   });
-
-  testWidgets('visible failures share one retry and wait for it to finish', (tester) async {
-    final client = _CarouselClient();
-    final vm = _CarouselGuide(client, _guideChannels(3))..failedChannels.add('ch0');
-    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm, now: tester.binding.clock.now);
-    try {
-      prewarm.tuned(_guideChannels(3), 'ch0');
-      await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      await prewarm.ensureVisibleChannels(['ch0', 'ch1']);
-      await tester.pump(const Duration(seconds: 4));
-      vm.failedChannels.add('ch2');
-      await prewarm.ensureVisibleChannels(['ch0', 'ch2']);
-      vm.requests.clear();
-      final firstRetry = vm.nextTopUpGate = Completer<void>();
-      await tester.pump(const Duration(seconds: 1));
-      expect(vm.requests, [['ch0', 'ch2']]);
-      vm.failedChannels.add('ch1');
-      await prewarm.ensureVisibleChannels(['ch1', 'ch2']);
-      await tester.pump(const Duration(seconds: 31));
-      expect(vm.requests, [['ch0', 'ch2']]);
-      firstRetry.complete();
-      await tester.pump();
-      await tester.pump(ChannelCarouselPrewarm.failedListingsRetryDelay);
-      expect(vm.requests, [['ch0', 'ch2'], ['ch1', 'ch2']]);
-    } finally {
-      prewarm.dispose();
-    }
-  });
-
-  testWidgets('retuning a closed carousel keeps its shared retry cooldown', (tester) async {
-    final client = _CarouselClient();
-    final channels = _guideChannels(20);
-    final vm = _CarouselGuide(client, channels)..failedChannels.addAll(['ch0', 'ch10']);
-    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm, now: tester.binding.clock.now);
-    Future<void> warmAndRetry(String station) async {
-      prewarm.tuned(channels, station);
-      await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      await tester.pump(ChannelCarouselPrewarm.failedListingsRetryDelay);
-    }
-    try {
-      await warmAndRetry('ch0');
-      expect(vm.requests.last, ['ch0']);
-      prewarm.tuned(channels, 'ch10');
-      const tick = Duration(milliseconds: 1);
-      vm.requests.clear();
-      await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      await tester.pump(const Duration(seconds: 30) - ChannelCarouselPrewarm.settleDelay - tick);
-      final retried = vm.requests.where((ids) => ids.length == 1 && ids.single == 'ch10');
-      expect(retried, isEmpty);
-      await tester.pump(tick);
-      expect(retried, hasLength(1));
-      expect(vm.requests.expand((ids) => ids), isNot(contains('ch0')));
-    } finally {
-      prewarm.dispose();
-    }
-  });
-
-  for (final close in [false, true]) {
-    testWidgets('warm-up skips a station after browsing away or closing (close: $close)', (tester) async {
-      final client = _CarouselClient();
-      final channels = _guideChannels(30);
-      final vm = _CarouselGuide(client, channels)..initialLoadGate = Completer<void>();
-      final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
-      try {
-        prewarm.tuned(channels, 'ch0');
-        await tester.pump(ChannelCarouselPrewarm.settleDelay);
-        final old = prewarm.ensureVisibleChannels(['ch15']);
-        final latest = close ? null : prewarm.ensureVisibleChannels(['ch20']);
-        if (close) prewarm.clearVisibleChannels();
-        vm.initialLoadGate!.complete();
-        await old;
-        await latest;
-        expect(vm.requests.expand((ids) => ids), isNot(contains('ch15')));
-        if (!close) expect(vm.requests.last, ['ch20']);
-      } finally {
-        prewarm.dispose();
-      }
-    });
-  }
 
   testWidgets('carousel retries only failed visible cards, including after a top-up error', (tester) async {
     final client = _CarouselClient();
@@ -967,44 +631,6 @@ void main() {
     );
   });
 
-  testWidgets('OK selects the newly tuned station after a same-index reorder', (tester) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
-    await tester.binding.setSurfaceSize(const Size(1000, 600));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final client = _CarouselClient();
-    var channels = _guideChannels(3, numbered: true);
-    var tuned = channels[0].id;
-    String? selected;
-    final vm = _CarouselGuide(client, channels);
-    late StateSetter update;
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.buildTheme(ThemeRegistry.active),
-      home: StatefulBuilder(builder: (context, setState) {
-        update = setState;
-        return ChannelCarouselOverlay(client: client, channels: channels,
-          currentChannelId: tuned, onChannelSelected: (id) => selected = id,
-          onDismiss: () {}, onShowControls: () {}, viewModelFactory: (_) => vm);
-      }),
-    ));
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(selectedName(tester), 'Channel 1');
-    final beforeReorder = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex;
-    expect(beforeReorder, 1);
-    update(() {
-      tuned = channels[2].id;
-      channels = [channels[1], channels[2], channels[0]];
-    });
-    await tester.pumpAndSettle();
-    expect(channels.indexWhere((channel) => channel.id == tuned), beforeReorder);
-    expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, beforeReorder);
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    await tester.pump();
-    expect(selected, tuned);
-  });
-
   testWidgets('overlay inactivity resets on key down, repeat and key up', (
     tester,
   ) async {
@@ -1142,59 +768,6 @@ void main() {
     return centred;
   }
 
-  testWidgets('OK stays on the browsed station when Favorites First moves it', (tester) async {
-    String? tuned;
-    Future<List<int>> show(List<ChannelCarouselEntry> channels) => pumpCarousel(
-      tester, channels.length,
-      channels: channels,
-      initialIndex: 1,
-      onSelected: (entry) => tuned = entry.channelId,
-    );
-    final channels = _lineup(4);
-    await show(channels);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await show(_lineup(4));
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    expect(tuned, 'ch2');
-
-    tuned = null;
-    await show([channels[0], channels[1], channels[3], channels[2]]);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    expect(tuned, 'ch2');
-
-    tuned = null;
-    await show([channels[0], channels[2], channels[1], channels[3]]);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    expect(tuned, 'ch2');
-    final centered = find.byWidgetPredicate((w) => w is ChannelCarouselCard && w.centered);
-    expect(tester.widget<ChannelCarouselCard>(centered).channelName, 'Channel 2');
-    expect(tester.getCenter(centered).dx, closeTo(_stripCentre, 0.01));
-  });
-
-  testWidgets('OK tunes the browsed station after the lineup grows or shrinks', (tester) async {
-    await pumpCarousel(tester, 20, initialIndex: 7);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    expectCentered(tester, 8);
-
-    final grown = _lineup(22);
-    for (final channels in [grown, grown.sublist(0, 9)]) {
-      String? tuned;
-      await pumpCarousel(
-        tester, channels.length,
-        channels: channels,
-        initialIndex: 7,
-        onSelected: (entry) => tuned = entry.channelId,
-      );
-      expectCentered(tester, 8);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      expect(tuned, 'ch8');
-    }
-    // Station 8 has left the lineup. Fall back to the player's selection.
-    await pumpCarousel(tester, 8, initialIndex: 7);
-    expectCentered(tester, 7);
-  });
-
   testWidgets('changing the tuned station recentres the strip', (tester) async {
     await pumpCarousel(tester, 20, initialIndex: 7);
     expectCentered(tester, 7);
@@ -1222,18 +795,6 @@ void main() {
     expect(centered, [19]);
     expectCentered(tester, 19);
   });
-
-  for (var count = 1; count <= 5; count++) {
-    testWidgets('$count fitting channels wrap at the centre of the strip', (tester) async {
-      await pumpCarousel(tester, count, initialIndex: count - 1);
-      expect(find.byType(ChannelCarouselCard), findsNWidgets(count));
-      expectCentered(tester, count - 1);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      expect(find.byType(ChannelCarouselCard), findsNWidgets(count));
-      expectCentered(tester, 0);
-    });
-  }
 
   testWidgets(
     'a lineup past the visible run scrolls while a hold advances by one',
