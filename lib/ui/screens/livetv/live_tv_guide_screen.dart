@@ -1246,6 +1246,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final content = Focus(
       canRequestFocus: false,
       onKeyEvent: (_, event) {
+        if (widget.miniPlayerMode && event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.tab) {
+          _onNavigationKey();
+        }
         if (!event.logicalKey.isRecordingsKey) {
           return KeyEventResult.ignored;
         }

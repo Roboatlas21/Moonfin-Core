@@ -1810,7 +1810,11 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:$row');
   });
 
-  Future<void> checkSportsFocusDuringLookup(WidgetTester tester, {required bool resize}) async {
+  Future<void> checkSportsFocusDuringLookup(
+    WidgetTester tester, {
+    bool resize = false,
+    bool tab = false,
+  }) async {
     useTvLayout();
     channelCount = 251;
     stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
@@ -1832,11 +1836,16 @@ void main() {
     );
     expect(targetedRequests, 1);
     final vm = guideModel(tester);
+    var expectedFocus = 'GuideChannel:0';
     if (resize) {
       final originalWidth = vm.guideWindow;
       tester.view.physicalSize = const Size(1800, 700);
       await _pumpFrames(tester);
       expect(vm.guideWindow, isNot(originalWidth));
+    } else if (tab) {
+      expectedFocus = 'GuideProgramRow0:0';
+      await focusGuideNode(tester, 'GuideChannel:0');
+      await expectFocusAfter(tester, LogicalKeyboardKey.tab, expectedFocus);
     } else {
       await focusGuideNode(tester, 'GuideMiniPlayer');
       await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
@@ -1847,13 +1856,16 @@ void main() {
     expect(targetedRequests, resize ? 2 : 1);
     final index = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch250');
     expect(index, greaterThan(0));
-    expect(_focusedLabel(), resize ? 'GuideChannel:$index' : 'GuideChannel:0');
+    expect(_focusedLabel(), resize ? 'GuideChannel:$index' : expectedFocus);
   }
 
   testWidgets('the Sports playback Guide restores its station after a resize during lookup',
       (tester) => checkSportsFocusDuringLookup(tester, resize: true));
   testWidgets('Down from the mini player keeps the chosen station after a Sports lookup',
-      (tester) => checkSportsFocusDuringLookup(tester, resize: false));
+      (tester) => checkSportsFocusDuringLookup(tester));
+
+  testWidgets('Tab keeps the chosen mini Guide program while the Sports lookup finishes',
+      (tester) => checkSportsFocusDuringLookup(tester, tab: true));
 
   Future<void> checkSportsRetryFocus(WidgetTester tester, {required bool compactSearch}) async {
     useLayout(InterfaceLayout.phone);
