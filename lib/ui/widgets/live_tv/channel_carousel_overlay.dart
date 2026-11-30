@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:get_it/get_it.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 import 'package:server_core/server_core.dart';
 
@@ -11,8 +10,6 @@ import '../../../data/models/live_tv_recording_state.dart';
 import '../../../data/services/user_data_sync.dart';
 import '../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../preference/preference_constants.dart';
-import '../../../preference/user_preferences.dart' show UserPreferences;
 import '../../../util/focus/dpad_keys.dart';
 import '../../screens/livetv/epg/epg_genre.dart';
 import '../../screens/livetv/guide/guide_window.dart';
@@ -30,23 +27,6 @@ const Duration kCarouselExitDuration = Duration(milliseconds: 140);
 
 /// Viewport capacity assumed before the strip has been laid out once.
 const int _defaultVisibleCards = 5;
-
-/// Favorites change the badges in the strip. The arrows follow channel number.
-List<GuideChannel> carouselChannelOrder(
-  List<GuideChannel> channels,
-  ChannelSortBy sortBy,
-) {
-  if (sortBy != ChannelSortBy.favoritesFirst) return channels;
-  final byNumber = LiveTvGuideViewModel.comparatorFor(ChannelSortBy.number);
-  return List<GuideChannel>.of(channels)..sort((a, b) {
-    final order = byNumber(a, b);
-    return order == 0 ? a.id.compareTo(b.id) : order;
-  });
-}
-
-ChannelSortBy _currentCarouselSort(LiveTvGuideViewModel model) =>
-    GetIt.instance.maybeGet<UserPreferences>()?.get(UserPreferences.liveTvChannelSortBy) ??
-    model.sortBy;
 
 /// Return IDs for nearby channels, wrapping around both ends of the lineup.
 List<String> carouselNeighborhood(
@@ -137,7 +117,7 @@ class ChannelCarouselPrewarm {
       _hasNewTune = true;
     }
     _tunedChannelId = channelId;
-    viewModel.usePlaybackLineup(carouselChannelOrder(channels, _currentCarouselSort(viewModel)));
+    viewModel.usePlaybackLineup(channels);
     _scheduleFailedVisibleRetry();
     _timer?.cancel();
     if (channels.isNotEmpty) _timer = Timer(settleDelay, _requestWarm);
@@ -510,7 +490,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     );
     _slide.addStatusListener(_onSlideStatus);
     _slide.forward();
-    _channels = _orderedPlaybackChannels();
+    _channels = _playbackChannels;
     _vm.usePlaybackLineup(_channels);
     _centeredId = widget.currentChannelId;
     if (_channels.isNotEmpty &&
@@ -548,13 +528,8 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _invalidateEntries();
   }
 
-  List<GuideChannel> _orderedPlaybackChannels() {
-    final channels = widget.channels;
-    return carouselChannelOrder(
-      GuideChannel.withSyncedUserDataAll(channels) ?? channels,
-      _currentCarouselSort(_vm),
-    );
-  }
+  List<GuideChannel> get _playbackChannels =>
+      GuideChannel.withSyncedUserDataAll(widget.channels) ?? widget.channels;
 
   @override
   void didUpdateWidget(covariant ChannelCarouselOverlay oldWidget) {
@@ -562,7 +537,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _restoreCarouselFocus();
     final lineupChanged = !identical(oldWidget.channels, widget.channels);
     if (lineupChanged) {
-      _channels = _orderedPlaybackChannels();
+      _channels = _playbackChannels;
       if (_channels.length <= _visibleCards) _scrolling = false;
       _vm.usePlaybackLineup(_channels);
       _invalidateEntries();

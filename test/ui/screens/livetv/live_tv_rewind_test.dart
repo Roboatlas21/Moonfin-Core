@@ -710,12 +710,13 @@ void main() {
         }));
     final first = numbered(ard, '1');
     final second = numbered(zdf, '2');
+    Iterable<Object?> cardIds() => (metadata['channelList'] as List).cast<Map>().map((card) => card['id']);
     final favoriteKey = serverChannelKeyFor(client, zdf.id);
     expect(channelFavoriteKey(second.rawData), serverChannelKey('plex-cloud-viewer', zdf.id));
     await pumpNativeHost(tester, [first, second]);
     await tester.pump(const Duration(seconds: 1));
     expect(listingRequests, 1);
-    expect(metadata['channelCarouselOrder'], [ard.id, zdf.id]);
+    expect(cardIds(), [ard.id, zdf.id]);
     userDataSync.publish(favoriteKey, {'IsFavorite': true});
     await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': [zdf.id]});
     await tester.pump(const Duration(milliseconds: 150));
@@ -724,7 +725,7 @@ void main() {
     expect(cards.singleWhere((card) => card['id'] == zdf.id)['isFavorite'], isTrue);
     await pumpNativeHost(tester, [second, numbered(ard, '3')]);
     await sendNativeAction(tester, {'event': 'requestChannelList'});
-    expect(metadata['channelCarouselOrder'], [zdf.id, ard.id]);
+    expect(cardIds(), [zdf.id, ard.id]);
     await tester.pump(const Duration(seconds: 1));
     expect(listingRequests, 1);
 
@@ -738,7 +739,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('the native Up strip gets channel-number order and keeps its selected ID', (tester) async {
+  testWidgets('the native Up strip shares the Guide lineup and keeps its selected ID', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
     const eleven = GuideChannel(id: 'eleven', name: 'Eleven', number: '11', isFavorite: true, rawData: {});
     const ten = GuideChannel(id: 'ten', name: 'Ten', number: '10', rawData: {});
@@ -749,7 +750,7 @@ void main() {
     expect(cards.map((card) => card['id']), ['eleven', 'ten']);
     expect(cards.first['isFavorite'], isTrue);
     expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'eleven');
-    expect(metadata['channelCarouselOrder'], ['ten', 'eleven']);
+    expect(metadata.containsKey('channelCarouselOrder'), isFalse);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -962,10 +963,10 @@ void main() {
     guide.onChannelSelected!(station.id, (channels: [station], filter: selectedFilter));
   }
 
-  testWidgets('the warm Up strip uses the new Favorites First preference', (tester) async {
+  testWidgets('the warm Up strip and channel buttons share the new Favorites First order', (tester) async {
     const ten = GuideChannel(id: 'ten', name: 'Ten', number: '10', rawData: {});
-    const eleven = GuideChannel(id: 'eleven', name: 'Eleven', number: '11', rawData: {});
-    const twelve = GuideChannel(id: 'twelve', name: 'Twelve', number: '12', isFavorite: true, rawData: {});
+    const eleven = GuideChannel(id: 'eleven', name: 'Eleven', number: '11', isFavorite: true, rawData: {});
+    const twelve = GuideChannel(id: 'twelve', name: 'Twelve', number: '12', rawData: {});
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.number);
     await pumpPlayer(tester, channels: const [ten, eleven, twelve]);
@@ -974,16 +975,28 @@ void main() {
     await tester.tap(find.byTooltip(l10n.guide));
     await tester.pump();
     final guide = tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen));
-    guide.onChannelSelected!(ten.id, (channels: const [twelve, ten, eleven], filter: (GuideFilter.all, null)));
+    guide.onChannelSelected!(ten.id, (channels: const [eleven, ten, twelve], filter: (GuideFilter.all, null)));
     await tester.pump();
     await press(tester, LogicalKeyboardKey.arrowUp);
     await tester.pump(const Duration(milliseconds: 200));
     final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
-    expect(strip.channels.map((channel) => channel.channelId), ['ten', 'eleven', 'twelve']);
+    expect(strip.channels.map((channel) => channel.channelId), ['eleven', 'ten', 'twelve']);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    final centered = find.byWidgetPredicate((widget) => widget is ChannelCarouselCard && widget.centered);
+    expect(tester.widget<ChannelCarouselCard>(centered).channelName, twelve.name);
+    await press(tester, LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(ChannelCarousel), findsNothing);
+    await press(tester, LogicalKeyboardKey.channelUp);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(manager.playedChannelIds.last, twelve.id);
+    await press(tester, LogicalKeyboardKey.channelDown);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(manager.playedChannelIds.last, ten.id);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a favorite badge keeps tied stations in the same Up strip order', (tester) async {
+  testWidgets('favoriting a tied station moves it to the front of the Up strip', (tester) async {
     const current = GuideChannel(id: 'ard', name: 'Das Erste', number: '10', rawData: {});
     const first = GuideChannel(id: 'other', name: 'Twin', number: '11', rawData: {});
     final second = GuideChannel(id: zdf.id, name: 'Twin', number: '11', rawData: zdf.rawData);
@@ -997,8 +1010,8 @@ void main() {
 
     userDataSync.publish(channelFavoriteKey(second.rawData)!, {'IsFavorite': true});
     await tester.pump();
-    expect(strip().channels.singleWhere((channel) => channel.channelId == 'zdf').isFavorite, isTrue);
-    expect(strip().channels.map((channel) => channel.channelId), ['ard', 'other', 'zdf']);
+    expect(strip().channels.map((channel) => channel.channelId), ['zdf', 'ard', 'other']);
+    expect(strip().channels.first.isFavorite, isTrue);
     await tester.pumpWidget(const SizedBox());
   });
 

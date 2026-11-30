@@ -266,7 +266,7 @@ void main() {
   }
 
 
-  testWidgets('the Up strip keeps numeric neighbors when a station is favorited', (tester) async {
+  testWidgets('the Up strip follows the Favorites First lineup', (tester) async {
     userDataSync.reset();
     addTearDown(userDataSync.reset);
     const lineup = [
@@ -280,15 +280,20 @@ void main() {
     await pumpOverlay(tester, coldGuide: guide, lineup: lineup);
     List<ChannelCarouselEntry> entries() =>
         tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels;
-    expect(entries().map((station) => station.channelId), ['ch9', 'ch10', 'ch11', 'ch12']);
+    expect(entries().map((station) => station.channelId), ['ch11', 'ch9', 'ch10', 'ch12']);
     expect(selectedName(tester), 'Ten');
-    userDataSync.publish('ch12', {'IsFavorite': true});
-    await tester.pump();
-    expect(entries().map((station) => station.channelId), ['ch9', 'ch10', 'ch11', 'ch12']);
-    expect(entries().last.isFavorite, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
-    expect(selectedName(tester), 'Eleven');
+    expect(selectedName(tester), 'Twelve');
+
+    userDataSync.publish('ch12', {'IsFavorite': true});
+    await pumpOverlay(tester, coldGuide: guide, lineup: [lineup[0], lineup[3], lineup[1], lineup[2]]);
+    expect(entries().map((station) => station.channelId), ['ch11', 'ch12', 'ch9', 'ch10']);
+    expect(entries()[1].isFavorite, isTrue);
+    expect(selectedName(tester), 'Twelve');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(selectedName(tester), 'Nine');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
