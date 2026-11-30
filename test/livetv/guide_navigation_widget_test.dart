@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -150,6 +151,16 @@ Future<void> _sendKeyAndPump(WidgetTester tester, LogicalKeyboardKey key) async 
 }
 
 /// Drive a real held Select (rather than a tap) through the TV focus path.
+/// Drive a real held Select (rather than a tap) through the TV focus path.
+Future<void> _holdSelect(WidgetTester tester) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+  await tester.pump(const Duration(milliseconds: 550));
+  await _pumpFrames(tester);
+  await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+  await _pumpFrames(tester);
+}
+
 /// Every focus node in the guide carries a debug label, which is the only
 /// handle a test has on the rows' private nodes.
 FocusNode _nodeLabelled(WidgetTester tester, String label) => tester
