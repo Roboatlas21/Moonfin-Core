@@ -29,6 +29,13 @@ void main() {
     fake.responses[path] = <String, dynamic>{};
     await expectLater(api.getChannelGroups(), throwsFormatException);
     fake.statuses[path] = 403;
-    await expectLater(api.getChannelGroups(), throwsA(isA<DioException>()));
+    await expectLater(
+      api.getChannelGroups(),
+      throwsA(isA<DioException>().having(
+        (error) => error.response?.statusCode,
+        'response status',
+        403,
+      )),
+    );
   });
 }
