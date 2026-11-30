@@ -807,6 +807,7 @@ void main() {
       await pumpEventQueue();
       final due = vm.boundaryDueAt;
       final boundaryAttempts = attempts;
+      expect(vm.listingsAccessDenied, isFalse);
       target.complete({'Items': [_span('new-window', 'c0', next, next.add(vm.guideWindow))]});
       expect(await move, isTrue);
 
@@ -1056,6 +1057,7 @@ void main() {
         await pumpEventQueue();
         final readsBeforeReplacement = reads;
         final due = vm.boundaryDueAt;
+        expect(vm.listingsAccessDenied, isFalse);
         newer.complete({'Items': [_span('newer', 'c0', at(30), at(60))]});
         final replaced = await replacement;
 

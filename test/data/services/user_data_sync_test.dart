@@ -205,14 +205,16 @@ void main() {
         ]));
       }
 
+      final firstEpisodeKey = serverChannelKey('srv', 'ep0');
       updateEpisodes(0, 1001);
       expect(sync.apply(_episode(id: 'ep0')).isPlayed, isTrue);
+      expect(sync.favoriteFor(firstEpisodeKey), isFalse);
       updateEpisodes(1001, 2000);
       expect(sync.apply(_episode(id: 'ep0')).isPlayed, isTrue);
       updateEpisodes(2000, 2001);
       expect(sync.apply(_episode(id: 'ep0')).isPlayed, isFalse);
       expect(sync.apply(_episode(id: 'ep1')).isPlayed, isTrue);
-      expect(sync.favoriteFor(serverChannelKey('srv', 'ep0')), isNull);
+      expect(sync.favoriteFor(firstEpisodeKey), isNull);
     });
 
     test('carries the values the server sent, not just the ids', () {
