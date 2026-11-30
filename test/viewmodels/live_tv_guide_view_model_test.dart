@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -215,7 +214,7 @@ void main() {
       } else {
         expect(channels['news']!.number, isNull);
       }
-    }, skip: type == ServerType.jellyfin && kIsWeb); // The plugin endpoint is native-only.
+    });
   }
 
   test('an incomplete Emby lineup keeps the selected group until a complete reply', () async {
