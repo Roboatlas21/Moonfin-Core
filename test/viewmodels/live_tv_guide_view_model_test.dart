@@ -1479,15 +1479,22 @@ void main() {
   test('a channel favorited under the favorites filter gets its programs', () async {
     stubNumberedChannels(120);
     final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
     await vm.load();
     vm.setFilter(GuideFilter.favorites);
     expect(vm.hasProgramsFor('c110'), isFalse);
+    when(() => _guide(liveTv)).thenAnswer((call) async => {
+      'Items': [
+        if (_requestedIds(call).contains('c110')) _program('favorite-listing', 'c110'),
+      ],
+    });
+    clearInteractions(liveTv);
 
     userDataSync.publish(serverChannelKey(client.baseUrl, 'c110'), {'IsFavorite': true});
     vm.syncChannelUserData();
-    await Future<void>.delayed(Duration.zero);
-    expect(vm.hasProgramsFor('c110'), isTrue);
-    vm.dispose();
+    await pumpEventQueue();
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['c110']]);
+    expect(vm.programsForChannel('c110').single.id, 'favorite-listing');
   });
 
   test('overlapping program requests fetch a channel once', () async {
