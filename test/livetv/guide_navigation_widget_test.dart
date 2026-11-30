@@ -3540,6 +3540,7 @@ void main() {
     clearInteractions(liveTvApi);
     await pumpGuide(tester, miniPlayerMode: true);
     await focusGuideNode(tester, 'GuideProgramRow0:0');
+    expect(_focusedLabel(), 'GuideProgramRow0:0');
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(EpgHeroPreview), findsNothing);
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));

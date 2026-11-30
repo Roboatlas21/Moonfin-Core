@@ -23,12 +23,15 @@ Future<void> hybridMain(StreamChannel<dynamic> channel) async {
       switch (request.uri.path) {
         case '/jellyfin/Moonfin/LiveTv/ChannelGroups':
         case '/redirect-target':
+          final stationId = request.uri.path == '/redirect-target'
+              ? 'redirected-station'
+              : 'station';
           response.write(
             jsonEncode({
               'supported': true,
               'channels': [
                 {
-                  'Id': 'station',
+                  'Id': stationId,
                   'Name': 'Station',
                   'groups': ['Local'],
                 },

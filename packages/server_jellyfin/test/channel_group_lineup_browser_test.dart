@@ -33,7 +33,9 @@ void main() {
 
       client.baseUrl = '$origin/redirecting';
       final redirected = await api.getChannelGroups(userId: 'test-viewer');
-      expect(redirected.groupsByChannelId, lineup.groupsByChannelId);
+      expect(redirected.groupsByChannelId, {
+        'redirected-station': {'Local'},
+      });
     },
   );
 }
