@@ -1619,7 +1619,7 @@ void main() {
     // A fresh server-backed client has never verified this station's grid key.
     final offline = PlexLiveTvApi(dio);
     final readsBeforeColdLookup = server.reads('/grid');
-    await expectLater(offline.getProgram(programs.single['Id']), throwsStateError);
+    await expectLater(offline.getProgram(programs.single['Id']), _httpError(503));
     expect(server.reads('/grid'), readsBeforeColdLookup);
 
     final readsBeforeDenial = server.reads('/grid');

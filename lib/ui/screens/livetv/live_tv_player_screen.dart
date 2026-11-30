@@ -15,6 +15,7 @@ import 'package:volume_controller/volume_controller.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../../data/services/log_service.dart';
+import '../../../data/services/media_server_client_factory.dart';
 import '../../../data/services/plex_live_tv_favorites.dart';
 import '../../../data/services/user_data_sync.dart';
 import '../../../data/repositories/item_mutation_repository.dart';
