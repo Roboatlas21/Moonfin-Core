@@ -723,7 +723,7 @@ void main() {
   });
 
   group('program-end boundary refresh', () {
-    final base = DateTime.now();
+    final base = DateTime(2026, 9, 11, 12);
     late DateTime clock;
     late LiveTvGuideViewModel vm;
     late List<Map<String, dynamic>> items;
@@ -881,8 +881,11 @@ void main() {
       await vm.load(windowStart: at(15), livePosition: false);
       vm.scheduleBoundaryRefresh();
       expect(vm.boundaryDueAt, at(30));
+      String? lastNotifiedProgram;
+      vm.addListener(() => lastNotifiedProgram = vm.nowNextForChannel('c0').now?.id);
       clock = at(31);
       await vm.handleBoundaryElapsed();
+      expect(lastNotifiedProgram, 'upcoming');
       expect(requestedFrom, hasLength(1));
       expect(vm.boundaryDueAt, at(60));
     });
@@ -2321,8 +2324,9 @@ void main() {
     when(() => grouped.getChannelGroups(userId: 'new-viewer')).thenAnswer(
       (_) async => ChannelGroupLineup({'new': {'New group'}}, channels: [_channel('new')]),
     );
-    when(() => _guide(grouped)).thenAnswer((_) async => {
-      'Items': [_program('new-show', 'new', start: now)],
+    when(() => _guide(grouped)).thenAnswer((call) async {
+      expect(call.namedArguments[#userId], 'new-viewer');
+      return {'Items': [_program('new-show', 'new', start: now)]};
     });
     await vm.reloadIfStale();
     verify(() => grouped.getChannelGroups(userId: 'new-viewer')).called(1);
@@ -4510,7 +4514,7 @@ void main() {
       await pumpEventQueue();
       expect(vm.filteredChannels.single.id, 'c1');
       expect(requests, 1, reason: 'search uses the already loaded listing');
-      earlier.complete(latest);
+      earlier.complete({'Items': [show]});
       await refresh;
       await pumpEventQueue();
 
