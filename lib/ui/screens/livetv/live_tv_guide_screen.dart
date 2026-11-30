@@ -2437,6 +2437,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final channel = channels[index];
         if (compactSearch) {
           return ListTile(
+            key: ValueKey(channel.id),
             focusNode: _channelFocusNodeFor(index),
             leading: channel.isFavorite
                 ? Icon(Icons.favorite, size: 16, color: AppColors.red500,
@@ -2464,6 +2465,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: EpgNowNextCard(
+            key: ValueKey(channel.id),
             logoUrl: logoUrl,
             channelName: channel.name,
             channelNumber: channel.number,

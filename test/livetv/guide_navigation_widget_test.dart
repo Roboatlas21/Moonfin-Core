@@ -1387,6 +1387,52 @@ void main() {
     verify(() => api.markFavorite('ch0')).called(1);
   });
 
+  for (final compact in [false, true]) {
+    testWidgets('a phone list touch hold does not move to a replacement station (compact: $compact)', (tester) async {
+      useLayout(InterfaceLayout.phone);
+      userDataSync.reset();
+      addTearDown(userDataSync.reset);
+      await GetIt.instance<UserPreferences>().set(UserPreferences.epgMobileView, EpgMobileView.list);
+      final api = _MockUserLibrary();
+      when(() => client.userLibraryApi).thenReturn(api);
+      when(() => api.unmarkFavorite(any())).thenAnswer((_) async {});
+      when(() => api.markFavorite(any())).thenAnswer((_) async {});
+      when(() => _channelsRequest(liveTvApi)).thenAnswer((_) async => {
+        'Items': [
+          for (var index = 0; index < 2; index++)
+            {..._channelRaw(index), 'UserData': {'IsFavorite': true}},
+        ],
+      });
+      await pumpGuide(tester, initialFilter: (GuideFilter.favorites, null), surface: phone);
+      if (compact) {
+        await tester.tap(find.byType(TextField));
+        tester.view.viewInsets = const FakeViewPadding(bottom: 700);
+        await _pumpFrames(tester);
+      }
+      Finder station(String name) => compact
+          ? find.widgetWithText(ListTile, name).hitTestable()
+          : find.descendant(of: find.byType(EpgNowNextCard), matching: find.text(name)).hitTestable();
+
+      final vm = guideModel(tester);
+      expect(vm.filteredChannels.map((row) => row.id), ['ch0', 'ch1']);
+      final finger = await tester.startGesture(tester.getCenter(station('Channel 0')));
+      final key = channelFavoriteKey(vm.channelForId('ch0')!.rawData)!;
+      userDataSync.publish(key, {'IsFavorite': false});
+      await tester.pump();
+      expect(vm.filteredChannels.single.id, 'ch1');
+      expect(station('Channel 1'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 550));
+      await finger.up();
+      await tester.pump();
+      verifyNever(() => api.unmarkFavorite(any()));
+      verifyNever(() => api.markFavorite(any()));
+      await tester.longPress(station('Channel 1'));
+      await tester.pump();
+      verify(() => api.unmarkFavorite('ch1')).called(1);
+    });
+  }
+
   testWidgets('Sports Retry focuses and previews the newly inserted first station', (tester) async {
     useTvLayout();
     channelCount = 2;
@@ -3171,6 +3217,9 @@ void main() {
     expect(vm.guideWindow, landscapeWindow);
   });
 
+  double keyboardTop(WidgetTester tester) =>
+      (tester.view.physicalSize.height - tester.view.viewInsets.bottom) / tester.view.devicePixelRatio;
+
   testWidgets('landscape search keeps its field and matches above a tall keyboard', (tester) async {
     useLayout(InterfaceLayout.phone);
     userDataSync.reset();
@@ -3191,6 +3240,7 @@ void main() {
     final match = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
     final heart = find.descendant(of: match, matching: find.byIcon(Icons.favorite));
     expect(match, findsOneWidget);
+    expect(tester.getCenter(match).dy, lessThan(keyboardTop(tester)));
     expect(heart, findsNothing);
     await tester.longPress(match);
     await _pumpFrames(tester);
@@ -3212,6 +3262,7 @@ void main() {
     await _pumpFrames(tester);
     expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
     expect(find.widgetWithText(ListTile, 'Channel 4').hitTestable(), findsOneWidget);
+    expect(tester.getCenter(find.widgetWithText(ListTile, 'Channel 4').hitTestable()).dy, lessThan(keyboardTop(tester)));
     expect(tester.takeException(), isNull);
   });
 
@@ -3237,6 +3288,7 @@ void main() {
     expect(vm.filteredChannels.map((channel) => channel.id), ['ch4']);
     final station = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
     expect(station, findsOneWidget);
+    expect(tester.getCenter(station).dy, lessThan(keyboardTop(tester)));
     await tapAndPump(tester, station);
     expect(find.text('Playing ch4'), findsOneWidget);
   });
@@ -3255,6 +3307,7 @@ void main() {
     expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(48));
     final station = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
     expect(station, findsOneWidget);
+    expect(tester.getCenter(station).dy, lessThan(keyboardTop(tester)));
     await tapAndPump(tester, station);
     expect(find.text('Playing ch4'), findsOneWidget);
   });
@@ -3274,6 +3327,7 @@ void main() {
     await tester.ensureVisible(station);
     await _pumpFrames(tester);
     expect(station.hitTestable(), findsOneWidget);
+    expect(tester.getCenter(station.hitTestable()).dy, lessThan(keyboardTop(tester)));
   });
 
   testWidgets('a long listings denial leaves stations tappable above the keyboard', (tester) async {
@@ -3303,6 +3357,7 @@ void main() {
     await tester.scrollUntilVisible(station, 48, scrollable: rows.first, maxScrolls: 8);
     await _pumpFrames(tester);
     expect(station.hitTestable(), findsOneWidget);
+    expect(tester.getCenter(station.hitTestable()).dy, lessThan(keyboardTop(tester)));
     await tapAndPump(tester, station.hitTestable());
     expect(find.text('Playing ch0'), findsOneWidget);
   });
