@@ -3316,7 +3316,7 @@ void main() {
 
   testWidgets('a tall portrait keyboard leaves the channel results clickable', (tester) async {
     useLayout(InterfaceLayout.phone);
-    await pumpGuide(tester, surface: const Size(360, 600));
+    await pumpRoutedGuide(tester, const Size(360, 600), guideWithPlayerRoute());
     final field = find.byType(TextField);
     await tester.tap(field);
     tester.view.viewInsets = const FakeViewPadding(bottom: 500);
@@ -3324,8 +3324,11 @@ void main() {
     tester.testTextInput.enterText('Channel 4');
     await _pumpFrames(tester);
     expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
-    expect(find.widgetWithText(ListTile, 'Channel 4').hitTestable(), findsOneWidget);
-    expect(tester.getCenter(find.widgetWithText(ListTile, 'Channel 4').hitTestable()).dy, lessThan(keyboardTop(tester)));
+    final station = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
+    expect(station, findsOneWidget);
+    expect(tester.getCenter(station).dy, lessThan(keyboardTop(tester)));
+    await tapAndPump(tester, station);
+    expect(find.text('Playing ch4'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

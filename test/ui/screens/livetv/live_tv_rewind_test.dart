@@ -653,7 +653,8 @@ void main() {
     var reads = 0;
     var deniedReads = 0;
     var allowListings = true;
-    prepareNativePlayer(tester, beforeListings: (ids) async {
+    final messages = <Map<dynamic, dynamic>>[];
+    prepareNativePlayer(tester, onMessage: messages.add, beforeListings: (ids) async {
       reads++;
       if (!allowListings && ids.contains(zdf.id)) {
         deniedReads++;
@@ -662,6 +663,7 @@ void main() {
     });
     await pumpNativeHost(tester, [ard]);
     await tester.pump(const Duration(seconds: 1));
+    await sendNativeAction(tester, {'event': 'presented'});
     await sendNativeAction(tester, {'event': 'openGuide'});
     await tester.pumpAndSettle();
     final guide = find.byType(LiveTvGuideScreen);
@@ -677,9 +679,10 @@ void main() {
     expect(deniedReads, 1);
 
     final readsBeforeRetry = reads;
+    expect(messages.single['actionLabel'], 'Retry');
     manager.failedChannel = null;
     allowListings = true;
-    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
+    await sendNativeAction(tester, {'event': 'messageAction'});
     await tester.pump(const Duration(seconds: 1));
     expect(manager.playedChannelIds, [ard.id, zdf.id, zdf.id]);
     expect(reads, readsBeforeRetry + 1);
