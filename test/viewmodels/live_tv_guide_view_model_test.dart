@@ -1019,6 +1019,52 @@ void main() {
       expect(vm.boundaryDueAt, at(90));
     });
 
+    for (final denied in [false, true]) {
+      test('a stale carousel ${denied ? 'denial' : 'reply'} backs off while a newer read finishes', () async {
+        seedLapsingSchedule();
+        await vm.load();
+        vm.scheduleBoundaryRefresh();
+        clock = at(31);
+        final older = Completer<Map<String, dynamic>>();
+        final newer = Completer<Map<String, dynamic>>();
+        var reads = 0;
+        when(() => _guide(liveTv)).thenAnswer((_) async {
+          switch (++reads) {
+            case 1: return older.future;
+            case 2: return newer.future;
+            default: return {'Items': items};
+          }
+        });
+        final rolling = vm.refreshCarouselPrograms();
+        await pumpEventQueue();
+        final replacement = vm.replacePrograms(channelIds: ['c0'], from: at(30), to: at(60));
+        await pumpEventQueue();
+        expect(reads, 2);
+
+        if (denied) {
+          final request = RequestOptions();
+          older.completeError(DioException(
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: 403),
+          ));
+        } else {
+          older.complete({'Items': items});
+        }
+        await rolling;
+        await pumpEventQueue();
+        final readsBeforeReplacement = reads;
+        final due = vm.boundaryDueAt;
+        newer.complete({'Items': [_span('newer', 'c0', at(30), at(60))]});
+        final replaced = await replacement;
+
+        expect(readsBeforeReplacement, 2);
+        expect(due, clock.add(LiveTvGuideViewModel.failureBackoff));
+        expect(vm.listingsAccessDenied, isFalse);
+        expect(replaced, isTrue);
+        expect(vm.programsForChannel('c0').single.id, 'newer');
+      });
+    }
+
     test('a failed rolling refresh preserves the existing cache', () async {
       seedLapsingSchedule();
       await vm.load();

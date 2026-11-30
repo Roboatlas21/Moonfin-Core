@@ -2685,20 +2685,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     try {
       if (!await _refreshLoadedChannels(now, includeEmpty: forceRefresh) || _disposed) {
         _boundaryRefreshInFlight = false;
-        // A retry is already scheduled for failed channels. Don't replace it.
-        if (_boundaryDueAt == null && _boundarySchedulingEnabled) {
-          final expired = _nextBoundary(_now()) == null && _boundaries().isNotEmpty;
-          if (pendingWindowResult != null || expired) {
-            _armRetry(failureBackoff);
-          } else {
-            _rearmBoundaryIfEnabled();
-          }
-        }
+        _scheduleAfterIncompleteRefresh();
         return;
       }
     } catch (_) {
       _boundaryRefreshInFlight = false;
-      if (_boundarySchedulingEnabled && !listingsAccessDenied) _armRetry(failureBackoff);
+      _scheduleAfterIncompleteRefresh(backOff: true);
       return;
     }
 
@@ -2720,6 +2712,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
 
+    final timerAtStart = _boundaryTimer;
     final generation = ++_programGeneration;
     final session = userDataSync.session;
     final from = now.subtract(rollingRefreshLookback);
@@ -2736,21 +2729,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         to: to,
         generation: generation,
       );
-      if (replacements == null) {
-        _rearmBoundaryIfEnabled();
-        return;
-      }
-    } catch (error) {
-      if (_boundarySchedulingEnabled && !_accessDenied(error)) {
-        _armRetry(failureBackoff);
-      }
+    } catch (_) {
+      _scheduleAfterIncompleteRefresh(timerAtStart: timerAtStart, backOff: true);
       return;
     }
 
-    if (_disposed ||
+    if (replacements == null || _disposed ||
         generation != _programGeneration ||
         session != userDataSync.session) {
-      _rearmBoundaryIfEnabled();
+      _scheduleAfterIncompleteRefresh(timerAtStart: timerAtStart);
       return;
     }
     _programsByChannel.addAll(replacements.programs);
@@ -2801,6 +2788,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (!_boundarySchedulingEnabled) return;
     if (_nextBoundary(_now()) == null && _boundaries().isNotEmpty) {
       _armRetry(noNewCoverageRetry);
+    } else {
+      scheduleBoundaryRefresh();
+    }
+  }
+
+  void _scheduleAfterIncompleteRefresh({Timer? timerAtStart, bool backOff = false}) {
+    if (!_boundarySchedulingEnabled || listingsAccessDenied) return;
+    // Preserve a timer that other work installed while this refresh was running.
+    if (_boundaryTimer != null && !identical(_boundaryTimer, timerAtStart)) return;
+    final now = _now();
+    final due = _boundaryDueAt;
+    if (backOff || pendingWindowResult != null ||
+        (due != null && !due.isAfter(now)) ||
+        (_nextBoundary(now) == null && _boundaries().isNotEmpty)) {
+      final retryAt = now.add(failureBackoff);
+      if (due == null || !due.isAfter(now) || retryAt.isBefore(due)) {
+        _arm(failureBackoff, retryAt);
+      }
     } else {
       scheduleBoundaryRefresh();
     }
