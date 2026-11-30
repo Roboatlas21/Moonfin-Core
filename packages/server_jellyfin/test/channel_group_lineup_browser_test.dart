@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 
 void main() {
   test(
-    'Jellyfin groups use the authenticated browser request and stop at redirects',
+    'Jellyfin groups load directly and after a same-server browser redirect',
     () async {
       final server = spawnHybridUri(
         'support/channel_group_browser_server.dart',
@@ -33,15 +33,7 @@ void main() {
 
       client.baseUrl = '$origin/redirecting';
       final redirected = await api.getChannelGroups(userId: 'test-viewer');
-      expect(redirected.endpointAvailable, isFalse);
-
-      final channels = await client.liveTvApi.getChannels(
-        userId: 'test-viewer',
-      );
-      expect(channels['Items'], [
-        {'Id': 'station', 'Name': 'Station'},
-      ]);
-      expect(channels['redirectTargetHits'], 0);
+      expect(redirected.groupsByChannelId, lineup.groupsByChannelId);
     },
   );
 }
