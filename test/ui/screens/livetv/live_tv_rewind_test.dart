@@ -486,10 +486,32 @@ void main() {
     const ten = GuideChannel(id: 'ten', name: 'Ten', number: '10', rawData: {});
     const eleven = GuideChannel(id: 'eleven', name: 'Eleven', number: '11', isFavorite: true, rawData: {});
     const twelve = GuideChannel(id: 'twelve', name: 'Twelve', number: '12', rawData: {});
+    final liveTv = GetIt.instance<MediaServerClient>().liveTvApi;
+    final now = DateTime.now().toUtc();
+    Future<Map<String, dynamic>> readListings() => liveTv.getGuide(
+      channelIds: any(named: 'channelIds'),
+      startDate: any(named: 'startDate'),
+      endDate: any(named: 'endDate'),
+      userId: any(named: 'userId'),
+      fields: 'Overview',
+      enableTotalRecordCount: false,
+      enableImages: false,
+      enableUserData: false,
+    );
+    when(readListings).thenAnswer((_) async => {
+      'Items': [{
+        'Id': 'ten-show',
+        'Name': 'Now on Ten',
+        'ChannelId': ten.id,
+        'StartDate': now.subtract(const Duration(minutes: 10)).toIso8601String(),
+        'EndDate': now.add(const Duration(hours: 1)).toIso8601String(),
+      }],
+    });
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.number);
     await pumpPlayer(tester, channels: const [ten, eleven, twelve]);
     await tester.pump(const Duration(seconds: 1));
+    verify(readListings).called(1);
     await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
     await tester.tap(find.byTooltip(l10n.guide));
     await tester.pump();
@@ -500,6 +522,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
     expect(strip.channels.map((channel) => channel.channelId), ['eleven', 'ten', 'twelve']);
+    expect(strip.channels.singleWhere((channel) => channel.channelId == ten.id).programTitle, 'Now on Ten');
     await press(tester, LogicalKeyboardKey.arrowRight);
     final centered = find.byWidgetPredicate((widget) => widget is ChannelCarouselCard && widget.centered);
     expect(tester.widget<ChannelCarouselCard>(centered).channelName, twelve.name);
