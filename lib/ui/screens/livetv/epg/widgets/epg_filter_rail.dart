@@ -52,11 +52,14 @@ class _EpgFilterRailState extends State<EpgFilterRail> {
   void didUpdateWidget(EpgFilterRail oldWidget) {
     super.didUpdateWidget(oldWidget);
     final focused = FocusManager.instance.primaryFocus;
+    final labelsChanged = !listEquals(oldWidget.labels, widget.labels);
     FocusNode? chipToReveal;
-    if (widget.selectedIndex >= 0 && oldWidget.selectedIndex != widget.selectedIndex) {
+    if (widget.selectedIndex >= 0 &&
+        widget.selectedIndex < widget.labels.length &&
+        (oldWidget.selectedIndex != widget.selectedIndex || labelsChanged)) {
       chipToReveal = _focusListeners.containsKey(focused) ? focused : widget.focusNodeFor(widget.selectedIndex);
     }
-    if (!listEquals(oldWidget.labels, widget.labels) ||
+    if (labelsChanged ||
         _focusListeners.keys.indexed.any((entry) => entry.$2 != widget.focusNodeFor(entry.$1))) {
       final hadFocus = _focusListeners.containsKey(focused);
       _detachFocusListeners();

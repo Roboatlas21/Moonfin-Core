@@ -483,22 +483,27 @@ void main() {
     expect(sibling.hasPrimaryFocus, isTrue);
   });
 
-  testWidgets('Favorites stays in view when categories move its focused chip', (tester) async {
+  testWidgets('Favorites stays in view when categories change', (tester) async {
     useTvLayout();
     final nodes = <String, FocusNode>{};
+    final gridFocus = FocusNode(debugLabel: 'Programme grid');
     addTearDown(() {
+      gridFocus.dispose();
       for (final node in nodes.values) {
         node.dispose();
       }
     });
     Future<void> show(List<String> labels, {int selected = 0}) async {
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(
-        width: 160,
-        child: EpgFilterRail(
-          labels: labels, selectedIndex: selected, onSelect: (_) {}, apple: false,
-          focusNodeFor: (i) => nodes.putIfAbsent(labels[i], () => FocusNode(debugLabel: labels[i])),
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Column(children: [
+        SizedBox(
+          width: 160,
+          child: EpgFilterRail(
+            labels: labels, selectedIndex: selected, onSelect: (_) {}, apple: false,
+            focusNodeFor: (i) => nodes.putIfAbsent(labels[i], () => FocusNode(debugLabel: labels[i])),
+          ),
         ),
-      ))));
+        Focus(focusNode: gridFocus, child: const Text('Programme grid')),
+      ]))));
       await tester.pumpAndSettle();
     }
 
@@ -514,6 +519,16 @@ void main() {
     expect(label.right, lessThanOrEqualTo(rail.right + 1));
     await show(expanded, selected: 1);
     expect(nodes['Favorites']!.hasPrimaryFocus, isTrue);
+    expect(tester.getRect(find.text('Favorites')).right, lessThanOrEqualTo(rail.right + 1));
+
+    gridFocus.requestFocus();
+    await tester.pumpAndSettle();
+    await show(['All', 'Kids', 'Favorites'], selected: 2);
+    expect(gridFocus.hasPrimaryFocus, isTrue);
+    expect(tester.getRect(find.text('Favorites')).right, lessThanOrEqualTo(rail.right + 1));
+
+    await show(['All', 'Premiere', 'Favorites'], selected: 2);
+    expect(gridFocus.hasPrimaryFocus, isTrue);
     expect(tester.getRect(find.text('Favorites')).right, lessThanOrEqualTo(rail.right + 1));
   });
 
