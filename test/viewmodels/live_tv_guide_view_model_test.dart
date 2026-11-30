@@ -1497,6 +1497,52 @@ void main() {
     expect(vm.programsForChannel('c110').single.id, 'favorite-listing');
   });
 
+  test('an older Favorites top-up does not request a removed station', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++)
+        {..._channel('c$i', number: '$i'), 'UserData': {'IsFavorite': true}},
+    ]);
+    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.favorites, null));
+    addTearDown(vm.dispose);
+    await vm.load();
+    expect(vm.hasProgramsFor('c49'), isTrue);
+    expect(vm.hasProgramsFor('c50'), isFalse);
+
+    final first = Completer<Map<String, dynamic>>();
+    final requests = <List<String>>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      requests.add(ids);
+      if (requests.length == 1) return first.future;
+      if (ids.contains('c119')) {
+        final options = RequestOptions();
+        throw DioException(
+          requestOptions: options,
+          response: Response(requestOptions: options, statusCode: 403),
+        );
+      }
+      return {'Items': []};
+    });
+    void unstar(String id) {
+      userDataSync.publish(serverChannelKeyFor(client, id), {'IsFavorite': false});
+      vm.syncChannelUserData();
+    }
+
+    unstar('c0');
+    await pumpEventQueue();
+    expect(requests.single, [for (var i = 50; i < 100; i++) 'c$i']);
+    unstar('c119');
+    await pumpEventQueue();
+    expect(vm.filteredChannels.any((station) => station.id == 'c119'), isFalse);
+    expect(vm.hasProgramsFor('c118'), isTrue);
+    first.complete({'Items': []});
+    await pumpEventQueue();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.listingsAccessDenied, isFalse);
+    expect(requests.expand((ids) => ids), isNot(contains('c119')));
+  });
+
   test('overlapping program requests fetch a channel once', () async {
     stubNumberedChannels(120);
     final vm = LiveTvGuideViewModel(client);

@@ -2380,6 +2380,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> ensureProgramsForChannels(List<String> channelIds) async {
     final session = userDataSync.session;
     final load = _loadGeneration;
+    final favoritesPage = _filter == GuideFilter.favorites ? _pageGeneration : null;
     var move = pendingWindowResult;
     while (move != null) {
       await move;
@@ -2395,7 +2396,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .toList();
     if (missing.isEmpty) return;
     for (var i = 0; i < missing.length; i += _programBatchSize) {
-      if (windowRequest != _windowRequest) return;
+      if (windowRequest != _windowRequest ||
+          (favoritesPage != null && favoritesPage != _pageGeneration)) {
+        return;
+      }
       final chunkIds = missing.sublist(
         i,
         min(i + _programBatchSize, missing.length),
