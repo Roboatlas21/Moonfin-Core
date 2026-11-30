@@ -369,8 +369,7 @@ class ChannelCarouselPrewarm {
     _timer?.cancel();
     _timer = null;
     _requestWarm();
-    final inFlight = _inFlight;
-    if (inFlight != null) await inFlight;
+    await _waitForExclusiveWork();
   }
 
   void dispose() {

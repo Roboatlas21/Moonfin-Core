@@ -366,6 +366,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('native visible listings wait for a queued cold warm-up to finish', (tester) async {
+    final held = Completer<void>();
+    final requests = <List<String>>[];
+    final metadata = prepareNativePlayer(tester, beforeListings: (ids) async {
+      requests.add(ids);
+      if (requests.length == 1) {
+        await held.future;
+        throw const FormatException('Malformed initial listings');
+      }
+    });
+    await pumpNativeHost(tester, [
+      ard,
+      for (var i = 1; i <= 30; i++) GuideChannel(id: 'ch$i', name: 'Channel $i', rawData: const {}),
+    ]);
+    await tester.pump(const Duration(seconds: 1));
+    expect(requests, hasLength(1));
+    expect(requests.single, isNot(contains('ch15')));
+
+    await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': ['ch15']});
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(requests, hasLength(1));
+    held.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(requests, hasLength(3));
+    expect(requests[1], requests[0]);
+    expect(requests[2], ['ch15']);
+    await sendNativeAction(tester, {'event': 'requestChannelList'});
+    final cards = (metadata['channelList'] as List).cast<Map>();
+    expect(cards.singleWhere((card) => card['id'] == 'ch15')['programName'], 'Now on ch15');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('native carousel skips a browsed-away station when warmup finishes during debounce', (tester) async {
     final warmup = Completer<void>();
     final requests = <List<String>>[];
@@ -654,14 +688,6 @@ void main() {
 
   testWidgets('native browsing keeps a listings denial until a different station tunes', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
-    GuideChannel numbered(GuideChannel channel, String number) => GuideChannel.fromRawItem({
-      ...channel.rawData,
-      'Id': channel.id,
-      'Name': channel.name,
-      'ChannelNumber': number,
-    });
-    final first = numbered(ard, '1');
-    final second = numbered(zdf, '2');
     final request = RequestOptions();
     var listingRequests = 0;
     var allowListings = false;
@@ -671,11 +697,23 @@ void main() {
         throw DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403));
       }
     });
+    final client = GetIt.instance<MediaServerClient>();
+    GuideChannel numbered(GuideChannel channel, String number) =>
+        GuideChannel.fromRawItem(withServerChannelKey(client, {
+          ...channel.rawData,
+          'Id': channel.id,
+          'Name': channel.name,
+          'ChannelNumber': number,
+        }));
+    final first = numbered(ard, '1');
+    final second = numbered(zdf, '2');
+    final favoriteKey = serverChannelKeyFor(client, zdf.id);
+    expect(channelFavoriteKey(second.rawData), serverChannelKey('plex-cloud-viewer', zdf.id));
     await pumpNativeHost(tester, [first, second]);
     await tester.pump(const Duration(seconds: 1));
     expect(listingRequests, 1);
     expect(metadata['channelCarouselOrder'], [ard.id, zdf.id]);
-    userDataSync.publish(channelFavoriteKey(zdf.rawData)!, {'IsFavorite': true});
+    userDataSync.publish(favoriteKey, {'IsFavorite': true});
     await sendNativeAction(tester, {'event': 'visibleChannelsChanged', 'channelIds': [zdf.id]});
     await tester.pump(const Duration(milliseconds: 150));
     expect(listingRequests, 1);

@@ -1605,8 +1605,15 @@ void main() {
       vm.playbackChannels.firstWhere((c) => c.id == 'kept'),
     ]);
     expect(vm.programsHighWater, 0);
+    clearInteractions(liveTv);
+    when(() => _guide(liveTv)).thenAnswer((call) async => {
+      'Items': [
+        if (_requestedIds(call).contains('new')) _program('new-show', 'new'),
+      ],
+    });
     await vm.loadMorePrograms();
-    expect(vm.hasProgramsFor('new'), isTrue);
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [['new']]);
+    expect(vm.programsForChannel('new').single.id, 'new-show');
     expect(vm.programsHighWater, 2);
   });
 
