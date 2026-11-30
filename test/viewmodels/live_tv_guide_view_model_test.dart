@@ -3263,6 +3263,47 @@ void main() {
       expect(vm.programsForChannel('c250').single.id, recovered.id);
       expect(vm.programsForChannel('c250').single.startDate, next);
     });
+    test('a successful time move during the first Sports search keeps its surfing lineup', () async {
+      const sports = GuideFilter.sports;
+      _stubChannels(liveTv, [
+        _channel('FOX', number: '1'),
+        for (var i = 2; i <= 200; i++) _channel('c$i', number: '$i'),
+        _channel('ESPN', number: '201'),
+      ]);
+      final vm = await loadFilter(GuideFilter.all, start: DateTime.utc(2026, 9, 11, 10));
+      final target = vm.windowEnd;
+      final opening = Completer<void>();
+      final requests = <List<String>>[];
+      when(() => _guide(liveTv, category: sports)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        final from = call.namedArguments[#startDate] as DateTime;
+        if (from == target) {
+          requests.add(ids);
+        } else {
+          await opening.future;
+        }
+        return {'Items': [
+          for (final id in ids)
+            if (id == 'FOX' || id == 'ESPN') _program('sports-$id', id, start: from, isSports: true),
+        ]};
+      });
+
+      vm.setFilter(sports);
+      await pumpEventQueue();
+      verify(() => _guide(liveTv, category: sports, start: vm.windowStart)).called(1);
+      vm.setChannelQuery('FOX');
+      final moved = await vm.setWindowStart(target, paging: true);
+      opening.complete();
+      await pumpEventQueue();
+
+      expect(moved, isTrue);
+      expect(vm.windowStart, target);
+      expect(vm.filteredChannels.single.id, 'FOX');
+      expect(vm.surfingChannels.map((channel) => channel.id), ['FOX', 'ESPN']);
+      expect(requests.expand((ids) => ids), contains('ESPN'));
+      expect(vm.programsForChannel('ESPN').single.startDate.isAtSameMomentAs(target), isTrue);
+    });
+
     test('search during the first Sports request keeps the playback lineup', () async {
       _stubChannels(liveTv, [
         _channel('FOX', number: '1'),

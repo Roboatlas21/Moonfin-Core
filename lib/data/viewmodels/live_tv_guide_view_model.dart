@@ -2099,6 +2099,22 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         failed.addAll(reached.skip(end).map((channel) => channel.id));
         ids.addAll(rows.take(end).map((channel) => channel.id));
         requestedIds.addAll(ids);
+        if (windowStart != null &&
+            category != null &&
+            _categoryLoadedFor != category &&
+            _channelQuery.isNotEmpty) {
+          // The new time replaces the opening read. Establish the initial
+          // surfing lineup as well as the stations matching the search.
+          final lineup = _channelRows('');
+          var matches = 0;
+          for (var i = 0; i < lineup.length && samePage() && canFetchMore(); i += size) {
+            final chunk = lineup.sublist(i, min(i + size, lineup.length));
+            final unread = chunk.where((channel) => requestedIds.add(channel.id)).toList();
+            if (unread.isNotEmpty) await fetchBatch(unread);
+            matches += chunk.where((channel) => fetched.containsKey(channel.id)).length;
+            if (matches >= _categoryMinRowsPerPage) break;
+          }
+        }
         // A focus restore can find a station beyond the scroll prefix while
         // any batch is in flight. Fetch its new listings before committing.
         while (keepCategoryRows && samePage()) {
