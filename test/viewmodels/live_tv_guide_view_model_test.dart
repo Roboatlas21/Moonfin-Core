@@ -3346,6 +3346,41 @@ void main() {
       expect(vm.programsForChannel('c250').single.id, recovered.id);
       expect(vm.programsForChannel('c250').single.startDate, next);
     });
+    test('Sports time paging refreshes the surfing lineup while a search narrows the display', () async {
+      const sports = GuideFilter.sports;
+      final start = DateTime.utc(2026, 9, 11, 10);
+      _stubChannels(liveTv, [
+        {..._channel('fox', number: '1'), 'Name': 'FOX'},
+        {..._channel('espn', number: '2'), 'Name': 'ESPN'},
+      ]);
+      when(() => _guide(liveTv, category: sports)).thenAnswer((call) async => {
+        'Items': [
+          if (_requestedIds(call).contains('fox')) _program('early-fox', 'fox', start: start, isSports: true),
+        ],
+      });
+      final vm = await loadFilter(sports, start: start);
+      vm.setChannelQuery('FOX');
+      await pumpEventQueue();
+      expect(vm.surfingChannels.map((channel) => channel.id), ['fox']);
+
+      final target = vm.windowEnd;
+      final requests = <List<String>>[];
+      when(() => _guide(liveTv, category: sports, start: target)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requests.add(ids);
+        return {
+          'Items': [
+            for (final id in ids) _program('late-$id', id, start: target, isSports: true),
+          ],
+        };
+      });
+      expect(await vm.setWindowStart(target), isTrue);
+
+      expect(vm.filteredChannels.map((channel) => channel.id), ['fox']);
+      expect(vm.surfingChannels.map((channel) => channel.id), ['fox', 'espn']);
+      expect(requests, [['fox'], ['espn']]);
+    });
+
     test('a successful time move during the first Sports search keeps its surfing lineup', () async {
       const sports = GuideFilter.sports;
       _stubChannels(liveTv, [

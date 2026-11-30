@@ -2101,12 +2101,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         failed.addAll(reached.skip(end).map((channel) => channel.id));
         ids.addAll(rows.take(end).map((channel) => channel.id));
         requestedIds.addAll(ids);
-        if (windowStart != null &&
-            category != null &&
-            _categoryLoadedFor != category &&
-            _channelQuery.isNotEmpty) {
-          // The new time replaces the opening read. Establish the initial
-          // surfing lineup as well as the stations matching the search.
+        if (windowStart != null && category != null && _channelQuery.isNotEmpty) {
+          // Search limits the displayed stations. Surfing uses the category
+          // lineup for the new time, including stations outside the search.
           final lineup = _channelRows('');
           var matches = 0;
           for (var i = 0; i < lineup.length && samePage() && canFetchMore(); i += size) {
