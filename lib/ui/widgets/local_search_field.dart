@@ -21,6 +21,7 @@ class LocalSearchField extends StatefulWidget {
     this.tvFieldKey,
     this.hint,
     this.compact = false,
+    this.compactTargetSize = 36,
     this.onChanged,
     this.onTvKeyEvent,
   });
@@ -30,6 +31,7 @@ class LocalSearchField extends StatefulWidget {
   final GlobalKey<CustomTVTextFieldState>? tvFieldKey;
   final String? hint;
   final bool compact;
+  final double compactTargetSize;
   final ValueChanged<String>? onChanged;
   final FocusOnKeyEventCallback? onTvKeyEvent;
 
@@ -145,7 +147,9 @@ class _LocalSearchFieldState extends State<LocalSearchField> {
       );
     }
 
-    final targetSize = PlatformDetection.useMobileUi ? kMinInteractiveDimension : 36.0;
+    final targetSize = PlatformDetection.useMobileUi
+        ? kMinInteractiveDimension
+        : widget.compactTargetSize;
     final iconGap = Theme.of(context).useMaterial3 ? 4.0 : 0.0;
     final compactConstraints = widget.compact
         ? BoxConstraints.tightFor(width: targetSize, height: targetSize)

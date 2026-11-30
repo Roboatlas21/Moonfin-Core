@@ -283,7 +283,8 @@ void main() {
     final search = tester.getRect(find.byType(TextField));
     final tv = layout == InterfaceLayout.tv;
     expect(find.byType(CustomTVTextField), tv ? findsOneWidget : findsNothing);
-    final minimumSearchHeight = tv ? 36.0 : kMinInteractiveDimension;
+    final minimumSearchHeight = tv ? 38.0 : kMinInteractiveDimension;
+    if (tv) expect(rail.height, 38);
     expect(search.left, greaterThanOrEqualTo(rail.right));
     expect(search.right, lessThanOrEqualTo(surface.width));
     final queryViewport = tv

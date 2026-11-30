@@ -66,6 +66,7 @@ const _kMaxGuideHistory = Duration(hours: 24);
 
 const _kMiniPlayerWidth = 300.0;
 const _kMiniPlayerHeight = 168.0;
+const _kCompactToolbarHeight = 38.0;
 // A re-anchor waits this long after the last d-pad event, so the window
 // never moves under an in-progress navigation.
 const _kReanchorInputQuiet = Duration(seconds: 1);
@@ -1543,9 +1544,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!showHero) return _buildToolbar();
     // Let the preview give up the extra height of a touch-sized search field.
     // The search target and the space reserved for Guide rows stay intact.
+    final toolbarBudget = PlatformDetection.useDesktopUi ? _kCompactToolbarHeight : 36.0;
     return ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: EpgHeroPreview.compactHeight + MediaQuery.textScalerOf(context).scale(36) + 2,
+        maxHeight: EpgHeroPreview.compactHeight + MediaQuery.textScalerOf(context).scale(toolbarBudget) + 2,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2073,9 +2075,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final shortcuts = PlatformDetection.isTV
         ? _shortcuts
         : const <GuideFilterChoice>[];
-    final compactBrowse = compact &&
-        (PlatformDetection.isTV || PlatformDetection.useDesktopUi);
-    final browseHeight = compactBrowse ? 36.0 : kMinInteractiveDimension;
+    final compactBrowse = compact && !PlatformDetection.useMobileUi;
+    final browseHeight = compactBrowse ? _kCompactToolbarHeight : kMinInteractiveDimension;
     final minSearchWidth = compact
         ? 2 * kMinInteractiveDimension + 16
         : 3 * kMinInteractiveDimension + 8;
@@ -2184,6 +2185,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       focusNode: _channelSearchFocus,
       hint: AppLocalizations.of(context).guideSearchChannels,
       compact: compact,
+      compactTargetSize: _kCompactToolbarHeight,
       onChanged: _searchChannels,
       onTvKeyEvent: (_, event) {
         if (!event.isActionable) return KeyEventResult.ignored;
@@ -2206,6 +2208,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildFilterRail({
     EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(16, 6, 16, 6),
     VoidCallback? onNavigateDown,
+    bool tallerChips = false,
   }) {
     final filters = [
       GuideFilter.all,
@@ -2226,6 +2229,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           _selectGuideFilter(filters[i]);
         },
         apple: _apple,
+        tallerChips: tallerChips,
         focusNodeFor: (i) => _filterFocusNodeFor(filters[i]),
         onNavigateDown: onNavigateDown ?? _focusLastChannelRow,
       ),
@@ -2719,6 +2723,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                             child: _buildFilterRail(
                               padding: EdgeInsets.zero,
                               onNavigateDown: _focusWindowBarFromGenres,
+                              tallerChips: !PlatformDetection.useMobileUi,
                             ),
                           ),
                           SizedBox(

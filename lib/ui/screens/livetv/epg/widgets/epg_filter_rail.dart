@@ -16,6 +16,7 @@ class EpgFilterRail extends StatefulWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelect;
   final bool apple;
+  final bool tallerChips;
   final FocusNode Function(int index) focusNodeFor;
   final VoidCallback? onNavigateDown;
 
@@ -27,6 +28,7 @@ class EpgFilterRail extends StatefulWidget {
     required this.apple,
     required this.focusNodeFor,
     this.onNavigateDown,
+    this.tallerChips = false,
   });
 
   @override
@@ -230,7 +232,7 @@ class _EpgFilterRailState extends State<EpgFilterRail> {
         : Colors.transparent;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 150),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: widget.tallerChips ? 6 : 5),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: AppRadius.circular(13),

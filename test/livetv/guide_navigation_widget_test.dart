@@ -3254,11 +3254,14 @@ void main() {
     useLayout(InterfaceLayout.desktop);
     await pumpGuide(tester, surface: const Size(900, 430));
     final field = find.byType(TextField);
-    expect(tester.getSize(field).height, 36);
+    expect(tester.getSize(field).height, 38);
+    expect(tester.getSize(find.byType(EpgHeroPreview)).height, EpgHeroPreview.compactHeight);
     await tester.enterText(field, 'ch1');
     await _pumpFrames(tester);
-    expect(tester.getSize(field).height, 36);
-    await tester.tap(find.descendant(of: field, matching: find.byType(IconButton)));
+    expect(tester.getSize(field).height, 38);
+    final clear = find.descendant(of: field, matching: find.byType(IconButton));
+    expect(tester.getSize(clear), const Size.square(38));
+    await tester.tap(clear);
     await tester.pump();
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
   });
