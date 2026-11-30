@@ -19,6 +19,7 @@ import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/preference/preference_constants.dart';
+import 'package:moonfin/ui/navigation/app_router.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
@@ -2641,11 +2642,15 @@ void main() {
           consumeRelease && event is KeyUpEvent && event.logicalKey == LogicalKeyboardKey.goBack;
       HardwareKeyboard.instance.addHandler(handleRelease);
       addTearDown(() => HardwareKeyboard.instance.removeHandler(handleRelease));
-      final router = GoRouter(initialLocation: '/guide', routes: [
-        GoRoute(path: '/', builder: (_, _) => const SizedBox(), routes: [
-          GoRoute(path: 'guide', builder: (_, _) => const LiveTvGuideScreen()),
-        ]),
-      ]);
+      final router = GoRouter(
+        navigatorKey: apiLevel == null ? appRouter.routerDelegate.navigatorKey : null,
+        initialLocation: '/guide',
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const SizedBox(), routes: [
+            GoRoute(path: 'guide', builder: (_, _) => const LiveTvGuideScreen()),
+          ]),
+        ],
+      );
       await pumpRoutedGuide(tester, const Size(900, 700), router,
           builder: (_, child) => GlobalShortcutScope(child: child!));
       await focusGuideNode(tester, 'GuideBrowse');
@@ -2679,8 +2684,14 @@ void main() {
       await pressBack();
       expect(CustomTVTextField.isKeyboardVisibleNotifier.value, isFalse);
       expect(picker, findsOneWidget);
-      consumeRelease = pickerHandlesUp;
-      await pressBack();
+      if (apiLevel == null) {
+        final shortcuts = tester.state(find.byType(GlobalShortcutScope)) as WidgetsBindingObserver;
+        expect(await shortcuts.didPopRoute(), isTrue);
+        await _pumpFrames(tester);
+      } else {
+        consumeRelease = pickerHandlesUp;
+        await pressBack();
+      }
       expect(picker, findsNothing);
       expect(find.byType(LiveTvGuideScreen), findsOneWidget);
     });
