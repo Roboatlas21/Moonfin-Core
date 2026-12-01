@@ -1381,7 +1381,10 @@ class PluginSyncService extends ChangeNotifier {
     bool enableOnRestore = false,
     bool replayPendingPins = true,
   }) async {
-    Future<Map<String, dynamic>?> fetchAndApply({List<String>? replayedPins}) async {
+    Future<Map<String, dynamic>?> fetchAndApply({
+      List<String>? replayedPins,
+      Map<String, dynamic>? beforeReplay,
+    }) async {
       final resolved = await _fetchResolvedProfile(
         client, profile, serverId: serverId, allowSync: current,
       );
@@ -1391,9 +1394,24 @@ class PluginSyncService extends ChangeNotifier {
         if (!current()) return null;
       }
       if (replayedPins != null) resolved['liveTvSavedFilters'] = replayedPins;
+      var hasLocalEdits = false;
+      if (beforeReplay != null) {
+        const equality = DeepCollectionEquality();
+        for (final entry in _buildProfileFromLocal().entries) {
+          if (!equality.equals(entry.value, beforeReplay[entry.key]) &&
+              !equality.equals(entry.value, _readValue(resolved, entry.key))) {
+            resolved[entry.key] = entry.value;
+            hasLocalEdits = true;
+          }
+        }
+      }
       // A pin retry can take long enough for the user to edit another setting.
       // Apply this snapshot now. Queued pins already take precedence during apply.
       await _applyServerSettings(client, profile, resolved);
+      if (hasLocalEdits && current()) {
+        // These changes are still local. Let the queued settings upload send them.
+        _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
+      }
       return resolved;
     }
 
@@ -1402,6 +1420,7 @@ class PluginSyncService extends ChangeNotifier {
     if (!replayPendingPins || _prefs.get(UserPreferences.liveTvSavedFilterChanges).isEmpty) {
       return resolved != null;
     }
+    final beforeReplay = resolved == null ? _buildProfileFromLocal() : null;
     var savedAnyPin = false;
     final pins = await _replayPendingGuidePins(
       client,
@@ -1414,7 +1433,9 @@ class PluginSyncService extends ChangeNotifier {
     if (!current()) return false;
     if (resolved == null) {
       // One accepted edit creates the profile, even if a later edit needs a retry.
-      return savedAnyPin && await fetchAndApply(replayedPins: pins) != null && current();
+      return savedAnyPin &&
+          await fetchAndApply(replayedPins: pins, beforeReplay: beforeReplay) != null &&
+          current();
     }
     if (pins == null && _prefs.get(UserPreferences.liveTvSavedFilterChanges).isEmpty) {
       // All edits were rejected. The original download still owns the pin list.

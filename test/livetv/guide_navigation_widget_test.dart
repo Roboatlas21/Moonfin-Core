@@ -958,6 +958,76 @@ void main() {
     await GetIt.instance.unregister<PluginSyncService>();
   });
 
+  testWidgets('an earlier pin save cannot dismiss an error for another pin', (tester) async {
+    useTvLayout();
+    final store = GetIt.instance<PreferenceStore>();
+    final prefs = _PickerPreferences(store);
+    await GetIt.instance.unregister<UserPreferences>();
+    GetIt.instance.registerSingleton<UserPreferences>(prefs);
+    await prefs.set(UserPreferences.lastServerId, 'srv');
+    await prefs.set(UserPreferences.lastUserId, 'user');
+    await prefs.set(UserPreferences.pluginSyncEnabled, true);
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+    GetIt.instance.registerSingleton<SeerrPreferences>(SeerrPreferences(store, _MockSession()));
+    when(() => client.baseUrl).thenReturn('http://plugin.test');
+    when(() => client.accessToken).thenReturn('token');
+    when(() => client.deviceInfo).thenReturn(const DeviceInfo(
+      id: 'device', name: 'test', appName: 'moonfin', appVersion: '0',
+    ));
+
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final dio = Dio()..interceptors.add(InterceptorsWrapper(
+      onRequest: (request, handler) async {
+        final isPin = request.data is Map && request.data['liveTvSavedFilterChange'] != null;
+        if (isPin) {
+          started.complete();
+          await release.future;
+        }
+        handler.resolve(Response(
+          requestOptions: request,
+          statusCode: 200,
+          data: isPin ? {'liveTvSavedFilters': ['group:Sports']} : <String, dynamic>{},
+        ));
+      },
+    ));
+    final sync = PluginSyncService(prefs, store, dio: dio);
+    await GetIt.instance.unregister<PluginSyncService>();
+    GetIt.instance.registerSingleton<PluginSyncService>(sync, dispose: (service) => service.dispose());
+    final available = sync.refreshAvailability(client);
+    await _pumpFrames(tester);
+    expect(await available, isTrue);
+
+    stubGroups(const ChannelGroupLineup({'ch1': {'News', 'Sports'}}));
+    await pumpGuide(tester);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    Future<void> holdRow(String name) async {
+      final row = find.descendant(of: picker, matching: find.widgetWithText(ListTile, name)).first;
+      tester.widget<ListTile>(row).focusNode!.requestFocus();
+      await _pumpFrames(tester);
+      await _holdSelect(tester);
+    }
+
+    await holdRow('Sports');
+    expect(started.isCompleted, isTrue);
+    final newsSave = prefs.save = Completer<void>();
+    await holdRow('News');
+    prefs.save = null;
+    newsSave.completeError(StateError('Storage unavailable'));
+    await _pumpFrames(tester);
+    final warning = find.text("Couldn't save filter. Try again.");
+    expect(warning, findsOneWidget);
+
+    release.complete();
+    await _pumpFrames(tester);
+    expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
+    expect(prefs.get(UserPreferences.liveTvSavedFilters), ['group:Sports']);
+    expect(warning, findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await GetIt.instance.unregister<PluginSyncService>();
+  });
+
   test(
     'saved filter order and exact group names survive reopening within an account',
     () async {

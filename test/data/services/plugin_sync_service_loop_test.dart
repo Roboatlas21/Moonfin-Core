@@ -623,6 +623,28 @@ void main() {
     expect(pendingPins(), isEmpty);
   });
 
+  test('first sign-in keeps an edit made while a queued pin creates the profile', () async {
+    service.resetState();
+    await prefs.set(UserPreferences.use24HourClock, false);
+    await togglePin('group:News');
+    adapter.missingProfileUntilPins = true;
+    adapter.resolvedProfile = {'use24HourClock': false, 'detailShowFullDate': true};
+    adapter.pausePinsOnly = true;
+    adapter.pauseResponses();
+
+    final signIn = service.syncOnLogin(client, serverId: 'srv1');
+    await adapter.responseReady!.future;
+    await prefs.set(UserPreferences.use24HourClock, true);
+    adapter.responseGate!.complete();
+    await signIn;
+
+    expect(resolvedCount(), 2);
+    expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 1400));
+    expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
+  });
+
   for (final pending in [false, true]) {
     test('manual Save during sign-in with ${pending ? 'a queued pin' : 'no queued pins'}', () async {
       when(() => client.serverType).thenReturn(ServerType.emby);
