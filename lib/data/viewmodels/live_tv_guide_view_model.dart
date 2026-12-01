@@ -518,6 +518,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
+  final _plexFavoriteRefreshes = <(int, String?)>{};
+
   /// Clock the boundary refresh reads, injectable so tests can advance it.
   final DateTime Function() _now;
 
@@ -2007,8 +2009,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _publishChannels(items, revision);
     if (_client.serverType == ServerType.plex) {
       PlexLiveTvFavorites.pruneMissingDvrChannels(_client, lineup);
-      // Keep cached favorites visible if Plex Cloud fails. Retry on next open.
-      unawaited(PlexLiveTvFavorites.refresh(_client).catchError((Object _) {}));
+      final scope = (session, _client.userId);
+      if (_plexFavoriteRefreshes.add(scope)) {
+        // Share a pending read. A later load can retry after it finishes.
+        unawaited(PlexLiveTvFavorites.refresh(_client)
+            .catchError((Object _) {})
+            .whenComplete(() {
+              _plexFavoriteRefreshes.remove(scope);
+            }));
+      }
     }
     if (lineup != null) {
       // Null means the category check was unavailable, not unchanged.

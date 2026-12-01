@@ -792,6 +792,40 @@ void main() {
     expect(cloud.requests.where((r) => r.method == 'PUT'), hasLength(2));
   });
 
+  test('repeated Guide loads share the pending favorites refresh before an edit', () async {
+    final api = _LineupApi();
+    final client = _LineupClient(api)..userId = 'plex-user';
+    addTearDown(client.dispose);
+    when(() => api.getChannelGroups(userId: 'plex-user'))
+        .thenAnswer((_) async => const ChannelGroupLineup({}, channels: [_channel]));
+    when(() => api.getGuide(
+      startDate: any(named: 'startDate'), endDate: any(named: 'endDate'),
+      channelIds: any(named: 'channelIds'), fields: any(named: 'fields'),
+      enableTotalRecordCount: false, enableImages: false, enableUserData: false,
+      userId: 'plex-user',
+    )).thenAnswer((_) async => {'Items': []});
+    final guide = LiveTvGuideViewModel(client);
+    addTearDown(guide.dispose);
+    final reply = Completer<void>();
+    cloud.holdGet = reply.future;
+    addTearDown(() {
+      if (!reply.isCompleted) reply.complete();
+    });
+
+    await guide.load();
+    await guide.load();
+    await pumpEventQueue();
+    expect(cloud.requests.map((request) => request.method), ['GET']);
+    final edit = guide.toggleChannelFavorite(_channel['Id'] as String);
+    reply.complete();
+    await edit;
+    expect(cloud.requests.map((request) => request.method), ['GET', 'GET', 'PUT']);
+
+    await guide.load();
+    await pumpEventQueue();
+    expect(cloud.requests.map((request) => request.method), ['GET', 'GET', 'PUT', 'GET']);
+  });
+
   test('the Guide keeps a favorite already confirmed by a completed browse read', () async {
     final client = _plex();
     const id = 'channel-plex-free123';
