@@ -133,6 +133,8 @@ jobs:
               for pkg in $packages; do
                 (cd "packages/$pkg" && flutter test --reporter json > "/tmp/test-results/pkg-$pkg.jsonl") || status=1
               done
+              (cd packages/server_plex && dart test -p chrome --reporter json test/plex_cloud_redirect_web_test.dart \
+                > /tmp/test-results/pkg-server_plex-chrome.jsonl) || status=1
               ;;
             app-*)
               # Every third test file, so the shards split the files between
