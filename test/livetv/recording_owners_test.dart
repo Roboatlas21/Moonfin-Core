@@ -799,6 +799,7 @@ void main() {
     setUp(() {
       liveTv = _MockLiveTvApi();
       guideClient = _MockClient();
+      when(() => guideClient.serverType).thenReturn(ServerType.jellyfin);
       when(() => guideClient.liveTvApi).thenReturn(liveTv);
       when(() => guideClient.userId).thenReturn(_me.userId);
       when(() => liveTv.cancelTimer(any())).thenAnswer((_) async {});
