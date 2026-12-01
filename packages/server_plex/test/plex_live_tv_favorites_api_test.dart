@@ -26,6 +26,7 @@ void main() {
     await api.writeFavorites(deviceInfo: device, accountToken: 'account-token', rows: await read());
     expect(requests.map((r) => r.method), ['GET', 'PUT']);
     expect(requests.map((r) => r.followRedirects), everyElement(isFalse));
+    expect(requests.last.sendTimeout, const Duration(seconds: 15));
     Future<void> write(List<Map<String, dynamic>> list) =>
         api.writeFavorites(deviceInfo: device, accountToken: 'account-token', rows: list);
     for (final field in ['source', 'id']) {
@@ -33,7 +34,9 @@ void main() {
         await expectLater(write([rows.first, {...rows.last, field: value}]), throwsFormatException);
       }
     }
+    dio.options.sendTimeout = const Duration(seconds: 3);
     await write([]);
+    expect(requests.last.sendTimeout, dio.options.sendTimeout);
     expect(writes, [rows, []]);
     for (final empty in [{'size': 0}, {'size': '0', 'FavoriteChannel': []}]) {
       container = empty;

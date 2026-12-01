@@ -136,14 +136,16 @@ void main() {
     const id = 'jellyfin-station';
     _stubChannels(liveTv, [{
       ..._channel(id),
-      'PlexFavoriteSyncKey': 'legacy-metadata',
+      'PlexFavoriteSyncKey': (key: 'competing-plex-key'),
       'UserData': {'IsFavorite': true},
     }]);
     final guide = LiveTvGuideViewModel(client);
     addTearDown(guide.dispose);
     await guide.load();
     final key = serverChannelKeyFor(client, id);
-    expect(channelFavoriteKey(guide.channelForId(id)!.rawData), key);
+    final raw = guide.channelForId(id)!.rawData;
+    expect(plexChannelFavoriteKey(raw), 'competing-plex-key');
+    expect(channelFavoriteKey(raw), key);
     expect(userDataSync.favoriteFor(key), isTrue);
   });
 

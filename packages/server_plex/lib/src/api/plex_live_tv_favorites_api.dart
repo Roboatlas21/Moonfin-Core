@@ -80,6 +80,7 @@ class PlexLiveTvFavoritesApi {
       _url,
       data: rows,
       options: Options(
+        sendTimeout: _dio.options.sendTimeout ?? const Duration(seconds: 15),
         followRedirects: false,
         headers: {
           ..._headers(deviceInfo, accountToken),
