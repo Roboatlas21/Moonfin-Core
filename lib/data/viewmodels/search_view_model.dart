@@ -173,7 +173,7 @@ class SearchViewModel extends ChangeNotifier {
     for (var i = 0; i < groups.length; i++) {
       final group = groups[i];
       if (!group.itemTypes.contains('LiveTvChannel')) continue;
-      final updated = userDataSync.applyAll(group.items, favoriteFallback: _cachedPlexFavorite);
+      final updated = userDataSync.applyAll(group.items, favoriteOverride: _cachedPlexFavorite);
       if (identical(updated, group.items)) continue;
       changed ??= List<SearchResultGroup>.of(groups);
       changed[i] = group.copyWith(items: updated);

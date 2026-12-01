@@ -565,6 +565,42 @@ void main() {
       expect(cloud.requests, hasLength(3));
     });
 
+    test('Search keeps the account heart when a favorite edit fails', () async {
+      final other = _plex()..baseUrl = 'https://other-pms.example';
+      final id = station['Id']!;
+      await search('CBC');
+      final row = model.results.single.items.single;
+      final key = channelFavoriteKey(row.rawData)!;
+      expect(row.isFavorite, isFalse);
+
+      final release = Completer<void>();
+      cloud.holdGet = release.future;
+      cloud.rows = [favorite];
+      final refresh = PlexLiveTvFavorites.refresh(other);
+      await pumpEventQueue();
+      expect(cloud.requests, hasLength(2));
+
+      cloud.getError = 503;
+      final edit = ItemMutationRepository(client).setFavorite(
+        id,
+        isFavorite: true,
+        isChannel: true,
+        expectedChannelKey: key,
+      );
+      final rejected = expectLater(edit, throwsA(isA<DioException>()));
+      expect(model.results.single.items.single.isFavorite, isTrue);
+      release.complete();
+      await refresh;
+      await rejected;
+
+      expect(cloud.requests.map((request) => request.method), [
+        'GET', 'GET', 'GET',
+      ]);
+      expect(userDataSync.pendingFavorite(key), isNull);
+      expect(PlexLiveTvFavorites.cachedFavoriteFor(client, id, key), isTrue);
+      expect(model.results.single.items.single.isFavorite, isTrue);
+    });
+
     for (final failed in [false, true]) {
       test('cached lineup refreshes favorites after ${failed ? 'failure' : 'expiry'}', () async {
         var now = DateTime.utc(2026);
