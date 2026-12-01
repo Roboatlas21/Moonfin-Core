@@ -41,12 +41,19 @@ enum _PluginAvailabilityStatus { available, unavailable, unknown }
 enum ProfilePushResult { saved, savedWithPinErrors, failed, accountChanged }
 
 extension _GuidePinQueueEntry on String {
-  // An explicit Pin or Unpin can already match the local state. Persist that
-  // distinction so a rejection after a restart only undoes an actual edit.
+  // Persist whether the requested membership matches the rollback state,
+  // including when a newer tap replaces an unacknowledged edit.
   static const unchangedPrefix = 'unchanged-';
 
   String get pinFilter => substring(indexOf(':') + 1);
   bool get preservesMembership => startsWith(unchangedPrefix);
+  bool get rollbackPinned => pinAction == 'add' ? preservesMembership : !preservesMembership;
+
+  String withRollbackMembership(bool pinned) {
+    final action = pinAction;
+    final prefix = pinned == (action == 'add') ? unchangedPrefix : '';
+    return '$prefix$action:$pinFilter';
+  }
 
   String get pinAction {
     final separator = indexOf(':');
@@ -1173,16 +1180,21 @@ class PluginSyncService extends ChangeNotifier {
       if (add && length > 1024) {
         throw const FormatException('Guide shortcut is too long');
       }
-      final changed = add ? pins.add(filter) : pins.remove(filter);
       final action = add ? 'add' : 'remove';
       final previous = previousChanges.lastWhereOrNull((change) => change.pinFilter == filter);
       final repeated = previous?.pinAction == action;
-      final queuedAction = changed ? action : '${_GuidePinQueueEntry.unchangedPrefix}$action';
+      final rollbackPinned = previous?.rollbackPinned ?? pins.contains(filter);
+      final queued = '$action:$filter'.withRollbackMembership(rollbackPinned);
+      if (add) {
+        pins.add(filter);
+      } else {
+        pins.remove(filter);
+      }
       // An identical pending choice already has its rollback state and queue position.
       final changes = repeated ? previousChanges : [
         for (final change in previousChanges)
           if (change.pinFilter != filter) change,
-        if (length <= 1024) '$queuedAction:$filter',
+        if (length <= 1024) queued,
       ];
       await _prefs.batchNotifications(() async {
         try {
@@ -1331,19 +1343,30 @@ class PluginSyncService extends ChangeNotifier {
       }
 
       await _localGuidePins.synchronized(() async {
-        if (!current() || _guidePinAwaitingReply != filter) return;
+        if (!current()) return;
+        final pending = _prefs.get(UserPreferences.liveTvSavedFilterChanges);
+        bool forThisFilter(String change) => change.pinFilter == filter;
+        final index = pending.lastIndexWhere(forThisFilter);
+        if (_guidePinAwaitingReply != filter) {
+          if (index >= 0 && pinReply != null && canSend()) {
+            // Keep the newer choice visible but let it roll back to what
+            // the server just acknowledged if that choice is rejected.
+            final choice = pending[index];
+            final updated = choice.withRollbackMembership(pinReply.contains(filter));
+            if (updated != choice) {
+              await _prefs.set(changesPref, [...pending]..[index] = updated);
+            }
+          }
+          return;
+        }
         _guidePinAwaitingReply = null;
         // If a tap joined a background retry, leave a rejected edit for its owner to report.
         if (rejection != null &&
             (!canSend() || !identical(owner, _pendingGuidePinTaps[filter]))) {
           return;
         }
-        final pending = _prefs.get(UserPreferences.liveTvSavedFilterChanges);
         // A newer choice for this group supersedes this response.
-        bool forThisFilter(String change) => change.pinFilter == filter;
-        if (pending.lastWhere(forThisFilter, orElse: () => '') != encoded) {
-          return;
-        }
+        if (index < 0 || pending[index] != encoded) return;
         final remaining = pending.where((e) => !forThisFilter(e)).toList();
         if (pinReply != null && canSend()) {
           // Keep pins from other devices visible even if a later queued tap
