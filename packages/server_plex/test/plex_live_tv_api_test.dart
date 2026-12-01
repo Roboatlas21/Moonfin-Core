@@ -51,6 +51,7 @@ class _FakeServer extends Interceptor {
 // One program showing on two channels, as the XMLTV guide lists it.
 const _teletubbies = {
   'type': 'episode',
+  'guid': 'plex://episode/teletubbies-5',
   'title': 'Episode 5',
   'grandparentTitle': 'Teletubbies',
   'summary': 'The Teletubbies learn gymnastics.',
@@ -147,6 +148,7 @@ final _liveDvrTime = DateTime.utc(2026, 10, 22, 20, 30);
             {
               'type': 'movie',
               'title': 'SuperKitties',
+              'guid': 'plex://movie/superkitties',
               'Media': [
                 {
                   'beginsAt': 1792703040,
@@ -937,12 +939,9 @@ void main() {
       final recovered = await api.testGuide([...healthy, ...denied]);
       expect(recovered.containsKey('FailedChannelIds'), isFalse);
       final programs = recovered['Items'] as List;
-      expect(programs.map((p) => p['ChannelId']), containsAll(healthy));
+      expect(programs.map((p) => p['ChannelId']), containsAll([...healthy, ...denied]));
       if (denied.contains(recoveredTuner)) {
         expect(programs.singleWhere((p) => p['ChannelId'] == recoveredTuner)['Id'], program);
-      }
-      if (path == '/lineups/plex/channels' || path == '/livetv/dvrs') {
-        expect((recovered['Items'] as List).map((p) => p['ChannelId']), containsAll(denied));
       }
     });
   }
@@ -1279,6 +1278,10 @@ void main() {
     );
     expect((bounded['Items'] as List).map((item) => item['Name']), ['SuperKitties']);
     await api.createTimer(selected['Id']);
+    final template = server.requests.singleWhere(
+      (r) => r.uri.path == '/media/subscriptions/template',
+    );
+    expect(template.uri.queryParameters['guid'], _teletubbies['guid']);
     final post = server.requests.singleWhere((r) => r.method == 'POST');
     expect(post.uri.path, '/media/subscriptions');
     expect(post.uri.query, startsWith('hints%5Btype%5D=4&'));

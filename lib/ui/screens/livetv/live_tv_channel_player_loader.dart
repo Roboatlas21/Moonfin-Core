@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
 import 'package:playback_core/playback_core.dart';
@@ -122,6 +124,7 @@ class _LiveTvChannelPlayerLoaderState extends State<LiveTvChannelPlayerLoader> {
     }
 
     if (!acceptReply()) return;
+    unawaited(PlexLiveTvFavorites.refreshForBrowse(client));
     setState(() {
       _channels = channels;
       _startIndex = index;
