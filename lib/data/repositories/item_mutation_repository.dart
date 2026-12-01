@@ -56,6 +56,7 @@ class ItemMutationRepository {
           userDataSync.confirmFavorite(stateId, wanted);
           return;
         }
+        var observedThisAttempt = false;
         try {
           if (plexChannel) {
             await PlexLiveTvFavorites.setFavorite(
@@ -63,8 +64,10 @@ class ItemMutationRepository {
               itemId,
               isFavorite: wanted,
               expectedSyncKey: stateId,
-              onCloudFavoriteRead: (value) =>
-                  userDataSync.observeFavoriteWhilePending(stateId, value),
+              onCloudFavoriteRead: (value) {
+                observedThisAttempt = true;
+                userDataSync.observeFavoriteWhilePending(stateId, value);
+              },
             );
           } else if (wanted) {
             await _client.userLibraryApi.markFavorite(itemId);
@@ -75,7 +78,7 @@ class ItemMutationRepository {
           if (userDataSync.session != session) return;
           final confirmed = userDataSync.confirmedFavorite(stateId, observedOnly: plexChannel);
           // A verified account list can restore the heart while this edit still fails.
-          final displayedFavorite = plexChannel && confirmed == null
+          final displayedFavorite = plexChannel && !observedThisAttempt
               ? PlexLiveTvFavorites.cachedFavoriteFor(
                   _client, itemId, stateId, verifiedOnly: true,
                 )

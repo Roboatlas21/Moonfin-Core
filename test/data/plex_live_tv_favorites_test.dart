@@ -618,6 +618,45 @@ void main() {
       expect(cloud.requests.map((request) => request.method), ['GET', 'GET', 'GET']);
     });
 
+    test('the Guide restores the latest account heart after a queued removal fails', () async {
+      final other = _plex()..baseUrl = 'https://other-pms.example';
+      final id = station['Id']!;
+      final row = PlexLiveTvFavorites.applyToItem(client, station);
+      final guide = LiveTvGuideViewModel(client)
+        ..usePlaybackLineup([GuideChannel.fromRawItem(row)]);
+      userDataSync.addListener(guide.syncChannelUserData);
+      addTearDown(() {
+        userDataSync.removeListener(guide.syncChannelUserData);
+        guide.dispose();
+      });
+      await PlexLiveTvFavorites.refresh(client);
+
+      final finishAdd = Completer<void>();
+      cloud.holdPut = finishAdd.future;
+      final added = expectLater(guide.toggleChannelFavorite(id), completes);
+      await pumpEventQueue();
+      expect(cloud.rows.single, containsPair('id', favorite['id']));
+      final failedRemoval = expectLater(
+        guide.toggleChannelFavorite(id), throwsA(isA<DioException>()),
+      );
+
+      // A different device removes the favorite before the other PMS reads it.
+      cloud.rows.clear();
+      final finishRefresh = Completer<void>();
+      cloud.holdGet = finishRefresh.future;
+      final refreshed = PlexLiveTvFavorites.refresh(other);
+      finishAdd.complete();
+      await pumpEventQueue();
+      expect(cloud.requests.map((request) => request.method), [
+        'GET', 'GET', 'PUT', 'GET',
+      ]);
+      cloud.getError = 503;
+      finishRefresh.complete();
+      await Future.wait([added, failedRemoval, refreshed]);
+
+      expect(guide.channelForId(id)!.isFavorite, isFalse);
+    });
+
     test('Search and Guide keep the account heart when a favorite edit fails', () async {
       final other = _plex()..baseUrl = 'https://other-pms.example';
       final id = station['Id']!;
