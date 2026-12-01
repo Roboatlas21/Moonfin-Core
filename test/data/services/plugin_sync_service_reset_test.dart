@@ -19,6 +19,18 @@ class _MockClient extends Mock implements MediaServerClient {}
 
 class _MockSessionRepository extends Mock implements SessionRepository {}
 
+class _ResetPreferences extends UserPreferences {
+  _ResetPreferences(super.store);
+
+  bool failPinClear = false;
+
+  @override
+  Future<void> clearSavedGuidePins({required String? accountScope}) {
+    if (failPinClear) throw StateError('Could not save the cleared pins');
+    return super.clearSavedGuidePins(accountScope: accountScope);
+  }
+}
+
 /// Serves canned plugin responses and records every request, so the tests can
 /// assert exactly which calls the reset made.
 class _RecordingAdapter implements HttpClientAdapter {
@@ -97,7 +109,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late _RecordingAdapter adapter;
-  late UserPreferences prefs;
+  late _ResetPreferences prefs;
   late PluginSyncService service;
   late _MockClient client;
 
@@ -113,7 +125,7 @@ void main() {
     SharedPreferences.setMockInitialValues({'pref_last_server_id': 'srv1'});
     final store = PreferenceStore();
     await store.init();
-    prefs = UserPreferences(store);
+    prefs = _ResetPreferences(store);
 
     final session = _MockSessionRepository();
     when(() => session.activeUserId).thenReturn('user1');
@@ -219,6 +231,27 @@ void main() {
     await service.resetProfileToDefaults(client, profile: 'desktop');
     await settle();
 
+    expect(postCount(), 0);
+  });
+
+  test('a failed local pin clear does not undo a confirmed global delete', () async {
+    final deleteStarted = Completer<void>();
+    final releaseDelete = Completer<void>();
+    adapter.beforeResponse = (method, path) async {
+      if (method != 'DELETE') return;
+      deleteStarted.complete();
+      await releaseDelete.future;
+    };
+    prefs.failPinClear = true;
+    final reset = service.resetProfileToDefaults(client, profile: 'global');
+    await deleteStarted.future;
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await settle();
+    releaseDelete.complete();
+
+    expect(await reset, isFalse);
+    await settle();
+    expect(adapter.requests, contains('DELETE /Moonfin/Settings'));
     expect(postCount(), 0);
   });
 
