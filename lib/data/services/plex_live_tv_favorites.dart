@@ -297,9 +297,11 @@ class PlexLiveTvFavorites {
     return _serial(account.id, () async {
       _checkAccount(client, account.token, session: session);
       final last = _lastRefresh[account.id];
+      final age = last == null ? null : clock.now().difference(last);
       if (ifStale &&
-          last != null &&
-          clock.now().difference(last) < _browseRefreshAge) {
+          age != null &&
+          !age.isNegative &&
+          age < _browseRefreshAge) {
         return _publishCached(client, account.token);
       }
       final remote = await _read(client, account.token);

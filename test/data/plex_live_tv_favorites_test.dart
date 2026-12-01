@@ -721,6 +721,22 @@ void main() {
         });
       });
     }
+
+    test('cached lineup refreshes favorites after the clock moves backward', () async {
+      var now = DateTime.utc(2026);
+      await withClock(Clock(() => now), () async {
+        await search('CBC');
+        expect(model.results.single.items.single.isFavorite, isFalse);
+        expect(cloud.requests, hasLength(1));
+
+        now = now.subtract(const Duration(hours: 1));
+        cloud.rows = [favorite];
+        await search('CBC News');
+        expect(model.results.single.items.single.isFavorite, isTrue);
+        expect(cloud.requests, hasLength(2));
+        verify(lineup).called(1);
+      });
+    });
   });
 
   test('Home can remove a DVR favorite fetched by another Plex connection', () async {
