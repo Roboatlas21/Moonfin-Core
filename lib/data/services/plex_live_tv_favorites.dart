@@ -342,9 +342,19 @@ class PlexLiveTvFavorites {
   }
 
   /// Search can still hold a row after its recent user-data update was evicted.
-  static bool? cachedFavoriteFor(MediaServerClient client, String id, String syncId) {
+  /// [verifiedOnly] requires a usable account observation from this process.
+  static bool? cachedFavoriteFor(
+    MediaServerClient client,
+    String id,
+    String syncId, {
+    bool verifiedOnly = false,
+  }) {
     final userId = client.userId;
     if (userId == null || syncKey(client, id) != syncId) return null;
+    if (verifiedOnly && !_lastRefresh.containsKey(userId) &&
+        _unpersisted[userId]?.session != userDataSync.session) {
+      return null;
+    }
     final info = _catalog(client).channels[id];
     if (info == null) return null;
     return _cachedKeys(userId)?.contains(_key(info));
@@ -441,7 +451,7 @@ class PlexLiveTvFavorites {
         try {
           await _write(client, account.token, rows);
         } on DioException catch (error) {
-          if (error.response?.statusCode == 403) {
+          if (error.response?.statusCode case 400 || 403) {
             // Plex rejected the change. The last account read is still usable.
             try {
               await _cache(client, account.token, remote, session: session);

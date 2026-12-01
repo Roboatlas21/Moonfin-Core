@@ -565,29 +565,57 @@ void main() {
       expect(cloud.requests, hasLength(3));
     });
 
-    test('Search learns newer account favorites from a rejected Guide edit', () async {
-      const editedId = 'channel-plex-free123';
-      cloud.rows = [{'source': _source, 'id': 'free123'}];
-      await search('CBC');
-      expect(model.results.single.items.single.isFavorite, isFalse);
+    for (final rejection in [400, 403]) {
+      test('Search learns newer favorites from a rejected Guide edit ($rejection)', () async {
+        const editedId = 'channel-plex-free123';
+        cloud.rows = [{'source': _source, 'id': 'free123'}];
+        await search('CBC');
+        expect(model.results.single.items.single.isFavorite, isFalse);
 
-      final editedRow = PlexLiveTvFavorites.applyToItem(client, _channel);
+        final editedRow = PlexLiveTvFavorites.applyToItem(client, _channel);
+        final guide = LiveTvGuideViewModel(client)
+          ..usePlaybackLineup([GuideChannel.fromRawItem(editedRow)]);
+        addTearDown(guide.dispose);
+        expect(guide.channelForId(editedId)!.isFavorite, isTrue);
+
+        // The edit reads CBC from another device before Plex refuses the save.
+        cloud.rows.add(favorite);
+        cloud.putError = rejection;
+        await expectLater(guide.toggleChannelFavorite(editedId), throwsA(isA<DioException>()));
+
+        expect(cloud.requests.map((request) => request.method), [
+          'GET', 'GET', 'PUT',
+        ]);
+        expect(model.results.single.items.single.isFavorite, isTrue);
+        expect(guide.channelForId(editedId)!.isFavorite, isTrue);
+      });
+    }
+
+    test('the playback Guide restores a favorite verified before a failed edit', () async {
+      final other = _plex()..baseUrl = 'https://other-pms.example';
+      final id = station['Id']!;
+      final previousRow = PlexLiveTvFavorites.applyToItem(client, station);
+      final key = channelFavoriteKey(previousRow)!;
+      await PlexLiveTvFavorites.refresh(client);
+      expect(userDataSync.favoriteFor(key), isFalse);
+
+      cloud.rows = [favorite];
+      await PlexLiveTvFavorites.refresh(other);
+      // The other connection does not carry this DVR station in its catalog.
+      expect(userDataSync.favoriteFor(key), isFalse);
+      final row = PlexLiveTvFavorites.applyToItem(client, station);
       final guide = LiveTvGuideViewModel(client)
-        ..usePlaybackLineup([GuideChannel.fromRawItem(editedRow)]);
-      addTearDown(guide.dispose);
-      expect(guide.channelForId(editedId)!.isFavorite, isTrue);
+        ..usePlaybackLineup([GuideChannel.fromRawItem(row)]);
+      userDataSync.addListener(guide.syncChannelUserData);
+      addTearDown(() {
+        userDataSync.removeListener(guide.syncChannelUserData);
+        guide.dispose();
+      });
 
-      // Another device saved CBC. The Guide edit reads that list, but Plex
-      // rejects the viewer's attempt to remove their other station.
-      cloud.rows.add(favorite);
-      cloud.putError = 403;
-      await expectLater(guide.toggleChannelFavorite(editedId), throwsA(isA<DioException>()));
-
-      expect(cloud.requests.map((request) => request.method), [
-        'GET', 'GET', 'PUT',
-      ]);
-      expect(model.results.single.items.single.isFavorite, isTrue);
-      expect(guide.channelForId(editedId)!.isFavorite, isTrue);
+      cloud.getError = 503;
+      await expectLater(guide.toggleChannelFavorite(id), throwsA(isA<DioException>()));
+      expect(guide.channelForId(id)!.isFavorite, isTrue);
+      expect(cloud.requests.map((request) => request.method), ['GET', 'GET', 'GET']);
     });
 
     test('Search and Guide keep the account heart when a favorite edit fails', () async {
