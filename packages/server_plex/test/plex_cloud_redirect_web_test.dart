@@ -138,8 +138,12 @@ void main() {
               ),
         ),
       );
-      // Allow timing variation while distinguishing one timeout from the total.
-      expect(elapsed.elapsed, greaterThanOrEqualTo(timeout + timeout ~/ 2));
+      // Allow for scheduling delays but require the timeout before the
+      // fixture finishes its five-second response.
+      expect(elapsed.elapsed, allOf(
+        greaterThanOrEqualTo(timeout + timeout ~/ 2),
+        lessThan(const Duration(seconds: 4)),
+      ));
     },
   );
 }

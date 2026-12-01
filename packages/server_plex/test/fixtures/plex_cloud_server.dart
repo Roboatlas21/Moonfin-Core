@@ -39,7 +39,7 @@ Future<void> hybridMain(
       response.bufferOutput = false;
       response.headers.set('X-Content-Type-Options', 'nosniff');
       try {
-        for (var i = 0; i < 25; i++) {
+        for (var i = 0; i < 50; i++) {
           response.write(' ');
           await response.flush();
           await Future<void>.delayed(const Duration(milliseconds: 100));
