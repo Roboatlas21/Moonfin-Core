@@ -88,6 +88,7 @@ void main() {
       );
       addTearDown(dio.close);
       PlexLiveTvApi(dio);
+      final elapsed = Stopwatch()..start();
       await expectLater(
         dio.get('/trickle', options: Options(followRedirects: false)),
         throwsA(
@@ -95,11 +96,13 @@ void main() {
               .having((e) => e.type, 'type', DioExceptionType.receiveTimeout)
               .having(
                 (e) => (e.error as TimeoutException).duration,
-                'elapsed deadline',
+                'configured deadline',
                 timeout + timeout,
               ),
         ),
       );
+      // Allow timing variation while distinguishing one timeout from the total.
+      expect(elapsed.elapsed, greaterThanOrEqualTo(timeout + timeout ~/ 2));
     },
   );
 }

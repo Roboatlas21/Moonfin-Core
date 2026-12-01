@@ -132,6 +132,21 @@ void main() {
   void stubNumberedChannels(int count) =>
       _stubChannels(liveTv, [for (var i = 0; i < count; i++) _channel('c$i', number: '$i')]);
 
+  test('Guide prefers the app-assigned favorite key for a Jellyfin station', () async {
+    const id = 'jellyfin-station';
+    _stubChannels(liveTv, [{
+      ..._channel(id),
+      'PlexFavoriteSyncKey': 'legacy-metadata',
+      'UserData': {'IsFavorite': true},
+    }]);
+    final guide = LiveTvGuideViewModel(client);
+    addTearDown(guide.dispose);
+    await guide.load();
+    final key = serverChannelKeyFor(client, id);
+    expect(channelFavoriteKey(guide.channelForId(id)!.rawData), key);
+    expect(userDataSync.favoriteFor(key), isTrue);
+  });
+
   Future<LiveTvGuideViewModel> loadFilter(GuideFilter filter, {DateTime? start}) async {
     final vm = LiveTvGuideViewModel(client);
     addTearDown(vm.dispose);

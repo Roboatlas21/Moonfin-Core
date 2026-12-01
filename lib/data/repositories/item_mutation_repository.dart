@@ -56,6 +56,9 @@ class ItemMutationRepository {
           userDataSync.confirmFavorite(stateId, wanted);
           return;
         }
+        final cachedBefore = plexChannel
+            ? PlexLiveTvFavorites.cachedFavoriteFor(_client, itemId, stateId)
+            : null;
         try {
           if (plexChannel) {
             await PlexLiveTvFavorites.setFavorite(
@@ -74,7 +77,14 @@ class ItemMutationRepository {
         } catch (error, stackTrace) {
           if (userDataSync.session != session) return;
           final confirmed = userDataSync.confirmedFavorite(stateId, observedOnly: plexChannel);
-          userDataSync.failFavoriteChange(stateId);
+          // A fresh account list can restore the heart while this edit still fails.
+          final cachedAfter = plexChannel && confirmed == null
+              ? PlexLiveTvFavorites.cachedFavoriteFor(_client, itemId, stateId)
+              : null;
+          userDataSync.failFavoriteChange(
+            stateId,
+            displayedFavorite: cachedAfter != cachedBefore ? cachedAfter : null,
+          );
           throw _FavoriteSyncFailure(
             error, stackTrace, confirmed: plexChannel ? confirmed : (confirmed ?? !wanted),
           );

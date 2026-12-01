@@ -590,13 +590,20 @@ void main() {
       expect(guide.channelForId(editedId)!.isFavorite, isTrue);
     });
 
-    test('Search keeps the account heart when a favorite edit fails', () async {
+    test('Search and Guide keep the account heart when a favorite edit fails', () async {
       final other = _plex()..baseUrl = 'https://other-pms.example';
       final id = station['Id']!;
       await search('CBC');
       final row = model.results.single.items.single;
       final key = channelFavoriteKey(row.rawData)!;
       expect(row.isFavorite, isFalse);
+      final guide = LiveTvGuideViewModel(client)
+        ..usePlaybackLineup([GuideChannel.fromRawItem(row.rawData)]);
+      userDataSync.addListener(guide.syncChannelUserData);
+      addTearDown(() {
+        userDataSync.removeListener(guide.syncChannelUserData);
+        guide.dispose();
+      });
 
       final release = Completer<void>();
       cloud.holdGet = release.future;
@@ -606,12 +613,7 @@ void main() {
       expect(cloud.requests, hasLength(2));
 
       cloud.getError = 503;
-      final edit = ItemMutationRepository(client).setFavorite(
-        id,
-        isFavorite: true,
-        isChannel: true,
-        expectedChannelKey: key,
-      );
+      final edit = guide.toggleChannelFavorite(id);
       final rejected = expectLater(edit, throwsA(isA<DioException>()));
       expect(model.results.single.items.single.isFavorite, isTrue);
       release.complete();
@@ -624,6 +626,7 @@ void main() {
       expect(userDataSync.pendingFavorite(key), isNull);
       expect(PlexLiveTvFavorites.cachedFavoriteFor(client, id, key), isTrue);
       expect(model.results.single.items.single.isFavorite, isTrue);
+      expect(guide.channelForId(id)!.isFavorite, isTrue);
     });
 
     for (final failed in [false, true]) {

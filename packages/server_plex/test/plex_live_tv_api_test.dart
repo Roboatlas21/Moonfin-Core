@@ -891,8 +891,9 @@ void main() {
     expect((await guide()).containsKey('FailedChannelIds'), isFalse);
   });
 
+  const recoveredTuner = 'channel-3-7';
   for (final (path, denied, healthy, program) in [
-    ('/tv.plex.providers.epg.xmltv:3/grid', [other], [tuner, free], 'airing-3-1792699380-9'),
+    ('/tv.plex.providers.epg.xmltv:3/grid', [recoveredTuner], [tuner, free], 'airing-3-1792699200-7'),
     ('/grid', [free], [tuner, extra], 'airing-plex-1792699200-abc-66635fc0'),
     ('/livetv/dvrs', [tuner, 'channel-2-9'], [free], 'airing-2-1792699380-4'),
     ('/lineups/plex/channels', [free, extra], [tuner], 'airing-plex-1792699200-abc-66635fc0'),
@@ -900,6 +901,8 @@ void main() {
     test('guide scopes a 403 from $path and propagates a 401', () async {
       final (dio, server) = _server(secondDvr: true);
       final api = PlexLiveTvApi(dio);
+      server.replies['/tv.plex.providers.epg.xmltv:3/grid'] = (_) =>
+          _schedule('Tuner three', [{..._airing, 'channelIdentifier': '7'}]);
       bool affected(RequestOptions r) => r.uri.path == path &&
           (path != '/grid' || r.queryParameters['channelGridKey'] == 'provider-42');
       var failedReads = 0;
@@ -934,7 +937,11 @@ void main() {
       server.failWhen = null;
       final recovered = await api.testGuide([...healthy, ...denied]);
       expect(recovered.containsKey('FailedChannelIds'), isFalse);
-      expect((recovered['Items'] as List).map((p) => p['ChannelId']), containsAll(healthy));
+      final programs = recovered['Items'] as List;
+      expect(programs.map((p) => p['ChannelId']), containsAll(healthy));
+      if (denied.contains(recoveredTuner)) {
+        expect(programs.singleWhere((p) => p['ChannelId'] == recoveredTuner)['Id'], program);
+      }
       if (path == '/lineups/plex/channels' || path == '/livetv/dvrs') {
         expect((recovered['Items'] as List).map((p) => p['ChannelId']), containsAll(denied));
       }
@@ -1356,8 +1363,16 @@ void main() {
       if (!publishFirst) publish();
       final lineup = await refresh;
       expect(lineup.partial, isFalse);
+      expect(lineup.channels!.map((row) => row['Id']), isNot(contains(extra)));
       expect((await api.getChannels())['Items'], lineup.channels);
       expect(server.reads(catalog), 2);
+      server.replies['/grid'] = (_) => _schedule('News', [
+        {..._airing, 'channelIdentifier': free},
+      ]);
+      final recovered = await api.testGuide([free]);
+      expect((recovered['Items'] as List).single['ChannelId'], free);
+      final grid = server.requests.lastWhere((r) => r.uri.path == '/grid');
+      expect(grid.queryParameters['channelGridKey'], 'replacement');
     });
   }
 

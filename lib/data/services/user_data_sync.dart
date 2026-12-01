@@ -30,8 +30,8 @@ String? channelFavoriteKey(Map<String, dynamic> row) => switch ((
   row['PlexFavoriteSyncKey'],
   row['ChannelFavoriteSyncKey'],
 )) {
-  (final String key, _) => key,
   (_, (key: final String key)) => key,
+  (final String key, _) => key,
   _ => null,
 };
 
@@ -136,12 +136,13 @@ class UserDataSync extends ChangeNotifier {
     _confirmedFavorites.remove(itemId);
   }
 
-  /// Drops the change and shows what the server last confirmed.
-  void failFavoriteChange(String itemId) {
+  /// Drops the change and restores the favorite shown to the viewer.
+  void failFavoriteChange(String itemId, {bool? displayedFavorite}) {
     final confirmed = _confirmedFavorites.remove(itemId);
     if (_pendingFavorites.remove(itemId) == null) return;
     if (!_isServerChannelKey(itemId)) _itemRevisions[itemId] = ++_revision;
-    if (confirmed != null) _publishFavoriteDisplay(itemId, confirmed.value);
+    final restored = displayedFavorite ?? confirmed?.value;
+    if (restored != null) _publishFavoriteDisplay(itemId, restored);
   }
 
   // Local display changes leave the last confirmed channel read revision intact.
