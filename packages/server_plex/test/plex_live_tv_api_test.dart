@@ -957,7 +957,7 @@ void main() {
     });
   }
 
-  test('Plex Cloud guide requests disable automatic redirects', () async {
+  test('Plex Cloud guide requests use HTTPS and disable automatic redirects', () async {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio, now: () => DateTime.utc(2026, 10, 22, 20, 30));
     final lineup = await api.getChannelGroups();
@@ -971,6 +971,7 @@ void main() {
       '/', '/lineups/plex/channels', '/lineups/plex/channels/featured',
       '/grid', '/hubs/sections/home/whatsOnNow',
     });
+    expect(cloud.map((r) => r.uri.scheme), everyElement('https'));
     expect(cloud.map((r) => r.followRedirects), everyElement(isFalse));
   });
 
