@@ -652,8 +652,9 @@ void main() {
       expect(channels.first['PlexFavoriteSource'],
           'server://pms-machine-1/tv.plex.providers.epg.xmltv:2');
       expect(channels.first['PlexFavoriteId'], '4');
-      expect(channels.last.containsKey('PlexFavoriteSource'), isFalse);
-      expect(channels.last.containsKey('ChannelNumber'), isFalse);
+      expect(channels.skip(1), everyElement(isNot(contains('PlexFavoriteSource'))));
+      final cwForever = channels.singleWhere((channel) => channel['Id'] == free);
+      expect(cwForever.containsKey('ChannelNumber'), isFalse);
       expect(result['TotalRecordCount'], 3);
     },
   );
@@ -1194,8 +1195,11 @@ void main() {
     grid['Metadata'] = [{'Media': [null]}];
     await expectLater(api.testGuide([free]), throwsFormatException);
     grid.addAll({'size': 0, 'Metadata': []});
-    expect((await api.testGuide([free]))['Items'], isEmpty);
-    expect((await api.testGuide([free]))['Items'], isEmpty);
+    for (var read = 0; read < 2; read++) {
+      final empty = await api.testGuide([free]);
+      expect(empty['Items'], isEmpty);
+      expect(empty.containsKey('FailedChannelIds'), isFalse);
+    }
     expect(server.reads('/grid'), 4);
   });
 

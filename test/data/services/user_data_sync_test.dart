@@ -11,6 +11,11 @@ class _MockClient extends Mock implements MediaServerClient {}
 
 class _MockItemsApi extends Mock implements ItemsApi {}
 
+const _appPlexFavoriteKeys = [
+  'plex-free:fixture\u0000one',
+  'plex-dvr:fixture\u0000two',
+];
+
 /// An items API that reads one item at a time and narrows a refresh (Silo):
 /// only `changed` is worth asking about again.
 class _ScopedItemsApi extends Mock implements ItemsApi, UserDataRefreshScope {
@@ -165,6 +170,24 @@ void main() {
   });
 
   group('the socket feed', () {
+    test('server socket updates leave reserved Plex favorite keys alone', () {
+      final events = StreamController<ServerWebSocketMessage>(sync: true);
+      addTearDown(events.close);
+      sync.bindTo(events.stream);
+      for (final key in _appPlexFavoriteKeys) {
+        sync.publish(key, {'IsFavorite': true});
+      }
+
+      events.add(UserDataChangedMessage(userId: 'viewer', userDataList: [
+        for (final key in _appPlexFavoriteKeys)
+          {'ItemId': key, 'IsFavorite': false},
+        {'ItemId': 'ep1', 'Played': true},
+      ]));
+
+      expect(_appPlexFavoriteKeys.map(sync.favoriteFor), everyElement(isTrue));
+      expect(sync.apply(_episode()).isPlayed, isTrue);
+    });
+
     test('socket favorites preserve the full watched-state cache', () {
       final events = StreamController<ServerWebSocketMessage>(sync: true);
       addTearDown(events.close);
@@ -353,6 +376,28 @@ void main() {
       when(() => client.itemsApi).thenReturn(itemsApi);
       return (client: client, itemsApi: itemsApi);
     }
+
+    test('item refreshes leave reserved Plex favorite keys alone', () async {
+      final fake = clientReturning([
+        for (final key in _appPlexFavoriteKeys)
+          {'Id': key, 'UserData': {'IsFavorite': false}},
+        {'Id': 'ep1', 'UserData': {'Played': true}},
+      ]);
+      for (final key in _appPlexFavoriteKeys) {
+        sync.publish(key, {'IsFavorite': true});
+      }
+
+      await sync.refreshFromServer(fake.client, ['ep1', ..._appPlexFavoriteKeys]);
+
+      expect(_appPlexFavoriteKeys.map(sync.favoriteFor), everyElement(isTrue));
+      expect(sync.apply(_episode()).isPlayed, isTrue);
+      final requests = verify(() => fake.itemsApi.getItems(
+        ids: captureAny(named: 'ids'), fields: any(named: 'fields'),
+        recursive: any(named: 'recursive'), limit: any(named: 'limit'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      ));
+      expect(requests.captured.single, ['ep1']);
+    });
 
     test('an earlier refresh preserves a confirmed channel favorite', () async {
       final fake = clientReturning([]);

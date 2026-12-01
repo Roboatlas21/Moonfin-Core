@@ -14,6 +14,11 @@ String serverChannelKey(String serverId, String channelId) => 'channel:$serverId
 
 bool _isServerChannelKey(String key) => key.startsWith('channel:') && key.contains('\u0000');
 
+bool _isInternalFavoriteKey(String key) =>
+    _isServerChannelKey(key) ||
+    ((key.startsWith('plex-free:') || key.startsWith('plex-dvr:')) &&
+        key.contains('\u0000'));
+
 String serverChannelKeyFor(MediaServerClient client, String channelId) {
   final factory = GetIt.instance.maybeGet<MediaServerClientFactory>();
   return serverChannelKey(factory?.serverIdOf(client) ?? client.baseUrl, channelId);
@@ -304,7 +309,7 @@ class UserDataSync extends ChangeNotifier {
   ) async {
     final all = <String>{
       for (final id in itemIds)
-        if (id.isNotEmpty && !_isServerChannelKey(id)) id,
+        if (id.isNotEmpty && !_isInternalFavoriteKey(id)) id,
     }.toList();
     // A server that reads items one at a time narrows the list to what may
     // have changed (Silo).
@@ -337,7 +342,7 @@ class UserDataSync extends ChangeNotifier {
             if (raw is! Map) continue;
             final id = raw['Id']?.toString();
             final userData = raw['UserData'];
-            if (id == null || id.isEmpty || _isServerChannelKey(id) || userData is! Map) continue;
+            if (id == null || id.isEmpty || _isInternalFavoriteKey(id) || userData is! Map) continue;
             changes[id] = Map<String, dynamic>.from(userData);
             if (userData['IsFavorite'] is bool && MediaStreamResolver.isLiveTvItem(raw)) {
               final key = serverChannelKeyFor(client, id);
@@ -372,7 +377,7 @@ class UserDataSync extends ChangeNotifier {
       for (final entry in event.userDataList) {
         final id = entry['ItemId']?.toString();
         // Preserve the app-owned channel key namespace at the server boundary.
-        if (id == null || id.isEmpty || _isServerChannelKey(id)) continue;
+        if (id == null || id.isEmpty || _isInternalFavoriteKey(id)) continue;
         final patch = Map<String, dynamic>.from(entry)..remove('ItemId');
         if (patch.isNotEmpty) changes[id] = patch;
         if (serverId != null && patch['IsFavorite'] is bool) {
