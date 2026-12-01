@@ -315,7 +315,6 @@ void main() {
   const free = 'channel-plex-abc-66635fc0';
   const extra = 'channel-plex-news-extra';
   const tuner = 'channel-2-4';
-  const other = 'channel-3-9';
 
   for (final denied in [false, true]) {
     test('browse uses the refreshed Free TV catalog after waiting for its tuner (denied: $denied)', () async {
@@ -957,7 +956,7 @@ void main() {
         server.failureStatus = () => forbidden ? 403 : 503;
         return forbidden || path.endsWith('/grid');
       };
-      final channels = catalogDenied ? [tuner, free, extra] : [other, free];
+      final channels = catalogDenied ? [tuner, free, extra] : [recoveredTuner, free];
       final result = await PlexLiveTvApi(dio).testGuide(channels);
       expect(result['Items'], isEmpty);
       expect(result['FailedChannelIds'], unorderedEquals(channels));
