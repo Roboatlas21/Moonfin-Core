@@ -478,6 +478,43 @@ void main() {
     expect(pendingPins(), isEmpty);
   });
 
+  test('a rejected tap still reports its error if a later queued pin cannot sync', () async {
+    const sports = 'group:Sports';
+    const news = 'group:News';
+    service.resetState();
+    await togglePin(sports);
+    await togglePin(news);
+    await service.refreshAvailability(client);
+    adapter.rejectedPin = sports;
+    adapter.unavailablePin = news;
+
+    await expectLater(
+      service.changePinnedGuideFilter(client, filter: sports, pinned: true),
+      throwsA(isA<DioException>().having((error) => error.response?.statusCode, 'status', 400)),
+    );
+    expect(adapter.lastPinRequest?.data['liveTvSavedFilterChange']['filter'], news);
+    expect(getPins(), [news]);
+    expect(pendingPins(), ['add:$news']);
+  });
+
+  test('a rejected tap preserves an unchanged pin after an earlier upload succeeds', () async {
+    const sports = 'group:Sports';
+    const news = 'group:News';
+    service.resetState();
+    await prefs.set(UserPreferences.liveTvSavedFilters, [sports]);
+    await togglePin(news);
+    await service.refreshAvailability(client);
+    adapter.rejectedPin = sports;
+
+    await expectLater(
+      service.changePinnedGuideFilter(client, filter: sports, pinned: true),
+      throwsA(isA<DioException>()),
+    );
+    expect(adapter.savedPins, [news]);
+    expect(getPins(), [news, sports]);
+    expect(pendingPins(), isEmpty);
+  });
+
   for (final rejected in [true, false]) {
     test('identical taps share the in-flight result (rejected=$rejected)', () async {
       const filter = 'group:Sports';

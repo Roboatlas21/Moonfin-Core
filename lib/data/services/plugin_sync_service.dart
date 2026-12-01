@@ -1307,21 +1307,27 @@ class PluginSyncService extends ChangeNotifier {
         return true;
       });
       if (!shouldSend) continue;
+      List<String>? pinReply;
       DioException? rejection;
       try {
         if ((action == 'add' || action == 'remove') && filter.isNotEmpty) {
-          pins = await _postGuidePinsChange(client, profile, {
+          pinReply = await _postGuidePinsChange(client, profile, {
             'action': action,
             'filter': filter,
           }, canSend: canSend);
-          if (pins == null) return null;
+          pins = pinReply;
+          if (pinReply == null) break;
           onPinSaved?.call();
         }
       } on DioException catch (error) {
-        if (error.response?.statusCode != 400) return null;
+        if (error.response?.statusCode != 400) {
+          pins = null;
+          break;
+        }
         rejection = error;
       } catch (_) {
-        return null;
+        pins = null;
+        break;
       }
 
       await _localGuidePins.synchronized(() async {
@@ -1339,10 +1345,10 @@ class PluginSyncService extends ChangeNotifier {
           return;
         }
         final remaining = pending.where((e) => !forThisFilter(e)).toList();
-        if (pins != null && canSend()) {
+        if (pinReply != null && canSend()) {
           // Keep pins from other devices visible even if a later queued tap
           // fails. Pending local choices still take precedence for their pins.
-          final visible = pins.toSet();
+          final visible = pinReply.toSet();
           for (final change in remaining) {
             if (change.pinAction == 'add') visible.add(change.pinFilter);
             if (change.pinAction == 'remove') visible.remove(change.pinFilter);
