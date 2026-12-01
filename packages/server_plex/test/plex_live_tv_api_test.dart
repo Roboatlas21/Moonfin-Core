@@ -1380,7 +1380,7 @@ void main() {
     const channel = free;
     final (dio, server) = _server();
     final media = <String, dynamic>{..._airing, 'channelIdentifier': channel, 'channelId': 'news-extra'};
-    server.replies['/grid'] = (_) => _schedule('News', [media, {'beginsAt': 1792699200}]);
+    server.replies['/grid'] = (_) => _schedule('News', [media]);
     final api = PlexLiveTvApi(dio);
     await api.getChannels();
     server.fail('/lineups/plex/channels', 503);
