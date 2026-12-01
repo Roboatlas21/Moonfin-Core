@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
@@ -437,7 +438,19 @@ class PlexLiveTvFavorites {
       // account list, so another device's edit between our GET and PUT can be lost.
       if (isFavorite != hadFavorite) {
         _lastRefresh.remove(account.id);
-        await _write(client, account.token, rows);
+        try {
+          await _write(client, account.token, rows);
+        } on DioException catch (error) {
+          if (error.response?.statusCode == 403) {
+            // Plex rejected the change. The last account read is still usable.
+            try {
+              await _cache(client, account.token, remote, session: session);
+            } catch (_) {
+              // Preserve the write error if caching also fails.
+            }
+          }
+          rethrow;
+        }
       }
       try {
         await _cache(client, account.token, rows, session: session);

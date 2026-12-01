@@ -91,6 +91,7 @@ void main() {
 
   tearDown(() async {
     model.dispose();
+    userDataSync.reset();
     debugDefaultTargetPlatformOverride = null;
     await GetIt.instance.reset();
   });
@@ -418,7 +419,6 @@ void main() {
     userDataSync.addListener(model.applyUserDataChanges);
     addTearDown(() {
       userDataSync.removeListener(model.applyUserDataChanges);
-      userDataSync.reset();
     });
     userDataSync.publish('unrelated-movie', {'Played': true});
     expect(cardIsFavorite(), isTrue);

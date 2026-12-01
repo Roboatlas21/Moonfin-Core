@@ -565,6 +565,31 @@ void main() {
       expect(cloud.requests, hasLength(3));
     });
 
+    test('Search learns newer account favorites from a rejected Guide edit', () async {
+      const editedId = 'channel-plex-free123';
+      cloud.rows = [{'source': _source, 'id': 'free123'}];
+      await search('CBC');
+      expect(model.results.single.items.single.isFavorite, isFalse);
+
+      final editedRow = PlexLiveTvFavorites.applyToItem(client, _channel);
+      final guide = LiveTvGuideViewModel(client)
+        ..usePlaybackLineup([GuideChannel.fromRawItem(editedRow)]);
+      addTearDown(guide.dispose);
+      expect(guide.channelForId(editedId)!.isFavorite, isTrue);
+
+      // Another device saved CBC. The Guide edit reads that list, but Plex
+      // rejects the viewer's attempt to remove their other station.
+      cloud.rows.add(favorite);
+      cloud.putError = 403;
+      await expectLater(guide.toggleChannelFavorite(editedId), throwsA(isA<DioException>()));
+
+      expect(cloud.requests.map((request) => request.method), [
+        'GET', 'GET', 'PUT',
+      ]);
+      expect(model.results.single.items.single.isFavorite, isTrue);
+      expect(guide.channelForId(editedId)!.isFavorite, isTrue);
+    });
+
     test('Search keeps the account heart when a favorite edit fails', () async {
       final other = _plex()..baseUrl = 'https://other-pms.example';
       final id = station['Id']!;
