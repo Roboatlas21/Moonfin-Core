@@ -384,14 +384,14 @@ class PlexLiveTvFavorites {
       // Don't reuse an old DVR provider if the current row can't verify its
       // machine ID, such as after a server address changes.
       _catalog(client).channels.remove(channelId);
-      return {...item, 'PlexFavoriteSyncKey': syncKey(client, channelId)};
+      return {...item, 'PlexFavoriteSyncKey': (key: syncKey(client, channelId))};
     }
     _catalog(client).channels[channelId] = info;
     final favorites = _cachedKeys(userId)!;
     final userData = item['UserData'];
     return {
       ...item,
-      'PlexFavoriteSyncKey': syncKey(client, channelId),
+      'PlexFavoriteSyncKey': (key: syncKey(client, channelId)),
       'UserData': {
         if (userData is Map) ...userData,
         'IsFavorite': favorites.contains(_key(info)),

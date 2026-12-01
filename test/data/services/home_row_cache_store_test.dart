@@ -57,6 +57,44 @@ void main() {
     expect(rows?.map((r) => r.rowType), [HomeRowType.resume]);
   });
 
+  test('saves favorite channels and preserves their app-assigned keys', () async {
+    const channel = AggregatedItem(
+      id: 'news',
+      serverId: 'server',
+      rawData: {
+        'Name': 'News',
+        'Type': 'TvChannel',
+        'ChannelFavoriteSyncKey': (key: 'news-key'),
+        'PlexFavoriteSyncKey': 'plain-metadata',
+        'UserData': {'IsFavorite': true},
+      },
+    );
+    const plexChannel = AggregatedItem(
+      id: 'weather',
+      serverId: 'server',
+      rawData: {
+        'Name': 'Weather',
+        'Type': 'TvChannel',
+        'PlexFavoriteSyncKey': (key: 'weather-key'),
+        'UserData': {'IsFavorite': true},
+      },
+    );
+    await store.write('key', [
+      _row('favorites', HomeRowType.liveTvFavorites).copyWith(
+        items: [channel, plexChannel],
+      ),
+      _row('resume', HomeRowType.resume),
+    ]);
+
+    final rows = await store.read('key');
+    expect(rows?.map((r) => r.rowType), [HomeRowType.liveTvFavorites, HomeRowType.resume]);
+    final items = rows!.first.items;
+    expect(items.every((item) => item.isFavorite), isTrue);
+    expect(items.first.rawData['ChannelFavoriteSyncKey'], (key: 'news-key'));
+    expect(items.first.rawData['PlexFavoriteSyncKey'], isNull);
+    expect(items.last.rawData['PlexFavoriteSyncKey'], (key: 'weather-key'));
+  });
+
   // The home saves once its sections load and again when the resume row
   // refreshes behind them, and the bigger first save takes longer to encode.
   test('a newer save lands after an older one still encoding', () async {

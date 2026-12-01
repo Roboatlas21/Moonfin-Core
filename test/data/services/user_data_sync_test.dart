@@ -74,15 +74,17 @@ void main() {
       sync.publish(unrelatedChannel, {'IsFavorite': false});
       sync.publish(episode.id, {'Played': true, 'IsFavorite': true});
 
-      for (final field in [unrelatedChannel, 42]) {
-        final serverItem = AggregatedItem(
-          id: episode.id,
-          serverId: episode.serverId,
-          rawData: {...episode.rawData, 'ChannelFavoriteSyncKey': field},
-        );
-        final updated = sync.apply(serverItem);
-        expect(updated.isPlayed, isTrue);
-        expect(updated.isFavorite, isTrue);
+      for (final key in ['ChannelFavoriteSyncKey', 'PlexFavoriteSyncKey']) {
+        for (final field in [unrelatedChannel, 42]) {
+          final serverItem = AggregatedItem(
+            id: episode.id,
+            serverId: episode.serverId,
+            rawData: {...episode.rawData, key: field},
+          );
+          final updated = sync.apply(serverItem);
+          expect(updated.isPlayed, isTrue);
+          expect(updated.isFavorite, isTrue);
+        }
       }
     });
 

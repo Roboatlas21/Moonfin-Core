@@ -26,13 +26,14 @@ Map<String, dynamic> withServerChannelKey(MediaServerClient client, Map<String, 
   return {...item, 'ChannelFavoriteSyncKey': (key: serverChannelKeyFor(client, id))};
 }
 
-String? channelFavoriteKey(Map<String, dynamic> row) => switch ((
-  row['PlexFavoriteSyncKey'],
-  row['ChannelFavoriteSyncKey'],
-)) {
-  (_, (key: final String key)) => key,
-  (final String key, _) => key,
+String? plexChannelFavoriteKey(Map<String, dynamic> row) => switch (row['PlexFavoriteSyncKey']) {
+  (key: final String key) => key,
   _ => null,
+};
+
+String? channelFavoriteKey(Map<String, dynamic> row) => switch (row['ChannelFavoriteSyncKey']) {
+  (key: final String key) => key,
+  _ => plexChannelFavoriteKey(row),
 };
 
 String _channelServerId(String stored) {

@@ -905,8 +905,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   bool _publishingFetchedUserData = false;
 
   bool? _cachedPlexFavorite(GuideChannel channel) {
-    final key = channel.rawData['PlexFavoriteSyncKey'];
-    return key is String
+    final key = plexChannelFavoriteKey(channel.rawData);
+    return key != null
         ? PlexLiveTvFavorites.cachedFavoriteFor(_client, channel.id, key)
         : null;
   }

@@ -269,7 +269,7 @@ void main() {
       await expectLater(oldLoad, throwsStateError);
 
       await ItemMutationRepository(client).setFavorite(
-        id, isFavorite: true, expectedChannelKey: current['PlexFavoriteSyncKey'] as String,
+        id, isFavorite: true, expectedChannelKey: plexChannelFavoriteKey(current)!,
       );
       expect(cloud.rows.single['source'], currentStation['PlexFavoriteSource']);
       when(lineup).thenAnswer((_) async => {'Items': [currentStation]});
@@ -431,7 +431,7 @@ void main() {
           userDataSync.reset();
         }
         final current = PlexLiveTvFavorites.applyToItem(client, station);
-        final key = current['PlexFavoriteSyncKey'] as String;
+        final key = plexChannelFavoriteKey(current)!;
         // The old row lacks a provider and would clear the current mapping.
         delayed.complete({'Items': [
           {'Id': station['Id'], 'Type': 'TvChannel', 'Name': 'CBC Old'},
@@ -548,7 +548,7 @@ void main() {
       final other = _plex()..baseUrl = 'https://other-pms.example';
       await search('CBC');
       final row = model.results.single.items.single;
-      final key = row.rawData['PlexFavoriteSyncKey'] as String;
+      final key = plexChannelFavoriteKey(row.rawData)!;
       expect(row.isFavorite, isFalse);
 
       cloud.rows = [favorite];
@@ -856,7 +856,7 @@ void main() {
     });
 
     test('favorite changes affect only the selected provider in the guide and on Home', () async {
-      expect(a['PlexFavoriteSyncKey'], isNot(b['PlexFavoriteSyncKey']));
+      expect(plexChannelFavoriteKey(a), isNot(plexChannelFavoriteKey(b)));
       await Future.wait([
         for (final client in [first, second]) ItemMutationRepository(client).setFavorite(id, isFavorite: true),
       ]);
@@ -874,7 +874,7 @@ void main() {
     });
 
     test('browsing another DVR picks up remote edits from the shared account cache', () async {
-      final key = b['PlexFavoriteSyncKey'] as String;
+      final key = plexChannelFavoriteKey(b)!;
       expect(userDataSync.favoriteFor(key), isNull);
       for (final saved in [true, false]) {
         cloud.rows = [if (saved) {'source': sourceB, 'id': '4'}];
@@ -1013,7 +1013,7 @@ void main() {
         await refresh;
         await rejected;
         if (replacement == null) {
-          expect(updated['PlexFavoriteSyncKey'], isNot(contains('old/epg')));
+          expect(plexChannelFavoriteKey(updated)!, isNot(contains('old/epg')));
           await expectLater(favorite(), throwsStateError);
         }
         expect(cloud.requests.map((r) => r.method), ['GET']);

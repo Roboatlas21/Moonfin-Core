@@ -155,15 +155,15 @@ class SearchViewModel extends ChangeNotifier {
           : GetIt.instance.maybeGet<MediaServerClientFactory>()?.getClientIfExists(item.serverId);
 
   bool? _cachedPlexFavorite(AggregatedItem item) {
-    final key = item.rawData['PlexFavoriteSyncKey'];
-    if (key is! String) return null;
+    final key = plexChannelFavoriteKey(item.rawData);
+    if (key == null) return null;
     final client = _channelClient(item);
     return client == null ? null : PlexLiveTvFavorites.cachedFavoriteFor(client, item.id, key);
   }
 
   bool _hasStalePlexIdentity(AggregatedItem item) {
-    final key = item.rawData['PlexFavoriteSyncKey'];
-    if (key is! String) return false;
+    final key = plexChannelFavoriteKey(item.rawData);
+    if (key == null) return false;
     final client = _channelClient(item);
     return client != null && PlexLiveTvFavorites.syncKey(client, item.id) != key;
   }

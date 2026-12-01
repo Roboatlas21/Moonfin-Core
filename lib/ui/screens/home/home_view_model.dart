@@ -786,8 +786,8 @@ class HomeViewModel extends ChangeNotifier {
       cfg.isPluginDynamic && (cfg.pluginSection?.isNotEmpty ?? false);
 
   bool? _cachedPlexFavorite(AggregatedItem item) {
-    final key = item.rawData['PlexFavoriteSyncKey'];
-    return key is String
+    final key = plexChannelFavoriteKey(item.rawData);
+    return key != null
         ? PlexLiveTvFavorites.cachedFavoriteFor(_client, item.id, key)
         : null;
   }
