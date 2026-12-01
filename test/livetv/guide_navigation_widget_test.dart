@@ -958,7 +958,7 @@ void main() {
     await GetIt.instance.unregister<PluginSyncService>();
   });
 
-  testWidgets('an earlier pin save cannot dismiss an error for another pin', (tester) async {
+  Future<void> checkPinSaveWarning(WidgetTester tester, {required bool sameShortcut}) async {
     useTvLayout();
     final store = GetIt.instance<PreferenceStore>();
     final prefs = _PickerPreferences(store);
@@ -1011,10 +1011,10 @@ void main() {
 
     await holdRow('Sports');
     expect(started.isCompleted, isTrue);
-    final newsSave = prefs.save = Completer<void>();
-    await holdRow('News');
+    final failedSave = prefs.save = Completer<void>();
+    await holdRow(sameShortcut ? 'Sports' : 'News');
     prefs.save = null;
-    newsSave.completeError(StateError('Storage unavailable'));
+    failedSave.completeError(StateError('Storage unavailable'));
     await _pumpFrames(tester);
     final warning = find.text("Couldn't save filter. Try again.");
     expect(warning, findsOneWidget);
@@ -1026,7 +1026,16 @@ void main() {
     expect(warning, findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await GetIt.instance.unregister<PluginSyncService>();
-  });
+  }
+
+  testWidgets(
+    'an earlier pin save cannot dismiss an error for another pin',
+    (tester) => checkPinSaveWarning(tester, sameShortcut: false),
+  );
+  testWidgets(
+    'an earlier pin save cannot dismiss a newer error for the same pin',
+    (tester) => checkPinSaveWarning(tester, sameShortcut: true),
+  );
 
   test(
     'saved filter order and exact group names survive reopening within an account',

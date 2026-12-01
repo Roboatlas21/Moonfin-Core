@@ -55,7 +55,8 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   String _query = '';
   List<_Row> _visibleRows = const [];
   Set<GuideFilterChoice> _visiblePins = const {};
-  GuideFilterChoice? _saveErrorChoice;
+  int _saveAttempt = 0;
+  ({GuideFilterChoice choice, int attempt})? _saveError;
   Timer? _saveErrorTimer;
 
   @override
@@ -100,15 +101,18 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   double get _rowHeight => MediaQuery.textScalerOf(context).scale(20) + 36;
 
   Future<void> _toggle(GuideFilterChoice choice) async {
+    final attempt = ++_saveAttempt;
     try {
       await widget.vm.toggleSavedFilter(choice, pinned: !_visiblePins.contains(choice));
-      if (mounted && _saveErrorChoice == choice) {
+      final error = _saveError;
+      if (mounted && error != null &&
+          error.choice == choice && error.attempt < attempt) {
         _saveErrorTimer?.cancel();
-        setState(() => _saveErrorChoice = null);
+        setState(() => _saveError = null);
       }
     } catch (error) {
       debugPrint('Could not save guide favorites (${error.runtimeType})');
-      _showSaveError(choice);
+      _showSaveError(choice, attempt);
     }
   }
 
@@ -140,12 +144,12 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     });
   }
 
-  void _showSaveError(GuideFilterChoice choice) {
+  void _showSaveError(GuideFilterChoice choice, int attempt) {
     if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
     _saveErrorTimer?.cancel();
-    setState(() => _saveErrorChoice = choice);
+    setState(() => _saveError = (choice: choice, attempt: attempt));
     _saveErrorTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _saveErrorChoice = null);
+      if (mounted) setState(() => _saveError = null);
     });
   }
 
@@ -496,7 +500,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                     },
                   ),
                 ),
-                if (_saveErrorChoice != null)
+                if (_saveError != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Semantics(
