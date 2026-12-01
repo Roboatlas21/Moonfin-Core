@@ -70,6 +70,43 @@ void main() {
     },
   );
 
+  test('a favorite save can get its reply after the connect timeout', () async {
+    final fixture = spawnHybridUri(
+      'fixtures/plex_cloud_server.dart',
+      message: Uri.base.origin,
+    );
+    final origin = await fixture.stream.first as String;
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(milliseconds: 450),
+      receiveTimeout: const Duration(seconds: 3),
+    ));
+    addTearDown(dio.close);
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      request.path = '$origin/slow${request.uri.path}';
+      handler.next(request);
+    }));
+    final favorites = PlexLiveTvFavoritesApi(dio: dio);
+    const device = DeviceInfo(
+      id: 'test',
+      name: 'test',
+      appName: 'Moonfin',
+      appVersion: '1',
+    );
+    const rows = [
+      {'source': 'provider://fixture', 'id': 'one'},
+    ];
+
+    await favorites.writeFavorites(
+      deviceInfo: device,
+      accountToken: 'fixture',
+      rows: rows,
+    );
+    expect(
+      await favorites.readFavorites(deviceInfo: device, accountToken: 'fixture'),
+      rows,
+    );
+  });
+
   test(
     'a progressing browser response still reaches its total deadline',
     () async {

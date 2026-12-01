@@ -54,10 +54,14 @@ Future<void> hybridMain(
       response.write(
         '{"MediaContainer":{"Channel":[{"id":"one","title":"One"}]}}',
       );
-    } else if (path == '/settings/favoriteChannels' &&
+    } else if ((path == '/settings/favoriteChannels' ||
+            path == '/slow/settings/favoriteChannels') &&
         request.headers.value('X-Plex-Token') == 'fixture') {
       if (request.method == 'PUT') {
         favorites = jsonDecode(await utf8.decoder.bind(request).join()) as List;
+        if (path.startsWith('/slow/')) {
+          await Future<void>.delayed(const Duration(milliseconds: 800));
+        }
       }
       response.write(
         jsonEncode({

@@ -871,7 +871,17 @@ class HomeViewModel extends ChangeNotifier {
         if (insertAt < next.length && next[insertAt].id == 'liveTvOnNow') {
           insertAt++;
         }
-        next.insert(insertAt, refreshed);
+        next.insert(
+          insertAt,
+          _client.serverType == ServerType.plex
+              ? refreshed.copyWith(
+                  items: userDataSync.applyAll(
+                    refreshed.items,
+                    favoriteOverride: _cachedPlexFavorite,
+                  ),
+                )
+              : refreshed,
+        );
       }
       _rows = next;
       notifyListeners();

@@ -13,6 +13,7 @@ import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/data/services/plex_live_tv_favorites.dart';
 import 'package:moonfin/data/services/row_data_source.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
+import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/data/viewmodels/media_bar_view_model.dart';
 import 'package:moonfin/preference/home_section_config.dart';
 import 'package:moonfin/preference/preference_constants.dart';
@@ -340,7 +341,7 @@ void main() {
     });
   }
 
-  test('return to Home waits for the Plex account favorites and keeps them through an outage', () async {
+  test('returning to Home keeps Plex favorites through outages and pending edits', () async {
     await enableSections({HomeSectionType.liveTv});
     stubLiveTvRows();
     final client = _MockPlexClient();
@@ -422,9 +423,43 @@ void main() {
     });
     userDataSync.publish('unrelated-movie', {'Played': true});
     expect(cardIsFavorite(), isTrue);
-    userDataSync.requestFavorite(key, false);
-    userDataSync.publish('unrelated-movie', {'Played': false});
-    expect(cardIsFavorite(), isFalse);
+
+    const station = {'Id': 'channel-plex-news', 'Name': 'News', 'Type': 'TvChannel'};
+    final lineupStarted = Completer<void>();
+    final lineupReply = Completer<Map<String, dynamic>>();
+    when(() => api.getChannels(fields: 'ImageTags,UserData')).thenAnswer((_) {
+      if (!lineupStarted.isCompleted) lineupStarted.complete();
+      return lineupReply.future;
+    });
+    final reloading = model.refreshResumeAndNextUp();
+    await lineupStarted.future;
+
+    final guide = LiveTvGuideViewModel(client)..usePlaybackLineup([
+      GuideChannel.fromRawItem(PlexLiveTvFavorites.applyToItem(client, station)),
+    ]);
+    addTearDown(guide.dispose);
+    final writeStarted = Completer<void>();
+    final finishWrite = Completer<void>();
+    when(() => cloud.writeFavorites(
+      deviceInfo: device,
+      accountToken: 'account',
+      rows: any(named: 'rows'),
+    )).thenAnswer((_) {
+      writeStarted.complete();
+      return finishWrite.future;
+    });
+    final removal = guide.toggleChannelFavorite(station['Id']!);
+    try {
+      await writeStarted.future;
+      expect(cardIsFavorite(), isFalse);
+      lineupReply.complete({'Items': [station]});
+      await reloading;
+      expect(cardIsFavorite(), isFalse);
+    } finally {
+      if (!lineupReply.isCompleted) lineupReply.complete({'Items': [station]});
+      finishWrite.complete();
+      await removal;
+    }
   });
 
   test('a favorites row read for a previous Home user cannot replace the current row', () async {

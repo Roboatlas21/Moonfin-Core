@@ -38,6 +38,8 @@ class _PlexCloudAdapter implements HttpClientAdapter {
 
     final connect = options.connectTimeout ?? Duration.zero;
     final receive = options.receiveTimeout ?? Duration.zero;
+    // Fetch exposes no upload progress, so a write uses the total deadline.
+    final limitHeaderWait = requestStream == null && connect > Duration.zero;
     var receivedHeaders = false;
     final client = BrowserClient()
       ..withCredentials =
@@ -60,7 +62,7 @@ class _PlexCloudAdapter implements HttpClientAdapter {
       }
 
       final sending = client.send(request);
-      final response = connect > Duration.zero
+      final response = limitHeaderWait
           ? await sending.timeout(connect)
           : await sending;
       receivedHeaders = true;
@@ -88,7 +90,7 @@ class _PlexCloudAdapter implements HttpClientAdapter {
           ? await pending.timeout(total)
           : await pending;
     } on TimeoutException catch (error) {
-      if (!receivedHeaders && connect > Duration.zero) {
+      if (!receivedHeaders && limitHeaderWait) {
         throw DioException.connectionTimeout(
           requestOptions: options,
           timeout: connect,
