@@ -379,17 +379,32 @@ void main() {
 
     final delayed = Completer<List<Map<String, dynamic>>>();
     when(read).thenAnswer((_) => delayed.future);
+    bool hasOnNow() => model.rows.any((row) => row.rowType == HomeRowType.liveTvOnNow);
+    expect(hasOnNow(), isTrue);
+    when(() => source.loadOnNow('http://server.test')).thenAnswer(
+      (_) async => const HomeRow(
+        id: 'liveTvOnNow',
+        title: 'On Now',
+        rowType: HomeRowType.liveTvOnNow,
+        items: [],
+      ),
+    );
+    final onNowAtFocusRepair = <bool>[];
     var returns = 0;
     final returning = Future.wait([
       for (var i = 0; i < 2; i++)
-        model.refreshResumeAndNextUp().then((_) => returns++),
+        model.refreshResumeAndNextUp(
+          onPlaybackRowsRefreshed: () => onNowAtFocusRepair.add(hasOnNow()),
+        ).then((_) => returns++),
     ]);
     await pumpEventQueue();
     final earlyReturns = returns;
+    final earlyFocusRepairs = List<bool>.of(onNowAtFocusRepair);
     delayed.complete([{'source': 'provider://tv.plex.provider.epg', 'id': 'news'}]);
     await returning;
     verify(read).called(1);
     expect(earlyReturns, 0);
+    expect(earlyFocusRepairs, [false, false]);
     Iterable<String> favorites() => model.rows.where((r) => r.rowType == HomeRowType.liveTvFavorites)
         .expand((row) => row.items.map((item) => item.id));
     expect(favorites(), ['channel-plex-news']);

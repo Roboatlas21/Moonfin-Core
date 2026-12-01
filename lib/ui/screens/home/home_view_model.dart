@@ -1169,22 +1169,23 @@ class HomeViewModel extends ChangeNotifier {
   /// Continue Watching, Next Up, On Now, and favorite channels.
   /// Leave other rows and their scroll positions alone. Full refreshes still
   /// run on demand, at startup, and on the usual schedule.
-  Future<void> refreshResumeAndNextUp() async {
+  Future<void> refreshResumeAndNextUp({VoidCallback? onPlaybackRowsRefreshed}) async {
     // A full load can start before the server has the playback stop and fetch
     // the old rows, so wait for it to finish and fetch again.
     while (_isLoading) {
       await _loadDone;
     }
+    final playbackRows = Future.wait([_refreshResumeRows(), _refreshOnNowRows()]);
     await Future.wait([
-      _refreshResumeRows(),
-      _refreshOnNowRows(),
+      playbackRows.then((_) {
+        if (!_disposed) onPlaybackRowsRefreshed?.call();
+      }),
       if (!_disposed &&
           (_client.userId ?? '') == _ownerUserId &&
           !_prefs.get(UserPreferences.kidsModeEnabled) &&
           _rows.any((row) => row.rowType == HomeRowType.liveTv) &&
           _client.serverType == ServerType.plex)
-        // Home restores focus after this method returns. A change on another
-        // device can already be newer than the short-lived browse cache.
+        // A change on another device can already be newer than the browse cache.
         _returnCloudFavorites ??= PlexLiveTvFavorites.refresh(_client)
             .catchError((Object _) {}) // Rebuild from cached favorites offline.
             .whenComplete(() => _returnCloudFavorites = null),

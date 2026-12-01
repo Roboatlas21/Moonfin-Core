@@ -614,7 +614,14 @@ class _HomeShellState extends State<_HomeShell>
         } catch (_) {}
       }
       if (!mounted) return;
-      await _viewModel.refreshResumeAndNextUp();
+      await _viewModel.refreshResumeAndNextUp(
+        onPlaybackRowsRefreshed: () {
+          if (!mounted) return;
+          _contentRowsKey.currentState?.ensureFocusAfterReturnRefresh(
+            retireAnchor: false,
+          );
+        },
+      );
       if (!mounted) return;
       _contentRowsKey.currentState?.ensureFocusAfterReturnRefresh(
         retireAnchor: returnRefresh == _returnRefreshes,
