@@ -893,7 +893,8 @@ void main() {
       if (pending == 'GET') cloud.holdGet = gate.future;
       if (pending == 'PUT') cloud.holdPut = gate.future;
       final id = _channel['Id'] as String;
-      PlexLiveTvFavorites.applyToItem(client, _channel);
+      final row = PlexLiveTvFavorites.applyToItem(client, _channel);
+      final key = channelFavoriteKey(row)!;
       final save = ItemMutationRepository(client).setFavorite(id, isFavorite: true);
       await pumpEventQueue();
       expect(cloud.requests.last.method, pending);
@@ -902,6 +903,7 @@ void main() {
       await save;
       expect(cloud.requests.where((r) => r.method == 'PUT'), hasLength(pending == 'PUT' ? 1 : 0));
       expect(PlexLiveTvFavorites.favoriteListChanged.value, isNull);
+      expect(userDataSync.favoriteFor(key), isNull);
       expect(_saved(client, id), isFalse);
     });
   }
