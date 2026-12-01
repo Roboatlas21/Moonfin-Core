@@ -42,6 +42,22 @@ class _FailingPlexPreferences extends UserPreferences {
   }
 }
 
+class _HoldingPlexPreferences extends UserPreferences {
+  _HoldingPlexPreferences(super.store);
+
+  final writeStarted = Completer<void>();
+  final finishWrite = Completer<void>();
+
+  @override
+  Future<void> set<T>(Preference<T> pref, T value) async {
+    if (pref.key.startsWith('plex_live_tv_favorite_keys_')) {
+      writeStarted.complete();
+      await finishWrite.future;
+    }
+    await super.set(pref, value);
+  }
+}
+
 PlexMediaServerClient _plex({bool cloudOnly = false, String userId = 'plex-user'}) {
   final client = PlexMediaServerClient(
       baseUrl: cloudOnly ? 'https://plex.tv' : 'https://pms.example',
@@ -807,6 +823,33 @@ void main() {
     expect(userDataSync.favoriteFor(key), isTrue);
     expect(guide.channelForId(id)!.isFavorite, isTrue);
     expect(cloud.requests.where((r) => r.method == 'PUT'), isEmpty);
+  });
+
+  test('a browse result cannot confirm a Guide edit started during its cache write', () async {
+    final store = PreferenceStore();
+    await store.init();
+    final heldPrefs = _HoldingPlexPreferences(store);
+    await GetIt.instance.unregister<UserPreferences>();
+    GetIt.instance.registerSingleton<UserPreferences>(heldPrefs);
+
+    final client = _plex();
+    const id = 'channel-plex-free123';
+    final row = PlexLiveTvFavorites.applyToItem(client, _channel);
+    final guide = LiveTvGuideViewModel(client)
+      ..usePlaybackLineup([GuideChannel.fromRawItem(row)]);
+    addTearDown(guide.dispose);
+
+    cloud.rows = [{'source': _source, 'id': 'free123'}];
+    final browse = PlexLiveTvFavorites.refresh(client);
+    await heldPrefs.writeStarted.future;
+    expect(guide.channelForId(id)!.isFavorite, isFalse);
+    final edit = expectLater(guide.toggleChannelFavorite(id), throwsA(isA<DioException>()));
+    cloud.rows = [];
+    cloud.getError = 503;
+    heldPrefs.finishWrite.complete();
+    await browse;
+    await edit;
+    expect(cloud.requests.map((request) => request.method), ['GET', 'GET']);
   });
 
   test('replaying a cached heart cannot confirm a queued favorite edit', () async {
