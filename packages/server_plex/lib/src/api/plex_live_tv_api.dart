@@ -147,6 +147,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   static const _cloudOnNowTimeout = Duration(seconds: 3);
   DateTime? _cloudOnNowExpiresAt;
   Future<List<Map>>? _cloudOnNowRows;
+  bool _cloudOnNowAliasesVerified = false;
   final _cloudOnNowWaiters = <Object, Future<List<Map>>>{};
 
   Future<List> _freeGrid(_FreeGridKey key) {
@@ -1470,6 +1471,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         throw error;
       });
       _cloudOnNowRows = request;
+      _cloudOnNowAliasesVerified = false;
     }
 
     final cached = _cloudOnNowRows!;
@@ -1481,17 +1483,22 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       onHubWait?.call(null);
     }
     if (hasTimedOut?.call() ?? false) return [];
-    if (fresh && identical(cached, _cloudOnNowRows) && catalog != null &&
-        identical(catalog, _cloudChannels) && _hubNeedsStationMapping(rows, lineup)) {
-      _cloudChannels = null;
-      // Concurrent Home reads share this catalog check.
-      _cloudOnNowExpiresAt = null;
+    if (identical(cached, _cloudOnNowRows) &&
+        !_cloudOnNowAliasesVerified && _cloudOnNowExpiresAt != null && catalog != null) {
+      if (_hubNeedsStationMapping(rows, lineup)) {
+        _cloudChannels = null;
+        // Concurrent Home reads share the catalog check for these hub rows.
+        _cloudOnNowExpiresAt = null;
+      } else {
+        _cloudOnNowAliasesVerified = true;
+      }
     }
     if (identical(cached, _cloudOnNowRows) && _cloudOnNowExpiresAt == null) {
       lineup = await _freeLineupForBrowse(onUnavailable: () => stale = true);
       catalog = stale ? null : _cloudChannels;
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowExpiresAt ??= now.add(_cloudOnNowCacheLife);
+        if (catalog != null) _cloudOnNowAliasesVerified = true;
       }
       if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];
     }
@@ -1504,7 +1511,10 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     }
     // Only a verified lineup can match a program by a reassignable guide key.
     final programs = _matchCloudOnNow(
-      rows, lineup, allowAliases: catalog != null && identical(catalog, _cloudChannels),
+      rows,
+      lineup,
+      allowAliases: _cloudOnNowAliasesVerified &&
+          catalog != null && identical(catalog, _cloudChannels),
     );
     for (final program in programs) {
       final end = DateTime.parse(program['EndDate'] as String);
