@@ -76,6 +76,15 @@ const _teletubbies = {
 };
 
 final _liveDvrTime = DateTime.utc(2026, 10, 22, 20, 30);
+const _raceDeadline = Duration(seconds: 3);
+
+Completer<void> _heldRequest() {
+  final release = Completer<void>();
+  addTearDown(() {
+    if (!release.isCompleted) release.complete();
+  });
+  return release;
+}
 
 (Dio, _FakeServer) _server({
   bool secondDvr = false,
@@ -324,7 +333,7 @@ void main() {
       final api = PlexLiveTvApi(dio);
       await api.getChannels();
       final entered = Completer<void>();
-      final release = Completer<void>();
+      final release = _heldRequest();
       dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
         if (request.path.endsWith('/lineups/dvr/channels') && !entered.isCompleted) {
           entered.complete();
@@ -333,7 +342,7 @@ void main() {
         handler.next(request);
       }));
       final browse = api.getChannels();
-      await entered.future;
+      await entered.future.timeout(_raceDeadline);
       if (denied) {
         server.fail('/lineups/plex/channels', 403);
       } else {
@@ -352,7 +361,7 @@ void main() {
       final api = PlexLiveTvApi(dio);
       await api.getChannelGroups();
       final entered = Completer<void>();
-      final release = Completer<void>();
+      final release = _heldRequest();
       dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
         if (request.uri.path == '/') {
           entered.complete();
@@ -363,7 +372,7 @@ void main() {
       const path = '/tv.plex.providers.epg.xmltv:2/lineups/dvr/channels';
       if (outageFirst) server.fail(path, 503);
       final guide = api.getChannelGroups();
-      await entered.future;
+      await entered.future.timeout(_raceDeadline);
       if (outageFirst) {
         server.failWhen = null;
         server.tunerReply = _channels([{'id': '5'}]);
@@ -386,9 +395,9 @@ void main() {
     final api = PlexLiveTvApi(dio);
     await api.getChannelGroups();
     final browseStarted = Completer<void>();
-    final releaseBrowse = Completer<void>();
+    final releaseBrowse = _heldRequest();
     final guideFailed = Completer<void>();
-    final releaseIdentity = Completer<void>();
+    final releaseIdentity = _heldRequest();
     dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
       if (request.uri.path == '/identity') await releaseIdentity.future;
       if (request.uri.path != path) return handler.next(request);
@@ -408,9 +417,9 @@ void main() {
       guideFailed.complete();
     }));
     final browse = api.getChannels();
-    await browseStarted.future;
+    await browseStarted.future.timeout(_raceDeadline);
     final guide = api.getChannelGroups();
-    await guideFailed.future;
+    await guideFailed.future.timeout(_raceDeadline);
     await Future<void>.delayed(Duration.zero);
     releaseBrowse.complete();
     expect((await browse)['Items'].map((row) => row['Id']), contains(replacement));
@@ -427,7 +436,7 @@ void main() {
     final healthy = await api.getChannelGroups();
     server.fail(path, 503);
     expect((await api.getChannelGroups()).partial, isTrue);
-    final entered = Completer<void>(), release = Completer<void>();
+    final entered = Completer<void>(), release = _heldRequest();
     dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
       if (request.uri.path == path && !entered.isCompleted) {
         entered.complete();
@@ -439,7 +448,7 @@ void main() {
       }
     }));
     final browse = api.getChannels();
-    await entered.future;
+    await entered.future.timeout(_raceDeadline);
     expect((await api.getChannelGroups()).channels, healthy.channels);
     release.complete();
     expect((await browse)['Items'], healthy.channels);
@@ -452,7 +461,7 @@ void main() {
       final api = PlexLiveTvApi(dio);
       final warm = await api.getChannelGroups();
       expect(warm.channels, hasLength(3));
-      final entered = Completer<void>(), release = Completer<void>();
+      final entered = Completer<void>(), release = _heldRequest();
       dio.interceptors.insert(
         0,
         InterceptorsWrapper(
@@ -470,7 +479,7 @@ void main() {
       );
       server.fail('/lineups/plex/channels', 503);
       final guide = api.getChannelGroups();
-      await entered.future.timeout(const Duration(seconds: 3));
+      await entered.future.timeout(_raceDeadline);
       if (denied) {
         server.fail('/lineups/plex/channels', 403);
       } else {
@@ -663,7 +672,7 @@ void main() {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio);
     final started = Completer<void>();
-    final release = Completer<void>();
+    final release = _heldRequest();
     dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
       if (request.path.endsWith('/lineups/dvr/channels') && !started.isCompleted) {
         started.complete();
@@ -672,7 +681,7 @@ void main() {
       handler.next(request);
     }));
     final browse = api.getChannels();
-    await started.future;
+    await started.future.timeout(_raceDeadline);
     server.discoveryReply = {'MediaContainer': {'Dvr': [
       {'key': '2', 'epgIdentifier': 'replacement'},
     ]}};
@@ -689,8 +698,8 @@ void main() {
     await api.getChannelGroups();
     final browseAtFirstTuner = Completer<void>();
     final guideAtSecondTuner = Completer<void>();
-    final releaseBrowse = Completer<void>();
-    final releaseGuide = Completer<void>();
+    final releaseBrowse = _heldRequest();
+    final releaseGuide = _heldRequest();
     const firstTuner = '/tv.plex.providers.epg.xmltv:2/lineups/dvr/channels';
     const secondTuner = '/tv.plex.providers.epg.xmltv:3/lineups/dvr/channels';
     dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
@@ -718,9 +727,9 @@ void main() {
     }));
 
     final browse = api.getChannels();
-    await browseAtFirstTuner.future;
+    await browseAtFirstTuner.future.timeout(_raceDeadline);
     final guide = api.getChannelGroups();
-    await guideAtSecondTuner.future;
+    await guideAtSecondTuner.future.timeout(_raceDeadline);
     releaseBrowse.complete();
     final browseRows = (await browse)['Items'] as List;
     releaseGuide.complete();
@@ -1128,7 +1137,7 @@ void main() {
     };
     server.replies['/tv.plex.providers.epg.xmltv:2/grid'] =
         (_) => _schedule('Ending', [airing('4', 1)]);
-    final entered = Completer<void>(), release = Completer<void>();
+    final entered = Completer<void>(), release = _heldRequest();
     dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
       if (request.uri.path == '/hubs/sections/home/whatsOnNow') {
         entered.complete();
@@ -1144,7 +1153,7 @@ void main() {
     final before = await api.getRecommendedPrograms(limit: 1);
     expect(before['Items'].map((row) => row['ChannelId']), [tuner]);
     final response = api.getRecommendedPrograms(limit: 2);
-    await entered.future;
+    await entered.future.timeout(_raceDeadline);
     now = start.add(const Duration(seconds: 1));
     release.complete();
     expect((await response)['Items'].map((row) => row['ChannelId']), [free, extra]);
@@ -1349,17 +1358,21 @@ void main() {
           _ => null,
         };
         if (gate == null || gate.isCompleted) return handler.next(r);
-        gate.complete(() => handler.next(r));
+        void release() {
+          if (!handler.isCompleted) handler.next(r);
+        }
+        addTearDown(release);
+        gate.complete(release);
       }));
 
       // Four days put the last grid in a second batch, after the refresh starts.
       final guide = api.getGuide(channelIds: [free],
           startDate: DateTime.utc(2026, 10, 19), endDate: DateTime.utc(2026, 10, 23));
-      final releaseFirst = await firstGrid.future;
+      final releaseFirst = await firstGrid.future.timeout(_raceDeadline);
       final refresh = api.getChannelGroups();
-      final publish = await catalogRead.future;
+      final publish = await catalogRead.future.timeout(_raceDeadline);
       releaseFirst();
-      final releaseLast = await lastGrid.future;
+      final releaseLast = await lastGrid.future.timeout(_raceDeadline);
       if (publishFirst) {
         publish();
         await refresh;

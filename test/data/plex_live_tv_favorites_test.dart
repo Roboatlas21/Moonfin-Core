@@ -872,12 +872,12 @@ void main() {
     cloud.rows = [{'source': _source, 'id': 'free123'}];
     final release = Completer<void>();
     cloud.holdGet = release.future;
-    final browse = PlexLiveTvFavorites.refresh(client);
-    await pumpEventQueue();
-    expect(cloud.requests, hasLength(2));
     final edit = guide.toggleChannelFavorite(id);
     final completed = expectLater(edit, completes);
     expect(userDataSync.pendingFavorite(key), isTrue);
+    final browse = PlexLiveTvFavorites.refresh(client);
+    await pumpEventQueue();
+    expect(cloud.requests, hasLength(2));
     cloud.getError = 503;
     release.complete();
     await browse;
@@ -885,6 +885,32 @@ void main() {
     expect(userDataSync.favoriteFor(key), isTrue);
     expect(guide.channelForId(id)!.isFavorite, isTrue);
     expect(cloud.requests.where((r) => r.method == 'PUT'), isEmpty);
+  });
+
+  test('a browse request already in flight cannot confirm a later Guide edit', () async {
+    final client = _plex();
+    const id = 'channel-plex-free123';
+    final row = PlexLiveTvFavorites.applyToItem(client, _channel);
+    final guide = LiveTvGuideViewModel(client)
+      ..usePlaybackLineup([GuideChannel.fromRawItem(row)]);
+    addTearDown(guide.dispose);
+    cloud.rows = [{'source': _source, 'id': 'free123'}];
+    final release = Completer<void>();
+    cloud.holdGet = release.future;
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
+
+    final browse = PlexLiveTvFavorites.refresh(client);
+    await pumpEventQueue();
+    expect(cloud.requests, hasLength(1));
+    cloud.rows = [];
+    cloud.getError = 503;
+    final edit = expectLater(guide.toggleChannelFavorite(id), throwsA(isA<DioException>()));
+    release.complete();
+    await Future.wait([browse, edit]);
+    expect(cloud.requests.map((request) => request.method), ['GET', 'GET']);
+    expect(cloud.rows, isEmpty);
   });
 
   test('a browse result cannot confirm a Guide edit started during its cache write', () async {
@@ -914,8 +940,8 @@ void main() {
     expect(cloud.requests.map((request) => request.method), ['GET', 'GET']);
   });
 
-  for (final startsBeforeRead in [true, false]) {
-    test('a rejected save can confirm only Guide edits pending at its read ($startsBeforeRead)', () async {
+  for (final timing in ['before the GET', 'during the GET', 'during the PUT']) {
+    test('a rejected save can confirm only Guide edits pending before its GET ($timing)', () async {
       final client = _plex();
       const firstId = 'channel-plex-free123';
       const secondId = 'channel-plex-free456';
@@ -938,19 +964,19 @@ void main() {
       cloud.rows = [{'source': _source, 'id': 'free456'}];
       cloud.putError = 403;
       final first = expectLater(guide.toggleChannelFavorite(firstId), throwsA(isA<DioException>()));
-      await pumpEventQueue();
-      expect(cloud.requests.map((request) => request.method), ['GET']);
-
       Future<void> addSecond() => expectLater(
         guide.toggleChannelFavorite(secondId),
-        startsBeforeRead ? completes : throwsA(isA<DioException>()),
+        timing == 'before the GET' ? completes : throwsA(isA<DioException>()),
       );
 
-      final alreadyPending = startsBeforeRead ? addSecond() : null;
+      var alreadyPending = timing == 'before the GET' ? addSecond() : null;
+      await pumpEventQueue();
+      expect(cloud.requests.map((request) => request.method), ['GET']);
+      cloud.rows = [];
+      if (timing == 'during the GET') alreadyPending = addSecond();
       releaseRead.complete();
       await pumpEventQueue();
       expect(cloud.requests.map((request) => request.method), ['GET', 'PUT']);
-      cloud.rows = [];
       cloud.getError = 503;
       final second = alreadyPending ?? addSecond();
       releaseWrite.complete();

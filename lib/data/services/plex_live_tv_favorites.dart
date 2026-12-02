@@ -190,6 +190,12 @@ class PlexLiveTvFavorites {
     Map<String, dynamic> row,
   ) => row['id'] == info['id'] && row['source'] == info['source'];
 
+  static Set<String> _pendingCatalogKeys(MediaServerClient client) =>
+      _catalog(client).channels.keys
+          .map((id) => syncKey(client, id))
+          .where(userDataSync.favoriteChangePending)
+          .toSet();
+
   static Map<String, dynamic>? _info(
     MediaServerClient client,
     Map<String, dynamic> item,
@@ -217,7 +223,7 @@ class PlexLiveTvFavorites {
     String token,
     List<Map<String, dynamic>> rows, {
     required DateTime observedAt,
-    Set<String>? pendingAtRead,
+    Set<String>? pendingAtRequest,
     int? session,
   }) async {
     _checkAccount(client, token, session: session);
@@ -227,10 +233,10 @@ class PlexLiveTvFavorites {
     final previous = _cachedKeys(userId)?.toSet();
     // Cache the full Plex favorites list, even if only some channels are loaded.
     final favorites = rows.map(_key).toSet();
-    // This read can only confirm edits that are already pending.
+    // A read can only confirm edits that were pending when it started.
     for (final entry in _catalog(client).channels.entries) {
       final key = syncKey(client, entry.key);
-      if (pendingAtRead == null || pendingAtRead.contains(key)) {
+      if (pendingAtRequest == null || pendingAtRequest.contains(key)) {
         userDataSync.observeFavoriteWhilePending(key, favorites.contains(_key(entry.value)));
       }
     }
@@ -302,10 +308,11 @@ class PlexLiveTvFavorites {
           age < _browseRefreshAge) {
         return _publishCached(client, account.token);
       }
+      final pendingAtRequest = _pendingCatalogKeys(client);
       final remote = await _read(client, account.token);
       _checkAccount(client, account.token);
       await _cache(client, account.token, remote,
-          observedAt: clock.now(), session: session);
+          observedAt: clock.now(), pendingAtRequest: pendingAtRequest, session: session);
       return true;
     });
   }
@@ -429,6 +436,7 @@ class PlexLiveTvFavorites {
       if (syncKey(client, channelId) != selectedKey) {
         throw StateError('Plex DVR provider changed while waiting to save favorites');
       }
+      final pendingAtRequest = _pendingCatalogKeys(client);
       final remote = await _read(client, account.token);
       var observedAt = clock.now();
       _checkAccount(client, account.token, session: session);
@@ -449,10 +457,6 @@ class PlexLiveTvFavorites {
       // _serial orders edits in this app instance. Plex replaces the entire
       // account list, so another device's edit between our GET and PUT can be lost.
       if (isFavorite != hadFavorite) {
-        final pendingAtRead = _catalog(client).channels.keys
-            .map((id) => syncKey(client, id))
-            .where(userDataSync.favoriteChangePending)
-            .toSet();
         _lastRefresh.remove(account.id);
         try {
           await _write(client, account.token, rows);
@@ -462,7 +466,7 @@ class PlexLiveTvFavorites {
             // Plex rejected the change. The last account read is still usable.
             try {
               await _cache(client, account.token, remote,
-                  observedAt: observedAt, pendingAtRead: pendingAtRead, session: session);
+                  observedAt: observedAt, pendingAtRequest: pendingAtRequest, session: session);
             } catch (_) {
               // Preserve the write error if caching also fails.
             }
@@ -472,7 +476,9 @@ class PlexLiveTvFavorites {
       }
       try {
         await _cache(client, account.token, rows,
-            observedAt: observedAt, session: session);
+            observedAt: observedAt,
+            pendingAtRequest: isFavorite == hadFavorite ? pendingAtRequest : null,
+            session: session);
       } catch (_) {
         // Plex saved the favorite even though the local cache write failed.
         // Keep that value and refresh it next time, unless the account changed.
