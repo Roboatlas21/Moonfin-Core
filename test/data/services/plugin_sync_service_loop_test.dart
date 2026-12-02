@@ -232,6 +232,7 @@ void main() {
   });
 
   tearDown(() async {
+    service.dispose();
     await GetIt.instance.reset();
   });
 
