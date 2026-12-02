@@ -336,7 +336,16 @@ void main() {
       favorites = [];
       await model.refreshResumeAndNextUp();
       expect(model.rows.any((r) => r.rowType == HomeRowType.liveTvFavorites), isFalse);
-      verify(() => source.loadFavoritesChannels('http://server.test')).called(3);
+
+      var favoritesUpdates = 0;
+      void countFavoritesUpdate() => favoritesUpdates++;
+      await model.refreshResumeAndNextUp(
+        onPlaybackRowsRefreshed: () => model.addListener(countFavoritesUpdate),
+      );
+      model.removeListener(countFavoritesUpdate);
+      expect(favoritesUpdates, 0);
+
+      verify(() => source.loadFavoritesChannels('http://server.test')).called(4);
       verify(() => source.hasLiveTvChannels()).called(1);
     });
   }

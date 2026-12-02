@@ -859,10 +859,11 @@ class HomeViewModel extends ChangeNotifier {
         return;
       }
       if (_isLoading) return;
-      final next = List<HomeRow>.of(_rows);
-      final oldIndex = next.indexWhere(
+      final oldIndex = _rows.indexWhere(
         (row) => row.rowType == HomeRowType.liveTvFavorites,
       );
+      if (oldIndex < 0 && refreshed.items.isEmpty) return;
+      final next = List<HomeRow>.of(_rows);
       if (oldIndex >= 0) next.removeAt(oldIndex);
       if (refreshed.items.isNotEmpty) {
         final liveTvIndex = next.indexWhere((row) => row.id == 'liveTv');
