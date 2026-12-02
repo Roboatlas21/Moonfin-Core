@@ -217,6 +217,7 @@ class PlexLiveTvFavorites {
     String token,
     List<Map<String, dynamic>> rows, {
     required DateTime observedAt,
+    Set<String>? pendingAtRead,
     int? session,
   }) async {
     _checkAccount(client, token, session: session);
@@ -228,9 +229,10 @@ class PlexLiveTvFavorites {
     final favorites = rows.map(_key).toSet();
     // This read can only confirm edits that are already pending.
     for (final entry in _catalog(client).channels.entries) {
-      userDataSync.observeFavoriteWhilePending(
-        syncKey(client, entry.key), favorites.contains(_key(entry.value)),
-      );
+      final key = syncKey(client, entry.key);
+      if (pendingAtRead == null || pendingAtRead.contains(key)) {
+        userDataSync.observeFavoriteWhilePending(key, favorites.contains(_key(entry.value)));
+      }
     }
     var persisted = false;
     try {
@@ -447,6 +449,10 @@ class PlexLiveTvFavorites {
       // _serial orders edits in this app instance. Plex replaces the entire
       // account list, so another device's edit between our GET and PUT can be lost.
       if (isFavorite != hadFavorite) {
+        final pendingAtRead = _catalog(client).channels.keys
+            .map((id) => syncKey(client, id))
+            .where(userDataSync.favoriteChangePending)
+            .toSet();
         _lastRefresh.remove(account.id);
         try {
           await _write(client, account.token, rows);
@@ -456,7 +462,7 @@ class PlexLiveTvFavorites {
             // Plex rejected the change. The last account read is still usable.
             try {
               await _cache(client, account.token, remote,
-                  observedAt: observedAt, session: session);
+                  observedAt: observedAt, pendingAtRead: pendingAtRead, session: session);
             } catch (_) {
               // Preserve the write error if caching also fails.
             }

@@ -105,8 +105,8 @@ class _Cloud extends Interceptor {
     requests.add(request);
     final error = request.method == 'GET' ? getError : putError;
     if (error != null) {
-      final pending = holdGet;
-      if (request.method == 'GET' && pending != null) await pending;
+      final pending = request.method == 'GET' ? holdGet : holdPut;
+      if (pending != null) await pending;
       handler.reject(DioException(
         requestOptions: request,
         response: Response(requestOptions: request, statusCode: error),
@@ -913,6 +913,53 @@ void main() {
     await edit;
     expect(cloud.requests.map((request) => request.method), ['GET', 'GET']);
   });
+
+  for (final startsBeforeRead in [true, false]) {
+    test('a rejected save can confirm only Guide edits pending at its read ($startsBeforeRead)', () async {
+      final client = _plex();
+      const firstId = 'channel-plex-free123';
+      const secondId = 'channel-plex-free456';
+      final guide = LiveTvGuideViewModel(client)..usePlaybackLineup([
+        for (final id in [firstId, secondId])
+          GuideChannel.fromRawItem(PlexLiveTvFavorites.applyToItem(client, {
+            ..._channel, 'Id': id,
+          })),
+      ]);
+      addTearDown(guide.dispose);
+
+      final releaseRead = Completer<void>();
+      final releaseWrite = Completer<void>();
+      cloud.holdGet = releaseRead.future;
+      cloud.holdPut = releaseWrite.future;
+      addTearDown(() {
+        if (!releaseRead.isCompleted) releaseRead.complete();
+        if (!releaseWrite.isCompleted) releaseWrite.complete();
+      });
+      cloud.rows = [{'source': _source, 'id': 'free456'}];
+      cloud.putError = 403;
+      final first = expectLater(guide.toggleChannelFavorite(firstId), throwsA(isA<DioException>()));
+      await pumpEventQueue();
+      expect(cloud.requests.map((request) => request.method), ['GET']);
+
+      Future<void> addSecond() => expectLater(
+        guide.toggleChannelFavorite(secondId),
+        startsBeforeRead ? completes : throwsA(isA<DioException>()),
+      );
+
+      final alreadyPending = startsBeforeRead ? addSecond() : null;
+      releaseRead.complete();
+      await pumpEventQueue();
+      expect(cloud.requests.map((request) => request.method), ['GET', 'PUT']);
+      cloud.rows = [];
+      cloud.getError = 503;
+      final second = alreadyPending ?? addSecond();
+      releaseWrite.complete();
+
+      await Future.wait([first, second]);
+      expect(cloud.requests.map((request) => request.method), ['GET', 'PUT', 'GET']);
+      expect(cloud.rows, isEmpty);
+    });
+  }
 
   test('replaying a cached heart cannot confirm a queued favorite edit', () async {
     final client = _plex();
