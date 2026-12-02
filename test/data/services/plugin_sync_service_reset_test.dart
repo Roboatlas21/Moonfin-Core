@@ -453,6 +453,24 @@ void main() {
     expect(prefs.get(UserPreferences.liveTvSavedFilters), isEmpty);
   });
 
+  test('a refused journal rollback leaves the persisted edit available after reload', () async {
+    const pins = UserPreferences.liveTvSavedFilters;
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    final pinKey = 'flutter.${prefs.getEffectivePreference(pins).key}';
+    platformStore.failWriteKey = pinKey;
+    platformStore.failClearKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
+
+    await expectLater(service.changePinnedGuideFilter(client, filter: 'group:News'), throwsStateError);
+    expect(platformStore.refusedWrites.first.$1, pinKey);
+    expect(platformStore.refusedWrites.first.$2, ['group:News']);
+    expect(postCount(), 0);
+    expect(prefs.get(pins), isEmpty);
+
+    await (await SharedPreferences.getInstance()).reload();
+    expect(prefs.get(pins), isEmpty);
+    expect(prefs.get(queue), ['add:group:News']);
+  });
+
   test('a failed local pin acknowledgement keeps restore protection', () async {
     await prefs.set(UserPreferences.lastUserId, 'user1');
     await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:News']);
