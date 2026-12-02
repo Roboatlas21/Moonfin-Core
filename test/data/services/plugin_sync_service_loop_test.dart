@@ -890,6 +890,32 @@ void main() {
     expect(pendingPins(), ['add:group:News']);
   });
 
+  test('a reconnect keeps its queue when a session change interrupts the reply', () async {
+    await prefs.set(UserPreferences.liveTvSavedFilters, ['group:Sports']);
+    await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:Sports']);
+    adapter.savedPins = ['group:News'];
+    adapter.pausePinsOnly = true;
+    adapter.pauseResponses();
+    var selecting = false;
+    Future<void> retry() => service.retryPendingGuidePins(
+      client,
+      serverId: 'srv1',
+      sessionIsStable: () => !selecting,
+    );
+
+    final first = retry();
+    await adapter.responseReady!.future;
+    selecting = true;
+    adapter.responseGate!.complete();
+    await first;
+    expect(pendingPins(), ['add:group:Sports']);
+
+    selecting = false;
+    await retry();
+    expect(pendingPins(), isEmpty);
+    expect(getPins(), ['group:News', 'group:Sports']);
+  });
+
   test('guide shortcut storage belongs to the signed-in account', () async {
     const pins = UserPreferences.liveTvSavedFilters;
     const queue = UserPreferences.liveTvSavedFilterChanges;
@@ -1263,6 +1289,18 @@ void main() {
       expect(pendingPins().isEmpty, pinAccepted && !accountChanged);
     });
   }
+
+  test('manual Save succeeds when a tap is waiting for the profile upload', () async {
+    adapter.pauseResponses();
+    final save = service.pushSettingsForProfile(client, profile: 'tv', force: true);
+    await adapter.responseReady!.future;
+    final tap = editPin('group:Sports');
+    await tap.local;
+    adapter.responseGate!.complete();
+
+    expect(await save, ProfilePushResult.saved);
+    expect(await tap.saved, ['group:Sports']);
+  });
 
   test('manual Save distinguishes profile failure from a pending or rejected pin', () async {
     Future<ProfilePushResult> save() => service.pushSettingsForProfile(client, profile: 'tv', force: true);
