@@ -1709,6 +1709,46 @@ void main() {
         .map((r) => r.queryParameters['channelGridKey']), ['a', 'b', 'c', 'd', 'a']);
   });
 
+  for (final recovered in [false, true]) {
+    test('a pending Free TV grid reflects catalog access (recovered: $recovered)', () async {
+      final (dio, server) = _server();
+      final api = PlexLiveTvApi(dio, cloudOnly: true);
+      await api.getChannels();
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/grid' && !entered.isCompleted) {
+          entered.complete();
+          await release.future;
+        }
+        handler.next(request);
+      }));
+
+      final pending = api.testGuide([free]);
+      try {
+        await entered.future.timeout(const Duration(seconds: 3));
+        const catalog = '/lineups/plex/channels';
+        server.fail(catalog, 403);
+        await expectLater(api.getChannelGroups(), _httpError(403));
+        if (recovered) {
+          server.failWhen = null;
+          expect((await api.getChannelGroups()).channels, hasLength(2));
+        } else {
+          server.fail(catalog, 503);
+          await expectLater(api.getChannelGroups(), _httpError(503));
+        }
+      } finally {
+        release.complete();
+      }
+
+      if (recovered) {
+        expect((await pending)['FailedChannelIds'], [free]);
+      } else {
+        await expectLater(pending, _httpError(403));
+      }
+    });
+  }
+
   test('a guide refresh during station reassignment drops the stale grid and caches each new schedule', () async {
     final started = Completer<void>(), release = Completer<void>();
     final (dio, server) = _server();

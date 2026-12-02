@@ -634,21 +634,24 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   }
 
   @override
-  Future<ChannelGroupLineup> getChannelGroups({String? userId}) =>
-      _lineupRead ??= _loadLineup().whenComplete(() {
-        _lineupRead = null;
-        // The guide clears stale channels on denial. A later outage cannot
-        // confirm access while the guide waits for provider metadata.
-        final denial = _cloudGuideDenial;
-        if (denial != null) {
-          Error.throwWithStackTrace(denial.error, denial.stackTrace);
-        }
-      });
+  Future<ChannelGroupLineup> getChannelGroups({String? userId}) {
+    if (_lineupRead case final pending?) return pending;
+    final previousDenial = _cloudGuideDenial;
+    return _lineupRead = _loadLineup().whenComplete(() {
+      _lineupRead = null;
+      _throwNewCloudGuideDenial(previousDenial);
+    });
+  }
+
+  void _throwNewCloudGuideDenial(AsyncError? previousDenial) {
+    // A denial observed during this read applies until a catalog verifies access.
+    final denial = _cloudGuideDenial;
+    if (denial != null && !identical(denial, previousDenial)) {
+      Error.throwWithStackTrace(denial.error, denial.stackTrace);
+    }
+  }
 
   Future<ChannelGroupLineup> _loadLineup() async {
-    // Only a denial observed during this load can override its result.
-    // Earlier denials have already evicted their cached channels.
-    _cloudGuideDenial = null;
     // A full guide load refreshes even a successfully cached catalog.
     _cloudChannels = null;
     _dvrs = null;
@@ -1059,6 +1062,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     List<String>? channelIds,
     bool reportGuideFailures = false,
   }) async {
+    final previousDenial = _cloudGuideDenial;
     // Omitted IDs request all Cloud-only channels; [] remains a no-op.
     final requestedLineup = cloudOnly && channelIds == null
         ? await _freeLineupForBrowse()
@@ -1139,6 +1143,9 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       results = await pending;
     } finally {
       _activeGridReads.remove(gridReads);
+    }
+    if (reportGuideFailures && free.isNotEmpty) {
+      _throwNewCloudGuideDenial(previousDenial);
     }
     // Preserve the healthy source while retaining failed channel IDs for Retry.
     if (results.isNotEmpty && results.every((result) => result.error != null)) {
