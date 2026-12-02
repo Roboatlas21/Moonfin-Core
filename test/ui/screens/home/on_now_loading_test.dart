@@ -302,6 +302,7 @@ void main() {
   for (final serverType in [ServerType.jellyfin, ServerType.emby, ServerType.plex]) {
     test('returning from the guide updates ${serverType.name} channel favorites', () async {
       await enableSections({HomeSectionType.liveTv});
+      await prefs.set(UserPreferences.mergeContinueWatchingNextUp, false);
       stubLiveTvRows();
       final MediaServerClient serverClient;
       if (serverType == ServerType.plex) {
@@ -337,13 +338,18 @@ void main() {
       await model.refreshResumeAndNextUp();
       expect(model.rows.any((r) => r.rowType == HomeRowType.liveTvFavorites), isFalse);
 
-      var favoritesUpdates = 0;
-      void countFavoritesUpdate() => favoritesUpdates++;
-      await model.refreshResumeAndNextUp(
-        onPlaybackRowsRefreshed: () => model.addListener(countFavoritesUpdate),
-      );
-      model.removeListener(countFavoritesUpdate);
-      expect(favoritesUpdates, 0);
+      // Keep On Now from publishing an update during this favorites check.
+      when(() => source.loadOnNow('http://server.test'))
+          .thenAnswer((_) async => throw StateError('Guide programming unavailable'));
+      var updates = 0;
+      void countUpdate() => updates++;
+      model.addListener(countUpdate);
+      try {
+        await model.refreshResumeAndNextUp();
+      } finally {
+        model.removeListener(countUpdate);
+      }
+      expect(updates, 0);
 
       verify(() => source.loadFavoritesChannels('http://server.test')).called(4);
       verify(() => source.hasLiveTvChannels()).called(1);
@@ -474,7 +480,16 @@ void main() {
     });
     final removal = guide.toggleChannelFavorite(station['Id']!);
     try {
-      await writeStarted.future;
+      await Future.any([
+        writeStarted.future,
+        removal.then((_) {
+          expect(
+            writeStarted.isCompleted,
+            isTrue,
+            reason: 'The Guide finished the removal before writing to Plex.',
+          );
+        }),
+      ]);
       expect(cardIsFavorite(), isFalse);
       lineupReply.complete({'Items': [station]});
       await reloading;
@@ -482,7 +497,7 @@ void main() {
     } finally {
       if (!lineupReply.isCompleted) lineupReply.complete({'Items': [station]});
       finishWrite.complete();
-      await removal;
+      await Future.wait([reloading, removal]);
     }
   });
 

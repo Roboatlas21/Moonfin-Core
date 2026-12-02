@@ -255,14 +255,18 @@ void main() {
     Iterable<(String, bool)> favorites() => vm.results.single.items
         .map((item) => (item.serverId, item.isFavorite));
     expect(favorites(), unorderedEquals([('a', false), ('b', false)]));
-    final library = _MockUserLibrary();
-    when(() => clients['a']!.userLibraryApi).thenReturn(library);
-    when(() => library.markFavorite('news')).thenAnswer((_) async {});
+    final libraryA = _MockUserLibrary();
+    final libraryB = _MockUserLibrary();
+    when(() => clients['a']!.userLibraryApi).thenReturn(libraryA);
+    when(() => clients['b']!.userLibraryApi).thenReturn(libraryB);
+    when(() => libraryA.markFavorite('news')).thenAnswer((_) async {});
     await ItemMutationRepository(clients['a']!).setFavorite('news', isFavorite: true, isChannel: true);
     expect(favorites(), unorderedEquals([('a', true), ('b', false)]));
 
     await searchAgain('News');
     expect(favorites(), unorderedEquals([('a', true), ('b', false)]));
+    verify(() => libraryA.markFavorite('news')).called(1);
+    verifyZeroInteractions(libraryB);
   });
 
   test('with multi-server search off only the active server is searched', () async {
