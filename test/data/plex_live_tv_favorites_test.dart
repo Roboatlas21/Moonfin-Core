@@ -183,7 +183,8 @@ void main() {
     expect(guide.filter, GuideFilter.favorites);
 
     final request = RequestOptions();
-    failure = DioException(
+    failure = DioException.badResponse(
+      statusCode: 403,
       requestOptions: request,
       response: Response(requestOptions: request, statusCode: 403),
     );
@@ -209,7 +210,8 @@ void main() {
     final source = RowDataSource(client);
     final request = RequestOptions(path: '/lineups/plex/channels');
     var status = 403;
-    Future<Map<String, dynamic>> unavailable() async => throw DioException(
+    Future<Map<String, dynamic>> unavailable() async => throw DioException.badResponse(
+      statusCode: status,
       requestOptions: request,
       response: Response(requestOptions: request, statusCode: status),
     );

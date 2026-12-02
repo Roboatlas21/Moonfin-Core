@@ -1505,9 +1505,9 @@ void main() {
     } finally {
       release.complete();
     }
-    await pending;
-    final result = await api.getRecommendedPrograms();
-    expect((result['Items'] as List).single['ChannelId'], 'channel-plex-north');
+    for (final result in [await pending, await api.getRecommendedPrograms()]) {
+      expect((result['Items'] as List).single['ChannelId'], 'channel-plex-north');
+    }
   });
 
   test('a timed-out Free TV alias check leaves a finite On Now expiry', () async {
@@ -1938,8 +1938,12 @@ void main() {
         r.queryParameters['channelGridKey'] == 'shared' ? '$owner show' : 'Other show', [_airing]);
     dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (r, handler) async {
       if (r.uri.path == '/grid' && !started.isCompleted) {
+        final schedule = server.replies['/grid']!(r);
+        server.requests.add(r);
         started.complete();
         await release.future;
+        handler.resolve(Response(requestOptions: r, data: schedule));
+        return;
       }
       handler.next(r);
     }));
@@ -1954,7 +1958,9 @@ void main() {
     expect(stale['Items'], isEmpty);
     expect(stale['FailedChannelIds'], ['channel-plex-west']);
     for (final station in ['west', 'north']) {
+      final priorReads = server.reads('/grid');
       final result = await guide(station);
+      expect(server.reads('/grid'), priorReads + 1);
       final item = (result['Items'] as List).single;
       expect(item['ChannelId'], 'channel-plex-$station');
       expect(item['Name'], station == owner ? 'north show' : 'Other show');
