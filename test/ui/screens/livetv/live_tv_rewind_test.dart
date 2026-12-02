@@ -524,6 +524,8 @@ void main() {
   for (final native in [false, true]) {
     final player = native ? 'native' : 'Flutter';
     testWidgets('$player keeps the verified Plex DVR heart over an older update', (tester) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
       const id = 'channel-2-4';
       const device = DeviceInfo(id: 'device', name: 'Test', appName: 'Moonfin', appVersion: '1');
       const station = {
