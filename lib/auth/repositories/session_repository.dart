@@ -682,14 +682,25 @@ class SessionRepository {
   }
 
   void _retryGuidePins(MediaServerClient client, String serverId, String? userId) {
+    final selection = _accountSelectionGeneration;
+    var retryRequested = false;
     bool sessionIsStable() {
-      if (serverId != _activeServerId ||
+      if (retryRequested ||
+          serverId != _activeServerId ||
           userId != _activeUserId ||
           !identical(client, GetIt.instance.maybeGet<MediaServerClient>())) {
         return false;
       }
-      if (_accountChangesInProgress == 0) return true;
-      _pendingGuidePinRetry = (client: client, serverId: serverId, userId: userId);
+      if (_accountChangesInProgress == 0 && selection == _accountSelectionGeneration) {
+        return true;
+      }
+      retryRequested = true;
+      if (_accountChangesInProgress > 0) {
+        _pendingGuidePinRetry = (client: client, serverId: serverId, userId: userId);
+      } else {
+        // A failed switch can invalidate this retry and leave the same account active.
+        _retryGuidePins(client, serverId, userId);
+      }
       return false;
     }
 

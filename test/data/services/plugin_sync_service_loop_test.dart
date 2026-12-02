@@ -858,6 +858,39 @@ void main() {
     expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
   });
 
+  test('a pin replay keeps its restore when the selected profile changes', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    await service.setSyncProfile('tv');
+    service.resetState();
+    await togglePin('group:News');
+    expect(await service.refreshAvailability(client), isTrue);
+    adapter.missingProfileUntilPins = true;
+    adapter.resolvedProfile = {'detailShowFullDate': true};
+
+    const resolvedPath = '/Moonfin/Settings/Resolved/tv';
+    adapter.pauseResponses(path: resolvedPath);
+    final updating = settingsUpdated();
+    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+    final initialRead = adapter.responseGate!;
+    adapter.pauseResponses(path: resolvedPath);
+    initialRead.complete();
+    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+    expect(adapter.savedPins, ['group:News']);
+    expect(pendingPins(), isEmpty);
+
+    await service.setSyncProfile('mobile');
+    adapter.responseGate!.complete();
+    await updating;
+    expect(prefs.get(UserPreferences.detailShowFullDate), isFalse);
+
+    await service.setSyncProfile('tv');
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+    expect(adapter.lastPushedProfile?['detailShowFullDate'], isTrue);
+    expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
+    expect(adapter.pinActions, ['add']);
+  });
+
   test('a settings event waits for an automatic profile restore', () async {
     when(() => client.serverType).thenReturn(ServerType.emby);
     adapter.missingProfileUntilPins = true;

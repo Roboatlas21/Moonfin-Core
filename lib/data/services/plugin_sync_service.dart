@@ -1517,6 +1517,7 @@ class PluginSyncService extends ChangeNotifier {
     bool enableOnRestore = false,
     bool replayPendingPins = true,
   }) async {
+    final accountCurrent = _guidePinAccountCheck(client, serverId: serverId);
     final restore = profile == syncProfile ? _pendingPinProfileRestores[profile] : null;
     var confirmedEmptyPins = false;
     Future<Map<String, dynamic>?> fetchAndApply({
@@ -1596,29 +1597,29 @@ class PluginSyncService extends ChangeNotifier {
         if (!savedAnyPin || resolved != null) rethrow;
         debugPrint('Could not store a guide pin reply (${error.runtimeType})');
       }
-      if (!current()) return false;
-      if (resolved == null) {
-        // One accepted edit creates the profile, even if a later edit needs a retry.
-        if (savedAnyPin) {
-          try {
-            if (await fetchAndApply(replayedPins: pins, beforeReplay: beforeReplay) != null) {
-              return current();
-            }
-          } catch (error) {
-            debugPrint('Could not finish settings sync (${error.runtimeType})');
-          }
-          if (current() && profile == syncProfile) {
-            _pendingPinProfileRestores[profile] ??= (
-              serverId: serverId ?? _signInServerId,
-              baseline: beforeReplay!,
-            );
-          }
-          return false;
-        }
-        if (confirmedEmptyPins) await _clearUnqueuedGuidePins(current);
+      if (resolved != null) return current();
+      if (!savedAnyPin) {
+        if (confirmedEmptyPins && current()) await _clearUnqueuedGuidePins(current);
         return false;
       }
-      return current();
+
+      // The pin created a profile even if the viewer has already selected another.
+      if (current()) {
+        try {
+          if (await fetchAndApply(replayedPins: pins, beforeReplay: beforeReplay) != null) {
+            return current();
+          }
+        } catch (error) {
+          debugPrint('Could not finish settings sync (${error.runtimeType})');
+        }
+      }
+      if (accountCurrent()) {
+        _pendingPinProfileRestores[profile] ??= (
+          serverId: serverId ?? _signInServerId,
+          baseline: beforeReplay!,
+        );
+      }
+      return false;
     }
 
     // A pin can create a profile. Read it before an automatic save sends defaults.
