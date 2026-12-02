@@ -1361,7 +1361,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   Future<List<Map<String, dynamic>>> _loadFreeOnNow({bool retry = true}) async {
     var stale = false;
     var lineup = await _freeLineupForBrowse(onUnavailable: () => stale = true);
-    var catalog = stale ? null : _cloudChannels;
+    var catalog = stale ? null : _publishedFreeRead;
     if (lineup.isEmpty) return [];
     final now = _now();
     final expires = _cloudOnNowExpiresAt;
@@ -1375,15 +1375,20 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
 
     final cached = _cloudOnNowRows!;
     final rows = await cached;
-    if (fresh && identical(cached, _cloudOnNowRows) && catalog != null &&
-        identical(catalog, _cloudChannels) && _hubNeedsStationMapping(rows, lineup)) {
+    final currentCatalog = _cloudChannels;
+    final catalogChanged = currentCatalog != null && !identical(catalog, currentCatalog);
+    final needsMapping = identical(cached, _cloudOnNowRows) && catalog != null &&
+        (fresh || catalogChanged) && _hubNeedsStationMapping(rows, lineup);
+    if (fresh && needsMapping && identical(catalog, currentCatalog)) {
       _cloudChannels = null;
       // Concurrent Home reads share this catalog check.
       _cloudOnNowExpiresAt = null;
     }
-    if (identical(cached, _cloudOnNowRows) && _cloudOnNowExpiresAt == null) {
+    if (identical(cached, _cloudOnNowRows) &&
+        (_cloudOnNowExpiresAt == null || (catalogChanged && needsMapping))) {
+      // Join a Guide refresh already checking the station mapping.
       lineup = await _freeLineupForBrowse(onUnavailable: () => stale = true);
-      catalog = stale ? null : _cloudChannels;
+      catalog = stale ? null : _publishedFreeRead;
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowExpiresAt ??= now.add(_cloudOnNowCacheLife);
       }
@@ -1396,7 +1401,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     }
     // Only a verified lineup can match a program by a reassignable guide key.
     final programs = _matchCloudOnNow(
-      rows, lineup, allowAliases: catalog != null && identical(catalog, _cloudChannels),
+      rows, lineup, allowAliases: catalog != null && identical(catalog, _cloudChannels) &&
+          identical(lineup, _lastFreeLineup),
     );
     for (final program in programs) {
       final end = DateTime.parse(program['EndDate'] as String);

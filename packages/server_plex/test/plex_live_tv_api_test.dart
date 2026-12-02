@@ -1160,6 +1160,56 @@ void main() {
     expect((await response)['Items'].map((row) => row['ChannelId']), [free, extra]);
   });
 
+  for (final remapped in [false, true]) {
+    test('On Now joins an overlapping Free TV lineup refresh (remapped: $remapped)', () async {
+      const catalogPath = '/lineups/plex/channels';
+      const hubPath = '/hubs/sections/home/whatsOnNow';
+      final (dio, server) = _server();
+      server.discoveryReply = {'MediaContainer': {'Dvr': []}};
+      final api = PlexLiveTvApi(dio, now: () => _liveDvrTime);
+      await api.getChannels();
+      if (remapped) {
+        server.replies[catalogPath] = (_) => _channels([
+          {'id': 'news-extra', 'gridKey': 'provider-42'},
+        ]);
+      }
+      var hubReads = 0;
+      server.replies[hubPath] = (_) => _schedule(
+        ++hubReads == 1 ? 'Original program' : 'Replacement program',
+        [{..._airing, 'gridKey': 'provider-42'}],
+      );
+      final hubEntered = Completer<void>(), catalogEntered = Completer<void>();
+      final releaseHub = _heldRequest(), releaseCatalog = _heldRequest();
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        final gates = switch (request.uri.path) {
+          hubPath when !hubEntered.isCompleted => (hubEntered, releaseHub),
+          catalogPath => (catalogEntered, releaseCatalog),
+          _ => null,
+        };
+        if (gates != null && !gates.$1.isCompleted) {
+          gates.$1.complete();
+          await gates.$2.future;
+        }
+        handler.next(request);
+      }));
+
+      final onNow = api.getRecommendedPrograms();
+      await hubEntered.future.timeout(_raceDeadline);
+      final refresh = api.getChannelGroups();
+      await catalogEntered.future.timeout(_raceDeadline);
+      releaseHub.complete();
+      await Future<void>.delayed(Duration.zero);
+      releaseCatalog.complete();
+      await refresh;
+
+      final program = ((await onNow)['Items'] as List).single as Map;
+      expect(program['ChannelId'], remapped ? extra : free);
+      expect(program['Name'], remapped ? 'Replacement program' : 'Original program');
+      expect(hubReads, remapped ? 2 : 1);
+      if (!remapped) expect(server.reads(catalogPath), 2);
+    });
+  }
+
   test('program lookup distinguishes a catalog outage from a missing Free TV station', () async {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio);
