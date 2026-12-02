@@ -628,6 +628,9 @@ void main() {
         guide.dispose();
       });
 
+      userDataSync.publish('unrelated-episode', {'Played': true});
+      expect(guide.channelForId(id)!.isFavorite, isTrue);
+
       cloud.getError = 503;
       await expectLater(guide.toggleChannelFavorite(id), throwsA(isA<DioException>()));
       expect(guide.channelForId(id)!.isFavorite, isTrue);

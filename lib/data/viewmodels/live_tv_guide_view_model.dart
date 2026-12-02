@@ -35,10 +35,12 @@ class GuideChannel {
   });
 
   GuideChannel withSyncedUserData({
-    bool? Function(GuideChannel)? favoriteFallback,
+    bool? Function(GuideChannel)? favoriteOverride,
   }) {
     final stateId = channelFavoriteKey(rawData) ?? id;
-    final synced = userDataSync.favoriteFor(stateId) ?? favoriteFallback?.call(this);
+    final synced = userDataSync.pendingFavorite(stateId) ??
+        favoriteOverride?.call(this) ??
+        userDataSync.favoriteFor(stateId);
     return synced == null || synced == isFavorite ? this : _withFavorite(synced);
   }
 
@@ -61,10 +63,10 @@ class GuideChannel {
   static List<GuideChannel>? withSyncedUserDataAll(
     List<GuideChannel> channels, {
     bool favoritesFirst = false,
-    bool? Function(GuideChannel)? favoriteFallback,
+    bool? Function(GuideChannel)? favoriteOverride,
   }) {
     final updated = [
-      for (final c in channels) c.withSyncedUserData(favoriteFallback: favoriteFallback),
+      for (final c in channels) c.withSyncedUserData(favoriteOverride: favoriteOverride),
     ];
     for (var i = 0; i < updated.length; i++) {
       if (!identical(updated[i], channels[i])) {
@@ -909,7 +911,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   bool? _cachedPlexFavorite(GuideChannel channel) {
     final key = plexChannelFavoriteKey(channel.rawData);
     return key != null
-        ? PlexLiveTvFavorites.cachedFavoriteFor(_client, channel.id, key)
+        ? PlexLiveTvFavorites.cachedFavoriteFor(_client, channel.id, key, verifiedOnly: true)
         : null;
   }
 
@@ -917,7 +919,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_publishingFetchedUserData) return;
     final updated = GuideChannel.withSyncedUserDataAll(
       _channels,
-      favoriteFallback: _cachedPlexFavorite,
+      favoriteOverride: _cachedPlexFavorite,
     );
     if (updated == null) return;
     if (_sortReadsFavorite && !_usesPlaybackLineup) {
@@ -967,7 +969,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final plexChannel = isPlexLiveTvChannel(_client, channelId);
       if (identical(row, updated)) {
         _applyChannelUpdate(plexChannel
-            ? current.withSyncedUserData(favoriteFallback: _cachedPlexFavorite)
+            ? current.withSyncedUserData(favoriteOverride: _cachedPlexFavorite)
             : current);
       }
       if (row != null && expectedKey != null && channelFavoriteKey(row.rawData) == expectedKey &&
