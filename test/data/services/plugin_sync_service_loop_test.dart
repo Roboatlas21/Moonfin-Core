@@ -796,6 +796,29 @@ void main() {
     expect(prefs.get(UserPreferences.use24HourClock), isTrue);
   });
 
+  test('loading another profile keeps edits to settings it leaves untouched', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    await service.setSyncProfile('mobile');
+    adapter.missingProfileUntilPins = true;
+    adapter.failResolvedAfterPins = true;
+    await service.syncOnLogin(client, serverId: 'srv1');
+    await togglePin('group:News');
+    await prefs.set(UserPreferences.use24HourClock, true);
+
+    await service.setSyncProfile('desktop');
+    adapter.failResolvedAfterPins = false;
+    adapter.resolvedProfile = {'detailShowFullDate': true};
+    expect(await service.pullSettingsForProfile(client, profile: 'desktop'), isTrue);
+    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+
+    await service.setSyncProfile('mobile');
+    adapter.resolvedProfile = {'use24HourClock': false, 'detailShowFullDate': false};
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+
+    expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+    expect(prefs.get(UserPreferences.detailShowFullDate), isFalse);
+  });
+
   test('a pin that creates a profile during a profile switch still needs restore', () async {
     when(() => client.serverType).thenReturn(ServerType.emby);
     await service.setSyncProfile('desktop');
