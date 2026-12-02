@@ -662,6 +662,7 @@ void main() {
           'server://pms-machine-1/tv.plex.providers.epg.xmltv:2');
       expect(channels.first['PlexFavoriteId'], '4');
       expect(channels.skip(1), everyElement(isNot(contains('PlexFavoriteSource'))));
+      expect(channels.skip(1), everyElement(isNot(contains('PlexFavoriteId'))));
       final cwForever = channels.singleWhere((channel) => channel['Id'] == free);
       expect(cwForever.containsKey('ChannelNumber'), isFalse);
       expect(result['TotalRecordCount'], 3);
