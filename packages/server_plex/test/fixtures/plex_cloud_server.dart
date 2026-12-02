@@ -60,7 +60,9 @@ Future<void> hybridMain(
       if (request.method == 'PUT') {
         favorites = jsonDecode(await utf8.decoder.bind(request).join()) as List;
         if (path.startsWith('/slow/')) {
-          await Future<void>.delayed(const Duration(milliseconds: 800));
+          final releaseReply = channel.stream.first;
+          channel.sink.add('put-received');
+          await releaseReply;
         }
       }
       response.write(
@@ -71,6 +73,10 @@ Future<void> hybridMain(
     } else {
       response.statusCode = HttpStatus.notFound;
     }
-    await response.close();
+    try {
+      await response.close();
+    } on IOException {
+      // A browser deadline can close the connection before its response ends.
+    }
   }
 }

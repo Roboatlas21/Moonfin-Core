@@ -75,7 +75,10 @@ void main() {
       'fixtures/plex_cloud_server.dart',
       message: Uri.base.origin,
     );
-    final origin = await fixture.stream.first as String;
+    final messages = StreamIterator(fixture.stream);
+    addTearDown(messages.cancel);
+    expect(await messages.moveNext(), isTrue);
+    final origin = messages.current as String;
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(milliseconds: 450),
       receiveTimeout: const Duration(seconds: 3),
@@ -96,11 +99,23 @@ void main() {
       {'source': 'provider://fixture', 'id': 'one'},
     ];
 
-    await favorites.writeFavorites(
+    var completed = false;
+    final write = favorites.writeFavorites(
       deviceInfo: device,
       accountToken: 'fixture',
       rows: rows,
-    );
+    ).whenComplete(() => completed = true);
+    Future<void> checkHeldReply() async {
+      try {
+        expect(await messages.moveNext().timeout(const Duration(seconds: 2)), isTrue);
+        expect(messages.current, 'put-received');
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        expect(completed, isFalse);
+      } finally {
+        fixture.sink.add('release');
+      }
+    }
+    await Future.wait([write, checkHeldReply()]);
     expect(
       await favorites.readFavorites(deviceInfo: device, accountToken: 'fixture'),
       rows,
@@ -144,6 +159,11 @@ void main() {
         greaterThanOrEqualTo(timeout + timeout ~/ 2),
         lessThan(const Duration(seconds: 4)),
       ));
+      dio.options
+        ..connectTimeout = const Duration(seconds: 6)
+        ..receiveTimeout = const Duration(seconds: 6);
+      final counts = await dio.get('/counts');
+      expect(counts.data, {'redirects': 0, 'followed': 0});
     },
   );
 }
