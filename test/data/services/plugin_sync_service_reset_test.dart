@@ -48,6 +48,7 @@ class _ResetPreferences extends UserPreferences {
 class _RecordingAdapter implements HttpClientAdapter {
   final List<String> requests = [];
   Map<String, dynamic>? postedProfile;
+  Completer<void>? profilePosted;
 
   /// Body returned for the Resolved endpoint, replaceable per test.
   Map<String, dynamic> resolvedProfile = {};
@@ -97,7 +98,10 @@ class _RecordingAdapter implements HttpClientAdapter {
     } else if (path.contains('/Moonfin/Settings/Resolved/')) {
       body = failResolved ? null : resolvedProfile;
     } else if (path.contains('/Moonfin/Settings/Profile/')) {
-      if (options.method == 'POST') postedProfile = options.data['profile'];
+      if (options.method == 'POST') {
+        postedProfile = options.data['profile'];
+        if (profilePosted?.isCompleted == false) profilePosted!.complete();
+      }
       body = {};
     }
 
@@ -171,6 +175,7 @@ void main() {
   });
 
   tearDown(() async {
+    service.dispose();
     await GetIt.instance.reset();
   });
 
@@ -361,8 +366,9 @@ void main() {
   test('an edit after a reset still reaches the server', () async {
     await service.resetProfileToDefaults(client, profile: 'desktop');
 
+    final posted = adapter.profilePosted = Completer<void>();
     await prefs.set(UserPreferences.use24HourClock, true);
-    await settle();
+    await posted.future.timeout(const Duration(seconds: 10));
 
     expect(postCount(), 1);
   });
@@ -422,6 +428,7 @@ void main() {
   });
 
   test('a refused delete leaves the settings alone', () async {
+    final posted = adapter.profilePosted = Completer<void>();
     await prefs.set(UserPreferences.use24HourClock, true);
     adapter.failDeletes = true;
 
@@ -429,7 +436,7 @@ void main() {
 
     expect(ok, isFalse);
     expect(prefs.get(UserPreferences.use24HourClock), isTrue);
-    await settle();
+    await posted.future.timeout(const Duration(seconds: 10));
     expect(postCount(), 1);
   });
 
