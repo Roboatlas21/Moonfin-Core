@@ -255,21 +255,27 @@ class UserPreferences extends ChangeNotifier {
       // A copy can fail. Remember which account can retry it before touching
       // the lists so another account never falls back to the old bare keys.
       if (!await _store.setString(_legacyGuidePinsOwnerKey, scope)) return;
+      var copied = false;
       for (final key in bareKeys) {
-        await _adoptGuidePinList(key, '${key}_$scope');
+        copied = await _adoptGuidePinList(key, '${key}_$scope') || copied;
+      }
+      if (copied && _activeProfileScopeSuffix() == scope) {
+        _notifyChange(liveTvSavedFilters.key);
       }
     } catch (_) {
       // Leave the old values available for migration when storage recovers.
     }
   }
 
-  Future<void> _adoptGuidePinList(String from, String to) async {
+  Future<bool> _adoptGuidePinList(String from, String to) async {
     try {
       final value = _store.getStringList(to) ?? _store.getStringList(from);
-      if (value != null && !await _store.setStringList(to, value)) return;
+      if (value == null || !await _store.setStringList(to, value)) return false;
       await _store.remove(from);
+      return true;
     } catch (_) {
       // Keep the legacy list available if the scoped copy could not be saved.
+      return false;
     }
   }
 

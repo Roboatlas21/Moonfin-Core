@@ -26,6 +26,8 @@ class _MockSeerrRepository extends Mock implements SeerrRepository {}
 /// does.
 class _PluginAdapter implements HttpClientAdapter {
   final streamRequested = Completer<void>();
+  final profileRequested = Completer<void>();
+  Completer<void>? profileGate;
 
   @override
   Future<ResponseBody> fetch(
@@ -42,6 +44,8 @@ class _PluginAdapter implements HttpClientAdapter {
     if (path.endsWith('/Moonfin/Ping')) {
       body = {'installed': true, 'settingsSyncEnabled': true};
     } else if (path.contains('/Moonfin/Settings/Resolved/')) {
+      if (!profileRequested.isCompleted) profileRequested.complete();
+      await profileGate?.future;
       body = {'use24HourClock': true};
     } else if (path.contains('/Moonfin/Settings/')) {
       body = {};
@@ -120,15 +124,28 @@ void main() {
     await prefs.set(UserPreferences.pluginSyncEnabled, true);
   });
 
-  tearDown(() => GetIt.instance.reset());
+  tearDown(() async {
+    service.dispose();
+    await GetIt.instance.reset();
+  });
 
   test('sign-in finishes without waiting on the settings stream', () async {
     await prefs.set(UserPreferences.use24HourClock, false);
-    await Future.wait([
-      service.syncOnLogin(client, serverId: 'srv1'),
-      adapter.streamRequested.future,
-    ]).timeout(const Duration(seconds: 2));
+    final release = adapter.profileGate = Completer<void>();
+    var completed = false;
+    final signIn = service.syncOnLogin(client, serverId: 'srv1').then((_) {
+      completed = true;
+    });
+    const timeout = Duration(seconds: 5);
+    await adapter.profileRequested.future.timeout(timeout);
+    await pumpEventQueue();
+    final finishedBeforeProfile = completed;
+    release.complete();
+    await signIn.timeout(timeout);
+
+    expect(finishedBeforeProfile, isFalse);
     expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+    await adapter.streamRequested.future.timeout(timeout);
   });
 
   test('a live Seerr session skips signing in again', () async {

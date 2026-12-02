@@ -62,6 +62,7 @@ class _ResetPreferences extends UserPreferences {
 class _RecordingAdapter implements HttpClientAdapter {
   final List<String> requests = [];
   Map<String, dynamic>? postedProfile;
+  List<String>? acceptedPins;
   Completer<void>? profilePosted;
 
   /// Body returned for the Resolved endpoint, replaceable per test.
@@ -126,7 +127,10 @@ class _RecordingAdapter implements HttpClientAdapter {
         postedProfile = options.data['profile'];
         if (profilePosted?.isCompleted == false) profilePosted!.complete();
       }
-      body = {};
+      body = {
+        if (options.data?['liveTvSavedFilterChange'] != null && acceptedPins != null)
+          'liveTvSavedFilters': acceptedPins,
+      };
     }
 
     if (body == null) {
@@ -418,6 +422,49 @@ void main() {
     expect(postCount(), 0);
     expect(prefs.get(queue), isEmpty);
     expect(prefs.get(UserPreferences.liveTvSavedFilters), isEmpty);
+  });
+
+  test('a failed local pin acknowledgement keeps restore protection', () async {
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:News']);
+    adapter.failResolved = true;
+    adapter.acceptedPins = ['group:News'];
+    adapter.beforeResponse = (method, path) async {
+      if (method == 'POST' && path.contains('/Settings/Profile/')) {
+        final saved = prefs.getEffectivePreference(UserPreferences.liveTvSavedFilters);
+        platformStore.failCopyKey = 'flutter.${saved.key}';
+      }
+    };
+
+    expect(await service.pullSettingsForProfile(client, profile: service.syncProfile), isFalse);
+    platformStore.failCopyKey = null;
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+
+    expect(postCount(), 1);
+  });
+
+  test('a failed downloaded pin write makes the profile pull fail', () async {
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    final saved = prefs.getEffectivePreference(UserPreferences.liveTvSavedFilters);
+    platformStore.failCopyKey = 'flutter.${saved.key}';
+    adapter.resolvedProfile = {'liveTvSavedFilters': ['group:News']};
+
+    expect(await service.pullSettingsForProfile(client, profile: service.syncProfile), isFalse);
+  });
+
+  test('legacy pin adoption tells an open Guide its shortcuts changed', () async {
+    final store = PreferenceStore();
+    await store.init();
+    const pins = UserPreferences.liveTvSavedFilters;
+    await store.setStringList(pins.key, ['group:News']);
+    await store.setString('pref_last_user_id', 'user1');
+    var visible = prefs.get(pins);
+    prefs.addListener(() => visible = prefs.get(pins));
+
+    await prefs.adoptLegacyGuidePins();
+
+    expect(visible, ['group:News']);
   });
 
   test('a failed scoped copy keeps the original shortcut journal on disk', () async {

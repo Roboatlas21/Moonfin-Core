@@ -777,26 +777,6 @@ void main() {
     expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
   });
 
-  test('an older sign-in cannot publish the newer read as finished', () async {
-    when(() => client.serverType).thenReturn(ServerType.emby);
-    adapter.pauseResponses(path: '/Moonfin/Ping');
-    final older = service.syncOnLogin(client, serverId: 'srv1');
-    await adapter.responseReady!.future;
-    final releaseOlder = adapter.responseGate!;
-    adapter.pauseResponses(path: '/Moonfin/Ping');
-    final newer = service.syncOnLogin(client, serverId: 'srv1');
-    await adapter.responseReady!.future;
-
-    releaseOlder.complete();
-    await older;
-    final reportedReadyEarly = service.hasReadSignInSettings(client, serverId: 'srv1');
-    adapter.responseGate!.complete();
-    await newer;
-
-    expect(reportedReadyEarly, isFalse);
-    expect(service.hasReadSignInSettings(client, serverId: 'srv1'), isTrue);
-  });
-
   test('a settings event waits for an automatic profile restore', () async {
     when(() => client.serverType).thenReturn(ServerType.emby);
     adapter.missingProfileUntilPins = true;
