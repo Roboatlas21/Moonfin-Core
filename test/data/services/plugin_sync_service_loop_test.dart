@@ -783,15 +783,17 @@ void main() {
     await service.syncOnLogin(client, serverId: 'srv1');
     await togglePin('group:News');
 
+    await prefs.set(UserPreferences.use24HourClock, true);
     await service.setSyncProfile('desktop');
     await service.setSyncProfile('mobile');
-    await prefs.set(UserPreferences.use24HourClock, true);
     await service.pushSettings(client);
 
     expect(postCount(), 1);
+    adapter.resolvedProfile = {'use24HourClock': false};
     adapter.failResolvedAfterPins = false;
     await service.retryPendingGuidePins(client, serverId: 'srv1');
     expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
+    expect(prefs.get(UserPreferences.use24HourClock), isTrue);
   });
 
   test('a pin that creates a profile during a profile switch still needs restore', () async {

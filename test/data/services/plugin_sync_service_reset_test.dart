@@ -293,6 +293,7 @@ void main() {
   });
 
   test('a failed local pin clear does not undo a confirmed global delete', () async {
+    adapter.resolvedProfile = {'detailShowFullDate': true};
     final deleteStarted = Completer<void>();
     final releaseDelete = Completer<void>();
     adapter.beforeResponse = (method, path) async {
@@ -308,6 +309,8 @@ void main() {
     releaseDelete.complete();
 
     expect(await reset, isFalse);
+    expect(prefs.get(UserPreferences.use24HourClock), isFalse);
+    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
     await settle();
     expect(adapter.requests, contains('DELETE /Moonfin/Settings'));
     expect(postCount(), 0);
@@ -404,6 +407,7 @@ void main() {
 
   test('a confirmed delete invalidates the saved snapshot even if local cleanup fails', () async {
     await service.pushSettings(client, force: true);
+    adapter.failResolved = true;
     prefs.failPinClear = true;
     expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
     await prefs.set(UserPreferences.use24HourClock, true);
@@ -461,10 +465,15 @@ void main() {
       await service.setSyncProfile('desktop');
       await prefs.set(UserPreferences.use24HourClock, true);
       await settle();
+      final posted = adapter.profilePosted = Completer<void>();
       releaseDelete.complete();
 
       expect(await reset, isFalse);
-      await settle();
+      if (profile == 'global') {
+        await settle();
+      } else {
+        await posted.future.timeout(const Duration(seconds: 10));
+      }
       expect(postCount(), profile == 'global' ? 0 : 1);
     });
   }

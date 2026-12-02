@@ -653,14 +653,6 @@ class PluginSyncService extends ChangeNotifier {
     if (!supportedProfiles.contains(profile)) return;
     if (profile == syncProfile) return;
     _profileSelectionRevision++;
-    final pending = _pendingPinProfileRestores[profile];
-    if (pending != null) {
-      // The other profile may have changed this device's local settings.
-      _pendingPinProfileRestores[profile] = (
-        serverId: pending.serverId,
-        baseline: _buildProfileFromLocal(),
-      );
-    }
     // Picking only changes where sync points. Without a snapshot the next
     // preference write of any kind would push this device's settings over the
     // picked profile, so only a real settings edit sends anything.
@@ -2014,6 +2006,7 @@ class PluginSyncService extends ChangeNotifier {
     final selection = _profileSelectionRevision;
     final pinScope = profile == 'global' ? _prefs.activeProfileScopeSuffix() : null;
     bool canRestore() => current() && _syncEnabled && selection == _profileSelectionRevision;
+    var pinCleanupSucceeded = true;
     Future<bool> deleteAndClear() async {
       if (!canRestore()) return false;
       final ep = await moonbaseEndpoint(client, _dio);
@@ -2066,7 +2059,11 @@ class PluginSyncService extends ChangeNotifier {
       }
       if (restoreCurrentProfile) _restoringResetAccount = current;
       if (pinScope != null) {
-        await _prefs.clearSavedGuidePins(accountScope: pinScope);
+        try {
+          await _prefs.clearSavedGuidePins(accountScope: pinScope);
+        } catch (_) {
+          pinCleanupSucceeded = false;
+        }
       }
       if (!canRestore()) return false;
 
@@ -2084,7 +2081,7 @@ class PluginSyncService extends ChangeNotifier {
       if (inherited != null) {
         await _applyServerSettings(client, profile, inherited);
       }
-      return true;
+      return pinCleanupSucceeded;
     }
 
     return _guidePinSync.synchronized(
@@ -2560,6 +2557,9 @@ class PluginSyncService extends ChangeNotifier {
     String profile,
     Map<String, dynamic> resolved,
   ) async {
+    final canRebasePins = _pendingPinProfileRestores.isEmpty
+        ? null
+        : _guidePinAccountCheck(client);
     // Batched so the dozens of pref writes below collapse into one listener
     // notification instead of one per key. Every notification makes the nav
     // chrome reload its libraries from the server.
@@ -2580,9 +2580,18 @@ class PluginSyncService extends ChangeNotifier {
     // Local now matches the server for every synced field, so a later push of
     // this same payload is the echo of this apply and gets skipped.
     try {
-      _lastSyncedProfileJson[_snapshotKey(client, profile)] = jsonEncode(
-        _buildProfileFromLocal(),
-      );
+      final local = _buildProfileFromLocal();
+      _lastSyncedProfileJson[_snapshotKey(client, profile)] = jsonEncode(local);
+      // A load can replace local settings. Picking a destination alone cannot.
+      if (canRebasePins?.call() == true) {
+        for (final entry in _pendingPinProfileRestores.entries) {
+          if (entry.key == profile) continue;
+          _pendingPinProfileRestores[entry.key] = (
+            serverId: entry.value.serverId,
+            baseline: local,
+          );
+        }
+      }
     } catch (_) {}
   }
 
