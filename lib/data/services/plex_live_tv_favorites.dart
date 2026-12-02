@@ -212,8 +212,9 @@ class PlexLiveTvFavorites {
       'source': source,
       'id': id,
       if (item['Name'] is String) 'title': item['Name'],
-      if ((item['ImageTags'] as Map?)?['Primary'] is String)
-        'thumb': (item['ImageTags'] as Map)['Primary'],
+      // DVR artwork can point to a private address supplied by the tuner.
+      if (free)
+        if (item['ImageTags'] case {'Primary': final String thumb}) 'thumb': thumb,
       if (item['ChannelNumber'] is String) 'vcn': item['ChannelNumber'],
     };
   }

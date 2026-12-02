@@ -191,6 +191,7 @@ void main() {
       await ItemMutationRepository(direct).setFavorite('channel-plex-free123', isFavorite: true);
       expect(_saved(pms, 'channel-plex-free123'), isTrue);
       expect(cloud.rows.last, containsPair('source', _source));
+      expect(cloud.rows.last, containsPair('thumb', 'https://example.test/logo.png'));
       expect(cloud.requests.map((r) => r.headers['X-Plex-Token']), everyElement(legacy ? 'legacy-owner-token' : 'account-token'));
       expect(cloud.requests.where((r) => r.method == 'PUT'), hasLength(2));
     });
@@ -1086,6 +1087,7 @@ void main() {
     late PlexMediaServerClient first, second;
     late Map<String, dynamic> a, b;
     const id = 'channel-2-4', sourceA = 'server://pms-a/epg', sourceB = 'server://pms-b/epg';
+    const tunerArtwork = 'http://tuner.local/cbc.png';
     setUp(() {
       first = _plex();
       second = _plex()..baseUrl = 'https://second-pms.example';
@@ -1093,7 +1095,7 @@ void main() {
           PlexLiveTvFavorites.applyToItem(client, {
             'Id': id, 'Type': 'TvChannel', 'Name': 'CBC', 'ChannelNumber': '4',
             'PlexFavoriteSource': source, 'PlexFavoriteId': '4',
-            'ImageTags': {'Primary': 'http://pms.example/cbc.png'},
+            'ImageTags': {'Primary': tunerArtwork},
           });
       a = station(first, sourceA);
       b = station(second, sourceB);
@@ -1105,7 +1107,9 @@ void main() {
         for (final client in [first, second]) ItemMutationRepository(client).setFavorite(id, isFavorite: true),
       ]);
       expect(cloud.rows.map((r) => r['source']), unorderedEquals([sourceA, sourceB]));
-      expect(cloud.rows.every((r) => r['thumb'] == 'http://pms.example/cbc.png'), isTrue);
+      expect(cloud.rows, everyElement(isNot(contains('thumb'))));
+      expect(GuideChannel.fromRawItem(a).imageTag, tunerArtwork);
+      expect(GuideChannel.fromRawItem(b).imageTag, tunerArtwork);
       await ItemMutationRepository(first).setFavorite(id, isFavorite: false);
       expect(cloud.rows.single['source'], sourceB);
       expect(GuideChannel.fromRawItem(a).withSyncedUserData().isFavorite, isFalse);
