@@ -1377,6 +1377,7 @@ void main() {
   for (final freshProfile in [false, true]) {
     test('offline guide edits survive a profile push and replay on reconnect (new profile=$freshProfile)', () async {
       const local = ['group:US | SPORTS, Canada', 'category:sports'];
+      await service.setSyncProfile('desktop');
       adapter.missingProfileUntilPins = freshProfile;
       adapter.savedPins = freshProfile ? null : [];
       service.resetState();
@@ -1389,6 +1390,15 @@ void main() {
       expect(push, ProfilePushResult.saved);
       expect(adapter.lastPushedProfile, isNotNull);
       expect(adapter.lastPushedProfile!, isNot(contains('liveTvSavedFilters')));
+      expect(pendingPins(), [for (final pin in local) 'add:$pin']);
+      expect(adapter.pinActions, isEmpty);
+
+      await service.retryPendingGuidePins(client, serverId: 'srv1');
+      expect(pendingPins(), isEmpty);
+      expect(adapter.savedPins, local);
+      expect(getPins(), local);
+      expect(adapter.lastPinRequest!.uri.path, endsWith('/Profile/desktop'));
+
       expect(await service.pullSettingsForProfile(client, profile: 'desktop'), isTrue);
       expect(await togglePin('group:News'), [...local, 'group:News']);
       expect(adapter.pinActions, ['add', 'add', 'add']);
