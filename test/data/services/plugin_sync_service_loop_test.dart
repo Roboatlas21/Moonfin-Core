@@ -1579,6 +1579,12 @@ void main() {
         clock.elapse(Duration.zero);
         expect(adapter.responseReady!.isCompleted, isTrue);
 
+        if (pinned == null) {
+          adapter.resolvedProfile = {
+            'use24HourClock': false,
+            'detailShowFullDate': true,
+          };
+        }
         var localChange = false;
         final action = pinned == null ? settingsUpdated() : service.changePinnedGuideFilter(
           client, filter: sports, pinned: pinned, onLocalChange: () => localChange = true,
@@ -1599,7 +1605,11 @@ void main() {
         clock.elapse(Duration.zero);
         expect(signedIn, isTrue);
         expect(finished, isTrue);
-        expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+        expect(resolvedCount(), pinned == null ? 2 : 1);
+        expect(prefs.get(UserPreferences.use24HourClock), pinned != null);
+        if (pinned == null) {
+          expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+        }
         expect(adapter.pinActions, [if (pinned != null) pinned ? 'add' : 'remove']);
         expect(getPins(), [news, if (pinned != false) sports]);
         expect(adapter.savedPins, getPins());
