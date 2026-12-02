@@ -523,6 +523,86 @@ void main() {
 
   for (final native in [false, true]) {
     final player = native ? 'native' : 'Flutter';
+    testWidgets('$player keeps the verified Plex DVR heart over an older update', (tester) async {
+      const id = 'channel-2-4';
+      const device = DeviceInfo(id: 'device', name: 'Test', appName: 'Moonfin', appVersion: '1');
+      const station = {
+        'Id': id,
+        'Type': 'TvChannel',
+        'Name': 'News',
+        'PlexFavoriteSource': 'server://pms-a/epg',
+        'PlexFavoriteId': '4',
+      };
+      final client = GetIt.instance<MediaServerClient>();
+      final other = _Client();
+      when(() => client.serverType).thenReturn(ServerType.plex);
+      when(() => client.deviceInfo).thenReturn(device);
+      when(() => other.serverType).thenReturn(ServerType.plex);
+      when(() => other.userId).thenReturn('user');
+      when(() => other.deviceInfo).thenReturn(device);
+      GetIt.instance<UserRepository>().setCurrentUser(PrivateUser(
+        id: 'user', name: 'Viewer', serverId: 'plex-cloud-viewer',
+        accessToken: 'pms-token', plexToken: 'account-token', lastUsed: DateTime(2026),
+      ));
+
+      var favorites = <Map<String, dynamic>>[];
+      final writes = <List<dynamic>>[];
+      final cloud = Dio()..interceptors.add(InterceptorsWrapper(
+        onRequest: (request, handler) {
+          if (request.method == 'PUT') writes.add(request.data as List);
+          handler.resolve(Response(requestOptions: request, data: {
+            'MediaContainer': {'FavoriteChannel': favorites},
+          }));
+        },
+      ));
+      PlexLiveTvFavorites.resetForTesting();
+      PlexLiveTvFavorites.testApi = PlexLiveTvFavoritesApi(dio: cloud);
+      addTearDown(() {
+        PlexLiveTvFavorites.resetForTesting();
+        cloud.close();
+      });
+
+      final channel = (await tester.runAsync(() async {
+        final oldRow = PlexLiveTvFavorites.applyToItem(client, station);
+        final key = channelFavoriteKey(oldRow)!;
+        await PlexLiveTvFavorites.refresh(client);
+        favorites = [{'source': station['PlexFavoriteSource'], 'id': '4'}];
+        await PlexLiveTvFavorites.refresh(other);
+        expect(userDataSync.favoriteFor(key), isFalse);
+        return GuideChannel.fromRawItem(PlexLiveTvFavorites.applyToItem(client, station));
+      }))!;
+      expect(channel.isFavorite, isTrue);
+
+      final metadata = native ? prepareNativePlayer(tester) : null;
+      if (metadata == null) {
+        await pumpPlayer(tester, channels: [channel]);
+      } else {
+        await pumpNativeHost(tester, [channel]);
+      }
+      Future<void> expectFavorite() async {
+        if (metadata == null) {
+          expect(find.byTooltip(l10n.unfavoriteChannel), findsOneWidget);
+        } else {
+          await sendNativeAction(tester, {'event': 'requestChannelList'});
+          final card = (metadata['channelList'] as List).single as Map;
+          expect(card['isFavorite'], isTrue);
+        }
+      }
+      await expectFavorite();
+      userDataSync.publish('unrelated-episode', {'Played': true});
+      await tester.pump();
+      await expectFavorite();
+
+      if (native) {
+        await sendNativeAction(tester, {'event': 'toggleFavorite'});
+      } else {
+        await tester.tap(find.byTooltip(l10n.unfavoriteChannel));
+      }
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(writes, [isEmpty]);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('$player prewarm follows a Favorites First reorder', (tester) async {
       final prefs = GetIt.instance<UserPreferences>();
       await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);

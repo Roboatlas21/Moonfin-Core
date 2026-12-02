@@ -34,14 +34,18 @@ class GuideChannel {
     required this.rawData,
   });
 
-  GuideChannel withSyncedUserData({
-    bool? Function(GuideChannel)? favoriteOverride,
-  }) {
+  GuideChannel withSyncedUserData({MediaServerClient? client}) {
     final stateId = channelFavoriteKey(rawData) ?? id;
     final synced = userDataSync.pendingFavorite(stateId) ??
-        favoriteOverride?.call(this) ??
+        _verifiedPlexFavorite(client) ??
         userDataSync.favoriteFor(stateId);
     return synced == null || synced == isFavorite ? this : _withFavorite(synced);
+  }
+
+  bool? _verifiedPlexFavorite(MediaServerClient? client) {
+    final key = plexChannelFavoriteKey(rawData);
+    if (client == null || key == null) return null;
+    return PlexLiveTvFavorites.cachedFavoriteFor(client, id, key, verifiedOnly: true);
   }
 
   GuideChannel _withFavorite(bool favorite) {
@@ -63,10 +67,10 @@ class GuideChannel {
   static List<GuideChannel>? withSyncedUserDataAll(
     List<GuideChannel> channels, {
     bool favoritesFirst = false,
-    bool? Function(GuideChannel)? favoriteOverride,
+    MediaServerClient? client,
   }) {
     final updated = [
-      for (final c in channels) c.withSyncedUserData(favoriteOverride: favoriteOverride),
+      for (final c in channels) c.withSyncedUserData(client: client),
     ];
     for (var i = 0; i < updated.length; i++) {
       if (!identical(updated[i], channels[i])) {
@@ -279,8 +283,8 @@ extension GuidePlaybackLineupUpdates on GuidePlaybackLineup {
   bool hasSameGroup(GuidePlaybackLineup other) =>
       filter == other.filter && GuideChannel.sameStations(channels, other.channels);
 
-  GuidePlaybackLineup withSyncedUserData() => (
-    channels: [for (final channel in channels) channel.withSyncedUserData()],
+  GuidePlaybackLineup withSyncedUserData(MediaServerClient client) => (
+    channels: [for (final channel in channels) channel.withSyncedUserData(client: client)],
     filter: filter,
   );
 
@@ -289,15 +293,16 @@ extension GuidePlaybackLineupUpdates on GuidePlaybackLineup {
   ({GuidePlaybackLineup active, GuidePlaybackLineup? retry})? afterParentUpdate(
     GuidePlaybackLineup before,
     GuidePlaybackLineup after, {
+    required MediaServerClient client,
     required GuidePlaybackLineup? retry,
     required bool favoritesFirst,
   }) {
     if (!before.hasSameGroup(after)) {
-      return (active: after.withSyncedUserData(), retry: null);
+      return (active: after.withSyncedUserData(client), retry: null);
     }
     if (identical(before.channels, after.channels)) return null;
     GuidePlaybackLineup merge(GuidePlaybackLineup lineup) =>
-        lineup.afterPlayerUpdate(before, after, favoritesFirst: favoritesFirst);
+        lineup.afterPlayerUpdate(before, after, client: client, favoritesFirst: favoritesFirst);
     return (active: merge(this), retry: retry == null ? null : merge(retry));
   }
 
@@ -306,6 +311,7 @@ extension GuidePlaybackLineupUpdates on GuidePlaybackLineup {
   GuidePlaybackLineup afterPlayerUpdate(
     GuidePlaybackLineup before,
     GuidePlaybackLineup after, {
+    required MediaServerClient client,
     required bool favoritesFirst,
   }) {
     final previous = {for (final c in before.channels) c.id: c};
@@ -321,7 +327,9 @@ extension GuidePlaybackLineupUpdates on GuidePlaybackLineup {
       final active = {for (final c in channels) c.id: c};
       stations = [for (final c in after.channels) active[c.id]!];
     }
-    final updated = [for (final c in stations) (refreshed[c.id] ?? c).withSyncedUserData()];
+    final updated = [
+      for (final c in stations) (refreshed[c.id] ?? c).withSyncedUserData(client: client),
+    ];
     if (favoritesFirst) {
       updated.sort(LiveTvGuideViewModel.comparatorFor(ChannelSortBy.favoritesFirst));
     }
@@ -908,18 +916,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   bool _publishingFetchedUserData = false;
 
-  bool? _cachedPlexFavorite(GuideChannel channel) {
-    final key = plexChannelFavoriteKey(channel.rawData);
-    return key != null
-        ? PlexLiveTvFavorites.cachedFavoriteFor(_client, channel.id, key, verifiedOnly: true)
-        : null;
-  }
-
   void syncChannelUserData() {
     if (_publishingFetchedUserData) return;
     final updated = GuideChannel.withSyncedUserDataAll(
       _channels,
-      favoriteOverride: _cachedPlexFavorite,
+      client: _client,
     );
     if (updated == null) return;
     if (_sortReadsFavorite && !_usesPlaybackLineup) {
@@ -969,7 +970,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final plexChannel = isPlexLiveTvChannel(_client, channelId);
       if (identical(row, updated)) {
         _applyChannelUpdate(plexChannel
-            ? current.withSyncedUserData(favoriteOverride: _cachedPlexFavorite)
+            ? current.withSyncedUserData(client: _client)
             : current);
       }
       if (row != null && expectedKey != null && channelFavoriteKey(row.rawData) == expectedKey &&

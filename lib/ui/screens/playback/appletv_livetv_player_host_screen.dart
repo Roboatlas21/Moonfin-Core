@@ -135,7 +135,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       _screensaverController = GetIt.instance<ScreensaverController>();
     } catch (_) {}
     _screensaverController?.setNativePlayerPresented(true);
-    _activeLineup = widget._guideLineup.withSyncedUserData();
+    _activeLineup = widget._guideLineup.withSyncedUserData(_client);
     _currentChannel = _syncedChannels[widget.startIndex];
     userDataSync.addListener(_onChannelUserDataChanged);
     if (PlatformDetection.isIOS) {
@@ -236,7 +236,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     super.didUpdateWidget(oldWidget);
     final updated = _activeLineup.afterParentUpdate(
       oldWidget._guideLineup, widget._guideLineup,
-      retry: _retryGuideLineup, favoritesFirst: _favoritesFirst,
+      client: _client, retry: _retryGuideLineup, favoritesFirst: _favoritesFirst,
     );
     if (updated == null) return;
     _activeLineup = updated.active;
@@ -401,7 +401,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       if (!alreadyPlaying) {
         final starting = channelId == _currentChannel.id ? _startingTune : null;
         _startingTune = null;
-        _currentChannel = channels[index].withSyncedUserData();
+        _currentChannel = channels[index].withSyncedUserData(client: _client);
         _readSchedule();
         _pushMetadata();
         await (starting ?? _playCurrentChannel());
@@ -412,7 +412,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       }
       if (lineup != null) {
         final updated = lineup.afterPlayerUpdate(
-          before, widget._guideLineup, favoritesFirst: _favoritesFirst,
+          before, widget._guideLineup, client: _client, favoritesFirst: _favoritesFirst,
         );
         if (!_channelIsUp) {
           _retryGuideLineup = updated;
@@ -1059,8 +1059,10 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   void _onChannelUserDataChanged() {
     if (!mounted) return;
-    final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels, favoritesFirst: _favoritesFirst);
-    final playing = _currentChannel.withSyncedUserData();
+    final updated = GuideChannel.withSyncedUserDataAll(
+      _syncedChannels, client: _client, favoritesFirst: _favoritesFirst,
+    );
+    final playing = _currentChannel.withSyncedUserData(client: _client);
     if (updated == null && identical(playing, _currentChannel)) return;
     final orderChanged = updated != null &&
         !GuideChannel.sameStationOrder(_syncedChannels, updated);

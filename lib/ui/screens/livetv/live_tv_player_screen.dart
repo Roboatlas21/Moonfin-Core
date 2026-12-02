@@ -256,7 +256,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   @override
   void initState() {
     super.initState();
-    _activeLineup = widget._guideLineup.withSyncedUserData();
+    _activeLineup = widget._guideLineup.withSyncedUserData(_client);
     userDataSync.addListener(_onChannelUserDataChanged);
     _screensaverController.setPlaybackActive(true);
     _screensaverPlayingSub = _state.playingStream.listen(
@@ -850,7 +850,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     super.didUpdateWidget(oldWidget);
     final updated = _activeLineup.afterParentUpdate(
       oldWidget._guideLineup, widget._guideLineup,
-      retry: _retryGuideLineup, favoritesFirst: _favoritesFirst,
+      client: _client, retry: _retryGuideLineup, favoritesFirst: _favoritesFirst,
     );
     if (updated == null) return;
     _activeLineup = updated.active;
@@ -866,8 +866,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   void _onChannelUserDataChanged() {
     if (!mounted) return;
-    final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels, favoritesFirst: _favoritesFirst);
-    final playing = _currentChannel.withSyncedUserData();
+    final updated = GuideChannel.withSyncedUserDataAll(
+      _syncedChannels, client: _client, favoritesFirst: _favoritesFirst,
+    );
+    final playing = _currentChannel.withSyncedUserData(client: _client);
     if (updated == null && identical(playing, _currentChannel)) return;
     final orderChanged = updated != null &&
         !GuideChannel.sameStationOrder(_syncedChannels, updated);
@@ -1920,13 +1922,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final before = widget._guideLineup;
     var succeeded = true;
     if (_currentChannel.id != channelId || !_channelIsUp) {
-      succeeded = await _switchChannel(channels[index].withSyncedUserData());
+      succeeded = await _switchChannel(channels[index].withSyncedUserData(client: _client));
       if (!mounted || _isStopping || !before.hasSameGroup(widget._guideLineup)) {
         return;
       }
     }
     final updated = lineup.afterPlayerUpdate(
-      before, widget._guideLineup, favoritesFirst: _favoritesFirst,
+      before, widget._guideLineup, client: _client, favoritesFirst: _favoritesFirst,
     );
     if (!succeeded) {
       _retryGuideLineup = updated;
