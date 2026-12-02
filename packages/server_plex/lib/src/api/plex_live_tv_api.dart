@@ -147,6 +147,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   static const _cloudOnNowTimeout = Duration(seconds: 3);
   DateTime? _cloudOnNowExpiresAt;
   Future<List<Map>>? _cloudOnNowRows;
+  final _cloudOnNowWaiters = <Object, Future<List<Map>>>{};
 
   Future<List> _freeGrid(_FreeGridKey key) {
     final now = _gridCacheNow();
@@ -1417,11 +1418,22 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       return _loadFreeOnNow().timeout(_cloudOnNowTimeout).onError<Object>((_, _) => []);
     }
     final previousDenial = _cloudGuideDenial;
-    Future<List<Map>>? awaitedHub;
-    return _loadFreeOnNow(onHubWait: (hub) => awaitedHub = hub)
+    final waiter = Object();
+    var timedOut = false;
+    return _loadFreeOnNow(onHubWait: (hub) {
+      if (hub == null || timedOut) {
+        _cloudOnNowWaiters.remove(waiter);
+      } else {
+        _cloudOnNowWaiters[waiter] = hub;
+      }
+    })
         .timeout(_cloudOnNowTimeout, onTimeout: () {
-          // A retry can start fresh if this attempt is still waiting on the hub.
-          if (awaitedHub != null && identical(_cloudOnNowRows, awaitedHub)) {
+          timedOut = true;
+          final hub = _cloudOnNowWaiters.remove(waiter);
+          // Retire the hub only when nobody is still waiting on this read.
+          if (hub != null &&
+              identical(_cloudOnNowRows, hub) &&
+              !_cloudOnNowWaiters.containsValue(hub)) {
             _cloudOnNowRows = null;
           }
           throw TimeoutException('Plex Free TV On Now timed out', _cloudOnNowTimeout);

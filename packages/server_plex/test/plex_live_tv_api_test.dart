@@ -1308,28 +1308,36 @@ void main() {
     await expectLater(pending, _httpError(403));
   });
 
-  test('a Free TV On Now retry starts a new hub read after timing out', () async {
-    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
-    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
-    final release = Completer<void>();
-    var hubReads = 0;
-    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
-      if (request.uri.path == '/lineups/plex/channels') {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-      } else if (request.uri.path == '/hubs/sections/home/whatsOnNow' && ++hubReads == 1) {
-        await release.future;
-      }
-      handler.next(request);
-    }));
+  for (final shared in [false, true]) {
+    test('a timed-out Free TV On Now read preserves active waiters (shared: $shared)', () async {
+      final (dio, _) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      var hubReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/lineups/plex/channels') {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        } else if (request.uri.path == '/hubs/sections/home/whatsOnNow' && ++hubReads == 1) {
+          entered.complete();
+          await release.future;
+        }
+        handler.next(request);
+      }));
 
-    try {
-      await expectLater(api.getRecommendedPrograms(), throwsA(isA<TimeoutException>()));
-      expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
-      expect(hubReads, 2);
-    } finally {
-      release.complete();
-    }
-  });
+      final timedOut = expectLater(api.getRecommendedPrograms(), throwsA(isA<TimeoutException>()));
+      try {
+        await entered.future.timeout(const Duration(seconds: 2));
+        final waiting = shared ? api.getRecommendedPrograms() : null;
+        await timedOut;
+        if (shared) release.complete();
+        expect((await (waiting ?? api.getRecommendedPrograms()))['Items'], hasLength(1));
+        expect(hubReads, shared ? 1 : 2);
+      } finally {
+        if (!release.isCompleted) release.complete();
+      }
+    });
+  }
 
   test('Plex On Now uses a cached hub after the DVR lineup', () async {
     const hubPath = '/hubs/sections/home/whatsOnNow';
