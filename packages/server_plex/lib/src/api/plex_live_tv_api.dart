@@ -1412,16 +1412,27 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   }
 
   Future<List<Map<String, dynamic>>> _freeOnNow() {
-    final previousDenial = _cloudGuideDenial;
-    final read = _loadFreeOnNow().timeout(_cloudOnNowTimeout);
-    if (cloudOnly) {
-      return read.whenComplete(() => _throwNewCloudGuideDenial(previousDenial));
+    if (!cloudOnly) {
+      // The optional hub must leave tuner programs available.
+      return _loadFreeOnNow().timeout(_cloudOnNowTimeout).onError<Object>((_, _) => []);
     }
-    // With a tuner, the optional hub must leave local programs available.
-    return read.onError<Object>((_, _) => []);
+    final previousDenial = _cloudGuideDenial;
+    Future<List<Map>>? awaitedHub;
+    return _loadFreeOnNow(onHubWait: (hub) => awaitedHub = hub)
+        .timeout(_cloudOnNowTimeout, onTimeout: () {
+          // A retry can start fresh if this attempt is still waiting on the hub.
+          if (awaitedHub != null && identical(_cloudOnNowRows, awaitedHub)) {
+            _cloudOnNowRows = null;
+          }
+          throw TimeoutException('Plex Free TV On Now timed out', _cloudOnNowTimeout);
+        })
+        .whenComplete(() => _throwNewCloudGuideDenial(previousDenial));
   }
 
-  Future<List<Map<String, dynamic>>> _loadFreeOnNow({bool retry = true}) async {
+  Future<List<Map<String, dynamic>>> _loadFreeOnNow({
+    bool retry = true,
+    void Function(Future<List<Map>>? hub)? onHubWait,
+  }) async {
     var stale = false;
     var lineup = await _freeLineupForBrowse(onUnavailable: () => stale = true);
     var catalog = stale ? null : _cloudChannels;
@@ -1446,7 +1457,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     }
 
     final cached = _cloudOnNowRows!;
-    final rows = await cached;
+    final List<Map> rows;
+    onHubWait?.call(cached);
+    try {
+      rows = await cached;
+    } finally {
+      onHubWait?.call(null);
+    }
     if (fresh && identical(cached, _cloudOnNowRows) && catalog != null &&
         identical(catalog, _cloudChannels) && _hubNeedsStationMapping(rows, lineup)) {
       _cloudChannels = null;
@@ -1463,7 +1480,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     }
     if (!identical(cached, _cloudOnNowRows)) {
       // The key changed owners. Fetch the programmes again against the new lineup.
-      if (retry) return _loadFreeOnNow(retry: false);
+      if (retry) return _loadFreeOnNow(retry: false, onHubWait: onHubWait);
       return [];
     }
     // Only a verified lineup can match a program by a reassignable guide key.

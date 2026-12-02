@@ -625,6 +625,9 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen> {
       UserPreferences.isTmdbSectionType(type);
 
   bool _isHiddenByRowVisibilityGates(HomeSectionConfig section) {
+    // Free TV pins this row so the guide stays reachable from its Home.
+    if (_cloudOnlyPlex && section.type == HomeSectionType.liveTv) return true;
+
     final showFavoritesRows = _prefs.get(UserPreferences.displayFavoritesRows);
     final showCollectionsRows = _prefs.get(
       UserPreferences.displayCollectionsRows,
