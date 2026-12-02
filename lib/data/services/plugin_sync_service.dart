@@ -1298,6 +1298,28 @@ class PluginSyncService extends ChangeNotifier {
       latest.remove(key);
       latest[key] = entry;
     }
+    Future<void> mergeConfirmedPins(
+      List<String> reply,
+      List<String> pending, {
+      String? supersededFilter,
+    }) async {
+      final confirmed = reply.toSet();
+      final visible = {...confirmed};
+      final updated = <String>[];
+      for (final change in pending) {
+        final filter = change.pinFilter;
+        final entry = filter == supersededFilter || !change.preservesMembership
+            ? change.withRollbackMembership(confirmed.contains(filter))
+            : change;
+        updated.add(entry);
+        if (latest[filter] == change) latest[filter] = entry;
+        if (change.pinAction == 'add') visible.add(filter);
+        if (change.pinAction == 'remove') visible.remove(filter);
+      }
+      await _prefs.set(pinsPref, visible.toList());
+      await _prefs.set(changesPref, updated);
+    }
+
     List<String>? pins;
     DioException? reportedRejection;
     for (final entry in latest.entries) {
@@ -1349,13 +1371,8 @@ class PluginSyncService extends ChangeNotifier {
         final index = pending.lastIndexWhere(forThisFilter);
         if (_guidePinAwaitingReply != filter) {
           if (index >= 0 && pinReply != null && canSend()) {
-            // Keep the newer choice visible but let it roll back to what
-            // the server just acknowledged if that choice is rejected.
-            final choice = pending[index];
-            final updated = choice.withRollbackMembership(pinReply.contains(filter));
-            if (updated != choice) {
-              await _prefs.set(changesPref, [...pending]..[index] = updated);
-            }
+            // Keep the newer choice visible while merging the confirmed list.
+            await mergeConfirmedPins(pinReply, pending, supersededFilter: filter);
           }
           return;
         }
@@ -1371,20 +1388,8 @@ class PluginSyncService extends ChangeNotifier {
         if (pinReply != null && canSend()) {
           // Keep pins from other devices visible even if a later queued tap
           // fails. Pending local choices still take precedence for their pins.
-          final confirmed = pinReply.toSet();
-          final visible = {...confirmed};
-          for (var i = 0; i < remaining.length; i++) {
-            final change = remaining[i];
-            final pendingFilter = change.pinFilter;
-            if (!change.preservesMembership) {
-              final updated = change.withRollbackMembership(confirmed.contains(pendingFilter));
-              remaining[i] = updated;
-              if (latest[pendingFilter] == change) latest[pendingFilter] = updated;
-            }
-            if (change.pinAction == 'add') visible.add(pendingFilter);
-            if (change.pinAction == 'remove') visible.remove(pendingFilter);
-          }
-          await _prefs.set(pinsPref, visible.toList());
+          await mergeConfirmedPins(pinReply, remaining);
+          return;
         } else if (rejection != null && !encoded.preservesMembership) {
           final local = _prefs.get(pinsPref).toSet();
           if (action == 'add') {
