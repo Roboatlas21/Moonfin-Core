@@ -41,6 +41,7 @@ void main() {
     itemsApi = _ItemsApi();
     when(() => client.itemsApi).thenReturn(itemsApi);
     when(() => client.baseUrl).thenReturn('http://server');
+    when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(
       () => itemsApi.getItem(
         'series-1',
