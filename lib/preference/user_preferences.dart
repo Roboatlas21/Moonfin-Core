@@ -236,6 +236,10 @@ class UserPreferences extends ChangeNotifier {
   static const _legacyGuidePinsOwnerKey = 'live_tv_legacy_guide_pins_owner';
   Future<void>? _legacyGuidePinAdoption;
 
+  bool get hasLegacyGuidePins =>
+      _store.containsKey(liveTvSavedFilters.key) ||
+      _store.containsKey(liveTvSavedFilterChanges.key);
+
   Future<void> adoptLegacyGuidePins() =>
       _legacyGuidePinAdoption ??= _adoptLegacyGuidePins().whenComplete(() {
         _legacyGuidePinAdoption = null;
