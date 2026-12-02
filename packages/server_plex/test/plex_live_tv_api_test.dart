@@ -506,6 +506,19 @@ void main() {
     });
   }
 
+  test('a Free TV catalog denial propagates with or without guide channel IDs', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    expect((await api.testGuide([free]))['Items'], isNotEmpty);
+
+    server.fail('/lineups/plex/channels', 403);
+    await Future.wait([
+      expectLater(api.getChannelGroups(), _httpError(403)),
+      expectLater(api.testGuide([free]), _httpError(403)),
+      expectLater(api.testGuide(), _httpError(403)),
+    ]);
+  });
+
   test('a fresh cloud guide reports its certificate failure after access was denied', () async {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio, cloudOnly: true);

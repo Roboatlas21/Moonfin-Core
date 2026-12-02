@@ -1096,8 +1096,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
             (dvr
                 ? error.requestOptions.path == '/livetv/dvrs'
                 : error.requestOptions.uri.path == '/lineups/plex/channels');
-        if (catalogForbidden && failedOnError.isNotEmpty) {
-          // A page containing only this source can still retry its channels.
+        if (!cloudOnly && catalogForbidden && failedOnError.isNotEmpty) {
+          // A server-backed page containing only this source can still retry.
           return (
             items: <Map<String, dynamic>>[],
             failedChannelIds: failedOnError,
