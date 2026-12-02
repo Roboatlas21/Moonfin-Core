@@ -638,17 +638,11 @@ class PluginSyncService extends ChangeNotifier {
     final current = client == null ? null : _guidePinAccountCheck(client);
     final profile = syncProfile;
     final selection = _profileSelectionRevision;
-    final previousStream = _settingsStreamCancelToken;
     await _prefs.set(UserPreferences.pluginSyncEnabled, enabled);
     notifyListeners();
     if (!enabled || client == null || current == null) return;
     await _waitForSignInProfile();
     if (!_syncEnabled || !current()) return;
-    // Sign-in may already have opened a fresh stream while the toggle waited.
-    if (_settingsStreamCancelToken == null ||
-        identical(_settingsStreamCancelToken, previousStream)) {
-      unawaited(_startSettingsStream(client));
-    }
     if (syncProfile == profile && selection == _profileSelectionRevision) {
       await pushSettings(client, force: true);
     }
@@ -706,8 +700,6 @@ class PluginSyncService extends ChangeNotifier {
     var retrying = false;
     try {
       _signInServerId = serverId;
-      await _prefs.adoptLegacyGuidePins();
-      if (!accountCurrent() || !identical(_signInProfileRead, readDone)) return;
       await _hydrateCachedThemes(client, serverId: serverId);
 
       final availability = await _refreshAvailabilityStatus(client);
@@ -1126,13 +1118,11 @@ class PluginSyncService extends ChangeNotifier {
         _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty;
     bool hasRestore() => _pendingPinProfileRestores.containsKey(syncProfile);
     bool hasWork() => hasPending() || hasRestore();
-    if (!hasWork() && !_prefs.hasLegacyGuidePins) return;
+    if (!hasWork()) return;
     await _waitForSignInProfile();
-    if (!canRetry()) return;
+    if (!canRetry() || !hasWork()) return;
     try {
       await _guidePinSync.synchronized(() async {
-        if (!canRetry()) return;
-        await _prefs.adoptLegacyGuidePins();
         if (!canRetry() || !hasWork()) return;
         // After an offline launch, check the server's sync flag without
         // resetting the session's settings stream or profile snapshots.
@@ -2022,21 +2012,20 @@ class PluginSyncService extends ChangeNotifier {
 
     final current = _guidePinAccountCheck(client);
     final selection = _profileSelectionRevision;
-    final editProfile = syncProfile;
-    final pinScope = _prefs.activeProfileScopeSuffix();
+    final pinScope = profile == 'global' ? _prefs.activeProfileScopeSuffix() : null;
     bool canRestore() => current() && _syncEnabled && selection == _profileSelectionRevision;
-    late MoonbaseEndpoint endpoint;
     Future<bool> deleteAndClear() async {
       if (!canRestore()) return false;
       final ep = await moonbaseEndpoint(client, _dio);
       if (ep == null || !canRestore()) return false;
-      endpoint = ep;
 
-      final pendingPins = profile == 'global'
+      final pendingPins = pinScope != null
           ? await _prefs.holdGuidePinQueueForReset(pinScope)
           : const <String>[];
       if (!canRestore()) {
-        await _prefs.restoreGuidePinQueueAfterRefusedReset(pinScope, pendingPins);
+        if (pinScope != null) {
+          await _prefs.restoreGuidePinQueueAfterRefusedReset(pinScope, pendingPins);
+        }
         return false;
       }
       try {
@@ -2053,7 +2042,7 @@ class PluginSyncService extends ChangeNotifier {
             (error.type == DioExceptionType.connectionTimeout ||
                 (error.type == DioExceptionType.connectionError &&
                     error.error is SocketException));
-        if (error.response != null || failedToSend) {
+        if (pinScope != null && (error.response != null || failedToSend)) {
           await _prefs.restoreGuidePinQueueAfterRefusedReset(pinScope, pendingPins);
         }
         rethrow;
@@ -2076,7 +2065,7 @@ class PluginSyncService extends ChangeNotifier {
         _profileResetRevision++;
       }
       if (restoreCurrentProfile) _restoringResetAccount = current;
-      if (profile == 'global') {
+      if (pinScope != null) {
         await _prefs.clearSavedGuidePins(accountScope: pinScope);
       }
       if (!canRestore()) return false;
@@ -2087,33 +2076,14 @@ class PluginSyncService extends ChangeNotifier {
 
     Future<bool> reset() async {
       if (!await _localGuidePins.synchronized(deleteAndClear) || !canRestore()) return false;
-      final cleared = _buildProfileFromLocal();
       await _refreshCustomThemes(client);
       if (!canRestore()) return false;
       final inherited = await _fetchResolvedProfile(client, profile, allowSync: canRestore);
       if (!canRestore()) return false;
 
-      // Only preferences changed since the local clear can override inherited values.
-      // Moonbase merges partial profile writes, so other defaults stay inherited.
-      const equality = DeepCollectionEquality();
-      final edits = _buildProfileFromLocal()
-        ..removeWhere((key, value) =>
-            equality.equals(value, cleared[key]) ||
-            (inherited != null && equality.equals(value, _readValue(inherited, key))));
       if (inherited != null) {
-        await _applyServerSettings(client, profile, {...inherited, ...edits});
+        await _applyServerSettings(client, profile, inherited);
       }
-      if (edits.isEmpty || !canRestore()) return true;
-
-      // Let later edits queue behind this write. Only acknowledge the state
-      // captured before the POST, and let a failed write be retried.
-      _restoringResetAccount = null;
-      _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
-      final key = _snapshotKey(client, editProfile);
-      _lastSyncedProfileJson.remove(key);
-      final snapshot = jsonEncode(_buildProfileFromLocal());
-      await _postProfile(endpoint, editProfile, edits);
-      if (canRestore()) _lastSyncedProfileJson[key] = snapshot;
       return true;
     }
 
@@ -3220,7 +3190,8 @@ class PluginSyncService extends ChangeNotifier {
     Preference<List<String>> pref,
   ) {
     if (pref == UserPreferences.liveTvSavedFilters &&
-        _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty) {
+        (_prefs.activeProfileScopeSuffix() == null ||
+            _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty)) {
       return;
     }
     final value = _readValue(data, serverKey);
