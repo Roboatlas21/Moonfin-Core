@@ -14,20 +14,31 @@ import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 class _MockClient extends Mock implements MediaServerClient {}
 
 class _MockSessionRepository extends Mock implements SessionRepository {}
 
-class _ResetStore extends PreferenceStore {
+class _ResetStore extends InMemorySharedPreferencesStore {
+  _ResetStore() : super.withData({'flutter.pref_last_server_id': 'srv1'});
+
   String? failClearKey;
+  bool failRemove = false;
 
   @override
-  Future<void> set<T>(Preference<T> pref, T value) async {
-    await super.set(pref, value);
-    if (pref.key == failClearKey && value is List && value.isEmpty) {
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (key == failClearKey && value is List && value.isEmpty) {
       throw StateError('Platform could not persist the clear');
     }
+    return super.setValue(valueType, key, value);
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    if (key == failClearKey && failRemove) return false;
+    return super.remove(key);
   }
 }
 
@@ -126,7 +137,7 @@ void main() {
 
   late _RecordingAdapter adapter;
   late _ResetPreferences prefs;
-  late _ResetStore store;
+  late _ResetStore platformStore;
   late PluginSyncService service;
   late _MockClient client;
 
@@ -139,8 +150,10 @@ void main() {
       Future<void>.delayed(const Duration(milliseconds: 1400));
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({'pref_last_server_id': 'srv1'});
-    store = _ResetStore();
+    SharedPreferences.setMockInitialValues({});
+    platformStore = _ResetStore();
+    SharedPreferencesStorePlatform.instance = platformStore;
+    final store = PreferenceStore();
     await store.init();
     prefs = _ResetPreferences(store);
 
@@ -292,7 +305,8 @@ void main() {
       await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:News']);
       var visible = prefs.get(UserPreferences.liveTvSavedFilters);
       prefs.addListener(() => visible = prefs.get(UserPreferences.liveTvSavedFilters));
-      store.failClearKey = prefs.getEffectivePreference(pref).key;
+      platformStore.failClearKey = 'flutter.${prefs.getEffectivePreference(pref).key}';
+      platformStore.failRemove = true;
 
       expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
 
@@ -300,6 +314,21 @@ void main() {
       expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
     });
   }
+
+  test('a successful global reset does not replay a cleared shortcut after reload', () async {
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    await prefs.set(queue, ['add:group:News']);
+    platformStore.failClearKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
+
+    final reset = await service.resetProfileToDefaults(client, profile: 'global');
+    await (await SharedPreferences.getInstance()).reload();
+
+    expect(prefs.get(queue), isEmpty);
+    await service.retryPendingGuidePins(client);
+    expect(postCount(), 0);
+    expect(reset, isTrue);
+  });
 
   for (final profile in ['global', 'tv']) {
     test('a $profile reset respects pending uploads after a profile switch', () async {

@@ -50,7 +50,7 @@ class _RecordingAdapter implements HttpClientAdapter {
   /// Body returned for the Resolved endpoint, replaceable per test.
   Map<String, dynamic> resolvedProfile = {};
   Map<String, dynamic>? lastPushedProfile;
-  Completer<void>? profileSaveReady;
+  final profileSaveReady = Completer<void>();
   Completer<void>? settingsStreamReady;
   List<String>? savedPins;
   RequestOptions? lastPinRequest;
@@ -142,8 +142,8 @@ class _RecordingAdapter implements HttpClientAdapter {
       if (change != null) lastPinRequest = options;
       if (options.data?['profile'] case final Map profile) {
         lastPushedProfile = Map<String, dynamic>.from(profile);
-        if (change == null && profileSaveReady?.isCompleted == false) {
-          profileSaveReady!.complete();
+        if (change == null && !profileSaveReady.isCompleted) {
+          profileSaveReady.complete();
         }
       }
       final filter = options.data?['liveTvSavedFilterChange']?['filter'];
@@ -202,6 +202,8 @@ void main() {
       .length;
   int resolvedCount() =>
       adapter.requests.where((r) => r.contains('/Settings/Resolved/')).length;
+  Future<void> waitForProfilePost() =>
+      adapter.profileSaveReady.future.timeout(const Duration(seconds: 10));
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({
@@ -261,7 +263,11 @@ void main() {
         adapter.responseGate!.complete();
         await saving;
       });
-      await Future<void>.delayed(const Duration(milliseconds: 1400));
+      if (editClock) {
+        await waitForProfilePost();
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      }
       expect(adapter.pinActions, ['add']);
       expect(postCount(), editClock ? 2 : 1);
       if (editClock) expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
@@ -279,7 +285,11 @@ void main() {
 
       await settingsUpdated();
       expect(getPins(), isEmpty);
-      await Future<void>.delayed(const Duration(milliseconds: 1400));
+      if (editClock) {
+        await waitForProfilePost();
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+      }
       expect(postCount(), editClock ? 1 : 0);
       if (editClock) expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
     });
@@ -305,7 +315,7 @@ void main() {
       expect(prefs.get(UserPreferences.use24HourClock), isTrue);
       expect(getPins(), ['group:Sports', 'group:News']);
       expect(pendingPins(), isEmpty);
-      await Future<void>.delayed(const Duration(milliseconds: 1400));
+      await waitForProfilePost();
       expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
     });
   }
@@ -799,7 +809,7 @@ void main() {
     expect(resolvedCount(), 2);
     expect(prefs.get(UserPreferences.use24HourClock), isTrue);
     expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
-    await Future<void>.delayed(const Duration(milliseconds: 1400));
+    await waitForProfilePost();
     expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
   });
 
@@ -809,7 +819,6 @@ void main() {
     await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:$pin']);
     adapter.missingProfileUntilPins = true;
     adapter.resolvedProfile = {'detailShowFullDate': true};
-    adapter.profileSaveReady = Completer<void>();
     adapter.pausePinsOnly = true;
     adapter.pauseResponses();
 
@@ -817,13 +826,13 @@ void main() {
     await adapter.responseReady!.future;
     await prefs.set(UserPreferences.use24HourClock, true);
     await Future<void>.delayed(const Duration(milliseconds: 1400));
-    final savedEarly = adapter.profileSaveReady!.isCompleted;
+    final savedEarly = adapter.profileSaveReady.isCompleted;
     adapter.responseGate!.complete();
 
     expect(await pull, isTrue);
     expect(savedEarly, isFalse);
     expect(resolvedCount(), 2);
-    await adapter.profileSaveReady!.future.timeout(const Duration(seconds: 3));
+    await waitForProfilePost();
     expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
     expect(adapter.lastPushedProfile?['detailShowFullDate'], isTrue);
   });

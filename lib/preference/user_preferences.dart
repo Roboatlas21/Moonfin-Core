@@ -944,11 +944,21 @@ class UserPreferences extends ChangeNotifier {
   /// Clears the account that requested the global reset, even if the viewer
   /// switched accounts while the server was deleting its settings.
   Future<void> clearSavedGuidePins({required String? accountScope}) async {
-    Future<void> clear(Preference<List<String>> pref) {
-      final target = accountScope == null
-          ? pref
-          : pref.withKey('${pref.key}_$accountScope');
-      return _store.set(target, <String>[]);
+    Future<void> clear(Preference<List<String>> pref) async {
+      final key = accountScope == null ? pref.key : '${pref.key}_$accountScope';
+      // The generic set can skip a write based on a cache that already looks
+      // empty after a failed platform write. Require a platform acknowledgment.
+      try {
+        if (await _store.setStringList(key, <String>[])) return;
+      } catch (_) {}
+
+      // Removing the key also clears it, provided an old unscoped value
+      // cannot become visible again through the preference fallback.
+      if ((accountScope == null || !_store.containsKey(pref.key)) &&
+          await _store.remove(key)) {
+        return;
+      }
+      throw StateError('Could not clear ${pref.key}');
     }
 
     // SharedPreferences changes its cached value before persisting it.
