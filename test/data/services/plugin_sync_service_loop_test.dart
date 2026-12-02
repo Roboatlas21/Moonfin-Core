@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:http/http.dart' as http;
@@ -181,6 +182,7 @@ void main() {
 
   late _RecordingAdapter adapter;
   late _TestPreferences prefs;
+  late PreferenceStore store;
   late PluginSyncService service;
   late _MockClient client;
 
@@ -205,11 +207,24 @@ void main() {
   Future<void> waitForProfilePost() =>
       adapter.profileSaveReady.future.timeout(const Duration(seconds: 10));
 
+  Future<void> waitForSyncToTurnOn() {
+    final enabled = Completer<void>();
+    void observe() {
+      if (!enabled.isCompleted && prefs.get(UserPreferences.pluginSyncEnabled)) {
+        enabled.complete();
+      }
+    }
+
+    prefs.addListener(observe);
+    return enabled.future.timeout(const Duration(seconds: 3))
+        .whenComplete(() => prefs.removeListener(observe));
+  }
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({
       'pref_last_server_id': 'srv1', 'pref_last_user_id': 'user1',
     });
-    final store = PreferenceStore();
+    store = PreferenceStore();
     await store.init();
     prefs = _TestPreferences(store);
 
@@ -373,8 +388,9 @@ void main() {
     final pin = togglePin('group:Sports');
     await adapter.responseReady!.future;
     await service.setSyncEnabled(false);
+    final enabled = waitForSyncToTurnOn();
     final enabling = service.setSyncEnabled(true);
-    await Future<void>.delayed(Duration.zero);
+    await enabled;
     await service.setSyncProfile('tv');
     adapter.responseGate!.complete();
     await pin;
@@ -680,8 +696,9 @@ void main() {
     adapter.pauseResponses(path: '/Moonfin/Seerr/Config');
     final login = service.syncOnLogin(client, serverId: 'srv1');
     await adapter.responseReady!.future;
+    final enabled = waitForSyncToTurnOn();
     final enabling = service.setSyncEnabled(true);
-    await Future<void>.delayed(Duration.zero);
+    await enabled;
     adapter.responseGate!.complete();
     await Future.wait([login, enabling]);
     final profile = service.syncProfile;
@@ -768,6 +785,30 @@ void main() {
 
     await service.setSyncProfile('desktop');
     await service.setSyncProfile('mobile');
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+
+    expect(postCount(), 1);
+    adapter.failResolvedAfterPins = false;
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+    expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
+  });
+
+  test('a pin that creates a profile during a profile switch still needs restore', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    await service.setSyncProfile('desktop');
+    adapter.missingProfileUntilPins = true;
+    adapter.failResolvedAfterPins = true;
+    await service.syncOnLogin(client, serverId: 'srv1');
+    adapter.pausePinsOnly = true;
+    adapter.pauseResponses(path: '/Moonfin/Settings/Profile/desktop');
+    final saving = togglePin('group:News');
+    await adapter.responseReady!.future;
+    await service.setSyncProfile('tv');
+    adapter.responseGate!.complete();
+    expect(await saving, ['group:News']);
+
+    await service.setSyncProfile('desktop');
     await prefs.set(UserPreferences.use24HourClock, true);
     await service.pushSettings(client);
 
@@ -891,21 +932,33 @@ void main() {
     adapter.missingProfileUntilPins = true;
     adapter.resolvedProfile = {'detailShowFullDate': true};
     adapter.pausePinsOnly = true;
-    adapter.pauseResponses();
+    service.dispose();
 
-    final pull = service.pullSettingsForProfile(client, profile: service.syncProfile);
-    await adapter.responseReady!.future;
-    await prefs.set(UserPreferences.use24HourClock, true);
-    await Future<void>.delayed(const Duration(milliseconds: 1400));
-    final savedEarly = adapter.profileSaveReady.isCompleted;
-    adapter.responseGate!.complete();
+    fakeAsync((clock) {
+      adapter.pauseResponses();
+      final dio = Dio(pluginRequestOptions())..httpClientAdapter = adapter;
+      service = PluginSyncService(prefs, store, dio: dio);
+      unawaited(service.refreshAvailability(client));
+      clock.elapse(Duration.zero);
+      expect(service.pluginAvailable, isTrue);
+      bool? restored;
+      unawaited(service.pullSettingsForProfile(client, profile: service.syncProfile)
+          .then((result) => restored = result));
+      clock.elapse(Duration.zero);
+      expect(adapter.responseReady!.isCompleted, isTrue);
 
-    expect(await pull, isTrue);
-    expect(savedEarly, isFalse);
-    expect(resolvedCount(), 2);
-    await waitForProfilePost();
-    expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
-    expect(adapter.lastPushedProfile?['detailShowFullDate'], isTrue);
+      unawaited(prefs.set(UserPreferences.use24HourClock, true));
+      clock.elapse(const Duration(seconds: 1));
+      expect(adapter.profileSaveReady.isCompleted, isFalse);
+      adapter.responseGate!.complete();
+      clock.elapse(Duration.zero);
+
+      expect(restored, isTrue);
+      expect(resolvedCount(), 2);
+      expect(adapter.profileSaveReady.isCompleted, isTrue);
+      expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
+      expect(adapter.lastPushedProfile?['detailShowFullDate'], isTrue);
+    });
   });
 
   test('a clock edit during a missing first read survives profile recovery', () async {
@@ -1414,16 +1467,19 @@ void main() {
       adapter.pauseResponses();
       final signingIn = service.syncOnLogin(client, serverId: 'srv1');
       await adapter.responseReady!.future;
-      var notified = false;
+      final localChange = Completer<void>();
       final edit = pinned == null ? null : service.changePinnedGuideFilter(
-        client, filter: sports, pinned: pinned, onLocalChange: () => notified = true,
+        client, filter: sports, pinned: pinned, onLocalChange: localChange.complete,
       );
       final event = pinned == null ? settingsUpdated() : null;
-      await pumpEventQueue();
+      if (pinned == null) {
+        await pumpEventQueue();
+      } else {
+        await localChange.future.timeout(const Duration(seconds: 3));
+      }
       expect(resolvedCount(), 1);
       expect(adapter.pinActions, isEmpty);
       if (pinned != null) {
-        expect(notified, isTrue);
         expect(getPins().contains(sports), pinned);
         expect(pendingPins(), [pinned ? 'add:$sports' : 'remove:$sports']);
       }

@@ -27,11 +27,15 @@ class _ResetStore extends InMemorySharedPreferencesStore {
 
   String? failClearKey;
   String? failCopyKey;
+  int refusedCopyWrites = 0;
   bool failRemove = false;
 
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
-    if (key == failCopyKey) return false;
+    if (key == failCopyKey) {
+      refusedCopyWrites++;
+      return false;
+    }
     if (key == failClearKey && value is List && value.isEmpty) {
       throw StateError('Platform could not persist the clear');
     }
@@ -467,8 +471,9 @@ void main() {
     await store.setStringList(queue.key, pending);
     platformStore.failCopyKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
 
-    UserPreferences(store);
-    await store.flushPendingWrites();
+    final restored = UserPreferences(store);
+    await restored.adoptLegacyGuidePins();
+    expect(platformStore.refusedCopyWrites, 1);
     await (await SharedPreferences.getInstance()).reload();
 
     expect(store.getStringList(queue.key), pending);
