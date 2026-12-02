@@ -1121,10 +1121,11 @@ class PluginSyncService extends ChangeNotifier {
           final ping = await _ping(client);
           if (ping == null || !_supportsSettingsSync(ping) || !canRetry()) return;
         }
-        await _replayPendingGuidePins(
+        await _replayGuidePinsAfterSignIn(
           client,
           syncProfile,
           serverId: serverId,
+          current: canRetry,
           allowSync: canRetry,
         );
       });
@@ -1226,31 +1227,69 @@ class PluginSyncService extends ChangeNotifier {
     Future<List<String>?> send() async {
       try {
         requireCurrent();
-        final profile = syncProfile;
-        final serverId = _signInServerId;
-        Future<List<String>?> replay({VoidCallback? onPinSaved}) =>
-            _replayPendingGuidePins(
-              client,
-              profile,
-              tap: tap,
-              editedFilter: filter,
-              onPinSaved: onPinSaved,
-            );
-        final initializedPref = UserPreferences.pluginSyncInitializedForServer(
-          _serverSyncKey(client, serverId: serverId),
+        final saved = await _replayGuidePinsAfterSignIn(
+          client,
+          syncProfile,
+          current: current,
+          tap: tap,
+          editedFilter: filter,
         );
-        Future<List<String>?> replayAndFinishSignIn() async {
-          final localEditBaseline = _buildProfileFromLocal();
-          var savedAnyPin = false;
-          final pins = await replay(onPinSaved: () => savedAnyPin = true);
-          bool profileCurrent() =>
-              current() && _syncEnabled && syncProfile == profile;
-          if (!savedAnyPin || !profileCurrent()) return pins;
+        requireCurrent();
+        return saved;
+      } finally {
+        if (identical(_pendingGuidePinTaps[filter], tap)) {
+          _pendingGuidePinTaps.remove(filter);
+        }
+      }
+    }
+    tap.complete(_waitForSignInProfile().then((_) => _guidePinSync.synchronized(send)));
+    return tap.future;
+  }
+
+  Future<List<String>?> _replayGuidePinsAfterSignIn(
+    MediaServerClient client,
+    String profile, {
+    required bool Function() current,
+    String? serverId,
+    Object? tap,
+    String? editedFilter,
+    bool Function()? allowSync,
+  }) async {
+    Future<List<String>?> replay({VoidCallback? onPinSaved}) =>
+        _replayPendingGuidePins(
+          client,
+          profile,
+          serverId: serverId,
+          tap: tap,
+          editedFilter: editedFilter,
+          allowSync: allowSync,
+          onPinSaved: onPinSaved,
+        );
+    final signInServerId = serverId ?? _signInServerId;
+    final initializedPref = UserPreferences.pluginSyncInitializedForServer(
+      _serverSyncKey(client, serverId: signInServerId),
+    );
+    if (!hasReadSignInSettings(client, serverId: signInServerId) ||
+        _prefs.get(initializedPref)) {
+      return replay();
+    }
+
+    // Read the newly created profile before an ordinary settings upload can
+    // overwrite its inherited values.
+    return _profileWrites.synchronized(() async {
+      final localEditBaseline = _buildProfileFromLocal();
+      var savedAnyPin = false;
+      bool profileCurrent() =>
+          current() && (allowSync?.call() ?? _syncEnabled) && syncProfile == profile;
+      try {
+        return await replay(onPinSaved: () => savedAnyPin = true);
+      } finally {
+        if (savedAnyPin && profileCurrent()) {
           try {
             final restored = await _pullProfile(
               client,
               profile,
-              serverId: serverId,
+              serverId: signInServerId,
               current: profileCurrent,
               replayPendingPins: false,
               localEditBaseline: localEditBaseline,
@@ -1262,25 +1301,9 @@ class PluginSyncService extends ChangeNotifier {
           } catch (error) {
             debugPrint('Could not finish settings sync (${error.runtimeType})');
           }
-          return pins;
-        }
-
-        // The tap can be the first operation to create a server profile.
-        final finishingSignIn = hasReadSignInSettings(client, serverId: serverId) &&
-            !_prefs.get(initializedPref);
-        final saved = finishingSignIn
-            ? await _profileWrites.synchronized(replayAndFinishSignIn)
-            : await replay();
-        requireCurrent();
-        return saved;
-      } finally {
-        if (identical(_pendingGuidePinTaps[filter], tap)) {
-          _pendingGuidePinTaps.remove(filter);
         }
       }
-    }
-    tap.complete(_waitForSignInProfile().then((_) => _guidePinSync.synchronized(send)));
-    return tap.future;
+    });
   }
 
   // Active clients have an offline wrapper; compare their online clients.
@@ -1320,6 +1343,7 @@ class PluginSyncService extends ChangeNotifier {
     bool reportRejections = false,
     bool Function()? allowSync,
     VoidCallback? onPinSaved,
+    List<String>? downloadedPins,
   }) async {
     final current = _guidePinAccountCheck(client, serverId: serverId);
     bool canSend() => current() && (allowSync?.call() ?? _syncEnabled);
@@ -1330,13 +1354,7 @@ class PluginSyncService extends ChangeNotifier {
     final changesPref = _prefs.getEffectivePreference(
       UserPreferences.liveTvSavedFilterChanges,
     );
-    // Older queues can contain several choices for the same shortcut.
     final latest = <String, String>{};
-    for (final entry in _prefs.get(UserPreferences.liveTvSavedFilterChanges)) {
-      final key = entry.pinFilter;
-      latest.remove(key);
-      latest[key] = entry;
-    }
     Future<void> mergeConfirmedPins(
       List<String> reply,
       List<String> pending, {
@@ -1359,7 +1377,14 @@ class PluginSyncService extends ChangeNotifier {
       await _prefs.set(changesPref, updated);
     }
 
+    // Older queues can contain several choices for the same shortcut.
+    for (final entry in _prefs.get(changesPref)) {
+      final key = entry.pinFilter;
+      latest.remove(key);
+      latest[key] = entry;
+    }
     List<String>? pins;
+    var rollbackPins = downloadedPins;
     DioException? reportedRejection;
     for (final entry in latest.entries) {
       if (!canSend()) return null;
@@ -1390,6 +1415,7 @@ class PluginSyncService extends ChangeNotifier {
           }, canSend: canSend);
           pins = pinReply;
           if (pinReply == null) break;
+          rollbackPins = null;
           onPinSaved?.call();
         }
       } on DioException catch (error) {
@@ -1405,7 +1431,7 @@ class PluginSyncService extends ChangeNotifier {
 
       await _localGuidePins.synchronized(() async {
         if (!current()) return;
-        final pending = _prefs.get(UserPreferences.liveTvSavedFilterChanges);
+        var pending = _prefs.get(changesPref);
         bool forThisFilter(String change) => change.pinFilter == filter;
         final index = pending.lastIndexWhere(forThisFilter);
         if (_guidePinAwaitingReply != filter) {
@@ -1423,13 +1449,18 @@ class PluginSyncService extends ChangeNotifier {
         }
         // A newer choice for this group supersedes this response.
         if (index < 0 || pending[index] != encoded) return;
+        if (rejection != null && rollbackPins != null) {
+          await mergeConfirmedPins(rollbackPins!, pending);
+          rollbackPins = null;
+          pending = _prefs.get(changesPref);
+        }
         final remaining = pending.where((e) => !forThisFilter(e)).toList();
         if (pinReply != null && canSend()) {
           // Keep pins from other devices visible even if a later queued tap
           // fails. Pending local choices still take precedence for their pins.
           await mergeConfirmedPins(pinReply, remaining);
           return;
-        } else if (rejection != null && !encoded.preservesMembership) {
+        } else if (rejection != null && !pending[index].preservesMembership) {
           final local = _prefs.get(pinsPref).toSet();
           if (action == 'add') {
             local.remove(filter);
@@ -1501,6 +1532,7 @@ class PluginSyncService extends ChangeNotifier {
     }
     Future<bool> replayAndApply() async {
       var savedAnyPin = false;
+      final saved = resolved == null ? null : _readValue(resolved, 'liveTvSavedFilters');
       final pins = await _replayPendingGuidePins(
         client,
         profile,
@@ -1508,6 +1540,9 @@ class PluginSyncService extends ChangeNotifier {
         // First sign-in may look for a profile before this device has enabled sync.
         allowSync: () => _syncEnabled && current(),
         onPinSaved: () => savedAnyPin = true,
+        downloadedPins: saved is List && saved.every((item) => item is String)
+            ? List<String>.from(saved)
+            : null,
       );
       if (!current()) return false;
       if (resolved == null) {
@@ -1518,13 +1553,6 @@ class PluginSyncService extends ChangeNotifier {
         }
         if (confirmedEmptyPins) await _clearUnqueuedGuidePins(current);
         return false;
-      }
-      if (pins == null && _prefs.get(UserPreferences.liveTvSavedFilterChanges).isEmpty) {
-        // All edits were rejected. The original download still owns the pin list.
-        final saved = _readValue(resolved, 'liveTvSavedFilters');
-        if (saved is List && saved.every((item) => item is String)) {
-          await _prefs.set(UserPreferences.liveTvSavedFilters, List<String>.from(saved));
-        }
       }
       return current();
     }

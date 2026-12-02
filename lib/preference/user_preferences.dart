@@ -936,11 +936,24 @@ class UserPreferences extends ChangeNotifier {
   /// Clears the account that requested the global reset, even if the viewer
   /// switched accounts while the server was deleting its settings.
   Future<void> clearSavedGuidePins({required String? accountScope}) async {
-    for (final pref in [liveTvSavedFilterChanges, liveTvSavedFilters]) {
-      final target = accountScope == null ? pref : pref.withKey('${pref.key}_$accountScope');
-      await _store.set(target, <String>[]);
+    Future<void> clear(Preference<List<String>> pref) {
+      final target = accountScope == null
+          ? pref
+          : pref.withKey('${pref.key}_$accountScope');
+      return _store.set(target, <String>[]);
     }
-    _notifyChange(liveTvSavedFilters.key);
+
+    // SharedPreferences changes its cached value before persisting it.
+    // Attempt both clears after the server delete and notify the open Guide.
+    try {
+      await clear(liveTvSavedFilterChanges);
+    } finally {
+      try {
+        await clear(liveTvSavedFilters);
+      } finally {
+        _notifyChange(liveTvSavedFilters.key);
+      }
+    }
   }
 
   T get<T>(Preference<T> pref) {

@@ -317,6 +317,21 @@ void main() {
     expect(pendingPins(), isEmpty);
   });
 
+  test('a rejected replay keeps a downloaded pin when the next edit needs retry', () async {
+    adapter.failPinChanges = true;
+    await togglePin('group:News');
+    await togglePin('group:Sports');
+    adapter.failPinChanges = false;
+    adapter.savedPins = ['group:News', 'group:Movies'];
+    adapter.rejectedPin = 'group:News';
+    adapter.unavailablePin = 'group:Sports';
+
+    await settingsUpdated();
+
+    expect(getPins(), ['group:News', 'group:Movies', 'group:Sports']);
+    expect(pendingPins(), ['add:group:Sports']);
+  });
+
   test('an automatic save queued for desktop cannot upload a loaded TV profile', () async {
     await service.setSyncProfile('desktop');
     await prefs.set(UserPreferences.use24HourClock, true);
@@ -684,6 +699,25 @@ void main() {
     await service.retryPendingGuidePins(client, serverId: 'srv1');
     expect(adapter.pinActions, ['add', 'add']);
     expect(adapter.savedPins, [sports, news]);
+    expect(pendingPins(), isEmpty);
+  });
+
+  test('reconnect finishes first sign-in when it creates the profile', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    adapter.missingProfileUntilPins = true;
+    adapter.unavailablePin = 'group:News';
+    adapter.resolvedProfile = {'detailShowFullDate': true};
+    await togglePin('group:News');
+    await service.syncOnLogin(client, serverId: 'srv1');
+    expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isFalse);
+    expect(pendingPins(), ['add:group:News']);
+
+    adapter.unavailablePin = null;
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+
+    expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
+    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+    expect(adapter.savedPins, ['group:News']);
     expect(pendingPins(), isEmpty);
   });
 

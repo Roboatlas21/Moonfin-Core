@@ -19,6 +19,18 @@ class _MockClient extends Mock implements MediaServerClient {}
 
 class _MockSessionRepository extends Mock implements SessionRepository {}
 
+class _ResetStore extends PreferenceStore {
+  String? failClearKey;
+
+  @override
+  Future<void> set<T>(Preference<T> pref, T value) async {
+    await super.set(pref, value);
+    if (pref.key == failClearKey && value is List && value.isEmpty) {
+      throw StateError('Platform could not persist the clear');
+    }
+  }
+}
+
 class _ResetPreferences extends UserPreferences {
   _ResetPreferences(super.store);
 
@@ -110,6 +122,7 @@ void main() {
 
   late _RecordingAdapter adapter;
   late _ResetPreferences prefs;
+  late _ResetStore store;
   late PluginSyncService service;
   late _MockClient client;
 
@@ -123,7 +136,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({'pref_last_server_id': 'srv1'});
-    final store = PreferenceStore();
+    store = _ResetStore();
     await store.init();
     prefs = _ResetPreferences(store);
 
@@ -263,6 +276,25 @@ void main() {
     expect(adapter.requests, contains('DELETE /Moonfin/Settings'));
     expect(postCount(), 0);
   });
+
+  for (final pref in [
+    UserPreferences.liveTvSavedFilters,
+    UserPreferences.liveTvSavedFilterChanges,
+  ]) {
+    test('a global reset still clears visible pins when writing ${pref.key} fails', () async {
+      await prefs.set(UserPreferences.lastUserId, 'user1');
+      await prefs.set(UserPreferences.liveTvSavedFilters, ['group:News']);
+      await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:News']);
+      var visible = prefs.get(UserPreferences.liveTvSavedFilters);
+      prefs.addListener(() => visible = prefs.get(UserPreferences.liveTvSavedFilters));
+      store.failClearKey = prefs.getEffectivePreference(pref).key;
+
+      expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
+
+      expect(visible, isEmpty);
+      expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
+    });
+  }
 
   for (final profile in ['global', 'tv']) {
     test('a $profile reset respects pending uploads after a profile switch', () async {
