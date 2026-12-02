@@ -216,6 +216,7 @@ class PlexLiveTvFavorites {
     MediaServerClient client,
     String token,
     List<Map<String, dynamic>> rows, {
+    required DateTime observedAt,
     int? session,
   }) async {
     _checkAccount(client, token, session: session);
@@ -239,7 +240,7 @@ class PlexLiveTvFavorites {
       _checkAccount(client, token, session: session);
       if (persisted) {
         _unpersisted.remove(userId);
-        _lastRefresh[userId] = clock.now();
+        _lastRefresh[userId] = observedAt;
       } else {
         _unpersisted[userId] = (session: userDataSync.session, keys: favorites);
         _lastRefresh.remove(userId);
@@ -301,7 +302,8 @@ class PlexLiveTvFavorites {
       }
       final remote = await _read(client, account.token);
       _checkAccount(client, account.token);
-      await _cache(client, account.token, remote, session: session);
+      await _cache(client, account.token, remote,
+          observedAt: clock.now(), session: session);
       return true;
     });
   }
@@ -426,6 +428,7 @@ class PlexLiveTvFavorites {
         throw StateError('Plex DVR provider changed while waiting to save favorites');
       }
       final remote = await _read(client, account.token);
+      var observedAt = clock.now();
       _checkAccount(client, account.token, session: session);
       if (!free) {
         final current = _catalog(client).channels[channelId];
@@ -447,11 +450,13 @@ class PlexLiveTvFavorites {
         _lastRefresh.remove(account.id);
         try {
           await _write(client, account.token, rows);
+          observedAt = clock.now();
         } on DioException catch (error) {
           if (error.response?.statusCode case 400 || 403) {
             // Plex rejected the change. The last account read is still usable.
             try {
-              await _cache(client, account.token, remote, session: session);
+              await _cache(client, account.token, remote,
+                  observedAt: observedAt, session: session);
             } catch (_) {
               // Preserve the write error if caching also fails.
             }
@@ -460,7 +465,8 @@ class PlexLiveTvFavorites {
         }
       }
       try {
-        await _cache(client, account.token, rows, session: session);
+        await _cache(client, account.token, rows,
+            observedAt: observedAt, session: session);
       } catch (_) {
         // Plex saved the favorite even though the local cache write failed.
         // Keep that value and refresh it next time, unless the account changed.

@@ -50,7 +50,7 @@ class _HoldingPlexPreferences extends UserPreferences {
 
   @override
   Future<void> set<T>(Preference<T> pref, T value) async {
-    if (pref.key.startsWith('plex_live_tv_favorite_keys_')) {
+    if (pref.key.startsWith('plex_live_tv_favorite_keys_') && !writeStarted.isCompleted) {
       writeStarted.complete();
       await finishWrite.future;
     }
@@ -737,6 +737,34 @@ void main() {
         });
       });
     }
+
+    test('Search refreshes favorites when the first read expires during persistence', () async {
+      final store = PreferenceStore();
+      await store.init();
+      final heldPrefs = _HoldingPlexPreferences(store);
+      await GetIt.instance.unregister<UserPreferences>();
+      GetIt.instance.registerSingleton<UserPreferences>(heldPrefs);
+      addTearDown(() {
+        if (!heldPrefs.finishWrite.isCompleted) heldPrefs.finishWrite.complete();
+      });
+
+      var now = DateTime.utc(2026);
+      await withClock(Clock(() => now), () async {
+        await search('CBC');
+        await heldPrefs.writeStarted.future;
+        expect(model.results.single.items.single.isFavorite, isFalse);
+        expect(cloud.requests, hasLength(1));
+
+        now = now.add(const Duration(seconds: 31));
+        cloud.rows = [favorite];
+        heldPrefs.finishWrite.complete();
+        await search('CBC News');
+
+        expect(cloud.requests, hasLength(2));
+        expect(model.results.single.items.single.isFavorite, isTrue);
+        verify(lineup).called(1);
+      });
+    });
 
     test('cached lineup refreshes favorites after the clock moves backward', () async {
       var now = DateTime.utc(2026);
