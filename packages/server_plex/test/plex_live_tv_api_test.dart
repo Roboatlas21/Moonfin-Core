@@ -1184,12 +1184,16 @@ void main() {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio);
     await api.getChannelGroups();
-    server.replies['/lineups/plex/channels'] = (_) => _channels([{'id': 'new-66635fc0'}]);
+    const replacementGrid = 'replacement-42';
+    server.replies['/lineups/plex/channels'] = (_) => _channels([
+      {'id': 'new-66635fc0', 'gridKey': replacementGrid},
+    ]);
     await api.getChannelGroups();
     final response = await api.testGuide([free, 'channel-plex-new-66635fc0']);
     expect(response['FailedChannelIds'], [free]);
     expect((response['Items'] as List).map((p) => p['ChannelId']), ['channel-plex-new-66635fc0']);
-    expect(server.reads('/grid'), 1);
+    final grid = server.requests.singleWhere((request) => request.uri.path == '/grid');
+    expect(grid.queryParameters['channelGridKey'], replacementGrid);
   });
 
   test('incomplete Free TV grids can retry through a media server', () async {
@@ -1346,7 +1350,8 @@ void main() {
       await api.getChannels();
       server.replies[catalog] = (_) => _channels([{'id': 'abc-66635fc0', 'gridKey': 'replacement'}]);
       server.replies['/grid'] = (r) => _schedule('News', [
-        if (r.queryParameters['date'] == '2026-10-22') {..._airing, 'channelIdentifier': 'news-extra'},
+        if (r.queryParameters['date'] == '2026-10-22')
+          {..._airing, 'channelIdentifier': publishFirst ? free : 'news-extra'},
       ]);
 
       final firstGrid = Completer<void Function()>(), lastGrid = Completer<void Function()>();
@@ -1379,7 +1384,9 @@ void main() {
         await refresh;
       }
       releaseLast();
-      expect((await guide)['FailedChannelIds'], [free]);
+      final response = await guide;
+      expect(response['Items'], isEmpty);
+      expect(response['FailedChannelIds'], [free]);
       if (!publishFirst) publish();
       final lineup = await refresh;
       expect(lineup.partial, isFalse);
