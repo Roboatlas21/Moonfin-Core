@@ -224,23 +224,49 @@ class UserPreferences extends ChangeNotifier {
       if (!_store.containsKey(key)) continue;
 
       final scopedKey = '${key}_$suffix';
-      if (key == liveTvSavedFilters.key || key == liveTvSavedFilterChanges.key) {
-        unawaited(_adoptGuidePinList(key, scopedKey));
-        continue;
-      }
+      if (_isGuidePinKey(key)) continue;
       if (!_store.containsKey(scopedKey)) {
         _copyStoredValue(key, scopedKey);
       }
       _store.remove(key);
     }
+    unawaited(adoptLegacyGuidePins());
+  }
+
+  static const _legacyGuidePinsOwnerKey = 'live_tv_legacy_guide_pins_owner';
+  Future<void>? _legacyGuidePinAdoption;
+
+  Future<void> adoptLegacyGuidePins() =>
+      _legacyGuidePinAdoption ??= _adoptLegacyGuidePins().whenComplete(() {
+        _legacyGuidePinAdoption = null;
+      });
+
+  Future<void> _adoptLegacyGuidePins() async {
+    final scope = _activeProfileScopeSuffix();
+    if (scope == null) return;
+    final bareKeys = [liveTvSavedFilters.key, liveTvSavedFilterChanges.key]
+        .where(_store.containsKey)
+        .toList();
+    if (bareKeys.isEmpty) return;
+
+    try {
+      final owner = _store.getString(_legacyGuidePinsOwnerKey);
+      if (owner != null && owner != scope) return;
+      // A copy can fail. Remember which account can retry it before touching
+      // the lists so another account never falls back to the old bare keys.
+      if (!await _store.setString(_legacyGuidePinsOwnerKey, scope)) return;
+      for (final key in bareKeys) {
+        await _adoptGuidePinList(key, '${key}_$scope');
+      }
+    } catch (_) {
+      // Leave the old values available for migration when storage recovers.
+    }
   }
 
   Future<void> _adoptGuidePinList(String from, String to) async {
     try {
-      if (!_store.containsKey(to)) {
-        final value = _store.getStringList(from);
-        if (value != null && !await _store.setStringList(to, value)) return;
-      }
+      final value = _store.getStringList(to) ?? _store.getStringList(from);
+      if (value != null && !await _store.setStringList(to, value)) return;
       await _store.remove(from);
     } catch (_) {
       // Keep the legacy list available if the scoped copy could not be saved.
@@ -974,7 +1000,11 @@ class UserPreferences extends ChangeNotifier {
   /// the server. The caller holds the pin lock until the request finishes.
   Future<List<String>> holdGuidePinQueueForReset(String? accountScope) async {
     final pref = _guidePinPreferenceForAccount(liveTvSavedFilterChanges, accountScope);
-    final pending = _store.get(_store.containsKey(pref.key) ? pref : liveTvSavedFilterChanges);
+    final ownsLegacyQueue = accountScope != null &&
+        _store.getString(_legacyGuidePinsOwnerKey) == accountScope;
+    final pending = _store.containsKey(pref.key) || !ownsLegacyQueue
+        ? _store.get(pref)
+        : _store.get(liveTvSavedFilterChanges);
     if (pending.isEmpty) return pending;
     try {
       await _clearGuidePinList(liveTvSavedFilterChanges, accountScope);
@@ -1018,6 +1048,11 @@ class UserPreferences extends ChangeNotifier {
       if (scoped != null && _store.containsKey(scoped.key)) {
         return _store.get(scoped);
       }
+      if (scoped != null &&
+          _isGuidePinKey(pref.key) &&
+          _store.getString(_legacyGuidePinsOwnerKey) != _activeProfileScopeSuffix()) {
+        return pref.defaultValue;
+      }
       return _store.get(pref);
     }
 
@@ -1038,7 +1073,14 @@ class UserPreferences extends ChangeNotifier {
       }
     }
 
-    await _store.set(getEffectivePreference(pref), value);
+    final effective = getEffectivePreference(pref);
+    if (value is List<String> && _isGuidePinKey(pref.key)) {
+      if (!await _store.setStringList(effective.key, value)) {
+        throw StateError('Could not save ${pref.key}');
+      }
+    } else {
+      await _store.set(effective, value);
+    }
     _notifyChange(pref.key);
   }
 
@@ -1340,10 +1382,14 @@ class UserPreferences extends ChangeNotifier {
   @override
   void notifyListeners() => _notifyChange();
 
-  void _notifyChange([String? key]) {
+  static bool _isGuidePinKey(String? key) {
     bool matches(Preference<List<String>> pref) =>
         key == pref.key || (key?.startsWith('${pref.key}_') ?? false);
-    if (!matches(liveTvSavedFilters) && !matches(liveTvSavedFilterChanges)) {
+    return matches(liveTvSavedFilters) || matches(liveTvSavedFilterChanges);
+  }
+
+  void _notifyChange([String? key]) {
+    if (!_isGuidePinKey(key)) {
       _nonPinChangeRevision++;
     }
     if (_notificationsSuppressed) {

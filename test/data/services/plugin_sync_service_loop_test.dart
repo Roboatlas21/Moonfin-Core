@@ -685,9 +685,10 @@ void main() {
     adapter.responseGate!.complete();
     await Future.wait([login, enabling]);
     final profile = service.syncProfile;
-    expect(adapter.requests, containsAllInOrder([
-      'GET /Moonfin/Settings/Resolved/$profile', 'POST /Moonfin/Settings/Profile/$profile',
-    ]));
+    expect(adapter.requests.where((request) => request.contains('/Moonfin/Settings/')), [
+      'GET /Moonfin/Settings/Resolved/$profile',
+      'POST /Moonfin/Settings/Profile/$profile',
+    ]);
     expect(adapter.lastPushedProfile?['liveTvCategoryDisplay'], 'groups');
   });
 
@@ -757,6 +758,57 @@ void main() {
     expect(adapter.pinActions, ['add']);
   });
 
+  test('a settings event waits for an automatic profile restore', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    adapter.missingProfileUntilPins = true;
+    adapter.failResolvedAfterPins = true;
+    await service.syncOnLogin(client, serverId: 'srv1');
+    await togglePin('group:News');
+    adapter.failResolvedAfterPins = false;
+    adapter.resolvedProfile = {'detailShowFullDate': false};
+    adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/${service.syncProfile}');
+
+    final push = service.pushSettings(client);
+    await adapter.responseReady!.future;
+    final release = adapter.responseGate!;
+    adapter.responseGate = null;
+    adapter.resolvedProfile = {'detailShowFullDate': true};
+    final update = settingsUpdated();
+    final appliedWhileRestoring = await Future.any([
+      update.then((_) => true),
+      Future.delayed(const Duration(milliseconds: 250), () => false),
+    ]);
+    release.complete();
+    await Future.wait([push, update]);
+
+    expect(appliedWhileRestoring, isFalse);
+    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+  });
+
+  test('a superseded reconnect still tells account selection it was interrupted', () async {
+    service.resetState();
+    await togglePin('group:News');
+    adapter.pauseResponses(path: '/Moonfin/Ping');
+    var selecting = false;
+    var deferred = false;
+    final retry = service.retryPendingGuidePins(
+      client,
+      serverId: 'srv1',
+      sessionIsStable: () {
+        if (selecting) deferred = true;
+        return !selecting;
+      },
+    );
+    await adapter.responseReady!.future;
+    selecting = true;
+    service.resetState();
+    adapter.responseGate!.complete();
+    await retry;
+
+    expect(deferred, isTrue);
+    expect(postCount(), 0);
+  });
+
   test('a reconnect waits when sign-out starts during its ping', () async {
     service.resetState();
     await togglePin('group:News');
@@ -784,7 +836,7 @@ void main() {
     await store.setStringList('live_tv_saved_filter_changes', ['add:group:News']);
 
     final restored = UserPreferences(store);
-    await store.flushPendingWrites();
+    await restored.adoptLegacyGuidePins();
 
     expect(restored.get(UserPreferences.liveTvSavedFilters), ['group:News']);
     expect(restored.get(UserPreferences.liveTvSavedFilterChanges), ['add:group:News']);
