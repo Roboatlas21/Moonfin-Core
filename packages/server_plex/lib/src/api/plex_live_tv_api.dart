@@ -1489,12 +1489,11 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     }
     if (identical(cached, _cloudOnNowRows) && _cloudOnNowExpiresAt == null) {
       lineup = await _freeLineupForBrowse(onUnavailable: () => stale = true);
-      if (hasTimedOut?.call() ?? false) return [];
       catalog = stale ? null : _cloudChannels;
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowExpiresAt ??= now.add(_cloudOnNowCacheLife);
       }
-      if (lineup.isEmpty) return [];
+      if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];
     }
     if (!identical(cached, _cloudOnNowRows)) {
       // The key changed owners. Fetch the programmes again against the new lineup.

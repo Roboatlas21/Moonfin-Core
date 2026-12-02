@@ -1460,6 +1460,42 @@ void main() {
     expect(duringOutage.map((row) => row['Name']), ['East news', 'Exact ID']);
   });
 
+  test('a timed-out Free TV alias check leaves a finite On Now expiry', () async {
+    var now = _liveDvrTime;
+    final (dio, server) = _server(liveDvrAt: now);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    server.replies[hub] = (_) {
+      final seconds = now.millisecondsSinceEpoch ~/ 1000;
+      return _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+    };
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    var catalogReads = 0;
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+      if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 2) {
+        entered.complete();
+        await release.future;
+      }
+      handler.next(request);
+    }));
+
+    final timedOut = expectLater(api.getRecommendedPrograms(), throwsA(isA<TimeoutException>()));
+    try {
+      await entered.future.timeout(const Duration(seconds: 2));
+      await timedOut;
+    } finally {
+      release.complete();
+    }
+    // Join the catalog check that was already running when On Now timed out.
+    await api.getChannels();
+    now = now.add(const Duration(minutes: 10));
+    expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
+    expect(server.reads(hub), 2);
+  });
+
   test('a fresh Home hub rechecks aliases and uses exact station IDs directly', () async {
     var now = DateTime.utc(2026, 10, 22, 20);
     var owner = 'west';
