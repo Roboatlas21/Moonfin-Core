@@ -1009,6 +1009,39 @@ void main() {
     expect(pendingPins(), ['add:group:News']);
   });
 
+  test('a failed pin upload checks whether reconnect was interrupted', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    await prefs.set(UserPreferences.liveTvSavedFilters, ['group:Sports']);
+    await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:Sports']);
+    adapter.unavailablePin = 'group:Sports';
+    adapter.pausePinsOnly = true;
+    adapter.pauseResponses();
+    var selectionChanged = false;
+    var interrupted = false;
+    final retry = service.retryPendingGuidePins(
+      client,
+      serverId: 'srv1',
+      sessionIsStable: () {
+        if (selectionChanged) interrupted = true;
+        return !selectionChanged;
+      },
+    );
+    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+    selectionChanged = true;
+    service.resetState();
+    adapter.responseGate!.complete();
+    await retry;
+
+    expect(interrupted, isTrue);
+    expect(pendingPins(), ['add:group:Sports']);
+    expect(postCount(), 1);
+
+    adapter.unavailablePin = null;
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+    expect(adapter.savedPins, ['group:Sports']);
+    expect(pendingPins(), isEmpty);
+  });
+
   test('a reconnect keeps its queue when a session change interrupts the reply', () async {
     await prefs.set(UserPreferences.liveTvSavedFilters, ['group:Sports']);
     await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:Sports']);

@@ -1139,6 +1139,9 @@ class PluginSyncService extends ChangeNotifier {
       });
     } catch (error) {
       debugPrint('Could not replay pending guide pins (${error.runtimeType})');
+    } finally {
+      // A failed upload can finish without checking the session after its reply.
+      sessionIsStable?.call();
     }
   }
 
