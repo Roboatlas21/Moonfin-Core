@@ -1174,10 +1174,14 @@ void main() {
         ]);
       }
       var hubReads = 0;
-      server.replies[hubPath] = (_) => _schedule(
-        ++hubReads == 1 ? 'Original program' : 'Replacement program',
-        [{..._airing, 'gridKey': 'provider-42'}],
-      );
+      final hubReply = Completer<void>();
+      server.replies[hubPath] = (_) {
+        final first = ++hubReads == 1;
+        if (first) hubReply.complete();
+        return _schedule(first ? 'Original program' : 'Replacement program', [
+          {..._airing, 'gridKey': 'provider-42'},
+        ]);
+      };
       final hubEntered = Completer<void>(), catalogEntered = Completer<void>();
       final releaseHub = _heldRequest(), releaseCatalog = _heldRequest();
       dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
@@ -1198,7 +1202,7 @@ void main() {
       final refresh = api.getChannelGroups();
       await catalogEntered.future.timeout(_raceDeadline);
       releaseHub.complete();
-      await Future<void>.delayed(Duration.zero);
+      await hubReply.future.timeout(_raceDeadline);
       releaseCatalog.complete();
       await refresh;
 
