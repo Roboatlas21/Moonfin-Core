@@ -1246,13 +1246,21 @@ void main() {
       expect(cloud.rows.single['source'], 'server://new/epg');
     });
 
-    for (final replacement in ['server://new/epg', null]) {
-      test('a pending favorite cannot cross a provider change to $replacement', () async {
+    for (final (replacement, waitsForRefresh) in <(String?, bool)>[
+      ('server://new/epg', true),
+      ('server://new/epg', false),
+      (null, false),
+    ]) {
+      final pending = waitsForRefresh ? 'queued behind a refresh' : 'waiting for its GET';
+      test('a favorite $pending cannot cross a provider change to $replacement', () async {
         publish('server://old/epg');
         expect(PlexLiveTvFavorites.syncKey(client, id), contains('old/epg'));
         final gate = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
         cloud.holdGet = gate.future;
-        final refresh = replacement == null ? null : PlexLiveTvFavorites.refresh(client);
+        final refresh = waitsForRefresh ? PlexLiveTvFavorites.refresh(client) : null;
         final rejected = expectLater(favorite(), throwsStateError);
         await pumpEventQueue();
         expect(cloud.requests.single.method, 'GET');
