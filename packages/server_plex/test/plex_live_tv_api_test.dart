@@ -1339,6 +1339,37 @@ void main() {
     });
   }
 
+  for (final stalled in ['/lineups/plex/channels', '/hubs/sections/home/whatsOnNow']) {
+    test('Free TV On Now makes no new hub call after timing out at $stalled', () async {
+      final (dio, _) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      const hub = '/hubs/sections/home/whatsOnNow';
+      var hubReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        final path = request.uri.path;
+        if (path == hub) hubReads++;
+        if (path == stalled && !entered.isCompleted) {
+          entered.complete();
+          await release.future;
+        }
+        handler.next(request);
+      }));
+
+      final timedOut = expectLater(api.getRecommendedPrograms(), throwsA(isA<TimeoutException>()));
+      try {
+        await entered.future.timeout(const Duration(seconds: 2));
+        await timedOut;
+      } finally {
+        release.complete();
+      }
+      // Let the released response and its continuations run.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(hubReads, stalled == hub ? 1 : 0);
+    });
+  }
+
   test('Plex On Now uses a cached hub after the DVR lineup', () async {
     const hubPath = '/hubs/sections/home/whatsOnNow';
     final (dio, server) = _server(liveDvrAt: _liveDvrTime);

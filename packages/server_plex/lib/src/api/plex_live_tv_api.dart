@@ -1420,13 +1420,16 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     final previousDenial = _cloudGuideDenial;
     final waiter = Object();
     var timedOut = false;
-    return _loadFreeOnNow(onHubWait: (hub) {
-      if (hub == null || timedOut) {
-        _cloudOnNowWaiters.remove(waiter);
-      } else {
-        _cloudOnNowWaiters[waiter] = hub;
-      }
-    })
+    return _loadFreeOnNow(
+      hasTimedOut: () => timedOut,
+      onHubWait: (hub) {
+        if (hub == null || timedOut) {
+          _cloudOnNowWaiters.remove(waiter);
+        } else {
+          _cloudOnNowWaiters[waiter] = hub;
+        }
+      },
+    )
         .timeout(_cloudOnNowTimeout, onTimeout: () {
           timedOut = true;
           final hub = _cloudOnNowWaiters.remove(waiter);
@@ -1443,12 +1446,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
 
   Future<List<Map<String, dynamic>>> _loadFreeOnNow({
     bool retry = true,
+    bool Function()? hasTimedOut,
     void Function(Future<List<Map>>? hub)? onHubWait,
   }) async {
     var stale = false;
     var lineup = await _freeLineupForBrowse(onUnavailable: () => stale = true);
     var catalog = stale ? null : _cloudChannels;
-    if (lineup.isEmpty) return [];
+    if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];
     final now = _now();
     final expires = _cloudOnNowExpiresAt;
     final fresh = _cloudOnNowRows == null || (expires != null && !now.isBefore(expires));
@@ -1476,6 +1480,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     } finally {
       onHubWait?.call(null);
     }
+    if (hasTimedOut?.call() ?? false) return [];
     if (fresh && identical(cached, _cloudOnNowRows) && catalog != null &&
         identical(catalog, _cloudChannels) && _hubNeedsStationMapping(rows, lineup)) {
       _cloudChannels = null;
@@ -1484,6 +1489,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     }
     if (identical(cached, _cloudOnNowRows) && _cloudOnNowExpiresAt == null) {
       lineup = await _freeLineupForBrowse(onUnavailable: () => stale = true);
+      if (hasTimedOut?.call() ?? false) return [];
       catalog = stale ? null : _cloudChannels;
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowExpiresAt ??= now.add(_cloudOnNowCacheLife);
@@ -1492,7 +1498,9 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     }
     if (!identical(cached, _cloudOnNowRows)) {
       // The key changed owners. Fetch the programmes again against the new lineup.
-      if (retry) return _loadFreeOnNow(retry: false, onHubWait: onHubWait);
+      if (retry) {
+        return _loadFreeOnNow(retry: false, hasTimedOut: hasTimedOut, onHubWait: onHubWait);
+      }
       return [];
     }
     // Only a verified lineup can match a program by a reassignable guide key.
