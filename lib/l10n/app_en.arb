@@ -6185,6 +6185,15 @@
       }
     }
   },
+  "failedToSaveProfileSettings": "Failed to save {profile} profile settings.",
+  "@failedToSaveProfileSettings": {
+    "description": "Error when saving settings to the selected Moonbase profile",
+    "placeholders": {
+      "profile": {
+        "type": "String"
+      }
+    }
+  },
   "failedToLoadProfileSettings": "Failed to load {profile} profile settings.",
   "@failedToLoadProfileSettings": {
     "description": "Error when profile settings fail to load",

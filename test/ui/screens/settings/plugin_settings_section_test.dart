@@ -98,6 +98,20 @@ void main() {
     verify(() => sync.setSyncEnabled(true)).called(1);
   });
 
+  testWidgets('a failed Save names the settings profile', (tester) async {
+    final client = _MockClient();
+    GetIt.instance.registerSingleton<MediaServerClient>(client);
+    when(() => sync.refreshAvailability(client)).thenAnswer((_) async => true);
+    when(() => sync.pushSettingsForProfile(client, profile: 'tv', force: true))
+        .thenAnswer((_) async => ProfilePushResult.failed);
+    await pump(tester);
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Failed to save TV profile settings.'), findsOneWidget);
+  });
+
   testWidgets('sync cannot be turned off while a profile reset is running', (tester) async {
     final client = _MockClient();
     final reset = Completer<bool>();
