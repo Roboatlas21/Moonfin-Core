@@ -33,7 +33,11 @@ class _FakePluginSyncService extends Fake implements PluginSyncService {
   final retries = <(MediaServerClient, String?)>[];
 
   @override
-  Future<void> retryPendingGuidePins(MediaServerClient client, {String? serverId}) async {
+  Future<void> retryPendingGuidePins(
+    MediaServerClient client, {
+    String? serverId,
+    bool Function()? sessionIsStable,
+  }) async {
     retries.add((client, serverId));
   }
 }

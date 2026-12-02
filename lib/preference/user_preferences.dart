@@ -252,7 +252,15 @@ class UserPreferences extends ChangeNotifier {
 
     try {
       final asString = _store.getString(from);
-      if (asString != null) _store.setString(to, asString);
+      if (asString != null) {
+        _store.setString(to, asString);
+        return;
+      }
+    } catch (_) {}
+
+    try {
+      final asStrings = _store.getStringList(from);
+      if (asStrings != null) _store.setStringList(to, asStrings);
     } catch (_) {}
   }
 

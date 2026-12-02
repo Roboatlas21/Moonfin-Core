@@ -678,15 +678,27 @@ class SessionRepository {
     final client = GetIt.instance.maybeGet<MediaServerClient>();
     final serverId = _activeServerId;
     if (client == null || serverId == null) return;
-    if (_accountChangesInProgress != 0) {
-      _pendingGuidePinRetry = (
-        client: client,
-        serverId: serverId,
-        userId: _activeUserId,
-      );
-      return;
+    _retryGuidePins(client, serverId, _activeUserId);
+  }
+
+  void _retryGuidePins(MediaServerClient client, String serverId, String? userId) {
+    bool sessionIsStable() {
+      if (serverId != _activeServerId ||
+          userId != _activeUserId ||
+          !identical(client, GetIt.instance.maybeGet<MediaServerClient>())) {
+        return false;
+      }
+      if (_accountChangesInProgress == 0) return true;
+      _pendingGuidePinRetry = (client: client, serverId: serverId, userId: userId);
+      return false;
     }
-    unawaited(_pluginSyncService.retryPendingGuidePins(client, serverId: serverId));
+
+    if (!sessionIsStable()) return;
+    unawaited(_pluginSyncService.retryPendingGuidePins(
+      client,
+      serverId: serverId,
+      sessionIsStable: sessionIsStable,
+    ));
   }
 
   void _evaluateSocketIdle() {
@@ -1141,14 +1153,8 @@ class SessionRepository {
       if (_accountChangesInProgress == 0) {
         final pending = _pendingGuidePinRetry;
         _pendingGuidePinRetry = null;
-        if (pending != null &&
-            pending.serverId == _activeServerId &&
-            pending.userId == _activeUserId &&
-            identical(pending.client, GetIt.instance.maybeGet<MediaServerClient>())) {
-          unawaited(_pluginSyncService.retryPendingGuidePins(
-            pending.client,
-            serverId: pending.serverId,
-          ));
+        if (pending != null) {
+          _retryGuidePins(pending.client, pending.serverId, pending.userId);
         }
       }
     }

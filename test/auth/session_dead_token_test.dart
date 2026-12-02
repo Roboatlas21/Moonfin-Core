@@ -178,7 +178,11 @@ class _TestPluginSyncService extends Fake implements PluginSyncService {
   int pinReplays = 0;
 
   @override
-  Future<void> retryPendingGuidePins(MediaServerClient client, {String? serverId}) async {
+  Future<void> retryPendingGuidePins(
+    MediaServerClient client, {
+    String? serverId,
+    bool Function()? sessionIsStable,
+  }) async {
     pinReplays++;
   }
 
@@ -420,13 +424,15 @@ void main() {
     )..setActiveSessionForTest(server.id, user.id);
     GetIt.instance.registerSingleton<MediaServerClient>(factory.client);
     addTearDown(() => GetIt.instance.reset());
+    final generationsAtLogout = <int?>[];
     factory.client.authApiFake.duringLogout = () async {
-      expect(repo.accountSelectionGeneration, isNull);
+      generationsAtLogout.add(repo.accountSelectionGeneration);
       repo.onNetworkRegained();
     };
 
     await repo.destroyCurrentSession();
 
+    expect(generationsAtLogout, [null]);
     expect(factory.client.authApiFake.logoutCalls, 1);
     expect(sync.pinReplays, 0);
   });
