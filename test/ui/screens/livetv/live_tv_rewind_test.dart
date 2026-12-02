@@ -298,6 +298,30 @@ void main() {
     expect(find.text(l10n.noProgramData), findsNothing);
   });
 
+  testWidgets('the channel loader localizes the error after the viewer changes', (tester) async {
+    const locale = Locale('es');
+    final strings = await AppLocalizations.delegate.load(locale);
+    final api = GetIt.instance<MediaServerClient>().liveTvApi;
+    final lineup = Completer<Map<String, dynamic>>();
+    when(() => api.getChannels(
+      fields: 'ImageTags,UserData', enableTotalRecordCount: false, userId: 'user',
+    )).thenAnswer((_) => lineup.future);
+
+    await tester.pumpWidget(const MaterialApp(
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: [locale],
+      home: LiveTvChannelPlayerLoader(channelId: 'channel-plex-news'),
+    ));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    userDataSync.reset();
+    lineup.complete({'Items': []});
+    await tester.pumpAndSettle();
+
+    expect(find.text(strings.failedToLoad), findsOneWidget);
+  });
+
   testWidgets('opening a Plex channel by ID refreshes its favorite without holding playback', (tester) async {
     const id = 'channel-plex-news';
     const device = DeviceInfo(id: 'device', name: 'Test', appName: 'Moonfin', appVersion: '1');

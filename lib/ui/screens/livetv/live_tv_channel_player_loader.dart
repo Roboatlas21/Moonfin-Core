@@ -9,6 +9,7 @@ import '../../../data/models/aggregated_item.dart';
 import '../../../data/services/plex_live_tv_favorites.dart';
 import '../../../data/services/user_data_sync.dart';
 import '../../../data/viewmodels/live_tv_guide_view_model.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../playback/apple_player_ui.dart';
 import '../../../playback/external_player_policy.dart';
 import '../../../preference/user_preferences.dart';
@@ -144,7 +145,7 @@ class _LiveTvChannelPlayerLoaderState extends State<LiveTvChannelPlayerLoader> {
     if (channels.isEmpty) {
       return Scaffold(
         appBar: AppBar(),
-        body: const Center(child: Text('Unable to open channel')),
+        body: Center(child: Text(AppLocalizations.of(context).failedToLoad)),
       );
     }
     return useNativeApplePlayer()
