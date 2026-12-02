@@ -89,6 +89,7 @@ void main() {
     final rows = await store.read('key');
     expect(rows?.map((r) => r.rowType), [HomeRowType.liveTvFavorites, HomeRowType.resume]);
     final items = rows!.first.items;
+    expect(items.map((item) => item.id), ['news', 'weather']);
     expect(items.every((item) => item.isFavorite), isTrue);
     expect(items.first.rawData['ChannelFavoriteSyncKey'], (key: 'news-key'));
     expect(items.first.rawData['PlexFavoriteSyncKey'], isNull);
