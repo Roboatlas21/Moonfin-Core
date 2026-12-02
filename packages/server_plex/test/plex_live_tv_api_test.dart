@@ -1241,6 +1241,43 @@ void main() {
     expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
   });
 
+  test('cloud-only On Now retries a failed hub read replaced by a new lineup', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+      if (request.uri.path != hub || entered.isCompleted) {
+        handler.next(request);
+        return;
+      }
+      entered.complete();
+      await release.future;
+      handler.reject(DioException.badResponse(
+        statusCode: 503,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 503),
+      ));
+    }));
+
+    final pending = api.getRecommendedPrograms();
+    final checked = expectLater(pending, completion(containsPair('Items', [
+      isA<Map>().having((item) => item['ChannelId'], 'channel', free),
+    ])));
+    try {
+      await entered.future.timeout(const Duration(seconds: 2));
+      server.replies['/lineups/plex/channels'] = (_) => _channels([
+        {'id': 'abc-66635fc0', 'gridKey': 'replacement-key'},
+      ]);
+      await api.getChannelGroups();
+    } finally {
+      release.complete();
+    }
+    await checked;
+    expect(server.reads(hub), 1);
+  });
+
   test('Plex On Now uses a cached hub after the DVR lineup', () async {
     const hubPath = '/hubs/sections/home/whatsOnNow';
     final (dio, server) = _server(liveDvrAt: _liveDvrTime);

@@ -2341,7 +2341,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
               icon: _mobileView == EpgMobileView.grid ? Icons.view_agenda : Icons.grid_view,
               onPressed: _toggleMobileView,
             ),
-            if (PlatformDetection.useDesktopUi)
+            if (PlatformDetection.useDesktopUi && _canOpenRecordings)
               Tooltip(
                 message: l10n.recordings,
                 child: _GuidePillButton(icon: Icons.fiber_dvr, onPressed: _openRecordings),

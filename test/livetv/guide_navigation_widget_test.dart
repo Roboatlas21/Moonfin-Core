@@ -27,6 +27,7 @@ import 'package:moonfin/ui/widgets/overlay_sheet.dart' show DialogBackSuppressor
 import 'package:moonfin/util/clock_format.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
+import 'package:server_plex/server_plex.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // MaterialApp hosts the guide in these tests. Forward Android's system Back
@@ -43,6 +44,9 @@ class _DialogBackObserver extends WidgetsBindingObserver {
 }
 
 class _MockMediaServerClient extends Mock implements MediaServerClient {}
+
+class _MockPlexGuideClient extends _MockMediaServerClient
+    implements PlexMediaServerClient {}
 
 class _MockLiveTvApi extends Mock implements LiveTvApi, ChannelGroupApi {}
 
@@ -410,6 +414,37 @@ void main() {
     await _sendKeyAndPump(tester, key);
     expect(_focusedLabel(), label);
   }
+
+  group('narrow desktop guide', () {
+    setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop));
+    tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+
+    for (final cloudOnly in [true, false]) {
+      testWidgets('shows Recordings only for Plex Media Server (cloud: $cloudOnly)', (tester) async {
+        final plex = _MockPlexGuideClient();
+        when(() => plex.liveTvApi).thenReturn(liveTvApi);
+        when(() => plex.serverType).thenReturn(ServerType.plex);
+        when(() => plex.baseUrl).thenReturn(cloudOnly ? 'https://plex.tv' : 'http://server');
+        when(() => plex.userId).thenReturn('user');
+        when(() => plex.cloudOnly).thenReturn(cloudOnly);
+        await GetIt.instance.unregister<MediaServerClient>();
+        GetIt.instance.registerSingleton<MediaServerClient>(plex);
+
+        var opened = 0;
+        await pumpGuide(tester, surface: const Size(550, 700), onOpenRecordings: () async {
+          opened++;
+        });
+
+        final button = find.byIcon(Icons.fiber_dvr);
+        expect(button, cloudOnly ? findsNothing : findsOneWidget);
+        if (!cloudOnly) {
+          await tester.tap(button);
+          await _pumpFrames(tester);
+          expect(opened, 1);
+        }
+      });
+    }
+  });
 
   testWidgets('opening the Guide restores the saved station after the first lineup is reordered', (tester) async {
     useTvLayout();

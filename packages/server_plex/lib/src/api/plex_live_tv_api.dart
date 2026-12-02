@@ -1422,10 +1422,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       _cloudOnNowExpiresAt = now.add(_cloudOnNowCacheLife);
       late final Future<List<Map>> request;
       request = _fetchCloudOnNowRows().timeout(_cloudOnNowTimeout).catchError((Object error) {
-        if (!cloudOnly || (error is DioException && error.response?.statusCode == 404)) {
+        // An obsolete reply reaches the same retry check as an obsolete success.
+        if (!cloudOnly ||
+            !identical(_cloudOnNowRows, request) ||
+            (error is DioException && error.response?.statusCode == 404)) {
           return <Map>[];
         }
-        if (identical(_cloudOnNowRows, request)) _cloudOnNowRows = null;
+        _cloudOnNowRows = null;
         throw error;
       });
       _cloudOnNowRows = request;
