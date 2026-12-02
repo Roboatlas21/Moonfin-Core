@@ -301,6 +301,50 @@ void main() {
     expect(repo.accountSelectionGeneration, isNot(originalGeneration));
   });
 
+  test('a reconnect retries pins after account selection settles', () async {
+    final server = Server(
+      id: 'server-1',
+      name: 'Test',
+      address: 'https://server.test',
+      version: '10.11.0',
+      serverType: ServerType.jellyfin,
+      dateAdded: DateTime.utc(2026, 8, 21),
+    );
+    final user = PrivateUser(
+      id: 'user-1',
+      name: 'viewer',
+      serverId: server.id,
+      accessToken: 'token',
+      lastUsed: DateTime.utc(2026, 8, 21),
+    );
+    final factory = _TestClientFactory();
+    final sync = _TestPluginSyncService();
+    final serverRepo = _BlockingServerRepository(server);
+    final repo = SessionRepository(
+      _TestAuthStore(user),
+      _TestAuthPrefs(),
+      _TestCredentialStore(),
+      factory,
+      _TestSocketHandler(),
+      serverRepo,
+      _TestUserRepository(),
+      sync,
+    )..setActiveSessionForTest(server.id, user.id);
+    GetIt.instance.registerSingleton<MediaServerClient>(factory.client);
+    addTearDown(() => GetIt.instance.reset());
+
+    final selection = repo.switchCurrentSession(serverId: server.id, userId: user.id);
+    final failedProbe = expectLater(selection, throwsStateError);
+    await serverRepo.started.future;
+    repo.onNetworkRegained();
+    expect(sync.pinReplays, 0);
+
+    serverRepo.probe.completeError(StateError('probe failed'));
+    await failedProbe;
+
+    expect(sync.pinReplays, 1);
+  });
+
   // Music left playing in the background belongs to the user signing out, and
   // the sign-in screen has nothing to stop it.
   test('signing out stops music left playing', () async {
