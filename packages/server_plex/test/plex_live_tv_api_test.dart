@@ -1278,6 +1278,36 @@ void main() {
     expect(server.reads(hub), 1);
   });
 
+  test('a pending Free TV On Now read preserves catalog denial through a retry', () async {
+    var now = _liveDvrTime;
+    final (dio, server) = _server(liveDvrAt: now);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+    expect((await api.getRecommendedPrograms())['Items'], isNotEmpty);
+    now = now.add(const Duration(minutes: 6));
+
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+      if (request.uri.path == '/hubs/sections/home/whatsOnNow' && !entered.isCompleted) {
+        entered.complete();
+        await release.future;
+      }
+      handler.next(request);
+    }));
+
+    final pending = api.getRecommendedPrograms();
+    try {
+      await entered.future.timeout(const Duration(seconds: 2));
+      const catalog = '/lineups/plex/channels';
+      server.fail(catalog, 403);
+      await expectLater(api.getChannelGroups(), _httpError(403));
+      server.fail(catalog, 503);
+    } finally {
+      release.complete();
+    }
+    await expectLater(pending, _httpError(403));
+  });
+
   test('Plex On Now uses a cached hub after the DVR lineup', () async {
     const hubPath = '/hubs/sections/home/whatsOnNow';
     final (dio, server) = _server(liveDvrAt: _liveDvrTime);

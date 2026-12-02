@@ -1412,9 +1412,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   }
 
   Future<List<Map<String, dynamic>>> _freeOnNow() {
+    final previousDenial = _cloudGuideDenial;
     final read = _loadFreeOnNow().timeout(_cloudOnNowTimeout);
+    if (cloudOnly) {
+      return read.whenComplete(() => _throwNewCloudGuideDenial(previousDenial));
+    }
     // With a tuner, the optional hub must leave local programs available.
-    return cloudOnly ? read : read.onError<Object>((_, _) => []);
+    return read.onError<Object>((_, _) => []);
   }
 
   Future<List<Map<String, dynamic>>> _loadFreeOnNow({bool retry = true}) async {
