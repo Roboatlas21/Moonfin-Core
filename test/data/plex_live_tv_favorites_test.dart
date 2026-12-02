@@ -987,6 +987,53 @@ void main() {
     });
   }
 
+  for (final startsBeforeWrite in [true, false]) {
+    test('a successful save can confirm only Guide edits pending before its PUT ($startsBeforeWrite)', () async {
+      final client = _plex();
+      const firstId = 'channel-plex-free123';
+      const secondId = 'channel-plex-free456';
+      final guide = LiveTvGuideViewModel(client)..usePlaybackLineup([
+        for (final id in [firstId, secondId])
+          GuideChannel.fromRawItem(PlexLiveTvFavorites.applyToItem(client, {
+            ..._channel, 'Id': id,
+          })),
+      ]);
+      addTearDown(guide.dispose);
+
+      final releaseRead = Completer<void>();
+      final releaseWrite = Completer<void>();
+      cloud.holdGet = releaseRead.future;
+      cloud.holdPut = releaseWrite.future;
+      addTearDown(() {
+        if (!releaseRead.isCompleted) releaseRead.complete();
+        if (!releaseWrite.isCompleted) releaseWrite.complete();
+      });
+      cloud.rows = [{'source': _source, 'id': 'free456'}];
+      final first = expectLater(guide.toggleChannelFavorite(firstId), completes);
+      await pumpEventQueue();
+      expect(cloud.requests.map((request) => request.method), ['GET']);
+
+      Future<void> addSecond() => expectLater(
+        guide.toggleChannelFavorite(secondId),
+        startsBeforeWrite ? completes : throwsA(isA<DioException>()),
+      );
+
+      final alreadyPending = startsBeforeWrite ? addSecond() : null;
+      releaseRead.complete();
+      await pumpEventQueue();
+      expect(cloud.requests.map((request) => request.method), ['GET', 'PUT']);
+      expect(cloud.rows.map((row) => row['id']), containsAll(['free123', 'free456']));
+      cloud.rows.removeWhere((row) => row['id'] == 'free456');
+      cloud.getError = 503;
+      final second = alreadyPending ?? addSecond();
+      releaseWrite.complete();
+
+      await Future.wait([first, second]);
+      expect(cloud.requests.map((request) => request.method), ['GET', 'PUT', 'GET']);
+      expect(cloud.rows.map((row) => row['id']), ['free123']);
+    });
+  }
+
   test('replaying a cached heart cannot confirm a queued favorite edit', () async {
     final client = _plex();
     const id = 'channel-plex-free123';

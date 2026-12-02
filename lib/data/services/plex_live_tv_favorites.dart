@@ -223,7 +223,7 @@ class PlexLiveTvFavorites {
     String token,
     List<Map<String, dynamic>> rows, {
     required DateTime observedAt,
-    Set<String>? pendingAtRequest,
+    required Set<String> pendingAtRequest,
     int? session,
   }) async {
     _checkAccount(client, token, session: session);
@@ -233,10 +233,10 @@ class PlexLiveTvFavorites {
     final previous = _cachedKeys(userId)?.toSet();
     // Cache the full Plex favorites list, even if only some channels are loaded.
     final favorites = rows.map(_key).toSet();
-    // A read can only confirm edits that were pending when it started.
+    // A reply can only confirm edits that were pending when its request started.
     for (final entry in _catalog(client).channels.entries) {
       final key = syncKey(client, entry.key);
-      if (pendingAtRequest == null || pendingAtRequest.contains(key)) {
+      if (pendingAtRequest.contains(key)) {
         userDataSync.observeFavoriteWhilePending(key, favorites.contains(_key(entry.value)));
       }
     }
@@ -436,7 +436,7 @@ class PlexLiveTvFavorites {
       if (syncKey(client, channelId) != selectedKey) {
         throw StateError('Plex DVR provider changed while waiting to save favorites');
       }
-      final pendingAtRequest = _pendingCatalogKeys(client);
+      var pendingAtRequest = _pendingCatalogKeys(client);
       final remote = await _read(client, account.token);
       var observedAt = clock.now();
       _checkAccount(client, account.token, session: session);
@@ -457,10 +457,12 @@ class PlexLiveTvFavorites {
       // _serial orders edits in this app instance. Plex replaces the entire
       // account list, so another device's edit between our GET and PUT can be lost.
       if (isFavorite != hadFavorite) {
+        final pendingAtWrite = _pendingCatalogKeys(client);
         _lastRefresh.remove(account.id);
         try {
           await _write(client, account.token, rows);
           observedAt = clock.now();
+          pendingAtRequest = pendingAtWrite;
         } on DioException catch (error) {
           if (error.response?.statusCode case 400 || 403) {
             // Plex rejected the change. The last account read is still usable.
@@ -476,9 +478,7 @@ class PlexLiveTvFavorites {
       }
       try {
         await _cache(client, account.token, rows,
-            observedAt: observedAt,
-            pendingAtRequest: isFavorite == hadFavorite ? pendingAtRequest : null,
-            session: session);
+            observedAt: observedAt, pendingAtRequest: pendingAtRequest, session: session);
       } catch (_) {
         // Plex saved the favorite even though the local cache write failed.
         // Keep that value and refresh it next time, unless the account changed.
