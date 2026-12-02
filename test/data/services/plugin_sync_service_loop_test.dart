@@ -50,6 +50,7 @@ class _RecordingAdapter implements HttpClientAdapter {
   /// Body returned for the Resolved endpoint, replaceable per test.
   Map<String, dynamic> resolvedProfile = {};
   Map<String, dynamic>? lastPushedProfile;
+  Completer<void>? profileSaveReady;
   List<String>? savedPins;
   RequestOptions? lastPinRequest;
   bool supportsPinChanges = true;
@@ -132,7 +133,12 @@ class _RecordingAdapter implements HttpClientAdapter {
     } else if (path.contains('/Moonfin/Settings/Profile/')) {
       final change = options.data?['liveTvSavedFilterChange'];
       if (change != null) lastPinRequest = options;
-      if (options.data?['profile'] case final Map profile) lastPushedProfile = Map<String, dynamic>.from(profile);
+      if (options.data?['profile'] case final Map profile) {
+        lastPushedProfile = Map<String, dynamic>.from(profile);
+        if (change == null && profileSaveReady?.isCompleted == false) {
+          profileSaveReady!.complete();
+        }
+      }
       final filter = options.data?['liveTvSavedFilterChange']?['filter'];
       if (filter != null && filter == rejectedPin) {
         return respond(ResponseBody.fromString('', 400));
@@ -478,6 +484,21 @@ void main() {
     expect(pendingPins(), isEmpty);
   });
 
+  test('a rejected add keeps a pin confirmed by an earlier reply', () async {
+    const sports = 'group:Sports';
+    const news = 'group:News';
+    service.resetState();
+    await togglePin(news);
+    await togglePin(sports);
+    adapter.savedPins = [sports];
+    adapter.rejectedPin = sports;
+
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+
+    expect(getPins(), containsAll([sports, news]));
+    expect(pendingPins(), isEmpty);
+  });
+
   for (final initiallyPinned in [false, true]) {
     test('a rejected replacement restores the last confirmed pin state ($initiallyPinned)', () async {
       const filter = 'group:Sports';
@@ -681,6 +702,47 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 1400));
     expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
   });
+
+  test('manual load restores a new profile before saving a local edit', () async {
+    const pin = 'group:News';
+    await prefs.set(UserPreferences.liveTvSavedFilters, [pin]);
+    await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:$pin']);
+    adapter.missingProfileUntilPins = true;
+    adapter.resolvedProfile = {'detailShowFullDate': true};
+    adapter.profileSaveReady = Completer<void>();
+    adapter.pausePinsOnly = true;
+    adapter.pauseResponses();
+
+    final pull = service.pullSettingsForProfile(client, profile: service.syncProfile);
+    await adapter.responseReady!.future;
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await Future<void>.delayed(const Duration(milliseconds: 1400));
+    final earlySave = adapter.lastPushedProfile;
+    adapter.responseGate!.complete();
+
+    expect(await pull, isTrue);
+    expect(earlySave, isEmpty);
+    expect(resolvedCount(), 2);
+    await adapter.profileSaveReady!.future.timeout(const Duration(seconds: 3));
+    expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
+    expect(adapter.lastPushedProfile?['detailShowFullDate'], isTrue);
+  });
+
+  for (final confirmsEmpty in [true, false]) {
+    test('a rejected replay clears stale pins only after a confirmed empty read ($confirmsEmpty)', () async {
+      const news = 'group:News';
+      const sports = 'group:Sports';
+      await prefs.set(UserPreferences.liveTvSavedFilters, [news, sports]);
+      await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:$sports']);
+      adapter.missingProfileUntilPins = true;
+      adapter.confirmsEmptyPins = confirmsEmpty;
+      adapter.rejectedPin = sports;
+
+      expect(await service.pullSettingsForProfile(client, profile: service.syncProfile), isFalse);
+      expect(getPins(), [if (!confirmsEmpty) news]);
+      expect(pendingPins(), isEmpty);
+    });
+  }
 
   for (final pending in [false, true]) {
     test('manual Save during sign-in with ${pending ? 'a queued pin' : 'no queued pins'}', () async {

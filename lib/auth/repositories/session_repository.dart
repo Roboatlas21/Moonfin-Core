@@ -670,6 +670,7 @@ class SessionRepository {
   /// its backoff reconnects now rather than at the end of the wait.
   void onNetworkRegained() {
     if (!_socketSuspended) _socketHandler.retryNow();
+    if (accountSelectionGeneration == null) return;
     final client = GetIt.instance.maybeGet<MediaServerClient>();
     final serverId = _activeServerId;
     if (client != null && serverId != null) {

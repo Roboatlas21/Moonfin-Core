@@ -43,10 +43,12 @@ class _RejectingUsersApi extends Fake implements UsersApi {
 
 class _RecordingAuthApi extends Fake implements AuthApi {
   int logoutCalls = 0;
+  Future<void> Function()? duringLogout;
 
   @override
   Future<void> logout() async {
     logoutCalls++;
+    await duringLogout?.call();
   }
 }
 
@@ -94,6 +96,9 @@ class _TestAuthStore extends Fake implements AuthenticationStore {
   _TestAuthStore(this.user);
 
   @override
+  List<Server> getServers() => [];
+
+  @override
   List<PrivateUser> getUsers(String serverId) => [user];
 
   @override
@@ -131,6 +136,9 @@ class _TestCredentialStore extends Fake implements CredentialStore {
 class _TestSocketHandler extends Fake implements SocketHandler {
   @override
   void disconnect() {}
+
+  @override
+  void retryNow() {}
 }
 
 class _TestServerRepository extends Fake implements ServerRepository {
@@ -167,6 +175,13 @@ class _TestUserRepository extends Fake implements UserRepository {
 }
 
 class _TestPluginSyncService extends Fake implements PluginSyncService {
+  int pinReplays = 0;
+
+  @override
+  Future<void> retryPendingGuidePins(MediaServerClient client, {String? serverId}) async {
+    pinReplays++;
+  }
+
   @override
   void resetState({
     bool notify = true,
@@ -324,5 +339,46 @@ void main() {
     await repo.destroyCurrentSession();
 
     expect(manager.stops, 1);
+  });
+
+  test('regaining the network during sign-out does not replay pins', () async {
+    final server = Server(
+      id: 'server-1',
+      name: 'Test',
+      address: 'https://server.test',
+      version: '10.11.0',
+      serverType: ServerType.jellyfin,
+      dateAdded: DateTime.utc(2026, 8, 21),
+    );
+    final user = PrivateUser(
+      id: 'user-1',
+      name: 'viewer',
+      serverId: server.id,
+      accessToken: 'token',
+      lastUsed: DateTime.utc(2026, 8, 21),
+    );
+    final factory = _TestClientFactory();
+    final sync = _TestPluginSyncService();
+    final repo = SessionRepository(
+      _TestAuthStore(user),
+      _TestAuthPrefs(),
+      _TestCredentialStore(),
+      factory,
+      _TestSocketHandler(),
+      _TestServerRepository(server),
+      _TestUserRepository(),
+      sync,
+    )..setActiveSessionForTest(server.id, user.id);
+    GetIt.instance.registerSingleton<MediaServerClient>(factory.client);
+    addTearDown(() => GetIt.instance.reset());
+    factory.client.authApiFake.duringLogout = () async {
+      expect(repo.accountSelectionGeneration, isNull);
+      repo.onNetworkRegained();
+    };
+
+    await repo.destroyCurrentSession();
+
+    expect(factory.client.authApiFake.logoutCalls, 1);
+    expect(sync.pinReplays, 0);
   });
 }
