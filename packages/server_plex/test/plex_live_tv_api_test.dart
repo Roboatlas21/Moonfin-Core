@@ -2412,7 +2412,10 @@ void main() {
             expect(failure, isA<DioException>().having((error) => error.response?.statusCode, 'status', 403));
           } else {
             expect(failure, isNull);
-            expect(programs?.map((item) => item['ChannelId']), ['channel-plex-news-extra']);
+          expect(programs?.map((item) => item['ChannelId']), [
+            if (guideRefresh == 'same lineup') free,
+            'channel-plex-news-extra',
+          ]);
           }
         } finally {
           release.complete();
@@ -2618,6 +2621,47 @@ void main() {
     ]);
     final programs = (await api.getRecommendedPrograms())['Items'] as List;
     expect(programs.map((item) => item['ChannelId']), ['channel-plex-news-extra']);
+  });
+
+  test('Home uses a Guide lineup published while an alias check is stalled', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseAlias = Completer<void>();
+      var reads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++reads == 2) await releaseAlias.future;
+        handler.next(request);
+      }));
+      List? listings;
+      Object? homeError;
+      api.getRecommendedPrograms().then<void>(
+        (value) => listings = value['Items'] as List,
+        onError: (Object error) => homeError = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(reads, 2);
+      expect(listings, isNull);
+      bool? partial;
+      api.getChannelGroups().then((value) => partial = value.partial);
+      clock.elapse(Duration.zero);
+      expect(partial, isFalse);
+      expect(reads, 3);
+      try {
+        expect(homeError, isNull);
+        expect(listings?.map((item) => item['ChannelId']), [free]);
+        expect(server.reads(hub), 1);
+      } finally {
+        releaseAlias.complete();
+        clock.elapse(Duration.zero);
+      }
+    });
   });
 
   test('a timed-out Free TV alias check leaves a finite On Now expiry', () {

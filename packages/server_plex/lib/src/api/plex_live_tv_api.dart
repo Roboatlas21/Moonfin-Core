@@ -164,7 +164,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     return until != null && _seconds(_now()) < until;
   }
   bool _cloudOnNowCheckingAliases = false;
-  final _cloudCatalogWaiters = <Object, Completer<_FreeChannels>?>{};
+  final _cloudCatalogWaiters = <Object, void Function(_FreeChannels)?>{};
   final _cloudOnNowWaiters = <Object, Future<List<Map>>>{};
 
   Future<List> _freeGrid(_FreeGridKey key) {
@@ -477,7 +477,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       _cloudGuideDenial = null;
       final published = _publishFreeChannels(lineup, drmStations);
       for (final waiter in _cloudCatalogWaiters.values) {
-        if (waiter != null && !waiter.isCompleted) waiter.complete(published);
+        waiter?.call(published);
       }
       return published;
     }, onError: (Object error, StackTrace stack) {
@@ -582,14 +582,22 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     bool requireAccess = false,
     Future<_FreeChannels>? read,
     Object? catalogWaiter,
-    bool useNextPublishedLineup = false,
+    bool Function()? acceptPublishedLineup,
   }) async {
     final request = read ?? _freeChannels();
     final waiter = cloudOnly ? catalogWaiter ?? Object() : null;
-    final published = waiter != null && useNextPublishedLineup
+    final published = waiter != null && acceptPublishedLineup != null
         ? Completer<_FreeChannels>()
         : null;
-    if (waiter != null) _cloudCatalogWaiters[waiter] = published;
+    if (waiter != null) {
+      _cloudCatalogWaiters[waiter] = published == null || acceptPublishedLineup == null
+          ? null
+          : (lineup) {
+              if (!published.isCompleted && acceptPublishedLineup()) {
+                published.complete(lineup);
+              }
+            };
+    }
     try {
       return await (published == null ? request : Future.any([request, published.future]));
     } catch (error, stack) {
@@ -1610,7 +1618,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     var lineup = await _freeLineupForBrowse(
       onUnavailable: onUnavailable,
       catalogWaiter: catalogWaiter,
-      useNextPublishedLineup: true,
+      acceptPublishedLineup: () => true,
     );
     var catalog = catalogFailure == null ? _catalogForLineup(lineup) : null;
     if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];
@@ -1695,6 +1703,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         lineup = await _freeLineupForBrowse(
           onUnavailable: onUnavailable,
           catalogWaiter: catalogWaiter,
+          acceptPublishedLineup: () => identical(cached, _cloudOnNowRows),
         );
         if (hasTimedOut?.call() ?? false) return [];
         catalog = catalogFailure == null ? _catalogForLineup(lineup) : null;
