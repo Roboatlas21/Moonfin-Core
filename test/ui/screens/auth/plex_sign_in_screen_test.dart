@@ -78,6 +78,7 @@ void main() {
       final l10n = AppLocalizations.of(
         tester.element(find.byType(PlexSignInScreen)),
       );
+      expect(find.text(l10n.loadingLinkedServers), findsOneWidget);
       await tester.tap(find.text(l10n.plexFreeTvCloudTitle));
       await tester.pumpAndSettle();
       discovery.complete([]);

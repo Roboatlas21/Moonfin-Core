@@ -412,6 +412,18 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
                 occurrences.update(server.id, (count) => count + 1, ifAbsent: () => 1),
               )),
             ),
+          if (_lastDiscoveryResult < _discoveryRequest)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  l10n.loadingLinkedServers,
+                  style: TextStyle(color: secondary),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
           if (_discoveryError != null) ...[
             const SizedBox(height: 8),
             Text(

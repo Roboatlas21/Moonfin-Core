@@ -1604,7 +1604,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       identical(lineup, _lastFreeLineup) ? _publishedFreeRead : null;
 
   Future<List<Map<String, dynamic>>> _loadFreeOnNow({
-    bool retry = true,
+    bool retryAfterLineupChange = true,
+    bool retryAfterAiringStarts = true,
     bool Function()? hasTimedOut,
     Object? catalogWaiter,
     void Function(Future<List<Map>>? hub)? onHubWait,
@@ -1724,30 +1725,40 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
       if (lineup.isEmpty) return [];
     }
+    Future<List<Map<String, dynamic>>> retryWithLatestLineup({
+      required bool lineupChanged,
+    }) => _loadFreeOnNow(
+      retryAfterLineupChange: retryAfterLineupChange && !lineupChanged,
+      retryAfterAiringStarts: retryAfterAiringStarts && lineupChanged,
+      hasTimedOut: hasTimedOut,
+      catalogWaiter: catalogWaiter,
+      onHubWait: onHubWait,
+      onAliasWait: onAliasWait,
+    );
+
     if (!identical(cached, _cloudOnNowRows)) {
       // The key changed owners. Fetch the programmes again against the new lineup.
-      if (retry) {
-        return _loadFreeOnNow(
-          retry: false,
-          hasTimedOut: hasTimedOut,
-          catalogWaiter: catalogWaiter,
-          onHubWait: onHubWait,
-          onAliasWait: onAliasWait,
-        );
-      }
+      if (retryAfterLineupChange) return retryWithLatestLineup(lineupChanged: true);
       return [];
     }
     // Only a verified lineup can match a program by a reassignable guide key.
+    final verifiedUntil = catalog != null && identical(catalog.read, _cloudChannels)
+        ? _cloudOnNowAliasesVerifiedUntil
+        : null;
     final programs = _matchCloudOnNow(
       rows,
       lineup,
-      aliasesVerifiedBefore: catalog != null && identical(catalog.read, _cloudChannels)
-          ? _cloudOnNowAliasesVerifiedUntil
-          : null,
+      aliasesVerifiedBefore: verifiedUntil,
     );
+    final matchingTime = _seconds(_now());
+    if (retryAfterAiringStarts && programs.isEmpty && verifiedUntil != null &&
+        matchingTime >= verifiedUntil && _hubAliasWindow(rows, lineup, matchingTime).airing) {
+      // A different airing started while the last catalog was being checked.
+      return retryWithLatestLineup(lineupChanged: false);
+    }
     if (catalogFailure case final failure?
         when cloudOnly && programs.isEmpty &&
-            _hubAliasWindow(rows, lineup, _seconds(_now())).airing) {
+            _hubAliasWindow(rows, lineup, matchingTime).airing) {
       Error.throwWithStackTrace(failure.error, failure.stackTrace);
     }
     _expireHubWithListings(programs);
