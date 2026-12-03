@@ -158,15 +158,17 @@ void main() {
           tester.getTopLeft(find.text(old.name)).dy,
           lessThan(tester.getTopLeft(find.text(moved.name)).dy),
         );
-        Focus.of(tester.element(find.text(old.name))).requestFocus();
+        FocusNode oldServerFocus() => Focus.of(tester.element(find.text(old.name)));
+        oldServerFocus().requestFocus();
         await tester.pump();
-        expect(Focus.of(tester.element(find.text(old.name))).hasFocus, isTrue);
+        expect(oldServerFocus().hasPrimaryFocus, isTrue);
         second.complete([moved, old]);
         await tester.pumpAndSettle();
         expect(
           tester.getTopLeft(find.text(moved.name)).dy,
           lessThan(tester.getTopLeft(find.text(old.name)).dy),
         );
+        expect(oldServerFocus().hasPrimaryFocus, isTrue);
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
         expect(find.text('Home'), findsOneWidget);
