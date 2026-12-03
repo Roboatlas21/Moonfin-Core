@@ -2126,6 +2126,74 @@ void main() {
     });
   });
 
+  test('On Now checks an alias against a catalog requested after the hub', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      var owner = 'west';
+      server.replies[catalog] = (_) => _channels([
+        for (final id in ['west', 'north'])
+          {'id': id, if (id == owner) 'gridKey': 'moving-key'},
+      ]);
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('$owner show', [
+        {'channelGridKey': 'moving-key', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseGuide = Completer<void>();
+      final releaseHub = Completer<void>();
+      var catalogReads = 0;
+      var hubReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++catalogReads == 2) {
+          final snapshot = server.replies[catalog]!(request);
+          await releaseGuide.future;
+          handler.resolve(Response(requestOptions: request, data: snapshot));
+          return;
+        }
+        if (request.uri.path == hub && ++hubReads == 1) await releaseHub.future;
+        handler.next(request);
+      }));
+      List<dynamic>? listings;
+      api.getRecommendedPrograms().then((result) => listings = result['Items'] as List);
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 1);
+      expect(hubReads, 1);
+
+      api.getChannelGroups();
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      owner = 'north';
+      releaseHub.complete();
+      clock.elapse(Duration.zero);
+      expect(listings, isNull);
+      releaseGuide.complete();
+      clock.elapse(Duration.zero);
+
+      expect(listings?.single['Name'], 'north show');
+      expect(listings?.single['ChannelId'], 'channel-plex-north');
+    });
+  });
+
+  test('a catalog outage does not report an alias-only Home hub as empty', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const catalog = '/lineups/plex/channels';
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies[hub] = (_) => _schedule('On Now', [
+      {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+    expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
+    server.fail(catalog, 503);
+    expect((await api.getChannelGroups()).partial, isTrue);
+
+    await expectLater(api.getRecommendedPrograms(), _httpError(503));
+    server.failWhen = null;
+    expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
+  });
+
   test('On Now shares a catalog refresh already awaited by the Free TV guide', () {
     fakeAsync((clock) {
       final (dio, server) = _server(liveDvrAt: _liveDvrTime);

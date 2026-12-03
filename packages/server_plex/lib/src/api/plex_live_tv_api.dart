@@ -134,7 +134,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       _latestFreeReadRetired ? null : _latestFreeRead;
   Object? _freeCatalogError;
   // The read that supplied the grid keys in _lastFreeLineup.
-  ({Future<_FreeChannels> read, int requestedAt})? _publishedFreeRead;
+  ({Future<_FreeChannels> read, int requestedAt, int requestNumber})? _publishedFreeRead;
+  int _freeCatalogRequestNumber = 0;
   AsyncError? _cloudGuideDenial;
   _FreeChannels? _lastFreeLineup;
   Future<ChannelGroupLineup>? _lineupRead;
@@ -150,6 +151,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   static const _cloudOnNowTimeout = Duration(seconds: 3);
   DateTime? _cloudOnNowExpiresAt;
   Future<List<Map>>? _cloudOnNowRows;
+  int _catalogRequestedBeforeHub = 0;
   int? _cloudOnNowAliasesVerifiedUntil;
   bool get _cloudOnNowAliasesVerified {
     final until = _cloudOnNowAliasesVerifiedUntil;
@@ -453,11 +455,12 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   Future<_FreeChannels> _freeChannels() {
     if (_cloudChannels case final cached?) return cached;
     final requestedAt = _seconds(_now());
+    final requestNumber = ++_freeCatalogRequestNumber;
     late final Future<_FreeChannels> read;
     read = _fetchFreeChannels().then((lineup) {
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
       if (_latestFreeReadRetired) return lineup;
-      _publishedFreeRead = (read: read, requestedAt: requestedAt);
+      _publishedFreeRead = (read: read, requestedAt: requestedAt, requestNumber: requestNumber);
       _freeCatalogError = null;
       _cloudGuideDenial = null;
       return _publishFreeChannels(lineup);
@@ -532,7 +535,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   };
 
   Future<_FreeChannels> _freeLineupForBrowse({
-    void Function()? onUnavailable,
+    void Function(Object error, StackTrace stack)? onUnavailable,
     bool requireAccess = false,
     Future<_FreeChannels>? read,
     Object? catalogWaiter,
@@ -542,8 +545,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     if (waiter != null) _cloudCatalogWaiters.add(waiter);
     try {
       return await request;
-    } catch (error) {
-      onUnavailable?.call();
+    } catch (error, stack) {
+      onUnavailable?.call(error, stack);
       if (_accessDenied(error)) {
         if (cloudOnly || requireAccess) rethrow;
         return const {};
@@ -1516,7 +1519,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         .whenComplete(() => _throwNewCloudGuideDenial(previousDenial));
   }
 
-  ({Future<_FreeChannels> read, int requestedAt})? _catalogForLineup(_FreeChannels lineup) =>
+  ({Future<_FreeChannels> read, int requestedAt, int requestNumber})? _catalogForLineup(_FreeChannels lineup) =>
       identical(lineup, _lastFreeLineup) ? _publishedFreeRead : null;
 
   Future<List<Map<String, dynamic>>> _loadFreeOnNow({
@@ -1525,12 +1528,16 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     Object? catalogWaiter,
     void Function(Future<List<Map>>? hub)? onHubWait,
   }) async {
-    var stale = false;
+    AsyncError? catalogFailure;
+    void onUnavailable(Object error, StackTrace stack) {
+      catalogFailure = AsyncError(error, stack);
+    }
+
     var lineup = await _freeLineupForBrowse(
-      onUnavailable: () => stale = true,
+      onUnavailable: onUnavailable,
       catalogWaiter: catalogWaiter,
     );
-    var catalog = stale ? null : _catalogForLineup(lineup);
+    var catalog = catalogFailure == null ? _catalogForLineup(lineup) : null;
     if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];
     final now = _now();
     final expires = _cloudOnNowExpiresAt;
@@ -1541,7 +1548,12 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       final hub = _fetchCloudOnNowRows();
       // Each cloud caller has its own deadline while it waits for the hub.
       final bounded = cloudOnly ? hub : hub.timeout(_cloudOnNowTimeout);
-      request = bounded.catchError((Object error) {
+      request = bounded.then((rows) {
+        if (identical(_cloudOnNowRows, request)) {
+          _catalogRequestedBeforeHub = _freeCatalogRequestNumber;
+        }
+        return rows;
+      }).catchError((Object error) {
         // An obsolete reply reaches the same retry check as an obsolete success.
         if (!cloudOnly ||
             !identical(_cloudOnNowRows, request) ||
@@ -1576,16 +1588,23 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
     }
     if (identical(cached, _cloudOnNowRows) && _cloudOnNowCheckingAliases) {
-      stale = false;
-      lineup = await _freeLineupForBrowse(
-        onUnavailable: () => stale = true,
-        catalogWaiter: catalogWaiter,
-      );
-      if (hasTimedOut?.call() ?? false) return [];
-      catalog = stale ? null : _catalogForLineup(lineup);
+      for (var attempt = 0; attempt < 2; attempt++) {
+        catalogFailure = null;
+        lineup = await _freeLineupForBrowse(
+          onUnavailable: onUnavailable,
+          catalogWaiter: catalogWaiter,
+        );
+        if (hasTimedOut?.call() ?? false) return [];
+        catalog = catalogFailure == null ? _catalogForLineup(lineup) : null;
+        if (!identical(cached, _cloudOnNowRows) ||
+            catalog == null ||
+            catalog.requestNumber > _catalogRequestedBeforeHub) break;
+        // A refresh that began before the hub may still have its old mapping.
+        if (attempt == 0 && identical(catalog.read, _cloudChannels)) _cloudChannels = null;
+      }
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowCheckingAliases = false;
-        if (catalog != null) {
+        if (catalog != null && catalog.requestNumber > _catalogRequestedBeforeHub) {
           final nextStart = _hubAliasWindow(rows, lineup, catalog.requestedAt).nextStart;
           _cloudOnNowAliasesVerifiedUntil =
               nextStart ?? _seconds(_cloudOnNowExpiresAt!);
@@ -1613,6 +1632,11 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
           ? _cloudOnNowAliasesVerifiedUntil
           : null,
     );
+    if (catalogFailure case final failure?
+        when cloudOnly && programs.isEmpty &&
+            _hubAliasWindow(rows, lineup, _seconds(_now())).airing) {
+      Error.throwWithStackTrace(failure.error, failure.stackTrace);
+    }
     for (final program in programs) {
       final end = DateTime.parse(program['EndDate'] as String);
       if (end.isBefore(_cloudOnNowExpiresAt!)) _cloudOnNowExpiresAt = end;
