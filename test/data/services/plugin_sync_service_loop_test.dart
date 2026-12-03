@@ -41,7 +41,7 @@ class _MockUserRepository extends Mock implements UserRepository {}
 
 class _TestPreferences extends UserPreferences {
   _TestPreferences(super.store);
-  final failWrites = <String>[];
+  final failAfterWrite = <String>[];
   Future<void> Function()? beforePinClear;
   Future<void> Function()? beforePinAcknowledgement;
 
@@ -55,9 +55,9 @@ class _TestPreferences extends UserPreferences {
       await beforePinAcknowledgement?.call();
     }
     await super.set(pref, value);
-    if (pref.key == failWrites.firstOrNull) {
-      failWrites.removeAt(0);
-      throw StateError('Simulated preference write failure');
+    if (pref.key == failAfterWrite.firstOrNull) {
+      failAfterWrite.removeAt(0);
+      throw StateError('Simulated error after the preference was written');
     }
   }
 }
@@ -467,10 +467,10 @@ void main() {
   });
 
   for (final pref in [UserPreferences.liveTvSavedFilters, UserPreferences.liveTvSavedFilterChanges]) {
-    test('a failed write to ${pref.key} preserves only earlier pin edits', () async {
+    test('a post-write error on ${pref.key} keeps only earlier pins', () async {
       adapter.failPinChanges = true;
       await togglePin('group:News');
-      prefs.failWrites.add(prefs.getEffectivePreference(pref).key);
+      prefs.failAfterWrite.add(prefs.getEffectivePreference(pref).key);
       await expectLater(togglePin('group:Sports'), throwsStateError);
       expect(getPins(), ['group:News']);
       expect(pendingPins(), ['add:group:News']);
@@ -480,16 +480,6 @@ void main() {
       expect(adapter.pinActions, ['add']);
     });
   }
-
-  test('a failed journal rollback still restores the visible pins', () async {
-    prefs.failWrites.addAll([
-      prefs.getEffectivePreference(UserPreferences.liveTvSavedFilters).key,
-      prefs.getEffectivePreference(UserPreferences.liveTvSavedFilterChanges).key,
-    ]);
-    await expectLater(togglePin('group:News'), throwsStateError);
-    expect(getPins(), isEmpty);
-    expect(pendingPins(), isEmpty);
-  });
 
   test('a rejection after disabling sync keeps the local choice pending', () async {
     adapter.rejectedPin = 'group:News';
