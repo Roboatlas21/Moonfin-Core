@@ -1244,17 +1244,40 @@ class PluginSyncService extends ChangeNotifier {
       return true;
     });
     if (!upload) return existingUpload;
+    bool stillPending() =>
+        identical(_pendingGuidePinTaps[filter], tap) &&
+        _prefs.get(UserPreferences.liveTvSavedFilterChanges)
+            .any((change) => change.pinFilter == filter);
+
     Future<List<String>?> send() async {
       try {
-        requireCurrent();
-        final saved = await _replayGuidePinsAfterSignIn(
-          client,
-          syncProfile,
-          current: current,
-          tap: tap,
-          editedFilter: filter,
-        );
-        requireCurrent();
+        await _waitForSignInProfile();
+        List<String>? saved;
+        do {
+          Future<List<String>?>? earlierTap;
+          saved = await _guidePinSync.synchronized(() {
+            requireCurrent();
+            return _replayGuidePinsAfterSignIn(
+              client,
+              syncProfile,
+              current: current,
+              tap: tap,
+              editedFilter: filter,
+              onDeferredToTap: (future) => earlierTap = future,
+            );
+          });
+          requireCurrent();
+          final earlier = earlierTap;
+          if (earlier == null || !stillPending()) return saved;
+
+          // Let the earlier tap finish outside the network lock and keep this tap's owner.
+          try {
+            await earlier;
+          } catch (_) {
+            // The earlier tap reports its own failure.
+          }
+          requireCurrent();
+        } while (stillPending());
         return saved;
       } finally {
         if (identical(_pendingGuidePinTaps[filter], tap)) {
@@ -1262,7 +1285,7 @@ class PluginSyncService extends ChangeNotifier {
         }
       }
     }
-    tap.complete(_waitForSignInProfile().then((_) => _guidePinSync.synchronized(send)));
+    tap.complete(send());
     return tap.future;
   }
 
@@ -1275,6 +1298,7 @@ class PluginSyncService extends ChangeNotifier {
     String? editedFilter,
     bool Function()? allowSync,
     bool Function()? sessionIsStable,
+    ValueChanged<Future<List<String>?>>? onDeferredToTap,
   }) async {
     Future<List<String>?> replay({VoidCallback? onPinSaved}) =>
         _replayPendingGuidePins(
@@ -1286,6 +1310,7 @@ class PluginSyncService extends ChangeNotifier {
           allowSync: allowSync,
           sessionIsStable: sessionIsStable,
           onPinSaved: onPinSaved,
+          onDeferredToTap: onDeferredToTap,
         );
     final signInServerId = serverId ?? _signInServerId;
     final initializedPref = UserPreferences.pluginSyncInitializedForServer(
@@ -1380,7 +1405,7 @@ class PluginSyncService extends ChangeNotifier {
     bool Function()? allowSync,
     bool Function()? sessionIsStable,
     VoidCallback? onPinSaved,
-    VoidCallback? onDeferredToTap,
+    ValueChanged<Future<List<String>?>>? onDeferredToTap,
     List<String>? downloadedPins,
   }) async {
     final current = _guidePinAccountCheck(client, serverId: serverId);
@@ -1431,7 +1456,7 @@ class PluginSyncService extends ChangeNotifier {
       // to the end, and its newest tap will send it when that turn arrives.
       final owner = _pendingGuidePinTaps[filter];
       if (owner != null && !identical(owner, tap)) {
-        onDeferredToTap?.call();
+        onDeferredToTap?.call(owner.future);
         break;
       }
       final encoded = entry.value;
@@ -1703,7 +1728,7 @@ class PluginSyncService extends ChangeNotifier {
             profile,
             reportRejections: true,
             allowSync: current,
-            onDeferredToTap: () => deferredToTap = true,
+            onDeferredToTap: (_) => deferredToTap = true,
           );
         } catch (_) {
           return ProfilePushResult.savedWithPinErrors;
