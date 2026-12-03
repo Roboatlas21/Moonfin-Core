@@ -1115,24 +1115,31 @@ void main() {
   });
 
   for (final supportsSync in [false, true]) {
-    test('a settings event waits for an availability refresh (supportsSync: $supportsSync)', () async {
+    test('a settings event waits for an availability refresh (supportsSync: $supportsSync)', () {
       when(() => client.serverType).thenReturn(ServerType.emby);
-      adapter.serverSyncEnabled = supportsSync;
-      adapter.resolvedProfile = {'use24HourClock': true};
-      adapter.pauseResponses(path: '/Moonfin/Ping');
-      final checking = service.refreshAvailability(client);
-      await adapter.waitForPausedRequest();
-      expect(service.pluginAvailable, isFalse);
+      withSyncClock((clock) {
+        adapter.serverSyncEnabled = supportsSync;
+        adapter.resolvedProfile = {'use24HourClock': true};
+        adapter.pauseResponses(path: '/Moonfin/Ping');
+        bool? available;
+        unawaited(service.refreshAvailability(client).then((result) => available = result));
+        clock.elapse(Duration.zero);
+        expect(adapter.responseReady!.isCompleted, isTrue);
+        expect(service.pluginAvailable, isFalse);
 
-      final updating = settingsUpdated();
-      await pumpEventQueue();
-      expect(resolvedCount(), 0);
+        var updated = false;
+        unawaited(settingsUpdated().then((_) => updated = true));
+        clock.elapse(Duration.zero);
+        expect(updated, isFalse);
+        expect(resolvedCount(), 0);
 
-      adapter.responseGate!.complete();
-      expect(await checking, supportsSync);
-      await updating;
-      expect(resolvedCount(), supportsSync ? 1 : 0);
-      expect(prefs.get(UserPreferences.use24HourClock), supportsSync);
+        adapter.responseGate!.complete();
+        clock.elapse(Duration.zero);
+        expect(available, supportsSync);
+        expect(updated, isTrue);
+        expect(resolvedCount(), supportsSync ? 1 : 0);
+        expect(prefs.get(UserPreferences.use24HourClock), supportsSync);
+      });
     });
   }
 
