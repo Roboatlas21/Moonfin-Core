@@ -641,6 +641,30 @@ void main() {
     expect(pendingPins(), ['add:$news']);
   });
 
+  test('a newer pin reply replaces a rollback state learned from the server', () async {
+    service.resetState();
+    for (final filter in ['group:News', 'group:Kids', 'group:Sports']) {
+      expect(await togglePin(filter), isNull);
+    }
+    adapter.savedPins = ['group:Sports'];
+    adapter.rejectedPin = 'group:Sports';
+    expect(await service.refreshAvailability(client), isTrue);
+    adapter.pausePinsOnly = true;
+    adapter.pauseResponses();
+
+    final replay = service.retryPendingGuidePins(client, serverId: 'srv1');
+    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+    expect(adapter.lastPinRequest!.data['liveTvSavedFilterChange']['filter'], 'group:News');
+    // News's reply already includes Sports. The next reply sees its remote removal.
+    adapter.savedPins!.remove('group:Sports');
+    adapter.responseGate!.complete();
+    await replay;
+
+    expect(adapter.pinActions, ['add', 'add']);
+    expect(pendingPins(), isEmpty);
+    expect(getPins(), ['group:News', 'group:Kids']);
+  });
+
   test('a rejected tap preserves an unchanged pin after an earlier upload succeeds', () async {
     const sports = 'group:Sports';
     const news = 'group:News';

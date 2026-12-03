@@ -625,50 +625,53 @@ void main() {
     });
   }
 
-  test('a background refresh during reset cannot recreate the device profile', () {
-    withSyncClock((clock) {
-      final profile = service.syncProfile;
-      adapter.resolvedProfile = {'use24HourClock': true};
-      unawaited(prefs.set(UserPreferences.use24HourClock, true)
-          .then((_) => service.pushSettings(client, force: true)));
-      clock.elapse(Duration.zero);
-      expect(postCount(), 1);
-      adapter.requests.clear();
+  for (final reload in [true, false]) {
+    test('a background refresh during reset cannot recreate the device profile (reload: $reload)', () {
+      withSyncClock((clock) {
+        final profile = service.syncProfile;
+        adapter.failResolved = !reload;
+        adapter.resolvedProfile = {'use24HourClock': true};
+        unawaited(prefs.set(UserPreferences.use24HourClock, true)
+            .then((_) => service.pushSettings(client, force: true)));
+        clock.elapse(Duration.zero);
+        expect(postCount(), 1);
+        adapter.requests.clear();
 
-      final releaseDelete = Completer<void>();
-      final releaseReload = Completer<void>();
-      final reloadPath = '/Moonfin/Settings/Resolved/$profile';
-      adapter.beforeResponse = (method, path) async {
-        if (method == 'DELETE') {
-          await releaseDelete.future;
-        } else if (path == reloadPath) {
-          await releaseReload.future;
-        }
-      };
-      bool? reset;
-      unawaited(service.resetProfileToDefaults(client, profile: profile)
-          .then((result) => reset = result));
-      clock.elapse(Duration.zero);
-      expect(adapter.requests.any((request) => request.startsWith('DELETE ')), isTrue);
+        final releaseDelete = Completer<void>();
+        final releaseReload = Completer<void>();
+        final reloadPath = '/Moonfin/Settings/Resolved/$profile';
+        adapter.beforeResponse = (method, path) async {
+          if (method == 'DELETE') {
+            await releaseDelete.future;
+          } else if (path == reloadPath) {
+            await releaseReload.future;
+          }
+        };
+        bool? reset;
+        unawaited(service.resetProfileToDefaults(client, profile: profile)
+            .then((result) => reset = result));
+        clock.elapse(Duration.zero);
+        expect(adapter.requests.any((request) => request.startsWith('DELETE ')), isTrue);
 
-      unawaited(prefs.set(UserPreferences.lastSonarrCalendarFetchTime, 123456));
-      clock.elapse(const Duration(seconds: 1));
-      expect(postCount(), 0);
-      releaseDelete.complete();
-      clock.elapse(Duration.zero);
-      expect(adapter.requests, contains('GET $reloadPath'));
+        unawaited(prefs.set(UserPreferences.lastSonarrCalendarFetchTime, 123456));
+        clock.elapse(const Duration(seconds: 1));
+        expect(postCount(), 0);
+        releaseDelete.complete();
+        clock.elapse(Duration.zero);
+        expect(adapter.requests, contains('GET $reloadPath'));
 
-      unawaited(prefs.set(UserPreferences.lastSonarrCalendarFetchTime, 123457));
-      clock.elapse(const Duration(seconds: 1));
-      expect(postCount(), 0);
-      releaseReload.complete();
-      clock.elapse(const Duration(seconds: 1));
+        unawaited(prefs.set(UserPreferences.lastSonarrCalendarFetchTime, 123457));
+        clock.elapse(const Duration(seconds: 1));
+        expect(postCount(), 0);
+        releaseReload.complete();
+        clock.elapse(const Duration(seconds: 1));
 
-      expect(reset, isTrue);
-      expect(postCount(), 0);
-      expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+        expect(reset, isTrue);
+        expect(postCount(), 0);
+        expect(prefs.get(UserPreferences.use24HourClock), reload);
+      });
     });
-  });
+  }
 
   test('an edit after a reset still reaches the server', () async {
     await service.resetProfileToDefaults(client, profile: 'desktop');
