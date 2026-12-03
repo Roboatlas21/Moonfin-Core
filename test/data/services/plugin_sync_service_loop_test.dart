@@ -43,11 +43,16 @@ class _TestPreferences extends UserPreferences {
   _TestPreferences(super.store);
   final failWrites = <String>[];
   Future<void> Function()? beforePinClear;
+  Future<void> Function()? beforePinAcknowledgement;
 
   @override
   Future<void> set<T>(Preference<T> pref, T value) async {
     if (pref == UserPreferences.liveTvSavedFilters && value is List<String> && value.isEmpty) {
       await beforePinClear?.call();
+    }
+    if (pref.key.startsWith('${UserPreferences.liveTvSavedFilterChanges.key}_') &&
+        value is List<String> && value.isEmpty) {
+      await beforePinAcknowledgement?.call();
     }
     await super.set(pref, value);
     if (pref.key == failWrites.firstOrNull) {
@@ -593,7 +598,7 @@ void main() {
 
     await service.retryPendingGuidePins(client, serverId: 'srv1');
 
-    expect(getPins(), containsAll([sports, news]));
+    expect(getPins(), unorderedEquals([sports, news]));
     expect(pendingPins(), isEmpty);
   });
 
@@ -956,6 +961,54 @@ void main() {
       adapter.responseGate!.complete();
       clock.elapse(Duration.zero);
       expect(resolvedCount(), readsBeforeSwitch + 1);
+      expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
+      expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+      expect(adapter.pinActions, ['add']);
+    });
+  });
+
+  test('a failed switch during pin acknowledgement keeps the first profile read', () {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    withSyncClock((clock) {
+      const pin = 'group:News';
+      adapter.resolvedProfile = {'detailShowFullDate': true};
+      adapter.missingProfileUntilPins = true;
+      unawaited(prefs.set(UserPreferences.liveTvSavedFilters, [pin]));
+      unawaited(prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:$pin']));
+      clock.elapse(Duration.zero);
+
+      final servers = _MockServerRepository();
+      when(() => servers.getServer('missing')).thenReturn(null);
+      final session = SessionRepository(
+        _MockAuthenticationStore(),
+        _MockAuthenticationPreferences(),
+        _MockCredentialStore(),
+        _MockClientFactory(),
+        _MockSocketHandler(),
+        servers,
+        _MockUserRepository(),
+        service,
+      )..setActiveSessionForTest('srv1', 'user1');
+
+      final acknowledge = Completer<void>();
+      prefs.beforePinAcknowledgement = () => acknowledge.future;
+      session.onNetworkRegained();
+      clock.elapse(Duration.zero);
+      expect(adapter.savedPins, [pin]);
+      expect(pendingPins(), ['add:$pin']);
+      expect(resolvedCount(), 0);
+
+      bool? switched;
+      unawaited(session.switchCurrentSession(serverId: 'missing', userId: 'new')
+          .then((result) => switched = result));
+      clock.elapse(Duration.zero);
+      expect(switched, isFalse);
+      expect(session.activeUserId, 'user1');
+
+      acknowledge.complete();
+      clock.elapse(Duration.zero);
+      expect(pendingPins(), isEmpty);
+      expect(resolvedCount(), 1);
       expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
       expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
       expect(adapter.pinActions, ['add']);
