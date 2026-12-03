@@ -451,12 +451,14 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     late final Future<_FreeChannels> read;
     read = _fetchFreeChannels().then((lineup) {
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
+      if (_latestFreeReadRetired) return lineup;
       _publishedFreeRead = read;
       _freeCatalogError = null;
       _cloudGuideDenial = null;
       return _publishFreeChannels(lineup);
     }, onError: (Object error, StackTrace stack) {
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
+      if (_latestFreeReadRetired) Error.throwWithStackTrace(error, stack);
       _cloudChannels = null;
       final denied = _accessDenied(error);
       _freeCatalogError = denied ? null : error;
