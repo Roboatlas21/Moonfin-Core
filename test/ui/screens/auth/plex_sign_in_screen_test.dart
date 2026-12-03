@@ -143,16 +143,13 @@ void main() {
             throw StateError('Unexpected discovery');
         }
       });
-      when(() => repo.connectCloud('approved')).thenAnswer((_) async => false);
-      when(() => repo.connect(old, 'approved')).thenAnswer((_) async => reordersRows);
+      when(() => repo.connect(old, 'approved')).thenAnswer((_) async => true);
       when(() => repo.connect(moved, 'approved')).thenAnswer((_) async => true);
       await pumpSignIn(tester);
       await tester.pumpAndSettle();
       final l10n = AppLocalizations.of(tester.element(find.byType(PlexSignInScreen)));
-      await tester.tap(find.text(l10n.plexFreeTvCloudTitle));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.refresh));
-      await tester.tap(find.text(l10n.refresh));
+      await tester.tap(find.text(l10n.tryAgain));
+      await tester.tap(find.text(l10n.tryAgain));
       expect(discoveries, 3);
       if (reordersRows) {
         first.complete([old, moved]);
@@ -172,41 +169,33 @@ void main() {
       if (completionOrder == 'older first') {
         first.complete([old]);
         await tester.pumpAndSettle();
-        await tester.tap(find.text(old.name));
+        expect(find.text(old.name), findsOneWidget);
+      } else if (completionOrder == 'older failure first') {
+        first.completeError(Exception('Old discovery failure'));
         await tester.pumpAndSettle();
-        second.complete([moved]);
-        await tester.pumpAndSettle();
-        expect(find.text(moved.name), findsOneWidget);
-        await tester.tap(find.text(l10n.tryAgain));
-        verify(() => repo.connect(old, 'approved')).called(1);
-      } else {
-        if (completionOrder == 'older failure first') {
-          first.completeError(Exception('Old discovery failure'));
-          await tester.pumpAndSettle();
-          expect(find.text(l10n.refresh), findsOneWidget);
-        }
-        second.complete([moved]);
-        await tester.pumpAndSettle();
-        expect(find.text(moved.name), findsOneWidget);
-        if (completionOrder == 'older failure last') {
-          first.completeError(Exception('Old discovery failure'));
-        } else if (completionOrder == 'newer first') {
-          first.complete([old]);
-        }
-        await tester.pumpAndSettle();
-        expect(find.text(moved.name), findsOneWidget);
-        expect(find.text(old.name), findsNothing);
-        expect(find.text(l10n.refresh), findsNothing);
-        await tester.tap(find.text(moved.name));
-        verifyNever(() => repo.connect(old, 'approved'));
+        expect(find.text(l10n.tryAgain), findsOneWidget);
+      }
+      second.complete([moved]);
+      await tester.pumpAndSettle();
+      expect(find.text(moved.name), findsOneWidget);
+      if (completionOrder == 'older failure last') {
+        first.completeError(Exception('Old discovery failure'));
+      } else if (completionOrder == 'newer first') {
+        first.complete([old]);
       }
       await tester.pumpAndSettle();
+      expect(find.text(moved.name), findsOneWidget);
+      expect(find.text(old.name), findsNothing);
+      expect(find.text(l10n.tryAgain), findsNothing);
+      await tester.tap(find.text(moved.name));
+      await tester.pumpAndSettle();
       expect(find.text('Home'), findsOneWidget);
+      verifyNever(() => repo.connect(old, 'approved'));
       verify(() => repo.connect(moved, 'approved')).called(1);
     });
   }
 
-  testWidgets('server discovery can retry after Free TV also fails', (
+  testWidgets('Try Again reloads servers after Free TV also fails', (
     tester,
   ) async {
     final tv = _PlexTv();
@@ -233,12 +222,9 @@ void main() {
       }
       return [server];
     });
-    var cloudFailed = false;
-    when(() => repo.connectCloud('approved')).thenAnswer((_) async {
-      if (cloudFailed) return true;
-      cloudFailed = true;
-      return false;
-    });
+    var cloudAttempts = 0;
+    when(() => repo.connectCloud('approved'))
+        .thenAnswer((_) async => ++cloudAttempts == 2);
 
     await pumpSignIn(tester);
     await tester.pumpAndSettle();
@@ -248,14 +234,15 @@ void main() {
     await tester.tap(find.text(l10n.plexFreeTvCloudTitle));
     await tester.pumpAndSettle();
     expect(find.text(server.name), findsNothing);
-    expect(find.text(l10n.refresh), findsOneWidget);
-
-    await tester.tap(find.text(l10n.refresh));
-    await tester.pumpAndSettle();
-    expect(find.text(server.name), findsOneWidget);
     expect(find.text(l10n.refresh), findsNothing);
 
     await tester.tap(find.text(l10n.tryAgain));
+    await tester.pumpAndSettle();
+    expect(find.text(server.name), findsOneWidget);
+    expect(find.text(l10n.tryAgain), findsNothing);
+    expect(cloudAttempts, 1);
+
+    await tester.tap(find.text(l10n.plexFreeTvCloudTitle));
     await tester.pumpAndSettle();
     expect(find.text('Home'), findsOneWidget);
     verify(() => repo.loadServers('approved')).called(2);
@@ -406,6 +393,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(server.name), findsOneWidget);
     await tester.tap(find.text(l10n.tryAgain));
+    await tester.pumpAndSettle();
+    expect(find.text(server.name), findsOneWidget);
+    expect(attempts, 1);
+    verify(() => repo.loadServers('first')).called(2);
+    await tester.tap(find.text(server.name));
     await tester.pumpAndSettle();
     expect(find.text(server.name), findsNothing);
     expect(find.text(l10n.plexFreeTvCloudTitle), findsNothing);

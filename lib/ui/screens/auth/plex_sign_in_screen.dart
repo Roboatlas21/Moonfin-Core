@@ -39,8 +39,6 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
   List<PlexServer>? _servers;
   PlexServer? _connecting;
   bool _connectingCloud = false;
-  String? _lastAttemptedServerId;
-  bool _lastAttemptWasCloud = false;
   String? _errorMessage;
   String? _discoveryError;
   int _discoveryRequest = 0;
@@ -124,8 +122,6 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     setState(() {
       _token = token;
       _servers = const [];
-      _lastAttemptedServerId = null;
-      _lastAttemptWasCloud = false;
     });
     await _loadServers(token);
   }
@@ -163,8 +159,6 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     if (token == null || _connecting != null || _connectingCloud) return;
     setState(() {
       _connecting = server;
-      _lastAttemptedServerId = server.id;
-      _lastAttemptWasCloud = false;
       _errorMessage = null;
     });
     try {
@@ -190,8 +184,6 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     if (token == null || _connecting != null || _connectingCloud) return;
     setState(() {
       _connectingCloud = true;
-      _lastAttemptedServerId = null;
-      _lastAttemptWasCloud = true;
       _errorMessage = null;
     });
     try {
@@ -229,35 +221,18 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     );
   }
 
-  /// Reuse an approved Plex token when retrying instead of requesting another PIN.
+  /// Retry discovery with the current Plex approval, or request a new PIN.
   void _retry() {
     final token = _token;
+    setState(() {
+      _errorMessage = null;
+      if (token == null) _pin = null;
+    });
     if (token == null) {
-      setState(() {
-        _errorMessage = null;
-        _pin = null;
-      });
       unawaited(_requestPin());
-      return;
+    } else {
+      unawaited(_loadServers(token));
     }
-    if (_lastAttemptWasCloud) {
-      unawaited(_connectCloud());
-      return;
-    }
-    if (_lastAttemptedServerId case final id?) {
-      final server = _servers?.where((server) => server.id == id).firstOrNull;
-      if (server != null) {
-        unawaited(_connect(server));
-      } else {
-        setState(() {
-          _lastAttemptedServerId = null;
-          _errorMessage = null;
-        });
-      }
-      return;
-    }
-    setState(() => _errorMessage = null);
-    unawaited(_loadServers(token));
   }
 
   @override
@@ -319,9 +294,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
                       child: OutlinedButton.icon(
                         onPressed: _connecting != null || _connectingCloud
                             ? null
-                            : _errorMessage != null
-                            ? _retry
-                            : () => _loadServers(_token!),
+                            : _retry,
                         icon: const Icon(Icons.refresh, size: 18),
                         label: FittedBox(
                           fit: BoxFit.scaleDown,
@@ -383,7 +356,6 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     }
 
     final servers = _servers;
-    final token = _token;
     if (servers != null) {
       final occurrences = <String, int>{};
       return Column(
@@ -431,15 +403,6 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
               style: TextStyle(color: AppColorScheme.statusRequested),
               textAlign: TextAlign.center,
             ),
-            if (_errorMessage != null && token != null)
-              Align(
-                child: OutlinedButton.icon(
-                  onPressed: () => _loadServers(token),
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: Text(l10n.refresh),
-                  style: _focusableButtonStyle(),
-                ),
-              ),
           ],
         ],
       );
