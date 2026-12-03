@@ -1013,6 +1013,50 @@ void main() {
     });
   });
 
+  test('a queued tap from a reset session cannot upload after an ordinary save', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    adapter.missingProfileUntilPins = true;
+    await service.syncOnLogin(client, serverId: 'srv1');
+    expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isFalse);
+
+    adapter.pauseResponses(path: '/Moonfin/Settings/Profile/${service.syncProfile}');
+    final saving = service.pushSettings(client);
+    await adapter.waitForPausedRequest();
+    final (saved: tap, local: tapWasStored) = editPin('group:News');
+    final rejected = expectLater(tap, throwsStateError);
+    await tapWasStored;
+    await pumpEventQueue();
+    expect(pendingPins(), ['add:group:News']);
+    expect(postCount(), 1);
+
+    final servers = _MockServerRepository();
+    when(() => servers.getServer('missing')).thenReturn(null);
+    final session = SessionRepository(
+      _MockAuthenticationStore(),
+      _MockAuthenticationPreferences(),
+      _MockCredentialStore(),
+      _MockClientFactory(),
+      _MockSocketHandler(),
+      servers,
+      _MockUserRepository(),
+      service,
+    )..setActiveSessionForTest('srv1', 'user1');
+    expect(await session.switchCurrentSession(serverId: 'missing', userId: 'new'), isFalse);
+    expect(await service.refreshAvailability(client), isTrue);
+
+    adapter.responseGate!.complete();
+    await saving;
+    await rejected;
+
+    expect(postCount(), 1);
+    expect(adapter.pinActions, isEmpty);
+    expect(pendingPins(), ['add:group:News']);
+
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+    expect(adapter.pinActions, ['add']);
+    expect(pendingPins(), isEmpty);
+  });
+
   test('a profile switch keeps protection for a pending pin-created restore', () async {
     when(() => client.serverType).thenReturn(ServerType.emby);
     await service.setSyncProfile('mobile');
