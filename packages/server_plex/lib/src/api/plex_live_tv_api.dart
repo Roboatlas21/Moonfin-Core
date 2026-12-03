@@ -1285,7 +1285,9 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       options: _cloudOptions,
     );
     final container = response.data?['MediaContainer'];
-    if (container is! Map) return [];
+    if (container is! Map) {
+      throw const FormatException('Invalid Plex Free TV On Now response');
+    }
 
     // Plex hubs can return Metadata directly or nested inside Hub entries.
     final pending = <Object?>[container];

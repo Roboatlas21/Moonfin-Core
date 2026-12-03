@@ -1262,6 +1262,30 @@ void main() {
     expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
   });
 
+  test('cloud-only On Now retries an invalid hub envelope', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    server.replies[hub] = (_) => {'unavailable': true};
+    await expectLater(api.getRecommendedPrograms(), throwsFormatException);
+
+    server.replies.remove(hub);
+    final result = await api.getRecommendedPrograms();
+    expect((result['Items'] as List).single['ChannelId'], free);
+    expect(server.reads(hub), 2);
+  });
+
+  test('cloud-only On Now caches a valid empty hub', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    server.replies[hub] = (_) => {'MediaContainer': {'size': 0}};
+    expect((await api.getRecommendedPrograms())['Items'], isEmpty);
+    server.replies.remove(hub);
+    expect((await api.getRecommendedPrograms())['Items'], isEmpty);
+    expect(server.reads(hub), 1);
+  });
+
   test('cloud-only On Now retries a failed hub read replaced by a new lineup', () async {
     final (dio, server) = _server(liveDvrAt: _liveDvrTime);
     final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
