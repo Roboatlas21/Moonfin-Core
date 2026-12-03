@@ -1451,6 +1451,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   Future<void> _loadCategoryPrograms({bool keepListings = false}) async {
+    if (_state == GuideState.error &&
+        _reloadOnEntry &&
+        _channels.isEmpty &&
+        isCloudOnlyPlexClient(_client)) {
+      // Changing the category cannot recover a discarded Free TV lineup.
+      _notifyListeners();
+      return;
+    }
     if (keepListings) {
       // Searching and sorting can reuse listings for channels already checked.
       _categoryRequest++;

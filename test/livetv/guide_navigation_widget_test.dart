@@ -513,6 +513,66 @@ void main() {
     });
   }
 
+  testWidgets('Free TV keeps the lineup retry after selecting Movies', (tester) async {
+    final plex = _MockPlexGuideClient();
+    final api = _MockDirectLiveTvApi();
+    when(() => plex.liveTvApi).thenReturn(api);
+    when(() => plex.serverType).thenReturn(ServerType.plex);
+    when(() => plex.baseUrl).thenReturn('https://plex.tv');
+    when(() => plex.userId).thenReturn('user');
+    when(() => plex.cloudOnly).thenReturn(true);
+    await GetIt.instance.unregister<MediaServerClient>();
+    GetIt.instance.registerSingleton<MediaServerClient>(plex);
+
+    var failLineup = false;
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async {
+      if (failLineup) {
+        throw DioException(
+          requestOptions: RequestOptions(path: '/lineups/plex/channels'),
+          type: DioExceptionType.badCertificate,
+        );
+      }
+      return ChannelGroupLineup(const {}, channels: [_channelRaw(0)]);
+    });
+    when(() => _guideRequest(api)).thenAnswer((_) async => {
+      'Items': _programsFor('ch0'),
+    });
+    when(() => api.getGuide(
+      startDate: any(named: 'startDate'),
+      endDate: any(named: 'endDate'),
+      channelIds: any(named: 'channelIds'),
+      isMovie: true,
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: false,
+      enableImages: false,
+      enableUserData: false,
+      userId: 'user',
+    )).thenAnswer((_) async => {
+      'Items': [for (final item in _programsFor('ch0')) {...item, 'IsMovie': true}],
+    });
+
+    await pumpGuide(tester);
+    final vm = guideModel(tester);
+    expect(vm.filteredChannels.single.id, 'ch0');
+    failLineup = true;
+    await vm.load();
+    await _pumpFrames(tester);
+    final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
+    final retry = find.text(l10n.retry);
+    expect(retry, findsOneWidget);
+
+    await tester.tap(find.text(l10n.movies));
+    await _pumpFrames(tester);
+    expect(vm.filter, GuideFilter.movies);
+    expect(retry, findsOneWidget);
+
+    failLineup = false;
+    await tester.tap(retry);
+    await _pumpFrames(tester);
+    expect(vm.filteredChannels.single.id, 'ch0');
+    expect(vm.filter, GuideFilter.movies);
+  });
+
   testWidgets('opening the Guide restores the saved station after the first lineup is reordered', (tester) async {
     useTvLayout();
     channelCount = 16;
