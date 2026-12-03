@@ -767,7 +767,8 @@ void main() {
       final router = await pumpRoutedPlayer(tester, Destinations.home, channels: [ard, zdf]);
       await press(tester, LogicalKeyboardKey.arrowUp);
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.byType(ChannelCarousel), findsOneWidget);
+      final carousel = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+      expect(carousel.focusNode?.hasPrimaryFocus, isTrue);
 
       await pressUnmapped(tester, LogicalKeyboardKey.dvr);
       await tester.pump(const Duration(milliseconds: 500));

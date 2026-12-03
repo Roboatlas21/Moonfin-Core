@@ -64,10 +64,8 @@ void main() {
           ),
         ),
       );
-      expect(requests.map((request) => request.uri.path), [
-        '/api/v2/user',
-        '/api/v2/user',
-      ]);
+      const accountUrl = 'https://plex.tv/api/v2/user';
+      expect(requests.map((request) => request.uri.toString()), [accountUrl, accountUrl]);
     },
   );
 
