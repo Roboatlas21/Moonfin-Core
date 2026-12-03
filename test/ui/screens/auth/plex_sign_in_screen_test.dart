@@ -12,6 +12,7 @@ import 'package:moonfin/data/services/plex_tv_service.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/auth/plex_sign_in_screen.dart';
+import 'package:moonfin/util/platform_detection.dart';
 
 class _PlexTv extends Mock implements PlexTvService {}
 
@@ -95,6 +96,58 @@ void main() {
       verify(() => repo.connectCloud('approved')).called(1);
     },
   );
+
+  group('TV remote Free TV selection', () {
+    setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.tv));
+    tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+
+    testWidgets('reaches and opens Free TV from Back using the D-pad', (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final tv = _PlexTv();
+      final repo = _Repository();
+      GetIt.instance.registerSingleton<PlexTvService>(tv);
+      GetIt.instance.registerSingleton<PlexRepository>(repo);
+      addTearDown(() => GetIt.instance.reset());
+      const server = PlexServer(
+        id: 'pms',
+        name: 'Personal Plex',
+        version: '1',
+        accessToken: 'pms-token',
+        connections: [(uri: 'http://192.0.2.1:32400', address: '192.0.2.1:32400')],
+      );
+      when(tv.createPin).thenAnswer(
+        (_) async => PlexPin(id: 1, code: 'TEST', expiresAt: DateTime.utc(2100)),
+      );
+      when(() => tv.checkPin(1)).thenAnswer((_) async => 'approved');
+      when(() => repo.loadServers('approved')).thenAnswer((_) async => [server]);
+      when(() => repo.connectCloud('approved')).thenAnswer((_) async => true);
+
+      await pumpSignIn(tester);
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(tester.element(find.byType(PlexSignInScreen)));
+      final back = Focus.of(tester.element(find.text(l10n.back)));
+      final personalServer = Focus.of(tester.element(find.text(server.name)));
+      final freeTv = Focus.of(tester.element(find.text(l10n.plexFreeTvCloudTitle)));
+      back.requestFocus();
+      await tester.pump();
+      expect(back.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(personalServer.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(freeTv.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+      verify(() => repo.connectCloud('approved')).called(1);
+      verifyNever(() => repo.connect(server, 'approved'));
+    });
+  });
 
   for (final completionOrder in [
     'older first',
