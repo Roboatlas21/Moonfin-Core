@@ -1303,14 +1303,14 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
       final media = value['Media'];
       if (media is List) {
-        final mapped = media.whereType<Map>().where((airing) {
+        final airings = media.whereType<Map>().where((airing) {
           final start = airing['beginsAt'] ?? value['beginsAt'];
           final end = airing['endsAt'] ?? value['endsAt'];
           return (start == null || _hubEpochSeconds(start) != null) &&
               (end == null || _hubEpochSeconds(end) != null);
-        }).length;
-        if (mapped > 0) rows.add(value);
-        if (mapped != media.length) malformed = true;
+        }).toList();
+        if (airings.isNotEmpty) rows.add({...value, 'Media': airings});
+        if (airings.length != media.length) malformed = true;
       } else if (media != null) {
         malformed = true;
       }

@@ -1307,6 +1307,42 @@ void main() {
     expect(server.reads(hub), invalidResponses.length + 1);
   });
 
+  test('On Now skips station checks for airings with invalid timestamps', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const hub = '/hubs/sections/home/whatsOnNow';
+      const catalog = '/lineups/plex/channels';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        {'channelGridKey': 'unknown', 'beginsAt': seconds - 60, 'endsAt': 'unknown'},
+      ]);
+      final release = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++catalogReads == 2) {
+          await release.future;
+        }
+        handler.next(request);
+      }));
+
+      Map<String, dynamic>? result;
+      Object? failure;
+      api.getRecommendedPrograms().then<void>(
+        (value) => result = value,
+        onError: (Object error) => failure = error,
+      );
+      clock.elapse(const Duration(seconds: 3));
+      release.complete();
+      clock.elapse(Duration.zero);
+
+      expect(failure, isNull);
+      expect((result?['Items'] as List).single['ChannelId'], free);
+      expect(catalogReads, 1);
+    });
+  });
+
   test('cloud-only On Now caches a valid empty hub', () async {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio, cloudOnly: true);
