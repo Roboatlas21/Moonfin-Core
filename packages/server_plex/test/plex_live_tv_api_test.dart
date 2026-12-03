@@ -2087,10 +2087,17 @@ void main() {
           {'id': id, if (id == owner) 'gridKey': 'moving-key'},
       ]);
       final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
-      server.replies[hub] = (_) => _schedule('$owner show', [
-        {'channelGridKey': 'moving-key', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
-        {'channelIdentifier': 'east', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
-      ]);
+      server.replies[hub] = (_) => {
+        'MediaContainer': {'Metadata': [
+          for (final (title, reference) in [
+            ('$owner show', {'channelGridKey': 'moving-key'}),
+            ('East show', {'channelIdentifier': 'east'}),
+          ])
+            {'title': title, 'Media': [
+              {...reference, 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+            ]},
+        ]},
+      };
       final releaseGuide = Completer<void>();
       var catalogReads = 0;
       dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
@@ -2098,31 +2105,33 @@ void main() {
         handler.next(request);
       }));
 
-      Iterable<Object?>? homeChannels;
+      Map<Object?, Object?>? homeListings;
       void refreshHome() {
         api.getRecommendedPrograms().then((value) {
-          homeChannels = (value['Items'] as List).map((item) => item['ChannelId']);
+          homeListings = {
+            for (final item in value['Items'] as List) item['ChannelId']: item['Name'],
+          };
         });
       }
       refreshHome();
       clock.elapse(Duration.zero);
-      expect(homeChannels, unorderedEquals(['channel-plex-west', 'channel-plex-east']));
+      expect(homeListings, {'channel-plex-west': 'west show', 'channel-plex-east': 'East show'});
       expect(catalogReads, 2);
 
-      homeChannels = null;
+      homeListings = null;
       refreshHome();
       owner = 'north';
       api.getChannelGroups();
       clock.elapse(Duration.zero);
       expect(catalogReads, 3);
-      final during = homeChannels;
+      final during = homeListings;
 
       releaseGuide.complete();
       clock.elapse(Duration.zero);
       refreshHome();
       clock.elapse(Duration.zero);
-      expect(homeChannels, unorderedEquals(['channel-plex-north', 'channel-plex-east']));
-      expect(during, ['channel-plex-east']);
+      expect(homeListings, {'channel-plex-north': 'north show', 'channel-plex-east': 'East show'});
+      expect(during, {'channel-plex-east': 'East show'});
     });
   });
 
@@ -2232,6 +2241,76 @@ void main() {
       expect(onNow?['Items'], hasLength(1));
     });
   });
+
+  test('Home keeps exact On Now listings when the alias check times out', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        {'channelIdentifier': 'news-extra', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final release = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++catalogReads == 2) await release.future;
+        handler.next(request);
+      }));
+
+      List? programs;
+      Object? failure;
+      api.getRecommendedPrograms().then<void>(
+        (result) => programs = result['Items'] as List,
+        onError: (Object error) => failure = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      expect(programs, isNull);
+      clock.elapse(const Duration(seconds: 3));
+      try {
+        expect(failure, isNull);
+        expect(programs?.map((item) => item['ChannelId']), ['channel-plex-news-extra']);
+      } finally {
+        release.complete();
+        clock.elapse(Duration.zero);
+      }
+    });
+  });
+
+  test('Home ignores a guide key shared by playable and DRM stations', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const catalog = '/lineups/plex/channels';
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    var hasLockedStation = true;
+    server.replies[catalog] = (_) => _channels([
+      {'id': 'news', 'gridKey': 'shared'},
+      {'id': 'film', 'gridKey': 'unique'},
+      if (hasLockedStation) {'id': 'locked', 'gridKey': 'shared', 'drm': true},
+    ]);
+    server.replies[hub] = (_) => _schedule('On Now', [
+      {'channelGridKey': 'shared', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      {'channelGridKey': 'unique', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+
+    Future<Iterable<Object?>> onNowChannels() async =>
+        ((await api.getRecommendedPrograms())['Items'] as List).map((item) => item['ChannelId']);
+    expect(await onNowChannels(), ['channel-plex-film']);
+    final channels = (await api.getChannels())['Items'] as List;
+    expect(channels.map((item) => item['Id']), unorderedEquals(['channel-plex-film', 'channel-plex-news']));
+
+    hasLockedStation = false;
+    await api.getChannelGroups();
+    expect(await onNowChannels(), ['channel-plex-news', 'channel-plex-film']);
+    hasLockedStation = true;
+    await api.getChannelGroups();
+    expect(await onNowChannels(), ['channel-plex-film']);
+  });
+
 
   test('a timed-out Free TV alias check leaves a finite On Now expiry', () {
     fakeAsync((clock) {

@@ -138,6 +138,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   int _freeCatalogRequestNumber = 0;
   AsyncError? _cloudGuideDenial;
   _FreeChannels? _lastFreeLineup;
+  Map<String, String?> _freeDrmStations = const {};
   Future<ChannelGroupLineup>? _lineupRead;
   PromotedChannelGroup? _featuredGroup;
   final _cloudGrids = <_FreeGridKey, ({DateTime at, Future<List> items})>{};
@@ -420,7 +421,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
 
   /// Every free channel carries the same placeholder number, so they go
   /// without one and sort by name after the tuner's numbered channels.
-  Future<_FreeChannels> _fetchFreeChannels() async {
+  Future<(_FreeChannels, Map<String, String?>)> _fetchFreeChannels() async {
     final response = await _dio.get<Map<String, dynamic>>(
       '$plexCloudEpg/lineups/plex/channels',
       options: _cloudOptions,
@@ -439,17 +440,21 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       throw const FormatException('Invalid Plex Free TV lineup channels');
     }
     final lineup = <String, Map<String, dynamic>>{};
+    final drmStations = <String, String?>{};
     for (final channel in channels is List ? channels : const []) {
       if (channel is! Map) throw const FormatException('Invalid Free TV channel');
       final id = channel['id'];
       if (id is! int && (id is! String || id.trim().isEmpty)) {
         throw const FormatException('Invalid Free TV channel ID');
       }
-      if (channel['drm'] != true) {
-        lineup[_channelId(plexCloudSource, id)] = _channel(plexCloudSource, channel);
+      final mapped = _channel(plexCloudSource, channel);
+      if (channel['drm'] == true) {
+        drmStations['$id'] = mapped['PlexGridKey'] as String?;
+      } else {
+        lineup[_channelId(plexCloudSource, id)] = mapped;
       }
     }
-    return lineup;
+    return (lineup, drmStations);
   }
 
   Future<_FreeChannels> _freeChannels() {
@@ -457,13 +462,14 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     final requestedAt = _seconds(_now());
     final requestNumber = ++_freeCatalogRequestNumber;
     late final Future<_FreeChannels> read;
-    read = _fetchFreeChannels().then((lineup) {
+    read = _fetchFreeChannels().then((response) {
+      final (lineup, drmStations) = response;
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
       if (_latestFreeReadRetired) return lineup;
       _publishedFreeRead = (read: read, requestedAt: requestedAt, requestNumber: requestNumber);
       _freeCatalogError = null;
       _cloudGuideDenial = null;
-      return _publishFreeChannels(lineup);
+      return _publishFreeChannels(lineup, drmStations);
     }, onError: (Object error, StackTrace stack) {
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
       if (_latestFreeReadRetired) Error.throwWithStackTrace(error, stack);
@@ -474,6 +480,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         _publishedFreeRead = null;
         if (cloudOnly) _cloudGuideDenial = AsyncError(error, stack);
         _lastFreeLineup = null;
+        _freeDrmStations = const {};
         _featuredGroup = null;
         _cloudOnNowRows = null;
         _invalidateGrids((_, _) => true);
@@ -484,10 +491,21 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     return _cloudChannels = _latestFreeRead = read;
   }
 
-  _FreeChannels _publishFreeChannels(_FreeChannels lineup) {
+  _FreeChannels _publishFreeChannels(
+    _FreeChannels lineup,
+    Map<String, String?> drmStations,
+  ) {
     if (lineup.isEmpty) _featuredGroup = null;
     final previous = _lastFreeLineup;
     if (identical(previous, lineup)) return lineup;
+    if (_freeDrmStations.length != drmStations.length ||
+        drmStations.entries.any(
+          (station) => !_freeDrmStations.containsKey(station.key) ||
+              _freeDrmStations[station.key] != station.value,
+        )) {
+      _cloudOnNowRows = null;
+    }
+    _freeDrmStations = drmStations;
     if (previous != null && !_sameStationMapping(previous, lineup)) {
       _cloudOnNowRows = null;
       final featured = _featuredGroup;
@@ -1382,15 +1400,20 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       );
     }
 
-    for (final entry in lineup.entries) {
-      final station = plexChannelOf(entry.key)!.channel;
+    void indexStation(String station, String? key) {
       final suffix = station.split('-').last;
       if (suffix.isNotEmpty) addAlias(suffixes, suffix, station);
-      if (entry.value['PlexGridKey'] case final String key) {
+      if (key != null) {
         addAlias(gridKeys, key, station);
         addAlias(suffixes, key, station);
       }
     }
+
+    for (final entry in lineup.entries) {
+      indexStation(plexChannelOf(entry.key)!.channel, entry.value['PlexGridKey'] as String?);
+    }
+    // A DRM station still owns its guide aliases even though it cannot play.
+    _freeDrmStations.forEach(indexStation);
 
     String? matchChannel(Map media, Map row, bool allowAliases) {
       final stationIds = <String>[];
@@ -1431,7 +1454,10 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
       if (exact.isNotEmpty || !allowAliases) return exact.singleOrNull;
       final match = grid ?? stationInGridField ?? suffix;
-      if (match == null || stationIds.isEmpty) return match;
+      if (match == null || !lineup.containsKey(_channelId(plexCloudSource, match))) {
+        return null;
+      }
+      if (stationIds.isEmpty) return match;
       // A guide key can change owners. An explicit short ID must agree with its unique station.
       final shortId = match.split('-').last;
       return suffixes[shortId] == match && stationIds.every((id) => id == shortId)
@@ -1484,9 +1510,11 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     final previousDenial = _cloudGuideDenial;
     final waiter = Object();
     var timedOut = false;
+    List<Map<String, dynamic>> Function()? exactOnTimeout;
     return _loadFreeOnNow(
       hasTimedOut: () => timedOut,
       catalogWaiter: waiter,
+      onAliasWait: (readExact) => exactOnTimeout = readExact,
       onHubWait: (hub) {
         if (hub == null || timedOut) {
           _cloudOnNowWaiters.remove(waiter);
@@ -1514,6 +1542,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
               !_cloudOnNowWaiters.containsValue(hub)) {
             _cloudOnNowRows = null;
           }
+          final exact = exactOnTimeout?.call();
+          if (exact != null && exact.isNotEmpty) return exact;
           throw TimeoutException('Plex Free TV On Now timed out', _cloudOnNowTimeout);
         })
         .whenComplete(() => _throwNewCloudGuideDenial(previousDenial));
@@ -1527,6 +1557,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     bool Function()? hasTimedOut,
     Object? catalogWaiter,
     void Function(Future<List<Map>>? hub)? onHubWait,
+    void Function(List<Map<String, dynamic>> Function()? readExact)? onAliasWait,
   }) async {
     AsyncError? catalogFailure;
     void onUnavailable(Object error, StackTrace stack) {
@@ -1588,6 +1619,14 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
     }
     if (identical(cached, _cloudOnNowRows) && _cloudOnNowCheckingAliases) {
+      onAliasWait?.call(() {
+        if (_cloudGuideDenial != null ||
+            !identical(cached, _cloudOnNowRows) ||
+            !identical(lineup, _lastFreeLineup)) {
+          return [];
+        }
+        return _matchCloudOnNow(rows, lineup, aliasesVerifiedBefore: null);
+      });
       for (var attempt = 0; attempt < 2; attempt++) {
         catalogFailure = null;
         lineup = await _freeLineupForBrowse(
@@ -1602,6 +1641,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         // A refresh that began before the hub may still have its old mapping.
         if (attempt == 0 && identical(catalog.read, _cloudChannels)) _cloudChannels = null;
       }
+      onAliasWait?.call(null);
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowCheckingAliases = false;
         if (catalog != null && catalog.requestNumber > _catalogRequestedBeforeHub) {
@@ -1620,6 +1660,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
           hasTimedOut: hasTimedOut,
           catalogWaiter: catalogWaiter,
           onHubWait: onHubWait,
+          onAliasWait: onAliasWait,
         );
       }
       return [];
