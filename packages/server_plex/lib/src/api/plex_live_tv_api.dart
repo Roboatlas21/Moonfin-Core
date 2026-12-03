@@ -151,6 +151,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   DateTime? _cloudOnNowExpiresAt;
   Future<List<Map>>? _cloudOnNowRows;
   bool _cloudOnNowAliasesVerified = false;
+  bool _cloudOnNowCheckingAliases = false;
   final _cloudCatalogWaiters = <Object, Future<_FreeChannels>>{};
   final _cloudOnNowWaiters = <Object, Future<List<Map>>>{};
 
@@ -1496,6 +1497,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       });
       _cloudOnNowRows = request;
       _cloudOnNowAliasesVerified = false;
+      _cloudOnNowCheckingAliases = false;
     }
 
     final cached = _cloudOnNowRows!;
@@ -1508,23 +1510,24 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     }
     if (hasTimedOut?.call() ?? false) return [];
     if (identical(cached, _cloudOnNowRows) &&
-        !_cloudOnNowAliasesVerified && _cloudOnNowExpiresAt != null && catalog != null) {
+        !_cloudOnNowAliasesVerified && !_cloudOnNowCheckingAliases && catalog != null) {
       if (_hubNeedsStationMapping(rows, lineup)) {
-        _cloudChannels = null;
+        // Recheck a completed catalog, or join a refresh already in flight.
+        if (identical(_cloudChannels, _publishedFreeRead)) _cloudChannels = null;
         // Concurrent Home reads share the catalog check for these hub rows.
-        _cloudOnNowExpiresAt = null;
+        _cloudOnNowCheckingAliases = true;
       } else {
         _cloudOnNowAliasesVerified = true;
       }
     }
-    if (identical(cached, _cloudOnNowRows) && _cloudOnNowExpiresAt == null) {
+    if (identical(cached, _cloudOnNowRows) && _cloudOnNowCheckingAliases) {
       lineup = await _freeLineupForBrowse(
         onUnavailable: () => stale = true,
         catalogWaiter: catalogWaiter,
       );
       catalog = stale ? null : _cloudChannels;
       if (identical(cached, _cloudOnNowRows)) {
-        _cloudOnNowExpiresAt ??= now.add(_cloudOnNowCacheLife);
+        _cloudOnNowCheckingAliases = false;
         if (catalog != null) _cloudOnNowAliasesVerified = true;
       }
       if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];

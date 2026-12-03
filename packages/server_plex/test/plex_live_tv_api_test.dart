@@ -1616,6 +1616,45 @@ void main() {
     }
   });
 
+  test('On Now shares a catalog refresh already awaited by the Free TV guide', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies['/hubs/sections/home/whatsOnNow'] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseHub = Completer<void>();
+      final releaseGuide = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/hubs/sections/home/whatsOnNow') {
+          await releaseHub.future;
+        } else if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 2) {
+          await releaseGuide.future;
+        }
+        handler.next(request);
+      }));
+
+      Map<String, dynamic>? onNow;
+      api.getRecommendedPrograms().then((result) => onNow = result);
+      clock.elapse(Duration.zero);
+      List<Map<String, dynamic>>? channels;
+      api.getChannelGroups().then((lineup) => channels = lineup.channels);
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      releaseHub.complete();
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      expect(onNow, isNull);
+
+      releaseGuide.complete();
+      clock.elapse(Duration.zero);
+      expect(channels, hasLength(2));
+      expect(onNow?['Items'], hasLength(1));
+    });
+  });
+
   test('a timed-out Free TV alias check leaves a finite On Now expiry', () async {
     var now = _liveDvrTime;
     final (dio, server) = _server(liveDvrAt: now);
@@ -1642,14 +1681,13 @@ void main() {
     try {
       await entered.future.timeout(const Duration(seconds: 2));
       await timedOut;
+      now = now.add(const Duration(minutes: 10));
+      expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
+      expect(server.reads(hub), 2);
     } finally {
       release.complete();
     }
-    // Join the catalog check that was already running when On Now timed out.
     await api.getChannels();
-    now = now.add(const Duration(minutes: 10));
-    expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
-    expect(server.reads(hub), 2);
   });
 
   test('a fresh Home hub rechecks aliases and uses exact station IDs directly', () async {
