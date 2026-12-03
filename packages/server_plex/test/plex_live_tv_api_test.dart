@@ -1307,7 +1307,8 @@ void main() {
     expect(server.reads(hub), invalidResponses.length + 1);
   });
 
-  for (final badEnd in [null, 'unknown']) {
+  final endedBeforeHomeLoads = _liveDvrTime.millisecondsSinceEpoch ~/ 1000 - 1;
+  for (final badEnd in [null, 'unknown', endedBeforeHomeLoads]) {
     test('On Now skips station checks for an unusable end time ($badEnd)', () {
       fakeAsync((clock) {
         final (dio, server) = _server(liveDvrAt: _liveDvrTime);

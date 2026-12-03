@@ -1336,12 +1336,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     _hubEpochSeconds(media['endsAt'] ?? row['endsAt']),
   );
 
-  static bool _hubNeedsStationMapping(List<Map> rows, _FreeChannels lineup) {
+  bool _hubNeedsStationMapping(List<Map> rows, _FreeChannels lineup) {
+    final now = _seconds(_now());
     bool known(String id) => lineup.containsKey(_channelId(plexCloudSource, id));
     for (final row in rows) {
       for (final media in (row['Media'] as List).whereType<Map>()) {
         final (start, end) = _hubAiringTimes(media, row);
-        if (start == null || end == null) continue;
+        if (start == null || end == null || end <= now) continue;
         if (!_stationIds(media, row).any(known)) return true;
       }
     }
