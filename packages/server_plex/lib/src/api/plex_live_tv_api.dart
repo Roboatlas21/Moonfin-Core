@@ -1342,7 +1342,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     for (final row in rows) {
       for (final media in (row['Media'] as List).whereType<Map>()) {
         final (start, end) = _hubAiringTimes(media, row);
-        if (start == null || end == null || end <= now) continue;
+        if (start == null || end == null || start > now || end <= now) continue;
         if (!_stationIds(media, row).any(known)) return true;
       }
     }
@@ -1549,13 +1549,12 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     if (hasTimedOut?.call() ?? false) return [];
     if (identical(cached, _cloudOnNowRows) &&
         !_cloudOnNowAliasesVerified && !_cloudOnNowCheckingAliases && catalog != null) {
+      // Without a check, a cached future airing may still need verification.
       if (_hubNeedsStationMapping(rows, lineup)) {
         // Recheck a completed catalog, or join a refresh already in flight.
         if (identical(_cloudChannels, _publishedFreeRead)) _cloudChannels = null;
         // Concurrent Home reads share the catalog check for these hub rows.
         _cloudOnNowCheckingAliases = true;
-      } else {
-        _cloudOnNowAliasesVerified = true;
       }
     }
     if (identical(cached, _cloudOnNowRows) && _cloudOnNowCheckingAliases) {
