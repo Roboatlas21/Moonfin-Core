@@ -1279,6 +1279,10 @@ void main() {
       _schedule('Unusable time', [
         {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': 'unknown'},
       ]),
+      _schedule('Malformed time and incomplete sibling', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': 'invalid', 'endsAt': seconds + 60},
+        {},
+      ]),
       {'MediaContainer': {'size': 1, 'Metadata': 7}},
       {
         'MediaContainer': {
@@ -1722,6 +1726,25 @@ void main() {
         clock.elapse(Duration.zero);
         expect(guideError, isNull);
         expect((guide?['Items'] as List).single['ChannelId'], free);
+
+        if (denied) {
+          server.fail(catalog, 503);
+          Object? retryError;
+          api.testGuide([free]).then<void>(
+            (_) => fail('Guide should require a new lineup after access was denied'),
+            onError: (Object error) => retryError = error,
+          );
+          clock.elapse(Duration.zero);
+          expect(retryError, isA<DioException>().having((error) => error.response?.statusCode, 'status', 503));
+          expect(server.reads('/grid'), 1);
+
+          server.failWhen = null;
+          Map<String, dynamic>? recovered;
+          api.testGuide([free]).then((value) => recovered = value);
+          clock.elapse(Duration.zero);
+          expect((recovered?['Items'] as List).single['ChannelId'], free);
+          expect(server.reads('/grid'), 2);
+        }
       });
     });
   }
@@ -1972,34 +1995,44 @@ void main() {
       'Unique suffix': {'channelId': 'south'},
       'Ambiguous suffix': {'channelId': 'shared'},
     };
-    final server = _FakeServer((options) => {
-      'MediaContainer': options.uri.path == '/lineups/plex/channels'
-          ? {'Channel': [
-              for (final id in ['city-east', 'east', 'city-south', 'a-shared', 'b-shared'])
-                {'id': id, 'title': id},
-              {'id': 'west-news', 'gridKey': 'shared-grid'},
-              {'id': 'east-news', 'gridKey': refreshedLineup ? 'east-grid' : 'shared-grid'},
-              {'id': 'city-west', 'gridKey': refreshedLineup ? 'north-grid' : 'west-grid'},
-              {'id': 'city-north', 'gridKey': refreshedLineup ? 'west-grid' : 'north-grid'},
-            ]}
-          : {'Metadata': [
-              for (final entry in references.entries)
-                {'title': entry.key, 'type': 'movie',
-                 if (entry.key == 'East news') 'channelIdentifier': 'east-news',
-                 'Media': [
+    final server = _FakeServer((options) => switch (options.uri.path) {
+      '/lineups/plex/channels' => _channels([
+        for (final id in ['city-east', 'east', 'city-south', 'a-shared', 'b-shared'])
+          {'id': id, 'title': id},
+        {'id': 'west-news', 'gridKey': 'shared-grid'},
+        {'id': 'east-news', 'gridKey': refreshedLineup ? 'east-grid' : 'shared-grid'},
+        {'id': 'city-west', 'gridKey': refreshedLineup ? 'north-grid' : 'west-grid'},
+        {'id': 'city-north', 'gridKey': refreshedLineup ? 'west-grid' : 'north-grid'},
+      ]),
+      '/hubs/sections/home/whatsOnNow' => {
+        'MediaContainer': {
+          'Metadata': [
+            for (final entry in references.entries)
+              {
+                'title': entry.key,
+                'type': 'movie',
+                if (entry.key == 'East news') 'channelIdentifier': 'east-news',
+                'Media': [
                   {...entry.value, 'beginsAt': now - 60, 'endsAt': now + 60},
-                ]},
-            ]},
+                ],
+              },
+          ],
+        },
+      },
+      '/' => {'MediaProvider': {'Feature': []}},
+      '/livetv/dvrs' => {'MediaContainer': {'Dvr': []}},
+      '/media/subscriptions/scheduled' => {'MediaContainer': {'MediaGrabOperation': []}},
+      _ => throw StateError('Unexpected Plex request to ${options.uri.path}'),
     });
     final api = PlexLiveTvApi(Dio()..interceptors.add(server), cloudOnly: true);
     final items = (await api.getRecommendedPrograms(limit: 10))['Items'] as List;
-    expect({for (final item in items) item['Name']: item['ChannelId']}, {
-      'East news': 'channel-plex-east-news',
-      'Exact ID': 'channel-plex-east',
-      'West broadcast': 'channel-plex-city-west',
-      'Nested grid key': 'channel-plex-city-north',
-      'Unique suffix': 'channel-plex-city-south',
-    });
+    expect(items.map((item) => (item['Name'], item['ChannelId'])), unorderedEquals([
+      ('East news', 'channel-plex-east-news'),
+      ('Exact ID', 'channel-plex-east'),
+      ('West broadcast', 'channel-plex-city-west'),
+      ('Nested grid key', 'channel-plex-city-north'),
+      ('Unique suffix', 'channel-plex-city-south'),
+    ]));
 
     await api.getChannelGroups();
     await api.getRecommendedPrograms();
@@ -2009,19 +2042,20 @@ void main() {
     references['North broadcast'] = references.remove('West broadcast')!;
     await api.getChannelGroups();
     final refreshed = (await api.getRecommendedPrograms())['Items'] as List;
-    expect({for (final item in refreshed) item['Name']: item['ChannelId']}, {
-      'Shared grid only': 'channel-plex-west-news',
-      'East news': 'channel-plex-east-news',
-      'Exact ID': 'channel-plex-east',
-      'North broadcast': 'channel-plex-city-north',
-      'Nested grid key': 'channel-plex-city-west',
-      'Unique suffix': 'channel-plex-city-south',
-    });
+    expect(refreshed.map((item) => (item['Name'], item['ChannelId'])), unorderedEquals([
+      ('Shared grid only', 'channel-plex-west-news'),
+      ('East news', 'channel-plex-east-news'),
+      ('Exact ID', 'channel-plex-east'),
+      ('North broadcast', 'channel-plex-city-north'),
+      ('Nested grid key', 'channel-plex-city-west'),
+      ('Unique suffix', 'channel-plex-city-south'),
+    ]));
     expect(server.requests.where((r) => r.uri.path.endsWith('/whatsOnNow')), hasLength(2));
     final pms = PlexLiveTvApi(Dio()..interceptors.add(server));
     await pms.getChannels();
+    expect((await pms.getChannelGroups()).partial, isFalse);
     server.fail('/lineups/plex/channels', 503);
-    await pms.getChannelGroups();
+    expect((await pms.getChannelGroups()).partial, isTrue);
     final duringOutage = (await pms.getRecommendedPrograms())['Items'] as List;
     expect(duringOutage.map((row) => row['Name']), ['East news', 'Exact ID']);
   });

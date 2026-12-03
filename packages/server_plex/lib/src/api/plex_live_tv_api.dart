@@ -130,6 +130,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   Future<_FreeChannels>? _cloudChannels;
   Future<_FreeChannels>? _latestFreeRead;
   bool _latestFreeReadRetired = false;
+  bool _retiredFreeReadDenied = false;
   Future<_FreeChannels>? get _latestFreeReadForReuse =>
       _latestFreeReadRetired ? null : _latestFreeRead;
   Object? _freeCatalogError;
@@ -466,19 +467,26 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       final (lineup, drmStations) = response;
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
       if (_latestFreeReadRetired) return lineup;
+      _retiredFreeReadDenied = false;
       _publishedFreeRead = (read: read, requestedAt: requestedAt, requestNumber: requestNumber);
       _freeCatalogError = null;
       _cloudGuideDenial = null;
       return _publishFreeChannels(lineup, drmStations);
     }, onError: (Object error, StackTrace stack) {
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
-      if (_latestFreeReadRetired) Error.throwWithStackTrace(error, stack);
-      _cloudChannels = null;
       final denied = _accessDenied(error);
+      if (_latestFreeReadRetired) {
+        // Existing grid readers own their results, but a new failed refresh
+        // cannot fall back to the lineup after a known denial.
+        if (denied) _retiredFreeReadDenied = true;
+        Error.throwWithStackTrace(error, stack);
+      }
+      _cloudChannels = null;
       _freeCatalogError = denied ? null : error;
-      if (denied) {
+      if (denied || _retiredFreeReadDenied) {
+        _retiredFreeReadDenied = false;
         _publishedFreeRead = null;
-        if (cloudOnly) _cloudGuideDenial = AsyncError(error, stack);
+        if (cloudOnly && denied) _cloudGuideDenial = AsyncError(error, stack);
         _lastFreeLineup = null;
         _freeDrmStations = const {};
         _featuredGroup = null;
@@ -1321,6 +1329,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     final pending = <Object?>[container];
     final rows = <Map>[];
     var malformed = false;
+    var hasCompleteAiring = false;
     for (var i = 0; i < pending.length; i++) {
       final value = pending[i];
       if (value is! Map) {
@@ -1332,8 +1341,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         final airings = media.whereType<Map>().where((airing) {
           final start = airing['beginsAt'] ?? value['beginsAt'];
           final end = airing['endsAt'] ?? value['endsAt'];
-          return (start == null || _hubEpochSeconds(start) != null) &&
-              (end == null || _hubEpochSeconds(end) != null);
+          final beginsAt = _hubEpochSeconds(start);
+          final endsAt = _hubEpochSeconds(end);
+          if (beginsAt != null && endsAt != null && beginsAt < endsAt) {
+            hasCompleteAiring = true;
+          }
+          return (start == null || beginsAt != null) &&
+              (end == null || endsAt != null);
         }).toList();
         if (airings.isNotEmpty) rows.add({...value, 'Media': airings});
         if (airings.length != media.length) malformed = true;
@@ -1351,7 +1365,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         }
       }
     }
-    if (rows.isEmpty && malformed) {
+    if (malformed && !hasCompleteAiring) {
       throw const FormatException('Invalid Plex Free TV On Now rows');
     }
     return rows;
