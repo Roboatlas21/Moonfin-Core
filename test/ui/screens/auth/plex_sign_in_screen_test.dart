@@ -94,69 +94,88 @@ void main() {
     },
   );
 
-  testWidgets('server retry uses the newer discovery result', (tester) async {
-    final tv = _PlexTv();
-    final repo = _Repository();
-    GetIt.instance.registerSingleton<PlexTvService>(tv);
-    GetIt.instance.registerSingleton<PlexRepository>(repo);
-    addTearDown(() => GetIt.instance.reset());
-    const old = PlexServer(
-      id: 'pms',
-      name: 'Original PMS',
-      version: '1',
-      accessToken: 'pms',
-      connections: [(uri: 'http://192.0.2.1:32400', address: '192.0.2.1:32400')],
-    );
-    const moved = PlexServer(
-      id: 'pms',
-      name: 'Moved PMS',
-      version: '1',
-      accessToken: 'pms',
-      connections: [(uri: 'http://192.0.2.2:32400', address: '192.0.2.2:32400')],
-    );
-    final first = Completer<List<PlexServer>>();
-    final second = Completer<List<PlexServer>>();
-    var discoveries = 0;
-    when(tv.createPin).thenAnswer(
-      (_) async => PlexPin(id: 1, code: 'TEST', expiresAt: DateTime.utc(2100)),
-    );
-    when(() => tv.checkPin(1)).thenAnswer((_) async => 'approved');
-    when(() => repo.loadServers('approved')).thenAnswer((_) async {
-      switch (++discoveries) {
-        case 1:
-          throw Exception('Server discovery unavailable');
-        case 2:
-          return first.future;
-        case 3:
-          return second.future;
-        default:
-          throw StateError('Unexpected discovery');
+  for (final completionOrder in ['older first', 'newer first', 'older failure last']) {
+    testWidgets('server discovery keeps its latest result ($completionOrder)', (tester) async {
+      final tv = _PlexTv();
+      final repo = _Repository();
+      GetIt.instance.registerSingleton<PlexTvService>(tv);
+      GetIt.instance.registerSingleton<PlexRepository>(repo);
+      addTearDown(() => GetIt.instance.reset());
+      const old = PlexServer(
+        id: 'pms',
+        name: 'Original PMS',
+        version: '1',
+        accessToken: 'pms',
+        connections: [(uri: 'http://192.0.2.1:32400', address: '192.0.2.1:32400')],
+      );
+      const moved = PlexServer(
+        id: 'pms',
+        name: 'Moved PMS',
+        version: '1',
+        accessToken: 'pms',
+        connections: [(uri: 'http://192.0.2.2:32400', address: '192.0.2.2:32400')],
+      );
+      final first = Completer<List<PlexServer>>();
+      final second = Completer<List<PlexServer>>();
+      var discoveries = 0;
+      when(tv.createPin).thenAnswer(
+        (_) async => PlexPin(id: 1, code: 'TEST', expiresAt: DateTime.utc(2100)),
+      );
+      when(() => tv.checkPin(1)).thenAnswer((_) async => 'approved');
+      when(() => repo.loadServers('approved')).thenAnswer((_) async {
+        switch (++discoveries) {
+          case 1:
+            throw Exception('Server discovery unavailable');
+          case 2:
+            return first.future;
+          case 3:
+            return second.future;
+          default:
+            throw StateError('Unexpected discovery');
+        }
+      });
+      when(() => repo.connectCloud('approved')).thenAnswer((_) async => false);
+      when(() => repo.connect(old, 'approved')).thenAnswer((_) async => false);
+      when(() => repo.connect(moved, 'approved')).thenAnswer((_) async => true);
+      await pumpSignIn(tester);
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(tester.element(find.byType(PlexSignInScreen)));
+      await tester.tap(find.text(l10n.plexFreeTvCloudTitle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.refresh));
+      await tester.tap(find.text(l10n.refresh));
+      expect(discoveries, 3);
+      if (completionOrder == 'older first') {
+        first.complete([old]);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(old.name));
+        await tester.pumpAndSettle();
+        second.complete([moved]);
+        await tester.pumpAndSettle();
+        expect(find.text(moved.name), findsOneWidget);
+        await tester.tap(find.text(l10n.tryAgain));
+        verify(() => repo.connect(old, 'approved')).called(1);
+      } else {
+        second.complete([moved]);
+        await tester.pumpAndSettle();
+        expect(find.text(moved.name), findsOneWidget);
+        if (completionOrder == 'older failure last') {
+          first.completeError(Exception('Old discovery failure'));
+        } else {
+          first.complete([old]);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text(moved.name), findsOneWidget);
+        expect(find.text(old.name), findsNothing);
+        expect(find.text(l10n.refresh), findsNothing);
+        await tester.tap(find.text(moved.name));
+        verifyNever(() => repo.connect(old, 'approved'));
       }
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+      verify(() => repo.connect(moved, 'approved')).called(1);
     });
-    when(() => repo.connectCloud('approved')).thenAnswer((_) async => false);
-    when(() => repo.connect(old, 'approved')).thenAnswer((_) async => false);
-    when(() => repo.connect(moved, 'approved')).thenAnswer((_) async => true);
-    await pumpSignIn(tester);
-    await tester.pumpAndSettle();
-    final l10n = AppLocalizations.of(tester.element(find.byType(PlexSignInScreen)));
-    await tester.tap(find.text(l10n.plexFreeTvCloudTitle));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n.refresh));
-    await tester.tap(find.text(l10n.refresh));
-    expect(discoveries, 3);
-    first.complete([old]);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(old.name));
-    await tester.pumpAndSettle();
-    second.complete([moved]);
-    await tester.pumpAndSettle();
-    expect(find.text(moved.name), findsOneWidget);
-    await tester.tap(find.text(l10n.tryAgain));
-    await tester.pumpAndSettle();
-    expect(find.text('Home'), findsOneWidget);
-    verify(() => repo.connect(old, 'approved')).called(1);
-    verify(() => repo.connect(moved, 'approved')).called(1);
-  });
+  }
 
   testWidgets('server discovery can retry after Free TV also fails', (
     tester,

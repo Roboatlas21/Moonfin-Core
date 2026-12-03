@@ -2422,6 +2422,121 @@ void main() {
   });
 
 
+  for (final replacementFails in [false, true]) {
+    test('a retired catalog denial applies only before a replacement succeeds ($replacementFails)', () {
+      fakeAsync((clock) {
+        final now = _liveDvrTime;
+        final (dio, server) = _server(liveDvrAt: now);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+        const catalog = '/lineups/plex/channels';
+        const hub = '/hubs/sections/home/whatsOnNow';
+        final seconds = now.millisecondsSinceEpoch ~/ 1000;
+        server.replies[hub] = (_) => _schedule('On Now', [
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        ]);
+        final releaseRetired = Completer<void>();
+        final releaseReplacement = Completer<void>();
+        var reads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog) {
+            switch (++reads) {
+              case 2:
+                await releaseRetired.future;
+                handler.reject(DioException.badResponse(
+                  statusCode: 403,
+                  requestOptions: request,
+                  response: Response(requestOptions: request, statusCode: 403),
+                ));
+                return;
+              case 3:
+                await releaseReplacement.future;
+            }
+          }
+          handler.next(request);
+        }));
+        Object? homeError;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('An unverified alias should time out'),
+          onError: (Object error) => homeError = error,
+        );
+        clock.elapse(const Duration(seconds: 3));
+        expect(homeError, isA<TimeoutException>());
+        expect(reads, 2);
+
+        Object? browseError;
+        Map<String, dynamic>? channels;
+        api.getChannels().then<void>(
+          (value) => channels = value,
+          onError: (Object error) => browseError = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(reads, 3);
+        try {
+          releaseRetired.complete();
+          clock.elapse(Duration.zero);
+          if (replacementFails) server.fail(catalog, 503);
+          releaseReplacement.complete();
+          clock.elapse(Duration.zero);
+          if (replacementFails) {
+            expect(channels, isNull);
+            expect(browseError, isA<DioException>().having((error) => error.response?.statusCode, 'status', 503));
+          } else {
+            expect(browseError, isNull);
+            expect(channels?['Items'], hasLength(2));
+          }
+        } finally {
+          if (!releaseReplacement.isCompleted) releaseReplacement.complete();
+          clock.elapse(Duration.zero);
+        }
+      });
+    });
+  }
+
+  test('a listing shown at the Home timeout expires the hub when it ends', () {
+    fakeAsync((clock) {
+      var now = _liveDvrTime;
+      final (dio, server) = _server(liveDvrAt: now);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final seconds = now.millisecondsSinceEpoch ~/ 1000;
+      var firstHub = true;
+      server.replies[hub] = (_) {
+        if (!firstHub) return _schedule('Next show', [
+          {'channelIdentifier': 'news-extra', 'beginsAt': seconds + 10, 'endsAt': seconds + 70},
+        ]);
+        return _schedule('Current show', [
+          {'channelIdentifier': 'news-extra', 'beginsAt': seconds - 60, 'endsAt': seconds + 10},
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 10},
+        ]);
+      };
+      final release = Completer<void>();
+      var reads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++reads == 2) await release.future;
+        handler.next(request);
+      }));
+
+      List? items;
+      api.getRecommendedPrograms().then((value) => items = value['Items'] as List);
+      clock.elapse(const Duration(seconds: 3));
+      expect(items?.single['Name'], 'Current show');
+      expect(server.reads(hub), 1);
+      firstHub = false;
+      now = now.add(const Duration(seconds: 11));
+      items = null;
+      api.getRecommendedPrograms().then((value) => items = value['Items'] as List);
+      clock.elapse(Duration.zero);
+      try {
+        expect(items?.map((item) => item['Name']), ['Next show']);
+        expect(server.reads(hub), 2);
+      } finally {
+        release.complete();
+        clock.elapse(Duration.zero);
+      }
+    });
+  });
+
   test('a timed-out Free TV alias check leaves a finite On Now expiry', () {
     fakeAsync((clock) {
       var now = _liveDvrTime;

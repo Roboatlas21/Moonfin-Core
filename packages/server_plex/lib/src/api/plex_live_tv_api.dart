@@ -81,6 +81,11 @@ typedef _AiringsResult = ({
 /// A scheduled recording and the showing it records.
 typedef _Grab = ({Map op, Map<String, dynamic> program});
 
+class _FreeCatalogRead {
+  late final Future<_FreeChannels> future;
+  bool retired = false;
+}
+
 /// Live TV from the server's own DVRs, each a tuner with its guide, and from
 /// Plex's free channels, which plex.tv serves itself.
 class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
@@ -128,11 +133,10 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   int _publishedDvrRequest = 0;
   Future<String?>? _favoriteMachineId;
   Future<_FreeChannels>? _cloudChannels;
-  Future<_FreeChannels>? _latestFreeRead;
-  bool _latestFreeReadRetired = false;
+  _FreeCatalogRead? _latestFreeRead;
   bool _retiredFreeReadDenied = false;
   Future<_FreeChannels>? get _latestFreeReadForReuse =>
-      _latestFreeReadRetired ? null : _latestFreeRead;
+      _latestFreeRead?.retired == true ? null : _latestFreeRead?.future;
   Object? _freeCatalogError;
   // The read that supplied the grid keys in _lastFreeLineup.
   ({Future<_FreeChannels> read, int requestedAt, int requestNumber})? _publishedFreeRead;
@@ -462,25 +466,25 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     if (_cloudChannels case final cached?) return cached;
     final requestedAt = _seconds(_now());
     final requestNumber = ++_freeCatalogRequestNumber;
-    late final Future<_FreeChannels> read;
-    read = _fetchFreeChannels().then((response) {
+    final read = _FreeCatalogRead();
+    read.future = _fetchFreeChannels().then((response) {
       final (lineup, drmStations) = response;
-      if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
-      if (_latestFreeReadRetired) return lineup;
+      if (!identical(read, _latestFreeRead)) return _latestFreeRead!.future;
+      if (read.retired) return lineup;
       _retiredFreeReadDenied = false;
-      _publishedFreeRead = (read: read, requestedAt: requestedAt, requestNumber: requestNumber);
+      _publishedFreeRead = (read: read.future, requestedAt: requestedAt, requestNumber: requestNumber);
       _freeCatalogError = null;
       _cloudGuideDenial = null;
       return _publishFreeChannels(lineup, drmStations);
     }, onError: (Object error, StackTrace stack) {
-      if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
       final denied = _accessDenied(error);
-      if (_latestFreeReadRetired) {
-        // Existing grid readers own their results, but a new failed refresh
-        // cannot fall back to the lineup after a known denial.
-        if (denied) _retiredFreeReadDenied = true;
-        Error.throwWithStackTrace(error, stack);
+      if (read.retired && denied &&
+          requestNumber > (_publishedFreeRead?.requestNumber ?? 0)) {
+        // A failed replacement cannot fall back to a lineup older than a denial.
+        _retiredFreeReadDenied = true;
       }
+      if (!identical(read, _latestFreeRead)) return _latestFreeRead!.future;
+      if (read.retired) Error.throwWithStackTrace(error, stack);
       _cloudChannels = null;
       _freeCatalogError = denied ? null : error;
       if (denied || _retiredFreeReadDenied) {
@@ -495,8 +499,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
       Error.throwWithStackTrace(error, stack);
     });
-    _latestFreeReadRetired = false;
-    return _cloudChannels = _latestFreeRead = read;
+    _latestFreeRead = read;
+    return _cloudChannels = read.future;
   }
 
   _FreeChannels _publishFreeChannels(
@@ -1551,7 +1555,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
               !identical(_publishedFreeRead?.read, catalog) &&
               _cloudCatalogWaiters.isEmpty) {
             _cloudChannels = null;
-            _latestFreeReadRetired = true;
+            _latestFreeRead?.retired = true;
           }
           final hub = _cloudOnNowWaiters.remove(waiter);
           // Retire the hub only when nobody is still waiting on this read.
@@ -1655,7 +1659,9 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
             currentLineup == null) {
           return [];
         }
-        return _matchCloudOnNow(rows, currentLineup, aliasesVerifiedBefore: null);
+        final exact = _matchCloudOnNow(rows, currentLineup, aliasesVerifiedBefore: null);
+        _expireHubWithListings(exact);
+        return exact;
       });
       for (var attempt = 0; attempt < 2; attempt++) {
         catalogFailure = null;
@@ -1708,11 +1714,15 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
             _hubAliasWindow(rows, lineup, _seconds(_now())).airing) {
       Error.throwWithStackTrace(failure.error, failure.stackTrace);
     }
+    _expireHubWithListings(programs);
+    return programs;
+  }
+
+  void _expireHubWithListings(List<Map<String, dynamic>> programs) {
     for (final program in programs) {
       final end = DateTime.parse(program['EndDate'] as String);
       if (end.isBefore(_cloudOnNowExpiresAt!)) _cloudOnNowExpiresAt = end;
     }
-    return programs;
   }
 
   /// Prefer the user's own DVR channels; Free TV fills the remaining Home

@@ -43,6 +43,8 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
   bool _lastAttemptWasCloud = false;
   String? _errorMessage;
   String? _discoveryError;
+  int _discoveryRequest = 0;
+  int _lastDiscoveryResult = 0;
   Timer? _pollTimer;
   int _pinAttempt = 0;
   int? _pollingAttempt;
@@ -117,6 +119,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     // Cancelling the timer still lets an in-flight PIN request finish.
     _pinAttempt++;
     _pollTimer?.cancel();
+    _lastDiscoveryResult = _discoveryRequest;
     // Show Plex Free TV before server discovery finishes.
     setState(() {
       _token = token;
@@ -128,17 +131,23 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
   }
 
   Future<void> _loadServers(String token) async {
+    final request = ++_discoveryRequest;
+    bool current() =>
+        mounted && _token == token && request > _lastDiscoveryResult;
+
     if (mounted) setState(() => _discoveryError = null);
     try {
       final servers = await _plexRepository.loadServers(
         token,
         address: widget.address,
       );
-      if (!mounted || _token != token) return;
+      if (!current()) return;
+      _lastDiscoveryResult = request;
       setState(() => _servers = servers);
     } catch (error) {
       // Keep Free TV selectable if server discovery fails.
-      if (!mounted || _token != token) return;
+      if (!current()) return;
+      _lastDiscoveryResult = request;
       setState(() {
         _servers ??= const [];
         _discoveryError = describeError(error, AppLocalizations.of(context));
