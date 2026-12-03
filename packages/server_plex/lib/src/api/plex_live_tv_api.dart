@@ -134,7 +134,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       _latestFreeReadRetired ? null : _latestFreeRead;
   Object? _freeCatalogError;
   // The read that supplied the grid keys in _lastFreeLineup.
-  Future<_FreeChannels>? _publishedFreeRead;
+  ({Future<_FreeChannels> read, int requestedAt})? _publishedFreeRead;
   AsyncError? _cloudGuideDenial;
   _FreeChannels? _lastFreeLineup;
   Future<ChannelGroupLineup>? _lineupRead;
@@ -452,11 +452,12 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
 
   Future<_FreeChannels> _freeChannels() {
     if (_cloudChannels case final cached?) return cached;
+    final requestedAt = _seconds(_now());
     late final Future<_FreeChannels> read;
     read = _fetchFreeChannels().then((lineup) {
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!;
       if (_latestFreeReadRetired) return lineup;
-      _publishedFreeRead = read;
+      _publishedFreeRead = (read: read, requestedAt: requestedAt);
       _freeCatalogError = null;
       _cloudGuideDenial = null;
       return _publishFreeChannels(lineup);
@@ -976,7 +977,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         for (final request in batch)
           () async {
             final id = _channelId(plexCloudSource, request.channel);
-            final catalog = _publishedFreeRead;
+            final catalog = _publishedFreeRead?.read;
             final station = _lastFreeLineup?[id];
             if (station == null) {
               failedChannelIds.add(id);
@@ -1340,11 +1341,11 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     _hubEpochSeconds(media['endsAt'] ?? row['endsAt']),
   );
 
-  ({bool airing, int? nextStart}) _hubAliasWindow(
+  static ({bool airing, int? nextStart}) _hubAliasWindow(
     List<Map> rows,
     _FreeChannels lineup,
+    int now,
   ) {
-    final now = _seconds(_now());
     bool known(String id) => lineup.containsKey(_channelId(plexCloudSource, id));
     var airing = false;
     int? nextStart;
@@ -1366,7 +1367,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   List<Map<String, dynamic>> _matchCloudOnNow(
     List<Map> rows,
     _FreeChannels lineup, {
-    required bool allowAliases,
+    required int? aliasesVerifiedBefore,
   }) {
     final gridKeys = <String, String?>{};
     final suffixes = <String, String?>{};
@@ -1388,7 +1389,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
     }
 
-    String? matchChannel(Map media, Map row) {
+    String? matchChannel(Map media, Map row, bool allowAliases) {
       final stationIds = <String>[];
       final exact = <String>{};
       String? grid, stationInGridField, suffix;
@@ -1441,9 +1442,6 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       final mediaList = row['Media'];
       if (mediaList is! List) continue;
       for (final media in mediaList.whereType<Map>()) {
-        final channel = matchChannel(media, row);
-        if (channel == null || usedChannels.contains(channel)) continue;
-
         final (beginsAt, endsAt) = _hubAiringTimes(media, row);
         if (beginsAt == null ||
             endsAt == null ||
@@ -1451,6 +1449,12 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
             endsAt <= now) {
           continue;
         }
+        final channel = matchChannel(
+          media,
+          row,
+          aliasesVerifiedBefore != null && beginsAt < aliasesVerifiedBefore,
+        );
+        if (channel == null || usedChannels.contains(channel)) continue;
         final mapped = _program(
           plexCloudSource,
           channel,
@@ -1495,7 +1499,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
           // A pending older read can forward to this catalog before returning.
           if (waitedForCatalog &&
               catalog != null &&
-              !identical(_publishedFreeRead, catalog) &&
+              !identical(_publishedFreeRead?.read, catalog) &&
               _cloudCatalogWaiters.isEmpty) {
             _cloudChannels = null;
             _latestFreeReadRetired = true;
@@ -1512,7 +1516,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         .whenComplete(() => _throwNewCloudGuideDenial(previousDenial));
   }
 
-  Future<_FreeChannels>? _catalogForLineup(_FreeChannels lineup) =>
+  ({Future<_FreeChannels> read, int requestedAt})? _catalogForLineup(_FreeChannels lineup) =>
       identical(lineup, _lastFreeLineup) ? _publishedFreeRead : null;
 
   Future<List<Map<String, dynamic>>> _loadFreeOnNow({
@@ -1564,9 +1568,9 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     if (identical(cached, _cloudOnNowRows) &&
         !_cloudOnNowAliasesVerified && !_cloudOnNowCheckingAliases && catalog != null) {
       // Without a check, a cached future airing may still need verification.
-      if (_hubAliasWindow(rows, lineup).airing) {
+      if (_hubAliasWindow(rows, lineup, _seconds(_now())).airing) {
         // Recheck a completed catalog, or join a refresh already in flight.
-        if (identical(_cloudChannels, _publishedFreeRead)) _cloudChannels = null;
+        if (identical(_cloudChannels, _publishedFreeRead?.read)) _cloudChannels = null;
         // Concurrent Home reads share the catalog check for these hub rows.
         _cloudOnNowCheckingAliases = true;
       }
@@ -1582,7 +1586,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowCheckingAliases = false;
         if (catalog != null) {
-          final nextStart = _hubAliasWindow(rows, lineup).nextStart;
+          final nextStart = _hubAliasWindow(rows, lineup, catalog.requestedAt).nextStart;
           _cloudOnNowAliasesVerifiedUntil =
               nextStart ?? _seconds(_cloudOnNowExpiresAt!);
         }
@@ -1605,8 +1609,9 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     final programs = _matchCloudOnNow(
       rows,
       lineup,
-      allowAliases: _cloudOnNowAliasesVerified &&
-          catalog != null && identical(catalog, _cloudChannels),
+      aliasesVerifiedBefore: catalog != null && identical(catalog.read, _cloudChannels)
+          ? _cloudOnNowAliasesVerifiedUntil
+          : null,
     );
     for (final program in programs) {
       final end = DateTime.parse(program['EndDate'] as String);

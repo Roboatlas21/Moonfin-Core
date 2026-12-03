@@ -1435,6 +1435,58 @@ void main() {
     expect(server.reads(hub), 2);
   });
 
+  test('an airing that starts mid-check waits for its own alias verification', () {
+    fakeAsync((clock) {
+      var now = _liveDvrTime;
+      final (dio, server) = _server(liveDvrAt: now);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+      const hub = '/hubs/sections/home/whatsOnNow';
+      const catalog = '/lineups/plex/channels';
+      final seconds = now.millisecondsSinceEpoch ~/ 1000;
+      var owner = 'north';
+      server.replies[catalog] = (_) => _channels([
+        {'id': 'abc-66635fc0', 'gridKey': 'provider-42'},
+        for (final id in ['north', 'south'])
+          {'id': id, if (id == owner) 'gridKey': 'series-next'},
+      ]);
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 90},
+        {'channelGridKey': 'series-next', 'beginsAt': seconds + 1, 'endsAt': seconds + 120},
+      ]);
+      final release = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++catalogReads == 2) {
+          final snapshot = server.replies[catalog]!(request);
+          await release.future;
+          handler.resolve(Response(requestOptions: request, data: snapshot));
+          return;
+        }
+        handler.next(request);
+      }));
+
+      Iterable<Object?>? ids;
+      void refreshHome() {
+        api.getRecommendedPrograms().then((value) {
+          ids = (value['Items'] as List).map((item) => item['ChannelId']);
+        });
+      }
+      refreshHome();
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      expect(ids, isNull);
+      now = now.add(const Duration(seconds: 1));
+      owner = 'south';
+      release.complete();
+      clock.elapse(Duration.zero);
+      expect(ids, [free]);
+
+      refreshHome();
+      clock.elapse(Duration.zero);
+      expect(ids, unorderedEquals([free, 'channel-plex-south']));
+    });
+  });
+
   test('cloud-only On Now caches a valid empty hub', () async {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio, cloudOnly: true);
