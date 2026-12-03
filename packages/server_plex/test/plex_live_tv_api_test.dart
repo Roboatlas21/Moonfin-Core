@@ -1227,7 +1227,13 @@ void main() {
 
   test('cloud-only lineup failures propagate while Plex DVRs remain usable', () async {
     final (dio, server) = _server();
-    server.failWhen = (request) => request.uri.path == '/lineups/plex/channels';
+    const catalog = '/lineups/plex/channels';
+    final attemptedPaths = <String>[];
+    server.failWhen = (request) {
+      final path = request.uri.path;
+      attemptedPaths.add(path);
+      return path == catalog;
+    };
 
     final cloud = PlexLiveTvApi(dio, cloudOnly: true);
     final cloudFailure = isA<DioException>().having(
@@ -1236,8 +1242,9 @@ void main() {
       DioExceptionType.connectionError,
     );
     await expectLater(cloud.getChannelGroups(), throwsA(cloudFailure));
+    expect(attemptedPaths, [catalog]);
     await expectLater(cloud.getChannels(), throwsA(cloudFailure));
-    expect(server.requests, isEmpty);
+    expect(attemptedPaths, [catalog, catalog]);
 
     final serverWithDvr = PlexLiveTvApi(dio);
     final lineup = await serverWithDvr.getChannelGroups();
