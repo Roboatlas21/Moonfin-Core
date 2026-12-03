@@ -94,6 +94,63 @@ void main() {
     },
   );
 
+  testWidgets('server discovery can retry after Free TV also fails', (
+    tester,
+  ) async {
+    final tv = _PlexTv();
+    final repo = _Repository();
+    GetIt.instance.registerSingleton<PlexTvService>(tv);
+    GetIt.instance.registerSingleton<PlexRepository>(repo);
+    addTearDown(() => GetIt.instance.reset());
+    const server = PlexServer(
+      id: 'pms',
+      name: 'Home PMS',
+      version: '1',
+      accessToken: 'pms',
+      connections: [],
+    );
+    when(tv.createPin).thenAnswer(
+      (_) async => PlexPin(id: 1, code: 'TEST', expiresAt: DateTime.utc(2100)),
+    );
+    when(() => tv.checkPin(1)).thenAnswer((_) async => 'approved');
+    var discoveryFailed = false;
+    when(() => repo.loadServers('approved')).thenAnswer((_) async {
+      if (!discoveryFailed) {
+        discoveryFailed = true;
+        throw Exception('Server discovery unavailable');
+      }
+      return [server];
+    });
+    var cloudFailed = false;
+    when(() => repo.connectCloud('approved')).thenAnswer((_) async {
+      if (cloudFailed) return true;
+      cloudFailed = true;
+      return false;
+    });
+
+    await pumpSignIn(tester);
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(PlexSignInScreen)),
+    );
+    await tester.tap(find.text(l10n.plexFreeTvCloudTitle));
+    await tester.pumpAndSettle();
+    expect(find.text(server.name), findsNothing);
+    expect(find.text(l10n.refresh), findsOneWidget);
+
+    await tester.tap(find.text(l10n.refresh));
+    await tester.pumpAndSettle();
+    expect(find.text(server.name), findsOneWidget);
+    expect(find.text(l10n.refresh), findsNothing);
+
+    await tester.tap(find.text(l10n.tryAgain));
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+    verify(() => repo.loadServers('approved')).called(2);
+    verify(() => repo.connectCloud('approved')).called(2);
+    verify(tv.createPin).called(1);
+  });
+
   group('Free TV password sign-in with a PIN check in flight', () {
     late _PlexTv tv;
     late _Repository repo;

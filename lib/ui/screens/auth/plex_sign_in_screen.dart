@@ -364,6 +364,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     }
 
     final servers = _servers;
+    final token = _token;
     if (servers != null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -391,6 +392,15 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
               style: TextStyle(color: AppColorScheme.statusRequested),
               textAlign: TextAlign.center,
             ),
+            if (_errorMessage != null && token != null)
+              Align(
+                child: OutlinedButton.icon(
+                  onPressed: () => _loadServers(token),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: Text(l10n.refresh),
+                  style: _focusableButtonStyle(),
+                ),
+              ),
           ],
         ],
       );
