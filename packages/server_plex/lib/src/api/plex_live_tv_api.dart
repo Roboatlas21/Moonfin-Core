@@ -148,6 +148,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   DateTime? _cloudOnNowExpiresAt;
   Future<List<Map>>? _cloudOnNowRows;
   bool _cloudOnNowAliasesVerified = false;
+  final _cloudCatalogWaiters = <Object, Future<_FreeChannels>>{};
   final _cloudOnNowWaiters = <Object, Future<List<Map>>>{};
 
   Future<List> _freeGrid(_FreeGridKey key) {
@@ -522,9 +523,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     void Function()? onUnavailable,
     bool requireAccess = false,
     Future<_FreeChannels>? read,
+    Object? catalogWaiter,
   }) async {
+    final request = read ?? _freeChannels();
+    final waiter = cloudOnly ? catalogWaiter ?? Object() : null;
+    if (waiter != null) _cloudCatalogWaiters[waiter] = request;
     try {
-      return await (read ?? _freeChannels());
+      return await request;
     } catch (error) {
       onUnavailable?.call();
       if (_accessDenied(error)) {
@@ -534,11 +539,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       if (cloudOnly) {
         final recoverable = error is FormatException ||
             (error is DioException && error.type != DioExceptionType.cancel &&
-                error.type != DioExceptionType.badCertificate && _temporaryLineupFailure(error));
+                !isUntrustedCertificate(error) && _temporaryLineupFailure(error));
         if (_lastFreeLineup == null || !recoverable) rethrow;
       }
       // Keep the last lineup visible without caching it as a successful retry.
       return _lastFreeLineup ?? const {};
+    } finally {
+      if (waiter != null) _cloudCatalogWaiters.remove(waiter);
     }
   }
 
@@ -1423,6 +1430,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     var timedOut = false;
     return _loadFreeOnNow(
       hasTimedOut: () => timedOut,
+      catalogWaiter: waiter,
       onHubWait: (hub) {
         if (hub == null || timedOut) {
           _cloudOnNowWaiters.remove(waiter);
@@ -1433,6 +1441,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     )
         .timeout(_cloudOnNowTimeout, onTimeout: () {
           timedOut = true;
+          final catalog = _cloudCatalogWaiters.remove(waiter);
+          if (catalog != null &&
+              identical(_cloudChannels, catalog) &&
+              !identical(_publishedFreeRead, catalog) &&
+              !_cloudCatalogWaiters.containsValue(catalog)) {
+            _cloudChannels = null;
+          }
           final hub = _cloudOnNowWaiters.remove(waiter);
           // Retire the hub only when nobody is still waiting on this read.
           if (hub != null &&
@@ -1448,10 +1463,14 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   Future<List<Map<String, dynamic>>> _loadFreeOnNow({
     bool retry = true,
     bool Function()? hasTimedOut,
+    Object? catalogWaiter,
     void Function(Future<List<Map>>? hub)? onHubWait,
   }) async {
     var stale = false;
-    var lineup = await _freeLineupForBrowse(onUnavailable: () => stale = true);
+    var lineup = await _freeLineupForBrowse(
+      onUnavailable: () => stale = true,
+      catalogWaiter: catalogWaiter,
+    );
     var catalog = stale ? null : _cloudChannels;
     if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];
     final now = _now();
@@ -1494,7 +1513,10 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
     }
     if (identical(cached, _cloudOnNowRows) && _cloudOnNowExpiresAt == null) {
-      lineup = await _freeLineupForBrowse(onUnavailable: () => stale = true);
+      lineup = await _freeLineupForBrowse(
+        onUnavailable: () => stale = true,
+        catalogWaiter: catalogWaiter,
+      );
       catalog = stale ? null : _cloudChannels;
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowExpiresAt ??= now.add(_cloudOnNowCacheLife);
@@ -1505,7 +1527,12 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     if (!identical(cached, _cloudOnNowRows)) {
       // The key changed owners. Fetch the programmes again against the new lineup.
       if (retry) {
-        return _loadFreeOnNow(retry: false, hasTimedOut: hasTimedOut, onHubWait: onHubWait);
+        return _loadFreeOnNow(
+          retry: false,
+          hasTimedOut: hasTimedOut,
+          catalogWaiter: catalogWaiter,
+          onHubWait: onHubWait,
+        );
       }
       return [];
     }

@@ -520,6 +520,26 @@ void main() {
     ]);
   });
 
+  test('a warm Free TV guide still reports a wrapped certificate failure', () async {
+    final (dio, _) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    expect((await api.getChannelGroups()).channels, hasLength(2));
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) {
+      if (request.uri.path == '/lineups/plex/channels') {
+        handler.reject(DioException(
+          requestOptions: request,
+          error: 'HandshakeException: CERTIFICATE_VERIFY_FAILED',
+        ));
+      } else {
+        handler.next(request);
+      }
+    }));
+    await expectLater(
+      api.getChannelGroups(),
+      throwsA(isA<DioException>().having((error) => error.error, 'cause', contains('CERTIFICATE_VERIFY_FAILED'))),
+    );
+  });
+
   test('a fresh cloud guide reports its certificate failure after access was denied', () async {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio, cloudOnly: true);
@@ -1350,6 +1370,48 @@ void main() {
         expect(hubReads, shared ? 1 : 2);
         if (!release.isCompleted) release.complete();
         clock.elapse(Duration.zero);
+      });
+    });
+  }
+
+  for (final shared in [false, true]) {
+    test('a timed-out Free TV catalog stays alive for active browse reads (shared: $shared)', () {
+      fakeAsync((clock) {
+        final (dio, _) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        final release = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 1) {
+            await release.future;
+          }
+          handler.next(request);
+        }));
+        Object? firstFailure;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('The first request should time out'),
+          onError: (Object error) => firstFailure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 1);
+
+        Map<String, dynamic>? browseResult;
+        if (shared) {
+          api.getChannels().then((result) => browseResult = result);
+          clock.elapse(Duration.zero);
+        }
+        clock.elapse(const Duration(seconds: 3));
+        expect(firstFailure, isA<TimeoutException>());
+
+        Map<String, dynamic>? nextResult;
+        api.getRecommendedPrograms().then((result) => nextResult = result);
+        clock.elapse(Duration.zero);
+        expect(catalogReads, shared ? 1 : 2);
+        if (shared) expect(nextResult, isNull);
+        release.complete();
+        clock.elapse(Duration.zero);
+        expect(nextResult?['Items'], hasLength(1));
+        if (shared) expect(browseResult?['Items'], hasLength(2));
       });
     });
   }
