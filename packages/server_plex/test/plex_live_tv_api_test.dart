@@ -2408,14 +2408,14 @@ void main() {
               onError: (Object error) => guideFinished = true,
             );
             clock.elapse(Duration.zero);
-            expect(catalogReads, 3);
+            expect(catalogReads, guideRefresh == 'station removed' ? 4 : 3);
             expect(guideFinished, isTrue);
           }
           clock.elapse(const Duration(seconds: 3));
 
           if (guideRefresh == 'station removed') {
-            expect(programs, isNull);
-            expect(failure, isA<TimeoutException>());
+            expect(failure, isNull);
+            expect(programs?.map((item) => item['ChannelId']), [free]);
           } else if (guideRefresh == 'access denied') {
             expect(programs, isNull);
             expect(failure, isA<DioException>().having((error) => error.response?.statusCode, 'status', 403));
@@ -2671,6 +2671,81 @@ void main() {
         clock.elapse(Duration.zero);
       }
     });
+  });
+
+  test('Home replaces stalled alias work when Guide changes the owner', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      var owner = 'west';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[catalog] = (_) => _channels([
+        for (final id in ['west', 'east']) {'id': id, if (id == owner) 'gridKey': 'moving-key'},
+      ]);
+      server.replies[hub] = (_) => _schedule('$owner show', [
+        {'channelGridKey': 'moving-key', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseAlias = Completer<void>();
+      var reads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++reads == 2) await releaseAlias.future;
+        handler.next(request);
+      }));
+      List? listings;
+      Object? homeError;
+      api.getRecommendedPrograms().then<void>(
+        (value) => listings = value['Items'] as List,
+        onError: (Object error) => homeError = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(reads, 2);
+      expect(listings, isNull);
+      owner = 'east';
+      bool? partial;
+      api.getChannelGroups().then((value) => partial = value.partial);
+      clock.elapse(Duration.zero);
+      try {
+        expect(partial, isFalse);
+        expect(homeError, isNull);
+        expect(listings?.single['ChannelId'], 'channel-plex-east');
+        expect(listings?.single['Name'], 'east show');
+        expect(server.reads(hub), 2);
+      } finally {
+        releaseAlias.complete();
+        clock.elapse(Duration.zero);
+      }
+    });
+  });
+
+  test('Free TV On Now needs agreeing guide aliases without an exact station', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies['/lineups/plex/channels'] = (_) => _channels([
+      {'id': 'west', 'gridKey': 'first-guide'},
+      {'id': 'east', 'gridKey': 'second-guide'},
+    ]);
+    server.replies[hub] = (_) => {
+      'MediaContainer': {
+        'Metadata': [
+          for (final (title, exact) in [('Conflicting', false), ('Exact ID', true)])
+            {
+              'title': title,
+              if (exact) 'channelIdentifier': 'west',
+              'gridKey': 'second-guide',
+              'Media': [
+                {'channelGridKey': 'first-guide', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+              ],
+            },
+        ],
+      },
+    };
+    final programs = (await api.getRecommendedPrograms())['Items'] as List;
+    expect(programs.single['ChannelId'], 'channel-plex-west');
+    expect(programs.single['Name'], 'Exact ID');
   });
 
   test('a timed-out Free TV alias check leaves a finite On Now expiry', () {
