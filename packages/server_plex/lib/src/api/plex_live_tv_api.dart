@@ -164,7 +164,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     return until != null && _seconds(_now()) < until;
   }
   bool _cloudOnNowCheckingAliases = false;
-  final _cloudCatalogWaiters = <Object>{};
+  final _cloudCatalogWaiters = <Object, Completer<_FreeChannels>?>{};
   final _cloudOnNowWaiters = <Object, Future<List<Map>>>{};
 
   Future<List> _freeGrid(_FreeGridKey key) {
@@ -475,7 +475,11 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       _publishedFreeRead = (read: read.future, requestedAt: requestedAt, requestNumber: requestNumber);
       _freeCatalogError = null;
       _cloudGuideDenial = null;
-      return _publishFreeChannels(lineup, drmStations);
+      final published = _publishFreeChannels(lineup, drmStations);
+      for (final waiter in _cloudCatalogWaiters.values) {
+        if (waiter != null && !waiter.isCompleted) waiter.complete(published);
+      }
+      return published;
     }, onError: (Object error, StackTrace stack) {
       final denied = _accessDenied(error);
       if (read.retired && denied &&
@@ -578,12 +582,16 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     bool requireAccess = false,
     Future<_FreeChannels>? read,
     Object? catalogWaiter,
+    bool useNextPublishedLineup = false,
   }) async {
     final request = read ?? _freeChannels();
     final waiter = cloudOnly ? catalogWaiter ?? Object() : null;
-    if (waiter != null) _cloudCatalogWaiters.add(waiter);
+    final published = waiter != null && useNextPublishedLineup
+        ? Completer<_FreeChannels>()
+        : null;
+    if (waiter != null) _cloudCatalogWaiters[waiter] = published;
     try {
-      return await request;
+      return await (published == null ? request : Future.any([request, published.future]));
     } catch (error, stack) {
       onUnavailable?.call(error, stack);
       if (_accessDenied(error)) {
@@ -1288,13 +1296,16 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   static int? _hubEpochSeconds(Object? value) {
     final seconds = switch (value) {
       int number => number,
-      num number => number.toInt(),
+      num number when number.isFinite => number.toInt(),
       String text => int.tryParse(text),
       _ => null,
     };
     if (seconds == null) return null;
     // Some providers return milliseconds instead of Plex grid seconds.
-    return seconds > 100000000000 ? seconds ~/ 1000 : seconds;
+    final normalized = seconds > 100000000000 ? seconds ~/ 1000 : seconds;
+    // Dart's DateTime supports 100 million days on either side of the epoch.
+    const limit = 8640000000000;
+    return normalized >= -limit && normalized <= limit ? normalized : null;
   }
 
   // Plex can identify a station on the showing or its parent programme.
@@ -1556,7 +1567,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     )
         .timeout(_cloudOnNowTimeout, onTimeout: () {
           timedOut = true;
-          final waitedForCatalog = _cloudCatalogWaiters.remove(waiter);
+          final waitedForCatalog = _cloudCatalogWaiters.containsKey(waiter);
+          _cloudCatalogWaiters.remove(waiter);
           final catalog = _cloudChannels;
           // A pending older read can forward to this catalog before returning.
           if (waitedForCatalog &&
@@ -1598,6 +1610,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     var lineup = await _freeLineupForBrowse(
       onUnavailable: onUnavailable,
       catalogWaiter: catalogWaiter,
+      useNextPublishedLineup: true,
     );
     var catalog = catalogFailure == null ? _catalogForLineup(lineup) : null;
     if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];

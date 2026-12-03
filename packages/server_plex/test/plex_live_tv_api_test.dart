@@ -1276,6 +1276,9 @@ void main() {
     final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
     final invalidResponses = [
       {'unavailable': true},
+      _schedule('Unrepresentable time', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': 9000000000000000},
+      ]),
       _schedule('Reversed time', [
         {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds + 60, 'endsAt': seconds - 60},
       ]),
@@ -2564,6 +2567,57 @@ void main() {
         clock.elapse(Duration.zero);
       }
     });
+  });
+
+  test('Home follows a ready replacement without waiting for the stalled catalog', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final releaseInitial = Completer<void>();
+      var reads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++reads == 1) await releaseInitial.future;
+        handler.next(request);
+      }));
+      List? listings;
+      Object? homeError;
+      api.getRecommendedPrograms().then<void>(
+        (value) => listings = value['Items'] as List,
+        onError: (Object error) => homeError = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(reads, 1);
+      expect(server.reads(hub), 0);
+      bool? partial;
+      api.getChannelGroups().then((value) => partial = value.partial);
+      clock.elapse(Duration.zero);
+      expect(reads, 2);
+      expect(partial, isFalse);
+      clock.elapse(const Duration(seconds: 3));
+      try {
+        expect(homeError, isNull);
+        expect(listings?.map((item) => item['ChannelId']), [free]);
+        expect(server.reads(hub), 1);
+      } finally {
+        releaseInitial.complete();
+        clock.elapse(Duration.zero);
+      }
+    });
+  });
+
+  test('Free TV On Now skips an unrepresentable airing but keeps its sibling', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies[hub] = (_) => _schedule('On Now', [
+      {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': 9000000000000000},
+      {'channelIdentifier': 'news-extra', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+    final programs = (await api.getRecommendedPrograms())['Items'] as List;
+    expect(programs.map((item) => item['ChannelId']), ['channel-plex-news-extra']);
   });
 
   test('a timed-out Free TV alias check leaves a finite On Now expiry', () {
