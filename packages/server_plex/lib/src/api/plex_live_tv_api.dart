@@ -472,6 +472,10 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
       Error.throwWithStackTrace(error, stack);
     });
+    // Older pending catalogs forward to the latest read when they finish.
+    _cloudCatalogWaiters.updateAll(
+      (_, pending) => identical(pending, _publishedFreeRead) ? pending : read,
+    );
     _latestFreeReadRetired = false;
     return _cloudChannels = _latestFreeRead = read;
   }

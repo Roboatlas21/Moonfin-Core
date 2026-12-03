@@ -1546,6 +1546,73 @@ void main() {
     });
   }
 
+  for (final guideForwardsFirst in [false, true]) {
+    test('On Now keeps a replacement catalog used by the guide (forwarded: $guideForwardsFirst)', () {
+      fakeAsync((clock) {
+        final (dio, _) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        const catalog = '/lineups/plex/channels';
+        final releaseGuide = Completer<void>();
+        final releaseReplacement = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog) {
+            switch (++catalogReads) {
+              case 1:
+                await releaseGuide.future;
+              case 2:
+                handler.reject(DioException.badResponse(
+                  statusCode: 503,
+                  requestOptions: request,
+                  response: Response(requestOptions: request, statusCode: 503),
+                ));
+                return;
+              case 3:
+                await releaseReplacement.future;
+            }
+          }
+          handler.next(request);
+        }));
+
+        Map<String, dynamic>? guide;
+        api.testGuide([free]).then((value) => guide = value);
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 1);
+
+        Object? refreshFailure;
+        api.getChannelGroups().then<void>(
+          (_) => fail('The guide refresh should encounter an outage'),
+          onError: (Object error) => refreshFailure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(refreshFailure, isA<DioException>());
+        expect(catalogReads, 2);
+
+        Object? homeFailure;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('On Now should time out'),
+          onError: (Object error) => homeFailure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 3);
+        if (guideForwardsFirst) {
+          releaseGuide.complete();
+          clock.elapse(Duration.zero);
+        }
+        clock.elapse(const Duration(seconds: 3));
+        expect(homeFailure, isA<TimeoutException>());
+        expect(guide, isNull);
+
+        if (!guideForwardsFirst) releaseGuide.complete();
+        releaseReplacement.complete();
+        clock.elapse(Duration.zero);
+        expect((guide?['Items'] as List).map((item) => item['ChannelId']), [free]);
+        expect(guide?['FailedChannelIds'], isNull);
+        expect(catalogReads, 3);
+      });
+    });
+  }
+
   test('the Free TV guide bypasses an On Now catalog read that timed out', () {
     fakeAsync((clock) {
       final (dio, server) = _server(liveDvrAt: _liveDvrTime);
