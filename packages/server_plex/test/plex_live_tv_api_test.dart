@@ -1410,18 +1410,25 @@ void main() {
         expect(hubReads, 1);
 
         Map<String, dynamic>? nextResult;
+        Object? nextFailure;
         void loadAgain() {
-          api.getRecommendedPrograms().then((result) => nextResult = result);
+          api.getRecommendedPrograms().then<void>(
+            (result) => nextResult = result,
+            onError: (Object error) => nextFailure = error,
+          );
         }
+        clock.elapse(const Duration(seconds: 2));
         if (shared) loadAgain();
-        clock.elapse(const Duration(milliseconds: 2500));
+        clock.elapse(const Duration(milliseconds: 500));
         expect(firstFailure, isA<TimeoutException>());
         if (shared) {
+          clock.elapse(const Duration(seconds: 1));
           release.complete();
         } else {
           loadAgain();
         }
         clock.elapse(Duration.zero);
+        expect(nextFailure, isNull);
         expect(nextResult?['Items'], hasLength(1));
         expect(hubReads, shared ? 1 : 2);
         if (!release.isCompleted) release.complete();

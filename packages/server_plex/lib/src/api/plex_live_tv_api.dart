@@ -1510,7 +1510,10 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     if (fresh) {
       _cloudOnNowExpiresAt = now.add(_cloudOnNowCacheLife);
       late final Future<List<Map>> request;
-      request = _fetchCloudOnNowRows().timeout(_cloudOnNowTimeout).catchError((Object error) {
+      final hub = _fetchCloudOnNowRows();
+      // Each cloud caller has its own deadline while it waits for the hub.
+      final bounded = cloudOnly ? hub : hub.timeout(_cloudOnNowTimeout);
+      request = bounded.catchError((Object error) {
         // An obsolete reply reaches the same retry check as an obsolete success.
         if (!cloudOnly ||
             !identical(_cloudOnNowRows, request) ||
