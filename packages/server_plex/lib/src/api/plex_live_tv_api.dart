@@ -1441,7 +1441,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         final knownStation = lineup.containsKey(_channelId(plexCloudSource, key));
         if (stationId) {
           stationIds.add(raw);
-          if (knownStation) exact.add(key);
+          if (knownStation || _freeDrmStations.containsKey(key)) exact.add(key);
         }
         if (gridKeys.containsKey(key)) {
           // A shared guide cannot identify a station by itself.
@@ -1466,12 +1466,12 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
           }
         }
       }
-      if (exact.isNotEmpty || !allowAliases) return exact.singleOrNull;
-      final match = grid ?? stationInGridField ?? suffix;
+      final useExact = exact.isNotEmpty || !allowAliases;
+      final match = useExact ? exact.singleOrNull : grid ?? stationInGridField ?? suffix;
       if (match == null || !lineup.containsKey(_channelId(plexCloudSource, match))) {
         return null;
       }
-      if (stationIds.isEmpty) return match;
+      if (useExact || stationIds.isEmpty) return match;
       // A guide key can change owners. An explicit short ID must agree with its unique station.
       final shortId = match.split('-').last;
       return suffixes[shortId] == match && stationIds.every((id) => id == shortId)

@@ -3024,6 +3024,28 @@ void main() {
     expect(programs.single['ChannelId'], free);
   });
 
+  test('Free TV On Now checks explicit references to protected stations', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(
+      dio, cloudOnly: true, now: () => DateTime.utc(2026, 10, 22, 20, 30),
+    );
+    server.replies['/hubs/sections/home/whatsOnNow'] = (_) => {
+      'MediaContainer': {
+        'Metadata': [
+          for (final (title, station) in [('Wrong station', 'locked-1'), ('Right station', free)])
+            {
+              'title': title,
+              'channelId': station,
+              'Media': [{..._airing, 'channelIdentifier': 'abc-66635fc0'}],
+            },
+        ],
+      },
+    };
+    final programs = (await api.getRecommendedPrograms())['Items'] as List;
+    expect(programs.single['Name'], 'Right station');
+    expect(programs.single['ChannelId'], free);
+  });
+
   test('a free channel plays straight from plex.tv', () async {
     final (dio, server) = _server();
     final info = await PlexPlaybackApi(dio, const {
