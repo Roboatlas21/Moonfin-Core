@@ -1934,6 +1934,57 @@ void main() {
     });
   }
 
+  test('a pending Guide refresh cannot verify a cached Home alias', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      var owner = 'west';
+      server.replies[catalog] = (_) => _channels([
+        for (final id in ['west', 'north', 'east'])
+          {'id': id, if (id == owner) 'gridKey': 'moving-key'},
+      ]);
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('$owner show', [
+        {'channelGridKey': 'moving-key', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        {'channelIdentifier': 'east', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseGuide = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++catalogReads == 3) await releaseGuide.future;
+        handler.next(request);
+      }));
+
+      Iterable<Object?>? homeChannels;
+      void refreshHome() {
+        api.getRecommendedPrograms().then((value) {
+          homeChannels = (value['Items'] as List).map((item) => item['ChannelId']);
+        });
+      }
+      refreshHome();
+      clock.elapse(Duration.zero);
+      expect(homeChannels, unorderedEquals(['channel-plex-west', 'channel-plex-east']));
+      expect(catalogReads, 2);
+
+      homeChannels = null;
+      refreshHome();
+      owner = 'north';
+      api.getChannelGroups();
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 3);
+      final during = homeChannels;
+
+      releaseGuide.complete();
+      clock.elapse(Duration.zero);
+      refreshHome();
+      clock.elapse(Duration.zero);
+      expect(homeChannels, unorderedEquals(['channel-plex-north', 'channel-plex-east']));
+      expect(during, ['channel-plex-east']);
+    });
+  });
+
   test('On Now shares a catalog refresh already awaited by the Free TV guide', () {
     fakeAsync((clock) {
       final (dio, server) = _server(liveDvrAt: _liveDvrTime);
@@ -2401,9 +2452,12 @@ void main() {
       [for (final id in stations) 'Show $id'],
     ));
     expect(result['FailedChannelIds'], isNull);
+    Iterable<Object?> requestedGridKeys() => server.requests
+        .where((request) => request.uri.path == '/grid')
+        .map((request) => request.uri.queryParameters['channelGridKey']);
+    expect(requestedGridKeys(), ['a', 'b', 'c', 'd']);
     await guide(['a']);
-    expect(server.requests.where((r) => r.uri.path == '/grid')
-        .map((r) => r.queryParameters['channelGridKey']), ['a', 'b', 'c', 'd', 'a']);
+    expect(requestedGridKeys(), ['a', 'b', 'c', 'd', 'a']);
   });
 
   for (final recovered in [false, true]) {

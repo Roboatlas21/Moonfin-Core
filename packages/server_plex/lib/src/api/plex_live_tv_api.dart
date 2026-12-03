@@ -1498,6 +1498,9 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         .whenComplete(() => _throwNewCloudGuideDenial(previousDenial));
   }
 
+  Future<_FreeChannels>? _catalogForLineup(_FreeChannels lineup) =>
+      identical(lineup, _lastFreeLineup) ? _publishedFreeRead : null;
+
   Future<List<Map<String, dynamic>>> _loadFreeOnNow({
     bool retry = true,
     bool Function()? hasTimedOut,
@@ -1509,7 +1512,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       onUnavailable: () => stale = true,
       catalogWaiter: catalogWaiter,
     );
-    var catalog = stale ? null : _cloudChannels;
+    var catalog = stale ? null : _catalogForLineup(lineup);
     if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];
     final now = _now();
     final expires = _cloudOnNowExpiresAt;
@@ -1562,7 +1565,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         catalogWaiter: catalogWaiter,
       );
       if (hasTimedOut?.call() ?? false) return [];
-      catalog = stale ? null : _cloudChannels;
+      catalog = stale ? null : _catalogForLineup(lineup);
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowCheckingAliases = false;
         if (catalog != null) _cloudOnNowAliasesVerified = true;
