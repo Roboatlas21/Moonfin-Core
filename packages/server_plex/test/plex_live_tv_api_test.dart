@@ -1273,8 +1273,12 @@ void main() {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
     const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
     final invalidResponses = [
       {'unavailable': true},
+      _schedule('Unusable time', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': 'unknown'},
+      ]),
       {'MediaContainer': {'size': 1, 'Metadata': 7}},
       {
         'MediaContainer': {
@@ -1289,7 +1293,6 @@ void main() {
       await expectLater(api.getRecommendedPrograms(), throwsFormatException);
     }
 
-    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
     final valid = _schedule('On Now', [
       {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
     ]);
@@ -1638,47 +1641,54 @@ void main() {
     expect(duringOutage.map((row) => row['Name']), ['East news', 'Exact ID']);
   });
 
-  test('On Now verifies hub aliases after an overlapping catalog refresh', () async {
-    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
-    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
-    var owner = 'west';
-    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
-    server.replies['/lineups/plex/channels'] = (_) => _channels([
-      for (final id in ['west', 'north']) {'id': id, if (id == owner) 'gridKey': 'moving-key'},
-    ]);
-    const hub = '/hubs/sections/home/whatsOnNow';
-    server.replies[hub] = (_) => _schedule('$owner show', [
-      {'channelGridKey': 'moving-key', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
-    ]);
-    final entered = Completer<void>();
-    final release = Completer<void>();
-    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
-      if (request.uri.path == hub && !entered.isCompleted) {
-        final firstReply = server.replies[hub]!(request);
-        server.requests.add(request);
-        entered.complete();
-        await release.future;
-        handler.resolve(Response(requestOptions: request, data: firstReply));
-        return;
-      }
-      handler.next(request);
-    }));
+  for (final guideChangesOwner in [false, true]) {
+    test('On Now verifies hub aliases after an overlapping catalog refresh (new owner: $guideChangesOwner)', () async {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      var owner = 'west';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies['/lineups/plex/channels'] = (_) => _channels([
+        for (final id in ['west', 'north']) {'id': id, if (id == owner) 'gridKey': 'moving-key'},
+      ]);
+      const hub = '/hubs/sections/home/whatsOnNow';
+      server.replies[hub] = (_) => _schedule('$owner show', [
+        {'channelGridKey': 'moving-key', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == hub && !entered.isCompleted) {
+          final firstReply = server.replies[hub]!(request);
+          server.requests.add(request);
+          entered.complete();
+          await release.future;
+          handler.resolve(Response(requestOptions: request, data: firstReply));
+          return;
+        }
+        handler.next(request);
+      }));
 
-    final pending = api.getRecommendedPrograms();
-    try {
-      await entered.future.timeout(const Duration(seconds: 2));
-      await api.getChannelGroups();
-      owner = 'north';
-    } finally {
-      release.complete();
-    }
-    for (final result in [await pending, await api.getRecommendedPrograms()]) {
-      final program = (result['Items'] as List).single;
-      expect(program['ChannelId'], 'channel-plex-north');
-      expect(program['Name'], 'north show');
-    }
-    expect(server.reads(hub), 2);
-  });
+      final pending = api.getRecommendedPrograms();
+      try {
+        await entered.future.timeout(const Duration(seconds: 2));
+        if (guideChangesOwner) owner = 'north';
+        final guide = await api.getChannelGroups();
+        final station = guide.channels!.singleWhere(
+          (channel) => channel['PlexGridKey'] == 'moving-key',
+        );
+        expect(station['Id'], guideChangesOwner ? 'channel-plex-north' : 'channel-plex-west');
+        owner = 'north';
+      } finally {
+        release.complete();
+      }
+      for (final result in [await pending, await api.getRecommendedPrograms()]) {
+        final program = (result['Items'] as List).single;
+        expect(program['ChannelId'], 'channel-plex-north');
+        expect(program['Name'], 'north show');
+      }
+      expect(server.reads(hub), 2);
+    });
+  }
 
   test('On Now shares a catalog refresh already awaited by the Free TV guide', () {
     fakeAsync((clock) {
