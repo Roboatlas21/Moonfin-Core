@@ -520,6 +520,15 @@ void main() {
     ]);
   });
 
+  test('an explicit Free TV guide reports catalog denial on its first request', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    server.fail('/lineups/plex/channels', 403);
+
+    await expectLater(api.testGuide([free]), _httpError(403));
+    expect(server.reads('/grid'), 0);
+  });
+
   test('a warm Free TV guide still reports a wrapped certificate failure', () async {
     final (dio, _) = _server();
     final api = PlexLiveTvApi(dio, cloudOnly: true);
