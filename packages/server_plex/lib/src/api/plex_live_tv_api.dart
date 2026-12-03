@@ -1331,10 +1331,17 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     return rows;
   }
 
+  static (int?, int?) _hubAiringTimes(Map media, Map row) => (
+    _hubEpochSeconds(media['beginsAt'] ?? row['beginsAt']),
+    _hubEpochSeconds(media['endsAt'] ?? row['endsAt']),
+  );
+
   static bool _hubNeedsStationMapping(List<Map> rows, _FreeChannels lineup) {
     bool known(String id) => lineup.containsKey(_channelId(plexCloudSource, id));
     for (final row in rows) {
       for (final media in (row['Media'] as List).whereType<Map>()) {
+        final (start, end) = _hubAiringTimes(media, row);
+        if (start == null || end == null) continue;
         if (!_stationIds(media, row).any(known)) return true;
       }
     }
@@ -1422,10 +1429,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         final channel = matchChannel(media, row);
         if (channel == null || usedChannels.contains(channel)) continue;
 
-        final beginsAt = _hubEpochSeconds(
-          media['beginsAt'] ?? row['beginsAt'],
-        );
-        final endsAt = _hubEpochSeconds(media['endsAt'] ?? row['endsAt']);
+        final (beginsAt, endsAt) = _hubAiringTimes(media, row);
         if (beginsAt == null ||
             endsAt == null ||
             beginsAt > now ||
@@ -1556,12 +1560,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         onUnavailable: () => stale = true,
         catalogWaiter: catalogWaiter,
       );
+      if (hasTimedOut?.call() ?? false) return [];
       catalog = stale ? null : _cloudChannels;
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowCheckingAliases = false;
         if (catalog != null) _cloudOnNowAliasesVerified = true;
       }
-      if (lineup.isEmpty || (hasTimedOut?.call() ?? false)) return [];
+      if (lineup.isEmpty) return [];
     }
     if (!identical(cached, _cloudOnNowRows)) {
       // The key changed owners. Fetch the programmes again against the new lineup.

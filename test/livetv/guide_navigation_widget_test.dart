@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +50,9 @@ class _MockPlexGuideClient extends _MockMediaServerClient
     implements PlexMediaServerClient {}
 
 class _MockLiveTvApi extends Mock implements LiveTvApi, ChannelGroupApi {}
+
+class _MockDirectLiveTvApi extends _MockLiveTvApi
+    implements DirectChannelGroupApi {}
 
 class _MockImageApi extends Mock implements ImageApi {}
 
@@ -445,6 +449,69 @@ void main() {
       });
     }
   });
+
+  for (final initial in <GuideFilterChoice>[
+    (GuideFilter.all, 'Sports'),
+    (GuideFilter.all, PromotedChannelGroup.groupId),
+  ]) {
+    testWidgets('Free TV retains the viewing filter after a lineup error ($initial)', (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvCategoryDisplay,
+        LiveTvCategoryDisplay.groups,
+      );
+      final plex = _MockPlexGuideClient();
+      final directApi = _MockDirectLiveTvApi();
+      when(() => plex.liveTvApi).thenReturn(directApi);
+      when(() => plex.serverType).thenReturn(ServerType.plex);
+      when(() => plex.baseUrl).thenReturn('https://plex.tv');
+      when(() => plex.userId).thenReturn('user');
+      when(() => plex.cloudOnly).thenReturn(true);
+      await GetIt.instance.unregister<MediaServerClient>();
+      GetIt.instance.registerSingleton<MediaServerClient>(plex);
+
+      Object? lineupError;
+      final request = RequestOptions(path: '/lineups/plex/channels');
+      final featured = PromotedChannelGroup('Featured', () async => {'ch0'});
+      when(() => directApi.getChannelGroups(userId: 'user')).thenAnswer((_) async {
+        if (lineupError case final error?) throw error;
+        return ChannelGroupLineup(
+          const {'ch0': {'Sports'}},
+          channels: [_channelRaw(0)],
+          promoted: featured,
+        );
+      });
+      when(() => _guideRequest(directApi)).thenAnswer((_) async => {
+        'Items': _programsFor('ch0'),
+      });
+
+      await pumpGuide(tester, initialFilter: initial);
+      final vm = guideModel(tester);
+      expect(vm.filterChoice, initial);
+      lineupError = DioException(
+        requestOptions: request,
+        type: DioExceptionType.badCertificate,
+      );
+      await vm.load();
+      await _pumpFrames(tester);
+      expect(vm.state, GuideState.error);
+      expect(vm.filteredChannels, isEmpty);
+
+      lineupError = null;
+      await vm.load();
+      await _pumpFrames(tester);
+      expect(vm.filterChoice, initial);
+      expect(vm.filteredChannels.single.id, 'ch0');
+
+      lineupError = DioException.badResponse(
+        statusCode: 403,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 403),
+      );
+      await vm.load();
+      await _pumpFrames(tester);
+      expect(vm.filterChoice, (GuideFilter.all, null));
+    });
+  }
 
   testWidgets('opening the Guide restores the saved station after the first lineup is reordered', (tester) async {
     useTvLayout();

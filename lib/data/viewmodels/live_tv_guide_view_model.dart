@@ -1956,10 +1956,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final account = api is ChannelGroupApi
         ? (_client.baseUrl, _client.userId)
         : null;
-    if (account != _groupAccount) {
+    final previousAccount = _groupAccount;
+    if (account != previousAccount) {
       // Keep the launching guide's group on the first load. A later account
       // change must discard it along with that account's group membership.
-      final keepSelection = _groupAccount == null;
+      final keepSelection = previousAccount == null;
       if (!keepSelection &&
           isCloudOnlyPlexClient(_client) &&
           _filter == GuideFilter.favorites) {
@@ -1991,9 +1992,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (api is DirectChannelGroupApi) {
           // Free TV returns its cached lineup during an outage when it is
           // safe to reuse. If the read fails, discard the guide's copy too.
-          if (current() &&
-              (isCloudOnlyPlexClient(_client) || _accessDenied(error))) {
-            _discardChannelLineup(error);
+          final denied = _accessDenied(error);
+          if (current() && (isCloudOnlyPlexClient(_client) || denied)) {
+            _discardChannelLineup(
+              error: error,
+              keepSelection:
+                  !denied && (previousAccount == null || account == previousAccount),
+            );
           }
           rethrow;
         }
@@ -2052,21 +2057,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           request == _lineupRequest &&
           session == userDataSync.session &&
           (account == null || account == (_client.baseUrl, _client.userId))) {
-        _discardChannelLineup(error);
+        _discardChannelLineup(error: error);
       }
       return null;
     }
   }
 
-  void _discardChannelLineup([Object? error]) {
+  void _discardChannelLineup({Object? error, bool keepSelection = false}) {
     _loadGeneration++;
     cancelBoundaryRefresh();
     _channels = const [];
-    // Favorites can be reapplied to fresh channels after a same-viewer retry.
-    if (error == null || _accessDenied(error) || _filter != GuideFilter.favorites) {
-      _filter = GuideFilter.all;
-    }
-    _clearGroupMetadata();
+    if (!keepSelection) _filter = GuideFilter.all;
+    _clearGroupMetadata(keepSelection: keepSelection);
     _resetPrograms();
     _error = error;
     _state = error == null ? GuideState.ready : GuideState.error;
