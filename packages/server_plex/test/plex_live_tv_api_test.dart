@@ -1276,6 +1276,9 @@ void main() {
     final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
     final invalidResponses = [
       {'unavailable': true},
+      _schedule('Reversed time', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds + 60, 'endsAt': seconds - 60},
+      ]),
       _schedule('Unusable time', [
         {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': 'unknown'},
       ]),
@@ -3044,6 +3047,27 @@ void main() {
     final programs = (await api.getRecommendedPrograms())['Items'] as List;
     expect(programs.single['Name'], 'Right station');
     expect(programs.single['ChannelId'], free);
+  });
+
+  test('Free TV On Now ignores protected stations without refreshing aliases', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const catalog = '/lineups/plex/channels';
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies[hub] = (_) => _schedule('Protected airing', [
+      {'channelIdentifier': 'locked-1', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+    await api.getChannels();
+    var catalogFailures = 0;
+    server.failWhen = (request) => request.uri.path == catalog;
+    server.failureStatus = () {
+      catalogFailures++;
+      return 503;
+    };
+
+    expect((await api.getRecommendedPrograms())['Items'], isEmpty);
+    expect(catalogFailures, 0);
   });
 
   test('a free channel plays straight from plex.tv', () async {

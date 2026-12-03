@@ -1343,7 +1343,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
           final end = airing['endsAt'] ?? value['endsAt'];
           final beginsAt = _hubEpochSeconds(start);
           final endsAt = _hubEpochSeconds(end);
-          if (beginsAt != null && endsAt != null && beginsAt < endsAt) {
+          if (beginsAt != null && endsAt != null) {
+            if (beginsAt >= endsAt) return false;
             hasCompleteAiring = true;
           }
           return (start == null || beginsAt != null) &&
@@ -1376,19 +1377,22 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     _hubEpochSeconds(media['endsAt'] ?? row['endsAt']),
   );
 
-  static ({bool airing, int? nextStart}) _hubAliasWindow(
+  bool _isKnownFreeStation(_FreeChannels lineup, String id) =>
+      _freeDrmStations.containsKey(id) ||
+      lineup.containsKey(_channelId(plexCloudSource, id));
+
+  ({bool airing, int? nextStart}) _hubAliasWindow(
     List<Map> rows,
     _FreeChannels lineup,
     int now,
   ) {
-    bool known(String id) => lineup.containsKey(_channelId(plexCloudSource, id));
     var airing = false;
     int? nextStart;
     for (final row in rows) {
       for (final media in (row['Media'] as List).whereType<Map>()) {
         final (start, end) = _hubAiringTimes(media, row);
         if (start == null || end == null || end <= now || end <= start) continue;
-        if (_stationIds(media, row).any(known)) continue;
+        if (_stationIds(media, row).any((id) => _isKnownFreeStation(lineup, id))) continue;
         if (start <= now) {
           airing = true;
         } else if (nextStart == null || start < nextStart) {
@@ -1441,7 +1445,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         final knownStation = lineup.containsKey(_channelId(plexCloudSource, key));
         if (stationId) {
           stationIds.add(raw);
-          if (knownStation || _freeDrmStations.containsKey(key)) exact.add(key);
+          if (_isKnownFreeStation(lineup, key)) exact.add(key);
         }
         if (gridKeys.containsKey(key)) {
           // A shared guide cannot identify a station by itself.
