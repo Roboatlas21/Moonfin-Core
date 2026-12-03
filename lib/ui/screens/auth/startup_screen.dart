@@ -131,16 +131,16 @@ class _StartupScreenState extends State<StartupScreen>
         : await session.restoreSession();
 
     if (!mounted) return;
+    // Consume the flag even if this startup redirected to sign-in.
+    final storageFailed = credentialStore.consumeSecureStorageUnavailable();
+
     // Don't override a redirect to Plex sign-in after a stored token expires.
     if (GoRouter.of(context).routeInformationProvider.value.uri.path !=
         Destinations.startup) {
       return;
     }
 
-    // Read the flag either way so a one-off failure doesn't carry over to the
-    // next launch, but only warn when it cost the user something. A session
-    // that came back has the token it needs and the warning is just noise.
-    final storageFailed = credentialStore.consumeSecureStorageUnavailable();
+    // A restored session with an active user already has the token it needs.
     if (storageFailed && !(restored && session.activeUserId != null)) {
       await _showSecureStorageWarning();
       if (!mounted) return;
