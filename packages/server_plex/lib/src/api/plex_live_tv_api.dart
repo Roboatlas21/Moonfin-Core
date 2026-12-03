@@ -137,7 +137,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   bool _retiredFreeReadDenied = false;
   Future<_FreeChannels>? get _latestFreeReadForReuse =>
       _latestFreeRead?.retired == true ? null : _latestFreeRead?.future;
-  Object? _freeCatalogError;
+  ({Object error, int requestNumber})? _freeCatalogError;
   // The read that supplied the grid keys in _lastFreeLineup.
   ({Future<_FreeChannels> read, int requestedAt, int requestNumber})? _publishedFreeRead;
   int _freeCatalogRequestNumber = 0;
@@ -480,27 +480,36 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       final denied = _accessDenied(error);
       if (read.retired && denied &&
           requestNumber > (_publishedFreeRead?.requestNumber ?? 0)) {
-        // A failed replacement cannot fall back to a lineup older than a denial.
-        _retiredFreeReadDenied = true;
+        // The old lineup is unsafe once both the denial and a failed
+        // replacement are known, whichever response arrives first.
+        if ((_freeCatalogError?.requestNumber ?? 0) > requestNumber) {
+          _clearFreeLineup();
+        } else {
+          _retiredFreeReadDenied = true;
+        }
       }
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!.future;
       if (read.retired) Error.throwWithStackTrace(error, stack);
       _cloudChannels = null;
-      _freeCatalogError = denied ? null : error;
+      _freeCatalogError = denied ? null : (error: error, requestNumber: requestNumber);
       if (denied || _retiredFreeReadDenied) {
-        _retiredFreeReadDenied = false;
-        _publishedFreeRead = null;
         if (cloudOnly && denied) _cloudGuideDenial = AsyncError(error, stack);
-        _lastFreeLineup = null;
-        _freeDrmStations = const {};
-        _featuredGroup = null;
-        _cloudOnNowRows = null;
-        _invalidateGrids((_, _) => true);
+        _clearFreeLineup();
       }
       Error.throwWithStackTrace(error, stack);
     });
     _latestFreeRead = read;
     return _cloudChannels = read.future;
+  }
+
+  void _clearFreeLineup() {
+    _retiredFreeReadDenied = false;
+    _publishedFreeRead = null;
+    _lastFreeLineup = null;
+    _freeDrmStations = const {};
+    _featuredGroup = null;
+    _cloudOnNowRows = null;
+    _invalidateGrids((_, _) => true);
   }
 
   _FreeChannels _publishFreeChannels(
@@ -739,7 +748,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     final freeUnavailable = _cloudChannels == null;
     final promoted = currentFree.isEmpty ? null : _featuredGroup;
     final promotedError = currentFree.isEmpty
-        ? _freeCatalogError
+        ? _freeCatalogError?.error
         : (metadataUnavailable ? providerError : null);
     final unresolved = _dvrLineup.unresolved;
     return ChannelGroupLineup(

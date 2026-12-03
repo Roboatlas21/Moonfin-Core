@@ -1666,8 +1666,12 @@ void main() {
     });
   }
 
-  for (final denied in [false, true]) {
-    test('a retired On Now catalog cannot invalidate the Free TV guide (denied: $denied)', () {
+  for (final (denied, replacementFailsFirst) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    test('Guide responds to a retired On Now catalog (denied: $denied, failed replacement: $replacementFailsFirst)', () {
       fakeAsync((clock) {
         final (dio, server) = _server(liveDvrAt: _liveDvrTime);
         final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
@@ -1723,12 +1727,25 @@ void main() {
         expect(homeError, isA<TimeoutException>());
         expect(catalogReads, 2);
 
+        if (replacementFailsFirst) {
+          server.fail(catalog, 503);
+          Map<String, dynamic>? browse;
+          api.getChannels().then((value) => browse = value);
+          clock.elapse(Duration.zero);
+          expect(catalogReads, 3);
+          expect(browse?['Items'], hasLength(2));
+        }
         releaseCatalog.complete();
         clock.elapse(Duration.zero);
         releaseGrid.complete();
         clock.elapse(Duration.zero);
         expect(guideError, isNull);
-        expect((guide?['Items'] as List).single['ChannelId'], free);
+        if (replacementFailsFirst) {
+          expect(guide?['Items'], isEmpty);
+          expect(guide?['FailedChannelIds'], [free]);
+        } else {
+          expect((guide?['Items'] as List).single['ChannelId'], free);
+        }
 
         if (denied) {
           server.fail(catalog, 503);
