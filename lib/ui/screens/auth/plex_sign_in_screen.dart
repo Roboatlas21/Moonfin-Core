@@ -143,7 +143,10 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
       );
       if (!current()) return;
       _lastDiscoveryResult = request;
-      setState(() => _servers = servers);
+      setState(() {
+        _servers = servers;
+        _discoveryError = null;
+      });
     } catch (error) {
       // Keep Free TV selectable if server discovery fails.
       if (!current()) return;

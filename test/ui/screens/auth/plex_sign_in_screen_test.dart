@@ -94,7 +94,12 @@ void main() {
     },
   );
 
-  for (final completionOrder in ['older first', 'newer first', 'older failure last']) {
+  for (final completionOrder in [
+    'older first',
+    'newer first',
+    'older failure first',
+    'older failure last',
+  ]) {
     testWidgets('server discovery keeps its latest result ($completionOrder)', (tester) async {
       final tv = _PlexTv();
       final repo = _Repository();
@@ -156,12 +161,17 @@ void main() {
         await tester.tap(find.text(l10n.tryAgain));
         verify(() => repo.connect(old, 'approved')).called(1);
       } else {
+        if (completionOrder == 'older failure first') {
+          first.completeError(Exception('Old discovery failure'));
+          await tester.pumpAndSettle();
+          expect(find.text(l10n.refresh), findsOneWidget);
+        }
         second.complete([moved]);
         await tester.pumpAndSettle();
         expect(find.text(moved.name), findsOneWidget);
         if (completionOrder == 'older failure last') {
           first.completeError(Exception('Old discovery failure'));
-        } else {
+        } else if (completionOrder == 'newer first') {
           first.complete([old]);
         }
         await tester.pumpAndSettle();
