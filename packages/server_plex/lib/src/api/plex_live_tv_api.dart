@@ -1292,18 +1292,34 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     // Plex hubs can return Metadata directly or nested inside Hub entries.
     final pending = <Object?>[container];
     final rows = <Map>[];
+    var malformed = false;
     for (var i = 0; i < pending.length; i++) {
       final value = pending[i];
-      if (value is! Map) continue;
-      if (value['Media'] is List) rows.add(value);
+      if (value is! Map) {
+        malformed = true;
+        continue;
+      }
+      final media = value['Media'];
+      if (media is List) {
+        final mapped = media.whereType<Map>().length;
+        if (mapped > 0) rows.add(value);
+        if (mapped != media.length) malformed = true;
+      } else if (media != null) {
+        malformed = true;
+      }
       for (final key in ['Hub', 'Metadata', 'Channel', 'Directory']) {
         final child = value[key];
         if (child is List) {
           pending.addAll(child);
         } else if (child is Map) {
           pending.add(child);
+        } else if (child != null) {
+          malformed = true;
         }
       }
+    }
+    if (rows.isEmpty && malformed) {
+      throw const FormatException('Invalid Plex Free TV On Now rows');
     }
     return rows;
   }

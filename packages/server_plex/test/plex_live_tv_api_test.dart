@@ -1269,17 +1269,39 @@ void main() {
     expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
   });
 
-  test('cloud-only On Now retries an invalid hub envelope', () async {
+  test('cloud-only On Now retries an unusable hub response', () async {
     final (dio, server) = _server();
-    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
     const hub = '/hubs/sections/home/whatsOnNow';
-    server.replies[hub] = (_) => {'unavailable': true};
-    await expectLater(api.getRecommendedPrograms(), throwsFormatException);
+    final invalidResponses = [
+      {'unavailable': true},
+      {'MediaContainer': {'size': 1, 'Metadata': 7}},
+      {
+        'MediaContainer': {
+          'Hub': [
+            {'Metadata': [{'Media': [false]}]},
+          ],
+        },
+      },
+    ];
+    for (final response in invalidResponses) {
+      server.replies[hub] = (_) => response;
+      await expectLater(api.getRecommendedPrograms(), throwsFormatException);
+    }
 
-    server.replies.remove(hub);
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    final valid = _schedule('On Now', [
+      {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+    server.replies[hub] = (_) => {
+      'MediaContainer': {
+        ...valid['MediaContainer'] as Map<String, dynamic>,
+        'Directory': 7,
+      },
+    };
     final result = await api.getRecommendedPrograms();
     expect((result['Items'] as List).single['ChannelId'], free);
-    expect(server.reads(hub), 2);
+    expect(server.reads(hub), invalidResponses.length + 1);
   });
 
   test('cloud-only On Now caches a valid empty hub', () async {
