@@ -148,10 +148,16 @@ class PlexSystemApi implements SystemApi {
     try {
       await _dio.get<dynamic>(
         cloudOnly ? 'https://plex.tv/api/v2/user' : '/identity',
+        options: cloudOnly
+            ? Options(
+                connectTimeout: SystemApi.pingTimeout,
+                receiveTimeout: SystemApi.pingTimeout,
+              )
+            : null,
       );
       return true;
-    } catch (_) {
-      return false;
+    } catch (error) {
+      return cloudOnly && pingAnsweredDespite(error);
     }
   }
 }
