@@ -290,6 +290,32 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         ),
       ],
     );
+    final saveWarning = _saveError == null
+        ? null
+        : Semantics(
+            liveRegion: true,
+            child: compact
+                ? Text(
+                    l10n.guideSavedFilterSaveFailed,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  )
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      dense: true,
+                      tileColor: AppColors.red500.withValues(alpha: 0.18),
+                      shape: RoundedRectangleBorder(
+                        side: const BorderSide(color: AppColors.red500),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      leading: const Icon(
+                        Icons.error_outline,
+                        color: AppColors.red500,
+                      ),
+                      title: Text(l10n.guideSavedFilterSaveFailed),
+                    ),
+                  ),
+          );
     final closeOnBack = createDialogBackCloseHandler(context);
     return Focus(
       canRequestFocus: false,
@@ -367,7 +393,17 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                 if (compact)
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: availableHeight),
-                    child: SingleChildScrollView(primary: false, child: header),
+                    child: SingleChildScrollView(
+                      primary: false,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ?saveWarning,
+                          header,
+                        ],
+                      ),
+                    ),
                   )
                 else
                   header,
@@ -500,26 +536,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                     },
                   ),
                 ),
-                if (_saveError != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: ListTile(
-                        dense: true,
-                        tileColor: AppColors.red500.withValues(alpha: 0.18),
-                        shape: RoundedRectangleBorder(
-                          side: const BorderSide(color: AppColors.red500),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        leading: const Icon(
-                          Icons.error_outline,
-                          color: AppColors.red500,
-                        ),
-                        title: Text(l10n.guideSavedFilterSaveFailed),
-                      ),
-                    ),
-                  ),
+                if (!compact && saveWarning != null) saveWarning,
                 if (PlatformDetection.isTV)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),

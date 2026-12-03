@@ -241,6 +241,37 @@ void main() {
     );
   });
 
+  test('a device profile reset does not block a local pin edit', () {
+    withSyncClock((clock) {
+      final release = Completer<void>();
+      adapter.beforeResponse = (method, _) async {
+        if (method == 'DELETE') await release.future;
+      };
+      adapter.acceptedPins = ['group:News'];
+      bool? reset;
+      unawaited(service.resetProfileToDefaults(client, profile: 'desktop')
+          .then((result) => reset = result));
+      clock.elapse(Duration.zero);
+      expect(adapter.requests, contains('DELETE /Moonfin/Settings/Profile/desktop'));
+
+      var changedLocally = false;
+      unawaited(service.changePinnedGuideFilter(
+        client, filter: 'group:News', onLocalChange: () => changedLocally = true,
+      ));
+      clock.elapse(Duration.zero);
+      expect(changedLocally, isTrue);
+      expect(prefs.get(UserPreferences.liveTvSavedFilters), ['group:News']);
+      expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), ['add:group:News']);
+      expect(postCount(), 0);
+
+      release.complete();
+      clock.elapse(Duration.zero);
+      expect(reset, isTrue);
+      expect(postCount(), 1);
+      expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
+    });
+  });
+
   test('resetting global deletes the whole settings file', () async {
     final ok = await service.resetProfileToDefaults(client, profile: 'global');
 
