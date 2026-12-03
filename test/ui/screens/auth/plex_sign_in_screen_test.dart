@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
@@ -99,6 +100,7 @@ void main() {
     'newer first',
     'older failure first',
     'older failure last',
+    'rows reordered',
   ]) {
     testWidgets('server discovery keeps its latest result ($completionOrder)', (tester) async {
       final tv = _PlexTv();
@@ -113,8 +115,9 @@ void main() {
         accessToken: 'pms',
         connections: [(uri: 'http://192.0.2.1:32400', address: '192.0.2.1:32400')],
       );
-      const moved = PlexServer(
-        id: 'pms',
+      final reordersRows = completionOrder == 'rows reordered';
+      final moved = PlexServer(
+        id: reordersRows ? 'other' : 'pms',
         name: 'Moved PMS',
         version: '1',
         accessToken: 'pms',
@@ -140,7 +143,7 @@ void main() {
         }
       });
       when(() => repo.connectCloud('approved')).thenAnswer((_) async => false);
-      when(() => repo.connect(old, 'approved')).thenAnswer((_) async => false);
+      when(() => repo.connect(old, 'approved')).thenAnswer((_) async => reordersRows);
       when(() => repo.connect(moved, 'approved')).thenAnswer((_) async => true);
       await pumpSignIn(tester);
       await tester.pumpAndSettle();
@@ -150,6 +153,21 @@ void main() {
       await tester.tap(find.text(l10n.refresh));
       await tester.tap(find.text(l10n.refresh));
       expect(discoveries, 3);
+      if (reordersRows) {
+        first.complete([old, moved]);
+        await tester.pumpAndSettle();
+        Focus.of(tester.element(find.text(old.name))).requestFocus();
+        await tester.pump();
+        expect(Focus.of(tester.element(find.text(old.name))).hasFocus, isTrue);
+        second.complete([moved, old]);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.text('Home'), findsOneWidget);
+        verify(() => repo.connect(old, 'approved')).called(1);
+        verifyNever(() => repo.connect(moved, 'approved'));
+        return;
+      }
       if (completionOrder == 'older first') {
         first.complete([old]);
         await tester.pumpAndSettle();

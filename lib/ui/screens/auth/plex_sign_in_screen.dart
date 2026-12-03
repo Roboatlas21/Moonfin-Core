@@ -385,6 +385,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     final servers = _servers;
     final token = _token;
     if (servers != null) {
+      final occurrences = <String, int>{};
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -402,8 +403,15 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
                 ?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          _buildServerTile(null),
-          ...servers.map(_buildServerTile),
+          _buildServerTile(null, const ValueKey('plex-free-tv')),
+          for (final server in servers)
+            _buildServerTile(
+              server,
+              ValueKey((
+                server.id,
+                occurrences.update(server.id, (count) => count + 1, ifAbsent: () => 1),
+              )),
+            ),
           if (_discoveryError != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -516,9 +524,10 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
   }
 
   /// A null server means Plex Free TV (Cloud).
-  Widget _buildServerTile(PlexServer? server) {
+  Widget _buildServerTile(PlexServer? server, Key key) {
     final l10n = AppLocalizations.of(context);
     return Padding(
+      key: key,
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
         color: AppColorScheme.surface.withValues(alpha: 0.5),
