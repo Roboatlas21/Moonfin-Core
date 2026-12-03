@@ -1622,6 +1622,16 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       onHubWait?.call(null);
     }
     if (hasTimedOut?.call() ?? false) return [];
+    final recoveredLineup = _lastFreeLineup;
+    if (catalogFailure != null &&
+        recoveredLineup != null &&
+        !identical(lineup, recoveredLineup) &&
+        identical(cached, _cloudOnNowRows)) {
+      // Guide can publish a fresh lineup while Home waits on the hub.
+      lineup = recoveredLineup;
+      catalog = _catalogForLineup(lineup);
+      catalogFailure = null;
+    }
     if (identical(cached, _cloudOnNowRows) &&
         !_cloudOnNowAliasesVerified && !_cloudOnNowCheckingAliases && catalog != null) {
       // Without a check, a cached future airing may still need verification.

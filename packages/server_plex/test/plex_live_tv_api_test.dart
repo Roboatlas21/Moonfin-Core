@@ -2219,6 +2219,52 @@ void main() {
     });
   });
 
+  test('On Now uses a recovered catalog after its hub request began', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseHub = Completer<void>();
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == hub) await releaseHub.future;
+        handler.next(request);
+      }));
+      api.getChannels();
+      clock.elapse(Duration.zero);
+      server.fail(catalog, 503);
+      api.getChannelGroups();
+      clock.elapse(Duration.zero);
+
+      List? items;
+      Object? failure;
+      api.getRecommendedPrograms().then<void>(
+        (result) => items = result['Items'] as List,
+        onError: (Object error) => failure = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(items, isNull);
+      expect(failure, isNull);
+
+      server.failWhen = null;
+      bool? partial;
+      api.getChannelGroups().then((lineup) => partial = lineup.partial);
+      clock.elapse(Duration.zero);
+      expect(partial, isFalse);
+      final catalogReads = server.reads(catalog);
+
+      releaseHub.complete();
+      clock.elapse(Duration.zero);
+      expect(failure, isNull);
+      expect(items?.map((item) => item['ChannelId']), [free]);
+      expect(server.reads(catalog), catalogReads + 1);
+    });
+  });
+
   test('a catalog outage does not report an alias-only Home hub as empty', () async {
     final (dio, server) = _server(liveDvrAt: _liveDvrTime);
     final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);

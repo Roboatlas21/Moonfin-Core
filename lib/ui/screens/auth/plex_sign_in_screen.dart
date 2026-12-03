@@ -39,7 +39,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
   List<PlexServer>? _servers;
   PlexServer? _connecting;
   bool _connectingCloud = false;
-  PlexServer? _lastAttemptedServer;
+  String? _lastAttemptedServerId;
   bool _lastAttemptWasCloud = false;
   String? _errorMessage;
   String? _discoveryError;
@@ -121,7 +121,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     setState(() {
       _token = token;
       _servers = const [];
-      _lastAttemptedServer = null;
+      _lastAttemptedServerId = null;
       _lastAttemptWasCloud = false;
     });
     await _loadServers(token);
@@ -151,7 +151,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     if (token == null || _connecting != null || _connectingCloud) return;
     setState(() {
       _connecting = server;
-      _lastAttemptedServer = server;
+      _lastAttemptedServerId = server.id;
       _lastAttemptWasCloud = false;
       _errorMessage = null;
     });
@@ -178,7 +178,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     if (token == null || _connecting != null || _connectingCloud) return;
     setState(() {
       _connectingCloud = true;
-      _lastAttemptedServer = null;
+      _lastAttemptedServerId = null;
       _lastAttemptWasCloud = true;
       _errorMessage = null;
     });
@@ -232,9 +232,16 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
       unawaited(_connectCloud());
       return;
     }
-    final server = _lastAttemptedServer;
-    if (server != null) {
-      unawaited(_connect(server));
+    if (_lastAttemptedServerId case final id?) {
+      final server = _servers?.where((server) => server.id == id).firstOrNull;
+      if (server != null) {
+        unawaited(_connect(server));
+      } else {
+        setState(() {
+          _lastAttemptedServerId = null;
+          _errorMessage = null;
+        });
+      }
       return;
     }
     setState(() => _errorMessage = null);
