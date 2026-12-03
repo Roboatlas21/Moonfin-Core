@@ -1461,33 +1461,37 @@ void main() {
   });
 
   for (final stalled in ['/lineups/plex/channels', '/hubs/sections/home/whatsOnNow']) {
-    test('Free TV On Now makes no new hub call after timing out at $stalled', () async {
-      final (dio, _) = _server(liveDvrAt: _liveDvrTime);
-      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
-      final entered = Completer<void>();
-      final release = Completer<void>();
-      const hub = '/hubs/sections/home/whatsOnNow';
-      var hubReads = 0;
-      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
-        final path = request.uri.path;
-        if (path == hub) hubReads++;
-        if (path == stalled && !entered.isCompleted) {
-          entered.complete();
-          await release.future;
-        }
-        handler.next(request);
-      }));
+    test('Free TV On Now makes no new hub call after timing out at $stalled', () {
+      fakeAsync((clock) {
+        final (dio, _) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        final release = Completer<void>();
+        const hub = '/hubs/sections/home/whatsOnNow';
+        var paused = false;
+        var hubReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          final path = request.uri.path;
+          if (path == hub) hubReads++;
+          if (path == stalled && !paused) {
+            paused = true;
+            await release.future;
+          }
+          handler.next(request);
+        }));
 
-      final timedOut = expectLater(api.getRecommendedPrograms(), throwsA(isA<TimeoutException>()));
-      try {
-        await entered.future.timeout(const Duration(seconds: 2));
-        await timedOut;
-      } finally {
+        Object? failure;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('On Now should time out'),
+          onError: (Object error) => failure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(paused, isTrue);
+        clock.elapse(const Duration(seconds: 3));
+        expect(failure, isA<TimeoutException>());
         release.complete();
-      }
-      // Let the released response and its continuations run.
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(hubReads, stalled == hub ? 1 : 0);
+        clock.elapse(Duration.zero);
+        expect(hubReads, stalled == hub ? 1 : 0);
+      });
     });
   }
 
@@ -1655,39 +1659,45 @@ void main() {
     });
   });
 
-  test('a timed-out Free TV alias check leaves a finite On Now expiry', () async {
-    var now = _liveDvrTime;
-    final (dio, server) = _server(liveDvrAt: now);
-    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
-    const hub = '/hubs/sections/home/whatsOnNow';
-    server.replies[hub] = (_) {
-      final seconds = now.millisecondsSinceEpoch ~/ 1000;
-      return _schedule('On Now', [
-        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
-      ]);
-    };
-    final entered = Completer<void>();
-    final release = Completer<void>();
-    var catalogReads = 0;
-    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
-      if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 2) {
-        entered.complete();
-        await release.future;
-      }
-      handler.next(request);
-    }));
+  test('a timed-out Free TV alias check leaves a finite On Now expiry', () {
+    fakeAsync((clock) {
+      var now = _liveDvrTime;
+      final (dio, server) = _server(liveDvrAt: now);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+      const hub = '/hubs/sections/home/whatsOnNow';
+      server.replies[hub] = (_) {
+        final seconds = now.millisecondsSinceEpoch ~/ 1000;
+        return _schedule('On Now', [
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        ]);
+      };
+      final release = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 2) {
+          await release.future;
+        }
+        handler.next(request);
+      }));
 
-    final timedOut = expectLater(api.getRecommendedPrograms(), throwsA(isA<TimeoutException>()));
-    try {
-      await entered.future.timeout(const Duration(seconds: 2));
-      await timedOut;
+      Object? firstFailure;
+      api.getRecommendedPrograms().then<void>(
+        (_) => fail('On Now should time out'),
+        onError: (Object error) => firstFailure = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      clock.elapse(const Duration(seconds: 3));
+      expect(firstFailure, isA<TimeoutException>());
       now = now.add(const Duration(minutes: 10));
-      expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
+      Map<String, dynamic>? result;
+      api.getRecommendedPrograms().then((value) => result = value);
+      clock.elapse(Duration.zero);
+      expect(result?['Items'], hasLength(1));
       expect(server.reads(hub), 2);
-    } finally {
       release.complete();
-    }
-    await api.getChannels();
+      clock.elapse(Duration.zero);
+    });
   });
 
   test('a fresh Home hub rechecks aliases and uses exact station IDs directly', () async {
