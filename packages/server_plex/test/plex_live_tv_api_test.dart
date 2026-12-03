@@ -1401,6 +1401,40 @@ void main() {
     });
   });
 
+  test('On Now rechecks a new alias airing after another was verified', () async {
+    var now = _liveDvrTime;
+    final (dio, server) = _server(liveDvrAt: now);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    const catalog = '/lineups/plex/channels';
+    final seconds = now.millisecondsSinceEpoch ~/ 1000;
+    var owner = 'north';
+    server.replies[catalog] = (_) => _channels([
+      {'id': 'abc-66635fc0', 'gridKey': 'provider-42'},
+      for (final id in ['north', 'south'])
+        {'id': id, if (id == owner) 'gridKey': 'series-next'},
+    ]);
+    server.replies[hub] = (_) => _schedule('On Now', [
+      {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 90},
+      {'channelGridKey': 'series-next', 'beginsAt': seconds + 30, 'endsAt': seconds + 120},
+    ]);
+    Future<Iterable<Object?>> onNow() async =>
+        ((await api.getRecommendedPrograms())['Items'] as List)
+            .map((item) => item['ChannelId']);
+
+    expect(await onNow(), [free]);
+    expect(server.reads(catalog), 2);
+    now = now.add(const Duration(seconds: 29));
+    expect(await onNow(), [free]);
+    expect(server.reads(catalog), 2);
+    expect(server.reads(hub), 1);
+
+    owner = 'south';
+    now = now.add(const Duration(seconds: 1));
+    expect(await onNow(), unorderedEquals([free, 'channel-plex-south']));
+    expect(server.reads(hub), 2);
+  });
+
   test('cloud-only On Now caches a valid empty hub', () async {
     final (dio, server) = _server();
     final api = PlexLiveTvApi(dio, cloudOnly: true);

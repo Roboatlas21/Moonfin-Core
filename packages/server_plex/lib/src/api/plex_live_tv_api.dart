@@ -150,7 +150,11 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   static const _cloudOnNowTimeout = Duration(seconds: 3);
   DateTime? _cloudOnNowExpiresAt;
   Future<List<Map>>? _cloudOnNowRows;
-  bool _cloudOnNowAliasesVerified = false;
+  int? _cloudOnNowAliasesVerifiedUntil;
+  bool get _cloudOnNowAliasesVerified {
+    final until = _cloudOnNowAliasesVerifiedUntil;
+    return until != null && _seconds(_now()) < until;
+  }
   bool _cloudOnNowCheckingAliases = false;
   final _cloudCatalogWaiters = <Object>{};
   final _cloudOnNowWaiters = <Object, Future<List<Map>>>{};
@@ -1336,17 +1340,27 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     _hubEpochSeconds(media['endsAt'] ?? row['endsAt']),
   );
 
-  bool _hubNeedsStationMapping(List<Map> rows, _FreeChannels lineup) {
+  ({bool airing, int? nextStart}) _hubAliasWindow(
+    List<Map> rows,
+    _FreeChannels lineup,
+  ) {
     final now = _seconds(_now());
     bool known(String id) => lineup.containsKey(_channelId(plexCloudSource, id));
+    var airing = false;
+    int? nextStart;
     for (final row in rows) {
       for (final media in (row['Media'] as List).whereType<Map>()) {
         final (start, end) = _hubAiringTimes(media, row);
-        if (start == null || end == null || start > now || end <= now) continue;
-        if (!_stationIds(media, row).any(known)) return true;
+        if (start == null || end == null || end <= now || end <= start) continue;
+        if (_stationIds(media, row).any(known)) continue;
+        if (start <= now) {
+          airing = true;
+        } else if (nextStart == null || start < nextStart) {
+          nextStart = start;
+        }
       }
     }
-    return false;
+    return (airing: airing, nextStart: nextStart);
   }
 
   List<Map<String, dynamic>> _matchCloudOnNow(
@@ -1534,7 +1548,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         throw error;
       });
       _cloudOnNowRows = request;
-      _cloudOnNowAliasesVerified = false;
+      _cloudOnNowAliasesVerifiedUntil = null;
       _cloudOnNowCheckingAliases = false;
     }
 
@@ -1550,7 +1564,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     if (identical(cached, _cloudOnNowRows) &&
         !_cloudOnNowAliasesVerified && !_cloudOnNowCheckingAliases && catalog != null) {
       // Without a check, a cached future airing may still need verification.
-      if (_hubNeedsStationMapping(rows, lineup)) {
+      if (_hubAliasWindow(rows, lineup).airing) {
         // Recheck a completed catalog, or join a refresh already in flight.
         if (identical(_cloudChannels, _publishedFreeRead)) _cloudChannels = null;
         // Concurrent Home reads share the catalog check for these hub rows.
@@ -1567,7 +1581,11 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       catalog = stale ? null : _catalogForLineup(lineup);
       if (identical(cached, _cloudOnNowRows)) {
         _cloudOnNowCheckingAliases = false;
-        if (catalog != null) _cloudOnNowAliasesVerified = true;
+        if (catalog != null) {
+          final nextStart = _hubAliasWindow(rows, lineup).nextStart;
+          _cloudOnNowAliasesVerifiedUntil =
+              nextStart ?? _seconds(_cloudOnNowExpiresAt!);
+        }
       }
       if (lineup.isEmpty) return [];
     }
