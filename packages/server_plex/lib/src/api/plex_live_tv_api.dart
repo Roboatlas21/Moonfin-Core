@@ -1641,9 +1641,14 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       catalogFailure = null;
     }
     if (identical(cached, _cloudOnNowRows) &&
-        !_cloudOnNowAliasesVerified && !_cloudOnNowCheckingAliases && catalog != null) {
-      // Without a check, a cached future airing may still need verification.
-      if (_hubAliasWindow(rows, lineup, _seconds(_now())).airing) {
+        !_cloudOnNowCheckingAliases && catalog != null) {
+      final replacement = _cloudChannels;
+      // A pending replacement can make cached aliases unusable for this read.
+      final needsAliases = !_cloudOnNowAliasesVerified ||
+          (replacement != null &&
+              !identical(catalog.read, replacement) &&
+              _matchCloudOnNow(rows, lineup, aliasesVerifiedBefore: null).isEmpty);
+      if (needsAliases && _hubAliasWindow(rows, lineup, _seconds(_now())).airing) {
         // Recheck a completed catalog, or join a refresh already in flight.
         if (identical(_cloudChannels, _publishedFreeRead?.read)) _cloudChannels = null;
         // Concurrent Home reads share the catalog check for these hub rows.

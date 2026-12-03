@@ -2112,65 +2112,77 @@ void main() {
     });
   }
 
-  test('a pending Guide refresh cannot verify a cached Home alias', () {
-    fakeAsync((clock) {
-      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
-      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
-      const catalog = '/lineups/plex/channels';
-      const hub = '/hubs/sections/home/whatsOnNow';
-      var owner = 'west';
-      server.replies[catalog] = (_) => _channels([
-        for (final id in ['west', 'north', 'east'])
-          {'id': id, if (id == owner) 'gridKey': 'moving-key'},
-      ]);
-      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
-      server.replies[hub] = (_) => {
-        'MediaContainer': {'Metadata': [
-          for (final (title, reference) in [
-            ('$owner show', {'channelGridKey': 'moving-key'}),
-            ('East show', {'channelIdentifier': 'east'}),
-          ])
-            {'title': title, 'Media': [
-              {...reference, 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
-            ]},
-        ]},
-      };
-      final releaseGuide = Completer<void>();
-      var catalogReads = 0;
-      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
-        if (request.uri.path == catalog && ++catalogReads == 3) await releaseGuide.future;
-        handler.next(request);
-      }));
+  for (final hasExactStation in [false, true]) {
+    test('Home checks cached aliases during a Guide refresh (exact: $hasExactStation)', () {
+      fakeAsync((clock) {
+        final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        const catalog = '/lineups/plex/channels';
+        const hub = '/hubs/sections/home/whatsOnNow';
+        var owner = 'west';
+        server.replies[catalog] = (_) => _channels([
+          for (final id in ['west', 'north', 'east'])
+            {'id': id, if (id == owner) 'gridKey': 'moving-key'},
+        ]);
+        final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+        server.replies[hub] = (_) => {
+          'MediaContainer': {'Metadata': [
+            for (final (title, reference) in [
+              ('$owner show', {'channelGridKey': 'moving-key'}),
+              if (hasExactStation) ('East show', {'channelIdentifier': 'east'}),
+            ])
+              {'title': title, 'Media': [
+                {...reference, 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+              ]},
+          ]},
+        };
+        final releaseGuide = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog && ++catalogReads == 3) await releaseGuide.future;
+          handler.next(request);
+        }));
 
-      Map<Object?, Object?>? homeListings;
-      void refreshHome() {
-        api.getRecommendedPrograms().then((value) {
-          homeListings = {
-            for (final item in value['Items'] as List) item['ChannelId']: item['Name'],
-          };
+        Map<Object?, Object?>? homeListings;
+        void refreshHome() {
+          api.getRecommendedPrograms().then((value) {
+            homeListings = {
+              for (final item in value['Items'] as List) item['ChannelId']: item['Name'],
+            };
+          });
+        }
+        refreshHome();
+        clock.elapse(Duration.zero);
+        expect(homeListings, {
+          'channel-plex-west': 'west show',
+          if (hasExactStation) 'channel-plex-east': 'East show',
         });
-      }
-      refreshHome();
-      clock.elapse(Duration.zero);
-      expect(homeListings, {'channel-plex-west': 'west show', 'channel-plex-east': 'East show'});
-      expect(catalogReads, 2);
+        expect(catalogReads, 2);
 
-      homeListings = null;
-      refreshHome();
-      owner = 'north';
-      api.getChannelGroups();
-      clock.elapse(Duration.zero);
-      expect(catalogReads, 3);
-      final during = homeListings;
+        homeListings = null;
+        refreshHome();
+        owner = 'north';
+        api.getChannelGroups();
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 3);
+        final during = homeListings;
 
-      releaseGuide.complete();
-      clock.elapse(Duration.zero);
-      refreshHome();
-      clock.elapse(Duration.zero);
-      expect(homeListings, {'channel-plex-north': 'north show', 'channel-plex-east': 'East show'});
-      expect(during, {'channel-plex-east': 'East show'});
+        releaseGuide.complete();
+        clock.elapse(Duration.zero);
+        if (hasExactStation) {
+          expect(during, {'channel-plex-east': 'East show'});
+          refreshHome();
+          clock.elapse(Duration.zero);
+        } else {
+          expect(during, isNull);
+        }
+        expect(homeListings, {
+          'channel-plex-north': 'north show',
+          if (hasExactStation) 'channel-plex-east': 'East show',
+        });
+      });
     });
-  });
+  }
 
   test('On Now checks an alias against a catalog requested after the hub', () {
     fakeAsync((clock) {
