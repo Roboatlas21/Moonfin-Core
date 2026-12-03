@@ -1521,6 +1521,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
     }
     if (identical(cached, _cloudOnNowRows) && _cloudOnNowCheckingAliases) {
+      stale = false;
       lineup = await _freeLineupForBrowse(
         onUnavailable: () => stale = true,
         catalogWaiter: catalogWaiter,

@@ -1700,6 +1700,51 @@ void main() {
     });
   });
 
+  test('On Now shows aliases verified after a temporary catalog failure', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final release = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++catalogReads == 2) {
+          await release.future;
+        }
+        handler.next(request);
+      }));
+      server.failWhen = (request) => request.uri.path == catalog && catalogReads == 3;
+      server.failureStatus = () => 503;
+
+      Object? firstFailure;
+      api.getRecommendedPrograms().then<void>(
+        (_) => fail('On Now should time out'),
+        onError: (Object error) => firstFailure = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      clock.elapse(const Duration(seconds: 3));
+      expect(firstFailure, isA<TimeoutException>());
+
+      Map<String, dynamic>? result;
+      api.getRecommendedPrograms().then((value) => result = value);
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 4);
+      expect(server.reads(hub), 1);
+      release.complete();
+      clock.elapse(Duration.zero);
+
+      expect(result?['Items'], [
+        isA<Map>().having((item) => item['ChannelId'], 'channel', free),
+      ]);
+    });
+  });
+
   test('a fresh Home hub rechecks aliases and uses exact station IDs directly', () async {
     var now = DateTime.utc(2026, 10, 22, 20);
     var owner = 'west';
