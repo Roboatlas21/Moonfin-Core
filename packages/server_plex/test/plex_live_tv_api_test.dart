@@ -2427,14 +2427,21 @@ void main() {
               ]);
             }
             if (guideRefresh == 'access denied') server.fail(catalog, 403);
-            var guideFinished = false;
+            List<Object?>? guideChannels;
+            Object? guideError;
             api.getChannelGroups().then<void>(
-              (_) => guideFinished = true,
-              onError: (Object error) => guideFinished = true,
+              (lineup) => guideChannels = lineup.channels?.map((channel) => channel['Id']).toList(),
+              onError: (Object error) => guideError = error,
             );
             clock.elapse(Duration.zero);
             expect(catalogReads, guideRefresh == 'station removed' ? 4 : 3);
-            expect(guideFinished, isTrue);
+            if (guideRefresh == 'access denied') {
+              expect(guideChannels, isNull);
+              expect(guideError, isA<DioException>().having((error) => error.response?.statusCode, 'status', 403));
+            } else {
+              expect(guideError, isNull);
+              expect(guideChannels, unorderedEquals([free, if (guideRefresh == 'same lineup') extra]));
+            }
           }
           clock.elapse(const Duration(seconds: 3));
 
@@ -2853,14 +2860,16 @@ void main() {
         Map<String, dynamic>? result;
         api.getRecommendedPrograms().then((value) => result = value);
         clock.elapse(Duration.zero);
-        expect(catalogReads, 4);
-        expect(server.reads(hub), 1);
-        if (!release.isCompleted) release.complete();
-        clock.elapse(Duration.zero);
-
-        expect(result?['Items'], [
-          isA<Map>().having((item) => item['ChannelId'], 'channel', free),
-        ]);
+        try {
+          expect(catalogReads, 4);
+          expect(server.reads(hub), 1);
+          expect(result?['Items'], [
+            isA<Map>().having((item) => item['ChannelId'], 'channel', free),
+          ]);
+        } finally {
+          if (!release.isCompleted) release.complete();
+          clock.elapse(Duration.zero);
+        }
       });
     });
   }
