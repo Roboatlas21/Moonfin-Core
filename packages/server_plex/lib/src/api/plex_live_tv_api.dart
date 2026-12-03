@@ -152,7 +152,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   Future<List<Map>>? _cloudOnNowRows;
   bool _cloudOnNowAliasesVerified = false;
   bool _cloudOnNowCheckingAliases = false;
-  final _cloudCatalogWaiters = <Object, Future<_FreeChannels>>{};
+  final _cloudCatalogWaiters = <Object>{};
   final _cloudOnNowWaiters = <Object, Future<List<Map>>>{};
 
   Future<List> _freeGrid(_FreeGridKey key) {
@@ -472,10 +472,6 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
       Error.throwWithStackTrace(error, stack);
     });
-    // Older pending catalogs forward to the latest read when they finish.
-    _cloudCatalogWaiters.updateAll(
-      (_, pending) => identical(pending, _publishedFreeRead) ? pending : read,
-    );
     _latestFreeReadRetired = false;
     return _cloudChannels = _latestFreeRead = read;
   }
@@ -538,7 +534,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   }) async {
     final request = read ?? _freeChannels();
     final waiter = cloudOnly ? catalogWaiter ?? Object() : null;
-    if (waiter != null) _cloudCatalogWaiters[waiter] = request;
+    if (waiter != null) _cloudCatalogWaiters.add(waiter);
     try {
       return await request;
     } catch (error) {
@@ -1475,11 +1471,13 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     )
         .timeout(_cloudOnNowTimeout, onTimeout: () {
           timedOut = true;
-          final catalog = _cloudCatalogWaiters.remove(waiter);
-          if (catalog != null &&
-              identical(_cloudChannels, catalog) &&
+          final waitedForCatalog = _cloudCatalogWaiters.remove(waiter);
+          final catalog = _cloudChannels;
+          // A pending older read can forward to this catalog before returning.
+          if (waitedForCatalog &&
+              catalog != null &&
               !identical(_publishedFreeRead, catalog) &&
-              !_cloudCatalogWaiters.containsValue(catalog)) {
+              _cloudCatalogWaiters.isEmpty) {
             _cloudChannels = null;
             _latestFreeReadRetired = true;
           }
