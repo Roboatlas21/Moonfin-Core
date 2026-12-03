@@ -1416,6 +1416,50 @@ void main() {
     });
   }
 
+  test('the Free TV guide bypasses an On Now catalog read that timed out', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies['/hubs/sections/home/whatsOnNow'] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseMetadata = Completer<void>();
+      final releaseCatalog = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/') {
+          await releaseMetadata.future;
+        } else if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 2) {
+          await releaseCatalog.future;
+        }
+        handler.next(request);
+      }));
+
+      List<Map<String, dynamic>>? channels;
+      api.getChannelGroups().then((lineup) => channels = lineup.channels);
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 1);
+      expect(channels, isNull);
+
+      Object? onNowFailure;
+      api.getRecommendedPrograms().then<void>(
+        (_) => fail('On Now should time out'),
+        onError: (Object error) => onNowFailure = error,
+      );
+      clock.elapse(const Duration(seconds: 3));
+      expect(catalogReads, 2);
+      expect(onNowFailure, isA<TimeoutException>());
+      releaseMetadata.complete();
+      clock.elapse(Duration.zero);
+      expect(channels, hasLength(2));
+      expect(catalogReads, 3);
+
+      releaseCatalog.complete();
+      clock.elapse(Duration.zero);
+    });
+  });
+
   for (final stalled in ['/lineups/plex/channels', '/hubs/sections/home/whatsOnNow']) {
     test('Free TV On Now makes no new hub call after timing out at $stalled', () async {
       final (dio, _) = _server(liveDvrAt: _liveDvrTime);

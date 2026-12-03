@@ -129,6 +129,9 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
   Future<String?>? _favoriteMachineId;
   Future<_FreeChannels>? _cloudChannels;
   Future<_FreeChannels>? _latestFreeRead;
+  bool _latestFreeReadRetired = false;
+  Future<_FreeChannels>? get _latestFreeReadForReuse =>
+      _latestFreeReadRetired ? null : _latestFreeRead;
   Object? _freeCatalogError;
   // The read that supplied the grid keys in _lastFreeLineup.
   Future<_FreeChannels>? _publishedFreeRead;
@@ -466,6 +469,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       }
       Error.throwWithStackTrace(error, stack);
     });
+    _latestFreeReadRetired = false;
     return _cloudChannels = _latestFreeRead = read;
   }
 
@@ -555,7 +559,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     await Future.wait<void>([_freeLineupForBrowse().then((_) {}), _readDvrChannels()]);
     // Another caller can refresh Free TV while this one waits for its tuner.
     if (cloudOnly || _cloudChannels != null) {
-      await _freeLineupForBrowse(read: _latestFreeRead);
+      await _freeLineupForBrowse(read: _latestFreeReadForReuse);
     }
   }
 
@@ -678,7 +682,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         providerError = error;
       }
       if (cloudOnly || _cloudChannels != null) {
-        await _freeLineupForBrowse(read: _latestFreeRead);
+        await _freeLineupForBrowse(read: _latestFreeReadForReuse);
       }
       if (identical(lineup, _lastFreeLineup)) {
         if (catalog != null) _featuredGroup = catalog.promoted;
@@ -1447,6 +1451,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
               !identical(_publishedFreeRead, catalog) &&
               !_cloudCatalogWaiters.containsValue(catalog)) {
             _cloudChannels = null;
+            _latestFreeReadRetired = true;
           }
           final hub = _cloudOnNowWaiters.remove(waiter);
           // Retire the hub only when nobody is still waiting on this read.
