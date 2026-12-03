@@ -2242,43 +2242,70 @@ void main() {
     });
   });
 
-  test('Home keeps exact On Now listings when the alias check times out', () {
-    fakeAsync((clock) {
-      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
-      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
-      const catalog = '/lineups/plex/channels';
-      const hub = '/hubs/sections/home/whatsOnNow';
-      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
-      server.replies[hub] = (_) => _schedule('On Now', [
-        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
-        {'channelIdentifier': 'news-extra', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
-      ]);
-      final release = Completer<void>();
-      var catalogReads = 0;
-      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
-        if (request.uri.path == catalog && ++catalogReads == 2) await release.future;
-        handler.next(request);
-      }));
+  for (final guideRefresh in [null, 'same lineup', 'station removed', 'access denied']) {
+    test('Home keeps valid exact listings after alias timeout (Guide: $guideRefresh)', () {
+      fakeAsync((clock) {
+        final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        const catalog = '/lineups/plex/channels';
+        const hub = '/hubs/sections/home/whatsOnNow';
+        final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+        server.replies[hub] = (_) => _schedule('On Now', [
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+          {'channelIdentifier': 'news-extra', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        ]);
+        final release = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog && ++catalogReads == 2) await release.future;
+          handler.next(request);
+        }));
 
-      List? programs;
-      Object? failure;
-      api.getRecommendedPrograms().then<void>(
-        (result) => programs = result['Items'] as List,
-        onError: (Object error) => failure = error,
-      );
-      clock.elapse(Duration.zero);
-      expect(catalogReads, 2);
-      expect(programs, isNull);
-      clock.elapse(const Duration(seconds: 3));
-      try {
-        expect(failure, isNull);
-        expect(programs?.map((item) => item['ChannelId']), ['channel-plex-news-extra']);
-      } finally {
-        release.complete();
+        List? programs;
+        Object? failure;
+        api.getRecommendedPrograms().then<void>(
+          (result) => programs = result['Items'] as List,
+          onError: (Object error) => failure = error,
+        );
         clock.elapse(Duration.zero);
-      }
+        expect(catalogReads, 2);
+        expect(programs, isNull);
+        try {
+          if (guideRefresh != null) {
+            if (guideRefresh == 'station removed') {
+              server.replies[catalog] = (_) => _channels([
+                {'id': 'abc-66635fc0', 'gridKey': 'provider-42'},
+              ]);
+            }
+            if (guideRefresh == 'access denied') server.fail(catalog, 403);
+            var guideFinished = false;
+            api.getChannelGroups().then<void>(
+              (_) => guideFinished = true,
+              onError: (Object error) => guideFinished = true,
+            );
+            clock.elapse(Duration.zero);
+            expect(catalogReads, 3);
+            expect(guideFinished, isTrue);
+          }
+          clock.elapse(const Duration(seconds: 3));
+
+          if (guideRefresh == 'station removed') {
+            expect(programs, isNull);
+            expect(failure, isA<TimeoutException>());
+          } else if (guideRefresh == 'access denied') {
+            expect(programs, isNull);
+            expect(failure, isA<DioException>().having((error) => error.response?.statusCode, 'status', 403));
+          } else {
+            expect(failure, isNull);
+            expect(programs?.map((item) => item['ChannelId']), ['channel-plex-news-extra']);
+          }
+        } finally {
+          release.complete();
+          clock.elapse(Duration.zero);
+        }
+      });
     });
-  });
+  }
 
   test('Home ignores a guide key shared by playable and DRM stations', () async {
     final (dio, server) = _server(liveDvrAt: _liveDvrTime);

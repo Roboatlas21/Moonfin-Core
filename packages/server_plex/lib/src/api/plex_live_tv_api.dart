@@ -1620,12 +1620,14 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     }
     if (identical(cached, _cloudOnNowRows) && _cloudOnNowCheckingAliases) {
       onAliasWait?.call(() {
+        final currentLineup = _lastFreeLineup;
+        // A replacement invalidates the hub if it changes the station mapping.
         if (_cloudGuideDenial != null ||
             !identical(cached, _cloudOnNowRows) ||
-            !identical(lineup, _lastFreeLineup)) {
+            currentLineup == null) {
           return [];
         }
-        return _matchCloudOnNow(rows, lineup, aliasesVerifiedBefore: null);
+        return _matchCloudOnNow(rows, currentLineup, aliasesVerifiedBefore: null);
       });
       for (var attempt = 0; attempt < 2; attempt++) {
         catalogFailure = null;
