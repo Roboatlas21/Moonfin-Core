@@ -2006,9 +2006,9 @@ void main() {
 
     final readsBeforeDenial = server.reads('/grid');
     server.failureStatus = () => 403;
-    await expectLater(api.getChannelGroups(), throwsA(isA<DioException>()));
+    await expectLater(api.getChannelGroups(), _httpError(403));
     await expectLater(sameWindow(), _httpError(403));
-    await expectLater(api.getProgram(programs.single['Id']), throwsA(isA<DioException>()));
+    await expectLater(api.getProgram(programs.single['Id']), _httpError(403));
 
     server.failureStatus = () => 503;
     await expectLater(sameWindow([free]), _httpError(503));
@@ -2074,7 +2074,9 @@ void main() {
       }
 
       if (recovered) {
-        expect((await pending)['FailedChannelIds'], [free]);
+        final result = await pending;
+        expect(result['Items'], isEmpty);
+        expect(result['FailedChannelIds'], [free]);
       } else {
         await expectLater(pending, _httpError(403));
       }
