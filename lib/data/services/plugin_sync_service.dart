@@ -572,15 +572,18 @@ class PluginSyncService extends ChangeNotifier {
     }
   }
 
-  Future<bool> refreshAvailability(MediaServerClient client) async {
+  Future<_PluginAvailabilityStatus> _recheckAvailability(MediaServerClient client) async {
     final refresh = _refreshAvailabilityStatus(client);
     _availabilityRefresh = refresh;
     try {
-      return await refresh == _PluginAvailabilityStatus.available;
+      return await refresh;
     } finally {
       if (identical(_availabilityRefresh, refresh)) _availabilityRefresh = null;
     }
   }
+
+  Future<bool> refreshAvailability(MediaServerClient client) async =>
+      await _recheckAvailability(client) == _PluginAvailabilityStatus.available;
 
   bool _supportsSettingsSync(Map<String, dynamic> ping) =>
       _readBool(ping, 'installed') != false &&
@@ -1058,7 +1061,7 @@ class PluginSyncService extends ChangeNotifier {
       if (delay > Duration.zero) await Future<void>.delayed(delay);
 
       if (!_pluginAvailable) {
-        final status = await _refreshAvailabilityStatus(client);
+        final status = await _recheckAvailability(client);
         if (status == _PluginAvailabilityStatus.unavailable) return false;
         if (!_pluginAvailable) continue;
       }
@@ -1071,7 +1074,7 @@ class PluginSyncService extends ChangeNotifier {
           password: password,
         );
         if (seerrRepo.isAvailable) await _enableSeerrOnceSignedIn(client);
-        await _refreshAvailabilityStatus(client);
+        await _recheckAvailability(client);
       } catch (_) {
         continue;
       }
