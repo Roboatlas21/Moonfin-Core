@@ -1678,12 +1678,14 @@ void main() {
     });
   }
 
-  for (final (denied, replacementFailsFirst) in [
-    (false, false),
-    (true, false),
-    (true, true),
+  for (final (denied, replacementFailsFirst, replacementTimesOut) in [
+    (false, false, false),
+    (true, false, false),
+    (true, true, false),
+    (true, false, true),
+    (true, true, true),
   ]) {
-    test('Guide responds to a retired On Now catalog (denied: $denied, failed replacement: $replacementFailsFirst)', () {
+    test('Guide responds to a retired On Now catalog (denied: $denied, replacement fails first: $replacementFailsFirst, replacement times out: $replacementTimesOut)', () {
       fakeAsync((clock) {
         final (dio, server) = _server(liveDvrAt: _liveDvrTime);
         final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
@@ -1695,6 +1697,7 @@ void main() {
         ]);
         final releaseGrid = Completer<void>();
         final releaseCatalog = Completer<void>();
+        final releaseReplacement = Completer<void>();
         var gridStarted = false;
         var catalogReads = 0;
         dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
@@ -1716,6 +1719,10 @@ void main() {
               ));
             }
             return;
+          } else if (request.uri.path == catalog &&
+              catalogReads == 3 &&
+              replacementTimesOut) {
+            await releaseReplacement.future;
           }
           handler.next(request);
         }));
@@ -1739,7 +1746,21 @@ void main() {
         expect(homeError, isA<TimeoutException>());
         expect(catalogReads, 2);
 
-        if (replacementFailsFirst) {
+        if (replacementTimesOut) {
+          server.fail(catalog, 503);
+          Object? replacementError;
+          api.getRecommendedPrograms().then<void>(
+            (_) => fail('The replacement On Now request should time out'),
+            onError: (Object error) => replacementError = error,
+          );
+          clock.elapse(const Duration(seconds: 3));
+          expect(replacementError, isA<TimeoutException>());
+          expect(catalogReads, 3);
+          if (replacementFailsFirst) {
+            releaseReplacement.complete();
+            clock.elapse(Duration.zero);
+          }
+        } else if (replacementFailsFirst) {
           server.fail(catalog, 503);
           Map<String, dynamic>? browse;
           api.getChannels().then((value) => browse = value);
@@ -1749,10 +1770,14 @@ void main() {
         }
         releaseCatalog.complete();
         clock.elapse(Duration.zero);
+        if (replacementTimesOut && !replacementFailsFirst) {
+          releaseReplacement.complete();
+          clock.elapse(Duration.zero);
+        }
         releaseGrid.complete();
         clock.elapse(Duration.zero);
         expect(guideError, isNull);
-        if (replacementFailsFirst) {
+        if (replacementFailsFirst || replacementTimesOut) {
           expect(guide?['Items'], isEmpty);
           expect(guide?['FailedChannelIds'], [free]);
         } else {

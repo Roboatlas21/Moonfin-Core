@@ -493,7 +493,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         }
       }
       if (!identical(read, _latestFreeRead)) return _latestFreeRead!.future;
-      if (read.retired) Error.throwWithStackTrace(error, stack);
+      // A failed replacement still matters after its caller has timed out.
+      if (read.retired && denied) Error.throwWithStackTrace(error, stack);
       _cloudChannels = null;
       _freeCatalogError = denied ? null : (error: error, requestNumber: requestNumber);
       if (denied || _retiredFreeReadDenied) {
