@@ -1625,8 +1625,12 @@ void main() {
     final release = Completer<void>();
     dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
       if (request.uri.path == hub && !entered.isCompleted) {
+        final firstReply = server.replies[hub]!(request);
+        server.requests.add(request);
         entered.complete();
         await release.future;
+        handler.resolve(Response(requestOptions: request, data: firstReply));
+        return;
       }
       handler.next(request);
     }));
@@ -1640,8 +1644,11 @@ void main() {
       release.complete();
     }
     for (final result in [await pending, await api.getRecommendedPrograms()]) {
-      expect((result['Items'] as List).single['ChannelId'], 'channel-plex-north');
+      final program = (result['Items'] as List).single;
+      expect(program['ChannelId'], 'channel-plex-north');
+      expect(program['Name'], 'north show');
     }
+    expect(server.reads(hub), 2);
   });
 
   test('On Now shares a catalog refresh already awaited by the Free TV guide', () {
