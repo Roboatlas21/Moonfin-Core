@@ -701,6 +701,13 @@ class _ServerSelectScreenState extends State<ServerSelectScreen> {
   }
 
   Widget _buildSavedServerTile(Server server, {FocusNode? focusNode}) {
+    final address = server.displayAddress ?? server.address;
+    final subtitle = server.cloudOnly
+        ? _authStore
+              .getUsers(server.id)
+              .map((user) => user.name.trim())
+              .firstWhere((name) => name.isNotEmpty, orElse: () => address)
+        : '$address • ${server.version}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: _FocusableTile(
@@ -732,7 +739,7 @@ class _ServerSelectScreenState extends State<ServerSelectScreen> {
                     ),
                   ),
                   Text(
-                    '${server.displayAddress ?? server.address} • ${server.version}',
+                    subtitle,
                     style: TextStyle(
                       fontSize: 13,
                       color: _loginForeground(0.5),
