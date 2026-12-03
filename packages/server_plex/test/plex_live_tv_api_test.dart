@@ -3396,6 +3396,42 @@ void main() {
     expect(catalogFailures, 0);
   });
 
+  test('Free TV On Now checks all known guide keys before matching an alias', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies['/lineups/plex/channels'] = (_) => _channels([
+      {'id': 'west', 'gridKey': 'shared'},
+      {'id': 'east', 'gridKey': 'shared', 'drm': true},
+      {'id': 'north', 'gridKey': 'unique'},
+    ]);
+    server.replies[hub] = (_) => {
+      'MediaContainer': {
+        'Metadata': [
+          for (final (title, shared, station) in [
+            ('Conflicting keys', true, null),
+            ('Unique key', false, null),
+            ('Exact station', true, 'west'),
+          ])
+            {
+              'title': title,
+              if (shared) 'gridKey': 'shared',
+              if (station != null) 'channelId': station,
+              'Media': [
+                {'channelGridKey': 'unique', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+              ],
+            },
+        ],
+      },
+    };
+    final programs = (await api.getRecommendedPrograms())['Items'] as List;
+    expect(programs.map((item) => (item['Name'], item['ChannelId'])), unorderedEquals([
+      ('Unique key', 'channel-plex-north'),
+      ('Exact station', 'channel-plex-west'),
+    ]));
+  });
+
   test('a free channel plays straight from plex.tv', () async {
     final (dio, server) = _server();
     final info = await PlexPlaybackApi(dio, const {

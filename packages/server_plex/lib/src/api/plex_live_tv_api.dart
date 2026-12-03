@@ -1432,7 +1432,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     _FreeChannels lineup, {
     required int? aliasesVerifiedBefore,
   }) {
-    final gridKeys = <String, String?>{};
+    final gridKeys = <String, Set<String>>{};
     final suffixes = <String, String?>{};
     void addAlias(Map<String, String?> index, String alias, String station) {
       index.update(
@@ -1446,7 +1446,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       final suffix = station.split('-').last;
       if (suffix.isNotEmpty) addAlias(suffixes, suffix, station);
       if (key != null) {
-        addAlias(gridKeys, key, station);
+        (gridKeys[key] ??= <String>{}).add(station);
         addAlias(suffixes, key, station);
       }
     }
@@ -1460,7 +1460,7 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
     String? matchChannel(Map media, Map row, bool allowAliases) {
       final stationIds = <String>[];
       final exact = <String>{};
-      final stationsByGrid = <String>{};
+      Set<String>? stationsByGrid;
       String? stationInGridField, suffix;
       void consider(Object? value, {required bool stationId}) {
         final raw = value?.toString().trim();
@@ -1472,9 +1472,8 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
           stationIds.add(raw);
           if (_isKnownFreeStation(lineup, key)) exact.add(key);
         }
-        if (gridKeys.containsKey(key)) {
-          // A shared guide cannot identify a station by itself.
-          if (gridKeys[key] case final String station) stationsByGrid.add(station);
+        if (gridKeys[key] case final owners?) {
+          stationsByGrid = stationsByGrid?.intersection(owners) ?? owners;
         } else {
           if (knownStation) stationInGridField ??= key;
           suffix ??= suffixes[key.split('-').last];
@@ -1496,13 +1495,14 @@ class PlexLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
         }
       }
       final useExact = exact.isNotEmpty || !allowAliases;
-      if (!useExact && stationsByGrid.length > 1) return null;
+      final gridCandidates = stationsByGrid;
       final match = useExact
           ? exact.singleOrNull
-          : stationsByGrid.singleOrNull ?? stationInGridField ?? suffix;
+          : gridCandidates?.singleOrNull ?? stationInGridField ?? suffix;
       if (match == null || !lineup.containsKey(_channelId(plexCloudSource, match))) {
         return null;
       }
+      if (!useExact && gridCandidates != null && !gridCandidates.contains(match)) return null;
       if (useExact || stationIds.isEmpty) return match;
       // A guide key can change owners. An explicit short ID must agree with its unique station.
       final shortId = match.split('-').last;
