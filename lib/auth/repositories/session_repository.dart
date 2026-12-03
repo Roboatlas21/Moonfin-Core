@@ -289,7 +289,7 @@ class SessionRepository {
     _remoteVolumeGeneration++;
     _remoteNavigationGeneration++;
     _remoteSearch?.close();
-    _pluginSyncService.resetState();
+    _pluginSyncService.resetState(keepPendingPinProfileRestores: true);
     ItemMembershipService.instance.clearCache();
     if (GetIt.instance.isRegistered<AchievementsService>()) {
       GetIt.instance<AchievementsService>().reset();
@@ -386,6 +386,8 @@ class SessionRepository {
       } catch (_) {}
     }
 
+    final accountChanged = serverId != _activeServerId || userId != _activeUserId;
+    if (accountChanged) _pluginSyncService.discardPendingPinProfileRestores();
     setActiveServerClient(client);
     if (GetIt.instance.isRegistered<RemoteMediaNotificationService>()) {
       GetIt.instance<RemoteMediaNotificationService>().clearSessions();
@@ -408,7 +410,7 @@ class SessionRepository {
     userDataSync.bindTo(_socketHandler.events, userId: userId, serverId: serverId);
     _refreshCarBrowseTree(signedIn: true);
 
-    if (serverId != _activeServerId || userId != _activeUserId) {
+    if (accountChanged) {
       _forgetUnrememberedPinOfActive();
     }
     _activeServerId = serverId;

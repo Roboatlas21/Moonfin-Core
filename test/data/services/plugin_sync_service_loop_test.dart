@@ -10,10 +10,17 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:moonfin/auth/repositories/server_repository.dart';
 import 'package:moonfin/auth/repositories/session_repository.dart';
+import 'package:moonfin/auth/repositories/user_repository.dart';
+import 'package:moonfin/auth/store/authentication_preferences.dart';
+import 'package:moonfin/auth/store/authentication_store.dart';
+import 'package:moonfin/auth/store/credential_store.dart';
 import 'package:moonfin/data/offline/connectivity_aware_media_server_client.dart';
 import 'package:moonfin/data/services/guide_pin_transport.dart';
+import 'package:moonfin/data/services/media_server_client_factory.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
+import 'package:moonfin/data/services/socket_handler.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:server_core/server_core.dart';
@@ -24,6 +31,13 @@ class _MockConnectivityAwareClient extends Mock
     implements ConnectivityAwareMediaServerClient {}
 
 class _MockSessionRepository extends Mock implements SessionRepository {}
+class _MockAuthenticationStore extends Mock implements AuthenticationStore {}
+class _MockAuthenticationPreferences extends Mock implements AuthenticationPreferences {}
+class _MockCredentialStore extends Mock implements CredentialStore {}
+class _MockClientFactory extends Mock implements MediaServerClientFactory {}
+class _MockSocketHandler extends Mock implements SocketHandler {}
+class _MockServerRepository extends Mock implements ServerRepository {}
+class _MockUserRepository extends Mock implements UserRepository {}
 
 class _TestPreferences extends UserPreferences {
   _TestPreferences(super.store);
@@ -897,6 +911,55 @@ void main() {
     expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
     expect(prefs.get(UserPreferences.use24HourClock), isTrue);
     expect(adapter.pinActions, ['add']);
+  });
+
+  test('a failed account switch keeps the active account’s missing profile read', () {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    withSyncClock((clock) {
+      adapter.missingProfileUntilPins = true;
+      adapter.failResolvedAfterPins = true;
+      adapter.resolvedProfile = {'detailShowFullDate': true};
+      unawaited(service.syncOnLogin(client, serverId: 'srv1')
+          .then((_) => togglePin('group:News')));
+      clock.elapse(Duration.zero);
+      expect(adapter.savedPins, ['group:News']);
+      expect(pendingPins(), isEmpty);
+      expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isFalse);
+
+      final servers = _MockServerRepository();
+      when(() => servers.getServer('missing')).thenReturn(null);
+      final session = SessionRepository(
+        _MockAuthenticationStore(),
+        _MockAuthenticationPreferences(),
+        _MockCredentialStore(),
+        _MockClientFactory(),
+        _MockSocketHandler(),
+        servers,
+        _MockUserRepository(),
+        service,
+      )..setActiveSessionForTest('srv1', 'user1');
+
+      adapter.failResolvedAfterPins = false;
+      adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/${service.syncProfile}');
+      session.onNetworkRegained();
+      clock.elapse(Duration.zero);
+      expect(adapter.responseReady!.isCompleted, isTrue);
+      final readsBeforeSwitch = resolvedCount();
+
+      bool? switched;
+      unawaited(session.switchCurrentSession(serverId: 'missing', userId: 'new')
+          .then((result) => switched = result));
+      clock.elapse(Duration.zero);
+      expect(switched, isFalse);
+      expect(session.activeUserId, 'user1');
+
+      adapter.responseGate!.complete();
+      clock.elapse(Duration.zero);
+      expect(resolvedCount(), readsBeforeSwitch + 1);
+      expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
+      expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+      expect(adapter.pinActions, ['add']);
+    });
   });
 
   test('a profile switch keeps protection for a pending pin-created restore', () async {

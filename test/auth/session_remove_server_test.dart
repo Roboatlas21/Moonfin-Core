@@ -86,7 +86,11 @@ class _PluginSync extends Fake implements PluginSyncService {
     bool notify = true,
     bool stopStream = true,
     bool keepIncompleteRecordings = false,
+    bool keepPendingPinProfileRestores = false,
   }) {}
+
+  @override
+  void discardPendingPinProfileRestores() {}
 }
 
 Server _server(String id, ServerType type, String address) => Server(
