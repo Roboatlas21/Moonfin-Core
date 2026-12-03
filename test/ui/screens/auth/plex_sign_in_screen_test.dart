@@ -154,11 +154,19 @@ void main() {
       if (reordersRows) {
         first.complete([old, moved]);
         await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(find.text(old.name)).dy,
+          lessThan(tester.getTopLeft(find.text(moved.name)).dy),
+        );
         Focus.of(tester.element(find.text(old.name))).requestFocus();
         await tester.pump();
         expect(Focus.of(tester.element(find.text(old.name))).hasFocus, isTrue);
         second.complete([moved, old]);
         await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(find.text(moved.name)).dy,
+          lessThan(tester.getTopLeft(find.text(old.name)).dy),
+        );
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
         expect(find.text('Home'), findsOneWidget);

@@ -72,11 +72,20 @@ void main() {
       );
       expect(await signIn.connectCloud('token'), isTrue);
       expect(authStore.getUser(cloudId, 'viewer')?.plexToken, 'token');
+
+      final sharedPrefs = await SharedPreferences.getInstance();
+      await sharedPrefs.reload();
+      final restoredAuthStore = AuthenticationStore();
+      await restoredAuthStore.init();
+      final restoredPrefs = PreferenceStore();
+      await restoredPrefs.init();
       getIt.registerSingleton<MediaServerClientFactory>(factory);
-      getIt.registerSingleton<AuthenticationPreferences>(authPrefs);
-      getIt.registerSingleton<AuthenticationStore>(authStore);
+      getIt.registerSingleton<AuthenticationPreferences>(
+        AuthenticationPreferences(restoredPrefs),
+      );
+      getIt.registerSingleton<AuthenticationStore>(restoredAuthStore);
       getIt.registerSingleton<ServerRepository>(
-        ServerRepository(authStore, factory),
+        ServerRepository(restoredAuthStore, factory),
       );
       getIt.registerSingleton<CredentialStore>(_StoredCredentials());
 
