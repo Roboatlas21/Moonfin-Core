@@ -1120,7 +1120,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           final offset = navigation == _navigationRevision
               ? Duration.zero
               : _selection?.anchorTime.difference(previousStart) ?? Duration.zero;
-          _anchorInWindow(offset: offset, focusGrid: _gridHasFocus);
+          final pending = _pendingVerticalMove;
+          if (pending != null) {
+            _pendingVerticalMove = _PendingVerticalMove(
+              channelId: pending.channelId,
+              anchorTime: pending.anchorTime.add(_vm.windowStart.difference(previousStart)),
+            );
+          }
+          _anchorInWindow(offset: offset, focusGrid: _gridHasFocus && pending == null);
         }
       }
     } finally {

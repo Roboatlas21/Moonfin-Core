@@ -1240,6 +1240,43 @@ void main() {
     await _pumpFrames(tester);
   }
 
+  testWidgets('a deferred vertical move keeps its time on the new date', (tester) async {
+    final anchor = await reachLoadedEdge(tester);
+    final vm = guideModel(tester);
+    const nextDay = Duration(days: 1);
+    final target = vm.windowStart.add(nextDay);
+    final reply = Completer<void>();
+    when(() => _guideRequest(liveTvApi, start: target)).thenAnswer((invocation) async {
+      await reply.future;
+      final ids = invocation.namedArguments[#channelIds] as List<String>;
+      return {'Items': [
+        for (final id in ids)
+          for (final program in _programsFor(id))
+            {
+              ...program,
+              'Id': 'next-${program['Id']}',
+              for (final key in ['StartDate', 'EndDate'])
+                key: DateTime.parse(program[key] as String).add(nextDay).toIso8601String(),
+            },
+      ]};
+    });
+
+    await tapAndPump(tester, find.byIcon(Icons.calendar_today));
+    final dialog = find.byType(DatePickerDialog);
+    await tapAndPump(tester, find.descendant(of: dialog, matching: find.text('12')));
+    await tapAndPump(tester, find.descendant(of: dialog, matching: find.text('OK')));
+    expect(vm.pendingWindowStart, target);
+
+    await focusGuideNode(tester, 'GuideProgramRow49:${_cellIndexForRow(49, anchor)}');
+    await pressDown(tester, 1);
+    expect(_focusedCell()!.row, 49);
+    reply.complete();
+    deferredChannelId = null;
+    await releaseGuideData(tester);
+    expect(vm.windowStart, target);
+    expect(_focusedCell(), (row: 50, index: _cellIndexForRow(50, anchor)));
+  });
+
   testWidgets('changing date keeps remote navigation made while listings load', (tester) async {
     useTvLayout();
     channelCount = 1;
