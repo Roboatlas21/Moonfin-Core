@@ -716,6 +716,65 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:$index');
   });
 
+  testWidgets('desktop guide shows category chips when they fit and preserves search on resize', (tester) async {
+    useLayout(InterfaceLayout.desktop);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}, programmeCategories: {'sports'}));
+    const wide = Size(1440, 800);
+    const narrow = Size(800, 650);
+    await pumpGuide(tester, surface: wide);
+    final favorites = find.widgetWithText(FilledButton, 'Favorites');
+    final sports = find.widgetWithText(FilledButton, 'Sports');
+    final field = find.byType(TextField);
+    expect(favorites, findsOneWidget);
+    expect(sports, findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'News'), findsNothing);
+    await focusGuideNode(tester, 'GuideBrowse');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideShortcut:category:favorites');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideShortcut:category:sports');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowLeft, 'GuideShortcut:category:favorites');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowLeft, 'GuideBrowse');
+
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideShortcut:category:favorites');
+    tester.view.physicalSize = narrow;
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideBrowse');
+    expect(favorites, findsNothing);
+    expect(sports, findsNothing);
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideSearch');
+    await tester.enterText(field, 'Channel 0');
+    tester.view.physicalSize = wide;
+    await _pumpFrames(tester);
+    expect(tester.widget<TextField>(field).controller!.text, 'Channel 0');
+    expect(_focusedLabel(), 'GuideSearch');
+    await tapAndPump(tester, sports);
+    expect(guideModel(tester).filter, GuideFilter.sports);
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+  });
+
+  testWidgets('wide desktop player keeps groups-only mode and wide phones keep the picker', (tester) async {
+    useLayout(InterfaceLayout.desktop);
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}, programmeCategories: {'sports'}));
+    const wide = Size(1024, 720);
+    await pumpGuide(tester, miniPlayerMode: true, surface: wide);
+    final favorites = find.widgetWithText(FilledButton, 'Favorites');
+    final sports = find.widgetWithText(FilledButton, 'Sports');
+    expect(favorites, findsOneWidget);
+    expect(sports, findsNothing);
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+    await _pumpFrames(tester);
+    expect(sports, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    useLayout(InterfaceLayout.phone);
+    await pumpGuide(tester, surface: wide);
+    expect(favorites, findsNothing);
+    expect(sports, findsNothing);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(pickerOption('Sports'), findsOneWidget);
+  });
+
   testWidgets('a queued Guide resize waits for the player to close', (tester) async {
     useLayout(InterfaceLayout.desktop);
     channelCount = 2;

@@ -75,6 +75,7 @@ bool _tightPlayerLayout(Size size) => size.height < 390;
 EdgeInsets _miniPlayerPadding(Size size) =>
     EdgeInsets.symmetric(horizontal: 16, vertical: _tightPlayerLayout(size) ? 0 : 12);
 const _kCompactToolbarHeight = 38.0;
+const _kMaxChannelSearchWidth = 360.0;
 // A re-anchor waits this long after the last d-pad event, so the window
 // never moves under an in-progress navigation.
 const _kReanchorInputQuiet = Duration(seconds: 1);
@@ -2041,17 +2042,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final direction = Directionality.of(context);
     if (event.logicalKey.isTowardEnd(direction)) {
       _cancelPickerRestore();
-      if (!PlatformDetection.isTV) {
-        _channelSearchFocus.requestFocus();
-        return KeyEventResult.handled;
-      }
       if (!_mayTakeFocus) return KeyEventResult.ignored;
       final next = _shortcutNodes[choices.elementAtOrNull(index + 1)];
       final target = next?.context?.mounted == true ? next! : _channelSearchFocus;
       target.requestFocus();
       return KeyEventResult.handled;
     }
-    if (event.logicalKey.isTowardStart(direction) && PlatformDetection.isTV) {
+    if (event.logicalKey.isTowardStart(direction) && choices.isNotEmpty) {
       if (index < 0) {
         unawaited(_openFilterPicker());
         return KeyEventResult.handled;
@@ -2134,9 +2131,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final group = _vm.selectedGroup;
     final filterLabel = group ??
         (_vm.filter == GuideFilter.all ? l10n.guideAllChannels : _filterLabel(_vm.filter, l10n));
-    final shortcuts = PlatformDetection.isTV
-        ? _shortcuts
-        : const <GuideFilterChoice>[];
     final compactBrowse = compact && !PlatformDetection.useMobileUi;
     final browseHeight = compactBrowse ? _kCompactToolbarHeight : kMinInteractiveDimension;
     final minSearchWidth = compact
@@ -2167,8 +2161,19 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         WidgetState.any: Colors.transparent,
       }),
     );
-    return LayoutBuilder(
-      builder: (context, constraints) => Row(
+    return LayoutBuilder(builder: (context, constraints) {
+      // Leave room for the filter, a full search field and a scrollable
+      // strip of chips even when a long group name fills the filter.
+      final desktop = PlatformDetection.useDesktopUi;
+      const minDesktopFilterWidth = 200.0;
+      final minStripWidth = desktop
+          ? 280.0 * max(1.0, MediaQuery.textScalerOf(context).scale(1))
+          : 100.0;
+      final reservedWidth = _kMaxChannelSearchWidth + minStripWidth + 2 * 8;
+      final showChips = PlatformDetection.isTV ||
+          (desktop && constraints.maxWidth >= minDesktopFilterWidth + reservedWidth);
+      final shortcuts = showChips ? _shortcuts : const <GuideFilterChoice>[];
+      return Row(
         children: [
           ConstrainedBox(
             constraints: BoxConstraints(
@@ -2179,7 +2184,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                     )
                   : min(
                       constraints.maxWidth * 0.48,
-                      max(96.0, constraints.maxWidth - 476),
+                      max(96.0, constraints.maxWidth - reservedWidth),
                     ),
             ),
             child: Focus(
@@ -2212,8 +2217,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                     builder: (context, remaining) {
                       final available = max(0.0, remaining.maxWidth - 8);
                       final searchWidth = min(
-                        360.0,
-                        available - min(100.0, available * 0.35),
+                        _kMaxChannelSearchWidth,
+                        available - min(minStripWidth, available * 0.35),
                       );
                       return Row(
                         children: [
@@ -2235,12 +2240,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                   ),
           ),
         ],
-      ),
-    );
+      );
+    });
   }
 
   Widget _buildChannelSearchField({bool compact = false}) => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 360),
+    constraints: const BoxConstraints(maxWidth: _kMaxChannelSearchWidth),
     child: LocalSearchField(
       key: _channelSearchKey,
       controller: _channelSearch,
