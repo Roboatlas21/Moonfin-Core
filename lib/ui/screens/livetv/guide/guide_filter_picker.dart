@@ -11,7 +11,6 @@ import '../../../../preference/user_preferences.dart';
 import '../../../../util/focus/dpad_keys.dart';
 import '../../../../util/focus/key_event_utils.dart';
 import '../../../../util/platform_detection.dart';
-import '../../../../util/focus/key_event_utils.dart';
 import '../../../widgets/local_search_field.dart';
 import '../../../widgets/overlay_sheet.dart';
 

@@ -1812,16 +1812,17 @@ class PluginSyncService extends ChangeNotifier {
             : '${ep.base}/Moonfin/Settings/Profile/$profile',
         options: Options(headers: ep.headers),
       );
+      if (canRestore()) {
+        // A confirmed delete supersedes queued automatic uploads, even if
+        // clearing this device's preferences fails.
+        _pushDebounceTimer?.cancel();
+        _profileResetRevision++;
+        _restoringResetAccount = current;
+      }
       if (profile == 'global') {
         await _prefs.clearSavedGuidePins(accountScope: pinScope);
       }
       if (!canRestore()) return false;
-
-      // Cancel the timer and invalidate uploads it already queued behind DELETE.
-      // The next automatic upload must start with the restored preferences.
-      _pushDebounceTimer?.cancel();
-      _profileResetRevision++;
-      _restoringResetAccount = current;
 
       if (profile == 'global') {
         _lastSyncedProfileJson.clear();
