@@ -585,6 +585,7 @@ void main() {
       initialLoad.complete();
       await tester.pump();
       expect(vm.requests, hasLength(2));
+      expect(didOpen, isFalse);
       topUp.complete();
       await tester.pump();
 
