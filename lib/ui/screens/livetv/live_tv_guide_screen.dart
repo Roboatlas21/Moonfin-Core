@@ -244,6 +244,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _vm.supportsGroupPicker &&
       _vm.availableGroups.isNotEmpty &&
       _categoryDisplay != LiveTvCategoryDisplay.programmes;
+  bool get _showProgrammeCategories =>
+      !_showGroups || _categoryDisplay == LiveTvCategoryDisplay.both;
   // The player has no category rail, so its picker also covers lineups
   // with only programme categories, All channels and Favorites.
   bool get _usesPicker => widget.miniPlayerMode || _showGroups;
@@ -1916,7 +1918,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final picker = GuideFilterPicker(
           vm: _vm,
           includeGroups: _categoryDisplay != LiveTvCategoryDisplay.programmes,
-          includeCategories: !_showGroups || _categoryDisplay == LiveTvCategoryDisplay.both,
+          includeCategories: () => _showProgrammeCategories,
           filterLabel: (filter) => _filterLabel(filter, l10n),
           sidePanel: panel,
           onDirectionalClose: () => closedWithArrow = true,
@@ -1959,8 +1961,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _pendingPickerRestore = null;
     final previous = _vm.filterChoice;
     final (filter, group) = choice;
-    if (group != null || !filter.isProgrammeCategory ||
-        _vm.availableProgrammeCategories.contains(filter)) {
+    if (group != null ||
+        !filter.isProgrammeCategory ||
+        (_showProgrammeCategories && _vm.availableProgrammeCategories.contains(filter))) {
       _selectGuideFilter(filter, group: group);
     }
     final sidePanel = _sidePanel;

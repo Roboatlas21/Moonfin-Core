@@ -29,7 +29,7 @@ class GuideFilterPicker extends StatefulWidget {
 
   final LiveTvGuideViewModel vm;
   final bool includeGroups;
-  final bool includeCategories;
+  final bool Function() includeCategories;
   final String Function(GuideFilter) filterLabel;
   final bool sidePanel;
   final VoidCallback? onDirectionalClose;
@@ -131,7 +131,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         widget.vm.availableGroups.map((g) => (GuideFilter.all, g)),
       );
     }
-    if (widget.includeCategories) {
+    if (widget.includeCategories()) {
       addSection(
         l10n.liveTvProgrammeCategories,
         widget.vm.availableProgrammeCategories.map((f) => (f, null)),
@@ -186,24 +186,27 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
             MediaQuery.paddingOf(context).vertical - topPadding)
         .clamp(0.0, double.infinity);
     final headerOnly = compact && availableHeight < kMinInteractiveDimension;
-    final search = LocalSearchField(
-      key: _searchFieldKey,
-      controller: _search,
-      focusNode: _searchFocus,
-      compact: compact,
-      hint: !widget.includeGroups || widget.vm.availableGroups.isEmpty
-          ? l10n.search
-          : widget.includeCategories
-              ? l10n.guideSearchGroupsAndCategories
-              : l10n.guideSearchGroups,
-      onChanged: (value) {
-        setState(() => _query = value.trim().toLowerCase());
-        if (_scroll?.hasClients == true) {
-          _scroll!.jumpTo(0);
-        } else {
-          _resetScrollOnAttach = true;
-        }
-      },
+    final search = ListenableBuilder(
+      listenable: widget.vm,
+      builder: (context, _) => LocalSearchField(
+        key: _searchFieldKey,
+        controller: _search,
+        focusNode: _searchFocus,
+        compact: compact,
+        hint: !widget.includeGroups || widget.vm.availableGroups.isEmpty
+            ? l10n.search
+            : widget.includeCategories()
+                ? l10n.guideSearchGroupsAndCategories
+                : l10n.guideSearchGroups,
+        onChanged: (value) {
+          setState(() => _query = value.trim().toLowerCase());
+          if (_scroll?.hasClients == true) {
+            _scroll!.jumpTo(0);
+          } else {
+            _resetScrollOnAttach = true;
+          }
+        },
+      ),
     );
     final header = Row(
       children: [

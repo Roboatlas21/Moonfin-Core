@@ -452,6 +452,34 @@ void main() {
     expect(tester.getTopLeft(find.text('Channel 3').first), before);
   });
 
+  testWidgets('an open player Browse picker switches to Groups when Moonbase replies', (tester) async {
+    when(() => client.userId).thenReturn(null);
+    useTvLayout();
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.groups,
+    );
+    final reply = Completer<ChannelGroupLineup>();
+    when(() => liveTvApi.getChannelGroups()).thenAnswer((_) => reply.future);
+    await pumpGuide(tester, miniPlayerMode: true);
+    await tester.pump(const Duration(milliseconds: 500));
+    await _pumpFrames(tester);
+    expect(guideModel(tester).state, GuideState.ready);
+    await focusGuideNode(tester, 'GuideBrowse');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(pickerOption('Sports'), findsOneWidget);
+
+    reply.complete(const ChannelGroupLineup({'ch1': {'Local'}}));
+    await _pumpFrames(tester);
+    expect(pickerOption('Sports'), findsNothing);
+    expect(pickerOption('Local'), findsOneWidget);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Local')).focusNode!.hasPrimaryFocus, isTrue);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(guideModel(tester).filteredChannels.single.id, 'ch1');
+  });
+
   testWidgets('opening the Guide restores the saved station after the first lineup is reordered', (tester) async {
     useTvLayout();
     channelCount = 16;

@@ -485,6 +485,7 @@ void main() {
     final refresh = vm.recordingChanged();
     final resize = vm.setWindow(wider);
     await refresh;
+    expect(recordingReads, 1);
     moveReply.complete(laterListings);
     expect(await move, isTrue);
     await resize;
@@ -521,8 +522,11 @@ void main() {
     expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
     expect(vm.programsForChannel('c100').single.id, 'old-last-page');
     final next = vm.windowEnd;
+    final end = next.add(vm.guideWindow);
     var offline = true;
     when(() => _guide(liveTv)).thenAnswer((inv) async {
+      expect(inv.namedArguments[#startDate], next);
+      expect(inv.namedArguments[#endDate], end);
       final ids = _requestedIds(inv);
       if (offline || ids.contains('c50')) throw TimeoutException('tuner offline');
       return {'Items': [for (final id in ids) _program('next-$id', id, start: next)]};
@@ -1414,7 +1418,7 @@ void main() {
 
   group('category filters', () {
 
-    test('Sports Retry refreshes the new window and retains a working row on failure', () async {
+    test('Sports Retry waits for the new window and reads only its missing row', () async {
       const sports = GuideFilter.sports;
       stubNumberedChannels(2);
       when(() => _guide(liveTv, category: sports)).thenAnswer((_) async => {
@@ -1433,7 +1437,7 @@ void main() {
         if (reads.length == 1) return target.future;
         return {
           'Items': [_program('recovered', 'c0', start: next, isSports: true)],
-          'FailedChannelIds': ['c1'],
+          if (reads.last.contains('c1')) 'FailedChannelIds': ['c1'],
         };
       });
       clearInteractions(liveTv);
@@ -1450,9 +1454,10 @@ void main() {
       });
       expect(await move, isTrue);
       await retry;
-      expect(reads, [['c0', 'c1'], ['c0', 'c1']]);
+      expect(reads, [['c0', 'c1'], ['c0']]);
       expect(vm.programsForChannel('c0').single.id, 'recovered');
       expect(vm.programsForChannel('c1').single.id, 'new-window');
+      expect(vm.hasFailedCategoryListings, isFalse);
     });
 
     test('Sports time paging refreshes the surfing lineup while a search narrows the display', () async {

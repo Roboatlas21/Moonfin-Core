@@ -1057,8 +1057,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         ? _pageChannels.map((channel) => channel.id).toSet()
         : null;
     final channelIds = {
-      if (manualRetry) ..._categoryFailedIds,
-      ..._categoryPrograms.keys,
+      if (!manualRetry) ..._categoryPrograms.keys,
       ..._categoryFailedIds,
     }
         .where((id) => (visible?.contains(id) ?? true) && channelForId(id) != null)
