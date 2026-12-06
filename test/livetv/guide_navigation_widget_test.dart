@@ -421,6 +421,7 @@ void main() {
     final paths = PathProviderPlatform.instance;
     PathProviderPlatform.instance = _NoCacheDirectory();
     addTearDown(() => PathProviderPlatform.instance = paths);
+    when(() => client.baseUrl).thenReturn('late-groups-fixture');
     useTvLayout();
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.liveTvCategoryDisplay,
@@ -720,6 +721,18 @@ void main() {
     await tapAndPump(tester, pickerOption('CA | Sports'));
     expect(find.text('CA | Sports'), findsOneWidget);
     expect(guideModel(tester).filteredChannels.single.id, 'ch1');
+  });
+
+  testWidgets('reopening the player guide drops a group hidden by the current preference', (tester) async {
+    useTvLayout();
+    channelCount = 2;
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}));
+    await pumpGuide(tester, miniPlayerMode: true, initialFilter: (GuideFilter.all, 'Local'));
+
+    expect(guideModel(tester).filterChoice, (GuideFilter.all, null));
+    expect(guideModel(tester).filteredChannels.map((channel) => channel.id), ['ch0', 'ch1']);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(pickerOption('Local'), findsNothing);
   });
 
   testWidgets('a reopened Sports Guide focuses the playing station beyond its first page', (tester) async {

@@ -76,6 +76,7 @@ class LiveTvPlayerScreen extends StatefulWidget {
 class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     with WidgetsBindingObserver, ImmersiveSystemUi, WindowListener {
   late GuidePlaybackLineup _activeLineup;
+  late List<GuideChannel> _surfingChannels;
   List<GuideChannel> get _syncedChannels => _activeLineup.channels;
   GuidePlaybackLineup? _retryGuideLineup;
   final _manager = GetIt.instance<PlaybackManager>();
@@ -256,7 +257,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   @override
   void initState() {
     super.initState();
-    _activeLineup = widget._guideLineup.withSyncedUserData();
+    _setActiveLineup(widget._guideLineup.withSyncedUserData());
     userDataSync.addListener(_onChannelUserDataChanged);
     _screensaverController.setPlaybackActive(true);
     _screensaverPlayingSub = _state.playingStream.listen(
@@ -853,7 +854,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       retry: _retryGuideLineup, favoritesFirst: _favoritesFirst,
     );
     if (updated == null) return;
-    _activeLineup = updated.active;
+    _setActiveLineup(updated.active);
     _retryGuideLineup = updated.retry;
     _currentChannel = _syncedChannels.firstWhere(
       (channel) => channel.id == _currentChannel.id,
@@ -864,20 +865,26 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   bool get _favoritesFirst =>
       _prefs.get(UserPreferences.liveTvChannelSortBy) == ChannelSortBy.favoritesFirst;
 
+  void _setActiveLineup(GuidePlaybackLineup lineup) {
+    _activeLineup = lineup;
+    _surfingChannels = lineup.surfingChannels;
+  }
+
   void _onChannelUserDataChanged() {
     if (!mounted) return;
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels, favoritesFirst: _favoritesFirst);
     final playing = _currentChannel.withSyncedUserData();
     if (updated == null && identical(playing, _currentChannel)) return;
-    final orderChanged = updated != null &&
-        !GuideChannel.sameStationOrder(_syncedChannels, updated);
+    final previousSurfing = _surfingChannels;
     setState(() {
-      if (updated != null) _activeLineup = (channels: updated, filter: _activeLineup.filter);
+      if (updated != null) {
+        _setActiveLineup((channels: updated, filter: _activeLineup.filter));
+      }
       _currentChannel = playing;
     });
-    if (orderChanged) {
+    if (!GuideChannel.sameStationOrder(previousSurfing, _surfingChannels)) {
       _carouselPrewarm?.tuned(
-        _syncedChannels,
+        _surfingChannels,
         _currentChannel.id,
         tuneSucceeded: false,
       );
@@ -1385,11 +1392,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   void _warmChannelCarousel() {
     if (!PlatformDetection.isTV ||
-        (_syncedChannels.length < 2 && _carouselPrewarm == null)) {
+        (_surfingChannels.length < 2 && _carouselPrewarm == null)) {
       return;
     }
     final prewarm = _carouselPrewarm ??= ChannelCarouselPrewarm(_client);
-    prewarm.tuned(_syncedChannels, _currentChannel.id);
+    prewarm.tuned(_surfingChannels, _currentChannel.id);
   }
 
   void _showChannelCarousel() {
@@ -1447,7 +1454,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   Future<void> _onCarouselChannelSelected(String channelId) async {
-    final selectedIndex = _syncedChannels.indexWhere(
+    final selectedIndex = _surfingChannels.indexWhere(
       (channel) => channel.id == channelId,
     );
     if (selectedIndex < 0 || !_isCarouselOpen) return;
@@ -1462,7 +1469,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _isSwitching = true;
     try {
       setState(() {
-        _currentChannel = _syncedChannels[selectedIndex];
+        _currentChannel = _surfingChannels[selectedIndex];
         _currentProgram = null;
         _infoVisible = false;
       });
@@ -1930,7 +1937,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     setState(() {
       _retryGuideLineup = null;
-      _activeLineup = updated;
+      _setActiveLineup(updated);
       _currentChannel = _syncedChannels.firstWhere((channel) => channel.id == channelId);
     });
     _warmChannelCarousel();
@@ -2068,16 +2075,16 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         return KeyEventResult.handled;
       case LogicalKeyboardKey.channelUp:
       case LogicalKeyboardKey.channelDown:
-        if (event is KeyDownEvent && _syncedChannels.isNotEmpty) {
+        if (event is KeyDownEvent && _surfingChannels.isNotEmpty) {
           final up = event.logicalKey == LogicalKeyboardKey.channelUp;
-          final current = _syncedChannels.indexWhere(
+          final current = _surfingChannels.indexWhere(
             (channel) => channel.id == _currentChannel.id,
           );
           // From outside the group, Up starts at the first station and Down at the last.
           final next = up
               ? current + 1
-              : current.clamp(0, _syncedChannels.length) - 1;
-          final target = _syncedChannels[next % _syncedChannels.length];
+              : current.clamp(0, _surfingChannels.length) - 1;
+          final target = _surfingChannels[next % _surfingChannels.length];
           if (target.id != _currentChannel.id) unawaited(_switchChannel(target));
         }
         return KeyEventResult.handled;
@@ -2402,7 +2409,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     return Positioned.fill(
       child: ChannelCarouselOverlay(
         client: _client,
-        channels: _syncedChannels,
+        channels: _surfingChannels,
         currentChannelId: _currentChannel.id,
         selectionRevision: _carouselSelectionRevision,
         onChannelSelected: _onCarouselChannelSelected,

@@ -340,7 +340,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _client,
       now: widget.now,
       initialSortBy: _prefs.get(UserPreferences.liveTvChannelSortBy),
-      initialFilter: widget.initialFilter,
+      initialFilter: _categoryDisplay == LiveTvCategoryDisplay.programmes &&
+              widget.initialFilter.$2 != null
+          ? (GuideFilter.all, null)
+          : widget.initialFilter,
     );
     _prefs.addListener(_onCategoryDisplayChanged);
     _vm.addListener(_onChanged);

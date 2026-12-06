@@ -477,6 +477,30 @@ void main() {
     expect(vm.programsForChannel('c100').single.id, 'next-c100');
   });
 
+  test('a malformed window move settles both callers and leaves the old listings', () async {
+    _stubChannels(liveTv, [_channel('c0')]);
+    final start = DateTime.utc(2026, 9, 11, 10);
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('old', 'c0', start: start)],
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: start);
+    final revision = vm.failedWindowMoveRevision;
+
+    final reply = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((_) => reply.future);
+    final moving = vm.setWindowStart(vm.windowEnd);
+    final waiting = vm.pendingWindowResult!;
+    reply.complete({'Items': 'malformed listings'});
+
+    expect(await moving, isFalse);
+    expect(await waiting, isFalse);
+    expect(vm.failedWindowMoveRevision, revision + 1);
+    expect(vm.windowStart, start);
+    expect(vm.programsForChannel('c0').single.id, 'old');
+  });
+
   test('a stale lazy batch cannot merge into a reloaded window', () async {
     _stubChannels(liveTv, [_channel('c1')]);
     final pending = <Completer<Map<String, dynamic>>>[];
@@ -838,6 +862,27 @@ void main() {
       expect(vm.boundaryDueAt, clock.add(LiveTvGuideViewModel.failureBackoff));
     });
 
+    test('a malformed rolling refresh retries inside the rolling range', () async {
+      seedLapsingSchedule();
+      await vm.load();
+      final from = clock.subtract(LiveTvGuideViewModel.rollingRefreshLookback);
+      final to = clock.add(LiveTvGuideViewModel.rollingRefreshHorizon);
+      when(() => _guide(liveTv, start: from, end: to)).thenAnswer((_) async => {
+        'Items': 'malformed listings',
+      });
+
+      await vm.refreshCarouselPrograms();
+      expect(vm.nowNextForChannel('c0').now?.id, 'airing');
+      expect(vm.boundaryDueAt, clock.add(LiveTvGuideViewModel.failureBackoff));
+      clock = vm.boundaryDueAt!;
+      items = [_span('updated', 'c0', at(-60), at(90))];
+      await vm.handleBoundaryElapsed();
+
+      expect(requestedFrom.last, clock.subtract(LiveTvGuideViewModel.rollingRefreshLookback));
+      expect(requestedTo.last, clock.add(LiveTvGuideViewModel.rollingRefreshHorizon));
+      expect(vm.nowNextForChannel('c0').now?.id, 'updated');
+    });
+
     test('a disposed view model ignores a rolling refresh request', () async {
       seedLapsingSchedule();
       final guide = LiveTvGuideViewModel(client, now: () => clock);
@@ -1190,6 +1235,49 @@ void main() {
     expect(vm.hasProgramsFor('c60'), isTrue);
     expect(vm.programsHighWater, 100);
     vm.dispose();
+  });
+
+  test('a joined listings batch cannot start its next chunk after a user switch', () async {
+    stubNumberedChannels(101);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    final reply = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((_) => reply.future);
+    final firstChunk = [for (var i = 50; i < 100; i++) 'c$i'];
+    final pending = vm.ensureProgramsForChannels(firstChunk);
+    final joining = vm.ensureProgramsForChannels([...firstChunk, 'c100']);
+    await pumpEventQueue();
+    clearInteractions(liveTv);
+
+    userDataSync.reset();
+    reply.complete({'Items': []});
+    await Future.wait([pending, joining]);
+
+    verifyNever(() => _guide(liveTv));
+    expect(vm.hasProgramsFor('c100'), isFalse);
+  });
+
+  test('switching users during the first category read drops the previous grid', () async {
+    _stubChannels(liveTv, [_channel('c0')]);
+    when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((_) async => {
+      'Items': [_program('old', 'c0')],
+    });
+    final categoryReply = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((_) => categoryReply.future);
+    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+    addTearDown(vm.dispose);
+    final loading = vm.load();
+    await pumpEventQueue();
+    expect(vm.unfilteredProgramsForChannel('c0').single.id, 'old');
+
+    userDataSync.reset();
+    categoryReply.complete({'Items': [_program('old-sports', 'c0', isSports: true)]});
+    await loading;
+
+    expect(vm.filter, GuideFilter.all);
+    expect(vm.playbackChannels, isEmpty);
+    expect(vm.unfilteredProgramsForChannel('c0'), isEmpty);
   });
 
   test('a lineup from before a user switch is dropped and reloaded on entry', () async {

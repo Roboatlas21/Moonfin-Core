@@ -278,6 +278,10 @@ extension GuidePlaybackLineupUpdates on GuidePlaybackLineup {
     filter: filter,
   );
 
+  List<GuideChannel> get surfingChannels => filter.$1 == GuideFilter.favorites
+      ? channels.where((channel) => channel.isFavorite).toList()
+      : channels;
+
   /// A different parent group replaces the active lineup and clears Retry.
   /// Refreshes of the same group keep both selections and merge newer data.
   ({GuidePlaybackLineup active, GuidePlaybackLineup? retry})? afterParentUpdate(
@@ -1433,15 +1437,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // request that still owns this slot.
       if (!_disposed && request == _categoryRequest) {
         if (session != userDataSync.session) {
-          // A session switch can invalidate the walk without starting another
-          // load. Discard the old rows and reload on the next guide entry.
-          _resetCategory();
-          _reloadOnEntry = true;
-          if (_state == GuideState.loading) _state = GuideState.ready;
+          _discardChannelLineup();
         } else {
           _categoryFetchInFlight = false;
+          _notifyListeners();
         }
-        _notifyListeners();
       }
     }
   }
@@ -2164,7 +2164,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           consecutiveTransportFailures = 0;
         } catch (error) {
           if (!samePage()) return;
-          if (!_temporaryListingsFailure(error)) rethrow;
+          if (!_temporaryListingsFailure(error) &&
+              (windowStart == null || _listingsDecodeError(error) == null)) {
+            rethrow;
+          }
           failed.addAll(channelIds);
           consecutiveTransportFailures++;
         }
@@ -2482,7 +2485,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .toList();
     if (missing.isEmpty) return;
     for (var i = 0; i < missing.length; i += _programBatchSize) {
-      if (windowRequest != _windowRequest ||
+      if (session != userDataSync.session ||
+          windowRequest != _windowRequest ||
           (favoritesPage != null && favoritesPage != _pageGeneration)) {
         return;
       }
@@ -2972,7 +2976,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           }
           continue;
         }
-        if (gridPage == null || _accessDenied(error)) rethrow;
+        if (_accessDenied(error) ||
+            (gridPage == null && _listingsDecodeError(error) == null)) {
+          rethrow;
+        }
         failed.addAll(chunk);
         consecutiveTransportFailures = 0;
       }
