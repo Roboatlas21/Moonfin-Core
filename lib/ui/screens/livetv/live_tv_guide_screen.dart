@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' show min, max;
 
+import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -222,6 +223,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _shortcutNodes = <GuideFilterChoice, FocusNode>{};
   // Keep the active keyboard when group metadata moves search into the Browse row.
   final _channelSearchKey = GlobalKey();
+  final _playerSearchButton = FocusNode(debugLabel: 'GuideSearchButton');
+  final _playerTvField = GlobalKey<CustomTVTextFieldState>();
+  bool _playerSearchExpanded = false;
   final _channelSearchFocus = FocusNode(debugLabel: 'GuideSearch');
   final _channelSearch = TextEditingController();
   Timer? _channelSearchDebounce;
@@ -240,8 +244,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _vm.supportsGroupPicker &&
       _vm.availableGroups.isNotEmpty &&
       _categoryDisplay != LiveTvCategoryDisplay.programmes;
-  // The player has no category rail, so its picker also covers lineups
-  // with only programme categories, All channels and Favorites.
+  // The player has no chip rail, so the picker also serves category-only lineups.
   bool get _usesPicker => widget.miniPlayerMode || _showGroups;
   TextDirection get _pickerRowDirection =>
       _usesPicker ? Directionality.of(context) : TextDirection.ltr;
@@ -352,7 +355,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedChannel.addListener(_scheduleArtworkLookup);
     _channelRailFocused.addListener(_scheduleArtworkLookup);
     _channelSearchFocus.addListener(() {
-      if (_channelSearchFocus.hasFocus) _cancelPendingVerticalMove();
+      if (_channelSearchFocus.hasFocus) {
+        _cancelPendingVerticalMove();
+      } else if (_playerSearchExpanded && _mayTakeFocus) {
+        // The TV keyboard opens its own route and temporarily borrows focus.
+        setState(() => _playerSearchExpanded = false);
+      }
     });
 
     _channelScrollController.addListener(_syncVerticalScroll);
@@ -472,7 +480,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted) return;
     if (_vm.filter.isProgrammeCategory &&
         (!_vm.availableProgrammeCategories.contains(_vm.filter) ||
-            (_showGroups && _categoryDisplay == LiveTvCategoryDisplay.groups))) {
+            (_showGroups &&
+                _categoryDisplay == LiveTvCategoryDisplay.groups))) {
       _vm.setFilter(GuideFilter.all);
       return;
     }
@@ -621,6 +630,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _browseFocus.hasFocus ||
         _categoryRetryFocus.hasFocus ||
         _guideErrorRetryFocus.hasFocus ||
+        _playerSearchButton.hasFocus ||
         _channelSearchFocus.hasFocus) {
       return false;
     }
@@ -1017,7 +1027,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _focusAboveGrid() {
     if (!_categoryRetryFocus.hasFocus && _focusCategoryRetry()) return;
     if (widget.miniPlayerMode) {
-      _focusMiniPlayer();
+      _focusFilterRail();
       return;
     }
     // Compact phone search hides the window controls.
@@ -1208,6 +1218,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       node.dispose();
     }
     _browseFocus.dispose();
+    _playerSearchButton.dispose();
     _channelSearchFocus.dispose();
     _channelSearchDebounce?.cancel();
     _channelSearch.dispose();
@@ -1357,7 +1368,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           textScaleFactor: MediaQuery.textScalerOf(context).scale(1),
         );
         _layoutProfile = profile;
-        final searchWithKeyboard = !_sidePanel && !widget.miniPlayerMode && keyboardOpen;
+        final searchWithKeyboard = !_sidePanel && keyboardOpen;
         final compactSearch = landscape && searchWithKeyboard;
         final heroVisible =
             landscape && !widget.miniPlayerMode && !compactSearch;
@@ -1428,6 +1439,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         child: Stack(
           fit: StackFit.expand,
           children: [
+            // The compact phone search has no preview frame over the live video.
+            if (widget.embedded && !_sidePanel && keyboardOpen)
+              const ColoredBox(color: Colors.black),
             body,
             if (_failedPageTarget case (:final target, :final dateOnly))
               IgnorePointer(
@@ -1542,7 +1556,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return Column(
       children: [
         _buildTopSection(showHero: !compactSearch),
-        SizedBox(height: widget.miniPlayerMode ? 8 : 2),
+        const SizedBox(height: 2),
         // The window control sits directly above the grid. The tick strip's
         // left region is only channel-column wide and 22-24 px tall, so it
         // can't hold the chevrons and the range text at the narrowest size.
@@ -1584,16 +1598,19 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   Widget _buildTopSection({required bool showHero}) {
     if (widget.miniPlayerMode) {
+      final controls = _buildPlayerControls();
+      if (!showHero) return controls;
       return ListenableBuilder(
         listenable: _previewListenable,
-        builder: (context, _) {
+        child: controls,
+        builder: (context, child) {
           final (:channel, :program) = _currentPreview();
-          return _buildProgramInfoHeader(program: program, channel: channel);
+          return _buildProgramInfoHeader(controls: child!, program: program, channel: channel);
         },
       );
     }
-
     if (!showHero) return _buildToolbar();
+
     // Let the preview give up the extra height of a touch-sized search field.
     // The search target and the space reserved for Guide rows stay intact.
     final toolbarBudget = PlatformDetection.useDesktopUi ? _kCompactToolbarHeight : 36.0;
@@ -1884,7 +1901,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     // Clear channel search before browsing groups; the picker has its own search.
     _clearChannelSearch();
     var closedWithArrow = false;
-    setState(() => _pickerOpen = true);
+    setState(() {
+      _playerSearchExpanded = false;
+      _pickerOpen = true;
+    });
     if (panel) widget.onFilterPanelChanged?.call(true);
     final choice = await showGeneralDialog<GuideFilterChoice>(
       context: context,
@@ -2237,16 +2257,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Widget _buildChannelSearchField({bool compact = false}) => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: _kMaxChannelSearchWidth),
+    constraints: BoxConstraints(maxWidth: widget.miniPlayerMode ? double.infinity : _kMaxChannelSearchWidth),
     child: LocalSearchField(
       key: _channelSearchKey,
+      tvFieldKey: widget.miniPlayerMode ? _playerTvField : null,
       controller: _channelSearch,
       focusNode: _channelSearchFocus,
       hint: AppLocalizations.of(context).guideSearchChannels,
       compact: compact,
       compactTargetSize: _kCompactToolbarHeight,
       onChanged: _searchChannels,
-      onTvKeyEvent: (_, event) {
+      onTvKeyEvent: (node, event) {
+        if (widget.miniPlayerMode) return _playerControlKey(node, event);
         if (!event.isActionable) return KeyEventResult.ignored;
         if (event.logicalKey.isTowardStart(Directionality.of(context))) {
           if (_usesPicker) {
@@ -2577,6 +2599,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Widget _buildProgramInfoHeader({
+    required Widget controls,
     required GuideProgram? program,
     required GuideChannel? channel,
   }) {
@@ -2595,7 +2618,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ? channel.name
         : '${channel.number}  ${channel.name}';
 
-    return Stack(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: double.infinity,
@@ -2689,15 +2713,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                   ],
                 ),
               ),
+              if (!PlatformDetection.isTV)
+                IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: _closeGuide,
+                ),
             ],
           ),
         ),
-        if (!PlatformDetection.isTV)
-          PositionedDirectional(
-            top: 4,
-            end: 4,
-            child: _GuidePillButton(icon: Icons.close, onPressed: _closeGuide),
-          ),
+        const SizedBox(height: 2),
+        controls,
       ],
     );
   }
@@ -2730,11 +2756,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (!event.isActionable) return KeyEventResult.ignored;
         if (event.logicalKey.isDownKey) {
           _onNavigationKey();
-          if (_vm.filteredChannels.isEmpty) {
-            _browseFocus.requestFocus();
-          } else {
-            _focusLastChannelRow();
-          }
+          _focusFilterRail();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -2913,61 +2935,141 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   String _filterLabel(GuideFilter filter, [AppLocalizations? labels]) =>
       guideFilterLabel(filter, labels ?? AppLocalizations.of(context));
 
-  Widget _buildPlayerFilter() {
+  void _openPlayerSearch() {
+    _cancelPickerRestore();
+    setState(() => _playerSearchExpanded = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_mayTakeFocus || !_playerSearchExpanded) return;
+      _channelSearchFocus.requestFocus();
+      _playerTvField.currentState?.openKeyboard();
+    });
+  }
+
+  KeyEventResult _playerControlKey(FocusNode node, KeyEvent event) {
+    if (!event.isActionable) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (!key.isDirectional) return KeyEventResult.ignored;
+    _cancelPickerRestore();
+    if (key.isUpKey) {
+      _focusMiniPlayer();
+    } else if (key.isDownKey) {
+      // A quick Down after typing should move into the new results.
+      if (_channelSearchDebounce?.isActive == true) {
+        _channelSearchDebounce!.cancel();
+        _applyChannelQuery(_channelSearch.text);
+      }
+      _focusLastChannelRow();
+    } else if (key.isTowardStart(_pickerRowDirection)) {
+      if (node == _browseFocus) {
+        unawaited(_openFilterPicker());
+      } else {
+        _focusFilterRail();
+      }
+    } else if (node == _browseFocus) {
+      _playerSearchButton.requestFocus();
+    }
+    return KeyEventResult.handled;
+  }
+
+  Widget _buildPlayerControls() {
     final l10n = AppLocalizations.of(context);
-    final label = _activeFilterLabel(l10n);
+    final profile = _layoutProfile;
+    final size = PlatformDetection.useMobileUi ? kMinInteractiveDimension : _kCompactToolbarHeight;
+    final filterWidth = profile.channelColumnWidth - size - 4;
     return SizedBox(
-      width: _layoutProfile.channelColumnWidth,
-      height: max(
-        _layoutProfile.timeHeaderHeight,
-        PlatformDetection.useMobileUi ? kMinInteractiveDimension : 30.0,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Tooltip(
-          message: l10n.filters,
-          child: _GuideFocusableSurface(
-            focusNode: _browseFocus,
-            onPressed: _openFilterPicker,
-            onKeyEvent: (_, event) {
-              if (!event.isActionable) return KeyEventResult.ignored;
-              final key = event.logicalKey;
-              if (key.isUpKey) {
-                _focusMiniPlayer();
-              } else if (key.isDownKey) {
-                _focusLastChannelRow();
-              } else if (key.isTowardStart(_pickerRowDirection)) {
-                unawaited(_openFilterPicker());
-              } else {
-                return KeyEventResult.ignored;
-              }
-              return KeyEventResult.handled;
-            },
-            builder: (focused) {
-              final color = _guidePillInk(focused);
-              return Container(
-                decoration: BoxDecoration(
-                  color: _guidePillFill(focused),
-                  borderRadius: AppRadius.circular(20),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  children: [
-                    Icon(Icons.filter_list, size: 16, color: color),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, color: color),
-                      ),
+      height: max(size, profile.timeHeaderHeight),
+      child: Row(
+        children: [
+          SizedBox(
+            width: filterWidth,
+            height: size,
+            child: Tooltip(
+              message: l10n.filters,
+              child: _GuideFocusableSurface(
+                focusNode: _browseFocus,
+                onPressed: _openFilterPicker,
+                onKeyEvent: _playerControlKey,
+                builder: (focused) {
+                  final ink = _guidePillInk(focused);
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(
+                      borderRadius: AppRadius.circular(24),
+                      color: _guidePillFill(focused),
                     ),
-                    Icon(Icons.expand_more, size: 16, color: color),
+                    child: Row(
+                      children: [
+                        if (filterWidth >= 120) Icon(Icons.filter_list, size: 16, color: ink),
+                        Expanded(
+                          child: Text(
+                            _activeFilterLabel(l10n),
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: ink),
+                          ),
+                        ),
+                        Icon(Icons.expand_more, size: 16, color: ink),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            // Both children stay mounted. Clearing a collapsed query still
+            // reaches LocalSearchField, and the timeline keeps its scroll offset.
+            child: IndexedStack(
+              index: _playerSearchExpanded ? 1 : 0,
+              alignment: AlignmentDirectional.centerStart,
+              children: [
+                Row(
+                  children: [
+                    _buildPlayerSearchButton(size, l10n),
+                    if (!_vm.listingsAccessDenied) Expanded(child: _buildTimeline()),
                   ],
                 ),
-              );
-            },
+                TapRegion(
+                  enabled: _playerSearchExpanded && PlatformDetection.useMobileUi,
+                  onTapOutside: (_) => _channelSearchFocus.unfocus(),
+                  child: _buildChannelSearchField(compact: true),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlayerSearchButton(double size, AppLocalizations l10n) {
+    final active = _channelSearch.text.trim().isNotEmpty;
+    final accent = Color(_prefs.get(UserPreferences.focusColor).colorValue);
+    return SizedBox.square(
+      dimension: size,
+      child: Tooltip(
+        message: active
+            ? '${l10n.guideSearchChannels} (${_channelSearch.text})'
+            : l10n.guideSearchChannels,
+        child: _GuideFocusableSurface(
+          focusNode: _playerSearchButton,
+          onPressed: _openPlayerSearch,
+          onKeyEvent: _playerControlKey,
+          builder: (focused) => DecoratedBox(
+            decoration: BoxDecoration(shape: BoxShape.circle, color: _guidePillFill(focused)),
+            child: Center(
+              child: Badge(
+                isLabelVisible: active,
+                backgroundColor: focused ? _guidePillInk(true) : accent,
+                child: Icon(
+                  Icons.search,
+                  size: 22,
+                  color: active && !focused ? accent : _guidePillInk(focused),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -2992,13 +3094,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _ => null,
     };
     if (placeholder != null) {
-      // Empty Favorites or a failed category must still have a way out.
-      if (widget.miniPlayerMode) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [_buildPlayerFilter(), Expanded(child: placeholder)],
-        );
-      }
       return compactSearch ? SingleChildScrollView(child: placeholder) : placeholder;
     }
     return showNowNext || compactSearch
@@ -3016,39 +3111,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     Widget grid({Widget? deniedNotice}) => Column(
       children: [
         if (deniedNotice != null)
+          deniedNotice
+        else if (!widget.miniPlayerMode)
           Row(
             children: [
-              if (widget.miniPlayerMode) _buildPlayerFilter(),
-              Expanded(child: deniedNotice),
+              SizedBox(width: profile.channelColumnWidth),
+              Expanded(child: _buildTimeline()),
             ],
-          )
-        else HorizontalScrollSection(
-          title: '',
-          scrollController: _timeHeaderHorizontalScrollController,
-          onScrollPastStart: () =>
-              _shiftGuideWindow(const Duration(minutes: -30), focusGrid: false),
-          onScrollPastEnd: () =>
-              _shiftGuideWindow(const Duration(minutes: 30), focusGrid: false),
-          showControls: false,
-          builder: (_, controller) => SizedBox(
-            height: widget.miniPlayerMode ? null : profile.timeHeaderHeight,
-            child: Row(
-              children: [
-                if (widget.miniPlayerMode)
-                  _buildPlayerFilter()
-                else
-                  SizedBox(width: profile.channelColumnWidth),
-                Expanded(
-                  child: SingleChildScrollView(
-                    controller: controller,
-                    scrollDirection: Axis.horizontal,
-                    child: _buildTimeHeader(guideWidth),
-                  ),
-                ),
-              ],
-            ),
           ),
-        ),
         Divider(
           color: ThemeRegistry.active.borders.chipBorder.color,
           height: 1,
@@ -3104,6 +3174,19 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       ),
     );
   }
+
+  Widget _buildTimeline() => HorizontalScrollSection(
+    title: '',
+    scrollController: _timeHeaderHorizontalScrollController,
+    onScrollPastStart: () => _shiftGuideWindow(const Duration(minutes: -30), focusGrid: false),
+    onScrollPastEnd: () => _shiftGuideWindow(const Duration(minutes: 30), focusGrid: false),
+    showControls: false,
+    builder: (_, controller) => SingleChildScrollView(
+      controller: controller,
+      scrollDirection: Axis.horizontal,
+      child: _buildTimeHeader(_totalGuideWidth()),
+    ),
+  );
 
   Widget _buildTimeHeader(double totalWidth) {
     final profile = _layoutProfile;

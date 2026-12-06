@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -649,9 +650,8 @@ void main() {
     );
     expect(_focusedLabel(), 'GuideChannel:1');
     expect(find.text('Local'), findsOneWidget);
-    expect(find.byType(LocalSearchField, skipOffstage: false), findsNothing);
-    expect(find.byIcon(Icons.search), findsNothing);
-    expect(find.byType(EpgFilterRail), findsNothing);
+    expect(find.byType(LocalSearchField), findsNothing);
+    expect(find.byTooltip('Search channels'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Favorites'), findsNothing);
     expect(find.byIcon(Icons.calendar_today), findsNothing);
 
@@ -688,6 +688,44 @@ void main() {
     verifyNever(() => api.markFavorite(any()));
   });
 
+  Future<void> openPlayerSearch(WidgetTester tester) async {
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideBrowse');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideSearchButton');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(find.byType(LocalSearchField), findsOneWidget);
+    expect(CustomTVTextField.closeTopKeyboard(), isTrue);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideSearch');
+  }
+
+  testWidgets('player search narrows the guide without shrinking the surfing group', (tester) async {
+    useTvLayout();
+    channelCount = 3;
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}, 'ch1': {'Local'}}));
+    GuidePlaybackLineup? tuned;
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      initialFilter: (GuideFilter.all, 'Local'),
+      onChannelSelected: (_, lineup) => tuned = lineup,
+    );
+    await openPlayerSearch(tester);
+    tester.widget<LocalSearchField>(find.byType(LocalSearchField)).controller.text = 'Channel 1';
+    // Move immediately, before the search debounce expires.
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    expect(find.byType(LocalSearchField), findsNothing);
+    expect(find.byTooltip('Search channels (Channel 1)'), findsOneWidget);
+    expect(guideModel(tester).filteredChannels.single.id, 'ch1');
+    expect(tuned, isNull);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
+    expect(tuned?.filter, (GuideFilter.all, 'Local'));
+    expect(tuned?.channels.map((c) => c.id), ['ch0', 'ch1']);
+  });
+
   testWidgets('player filter stays usable on empty Favorites and respects categories only', (tester) async {
     useTvLayout();
     channelCount = 2;
@@ -703,6 +741,76 @@ void main() {
     await tapAndPump(tester, pickerOption('All channels'));
     expect(guideModel(tester).filteredChannels, hasLength(2));
     expect(_focusedLabel(), 'GuideChannel:0');
+  });
+
+  testWidgets('player timeline returns with active results and Left clears them through the picker', (tester) async {
+    useTvLayout();
+    channelCount = 3;
+    final back = LiveTvGuideBackController();
+    await GetIt.instance<UserPreferences>().set(UserPreferences.keyboardStyle, KeyboardStyle.docked);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}, 'ch1': {'Local'}}));
+    await pumpGuide(tester, miniPlayerMode: true, initialFilter: (GuideFilter.all, 'Local'), backController: back);
+    final vm = guideModel(tester);
+    final time = find.text(formatClockTime(
+      vm.windowStart,
+      use24Hour: GetIt.instance<UserPreferences>().get(UserPreferences.use24HourClock),
+    ));
+    final firstRow = find.byType(EpgChannelCell).first;
+    final top = tester.getTopLeft(firstRow).dy;
+    final timePosition = tester.getTopLeft(time);
+    await openPlayerSearch(tester);
+    expect(time, findsNothing);
+    expect(tester.getTopLeft(firstRow).dy, top);
+    final field = find.byType(LocalSearchField);
+    tester.widget<LocalSearchField>(field).controller.text = '2';
+    await _pumpFrames(tester);
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    expect(tester.getTopLeft(time), timePosition);
+    expect(tester.getTopLeft(firstRow).dy, top);
+    expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
+    expect(vm.filteredChannels.single.id, 'ch1');
+    expect(back.consumeBackPress(), isTrue);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideMiniPlayer');
+    expect(vm.filteredChannels.single.id, 'ch1');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideBrowse');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    await openPlayerSearch(tester);
+    expect(tester.widget<LocalSearchField>(field).controller.text, '2');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    expect(pickerOption('Local'), findsOneWidget);
+    expect(vm.filteredChannels.map((c) => c.id), ['ch0', 'ch1']);
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideChannel:1');
+    expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
+  });
+
+  testWidgets('player touch search can clear no matches or switch filters while expanded', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    channelCount = 3;
+    await pumpGuide(tester, miniPlayerMode: true, surface: const Size(844, 390));
+    await tapAndPump(tester, find.byTooltip('Search channels'));
+    final field = find.byType(TextField);
+    final vm = guideModel(tester);
+    await tester.enterText(field, 'unmatched');
+    await _pumpFrames(tester);
+    expect(vm.filteredChannels, isEmpty);
+    await tester.tapAt(const Offset(400, 330));
+    await _pumpFrames(tester);
+    expect(field, findsNothing);
+    await tapAndPump(tester, find.byTooltip('Search channels (unmatched)'));
+    expect(tester.widget<TextField>(field).controller!.text, 'unmatched');
+    await tapAndPump(tester, find.byTooltip('Clear'));
+    expect(vm.filteredChannels, hasLength(3));
+    await tester.enterText(field, 'Channel 1');
+    await _pumpFrames(tester);
+    expect(vm.filteredChannels.single.id, 'ch1');
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(vm.filteredChannels, hasLength(3));
+    await tapAndPump(tester, pickerOption('All channels'));
+    expect(field, findsNothing);
+    expect(find.byTooltip('Search channels'), findsOneWidget);
   });
 
   testWidgets('touch player uses the full-screen picker and keeps groups-only mode', (tester) async {
@@ -1374,19 +1482,21 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:0');
     await tester.pump(const Duration(seconds: 1));
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideBrowse');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
-    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideBrowse');
     await tester.pump(const Duration(seconds: 1));
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
   });
 
-  testWidgets('UP from row zero reaches the mini player in miniPlayerMode', (
+  testWidgets('UP from row zero reaches the filter then the mini player', (
     tester,
   ) async {
     useTvLayout();
     await pumpGuide(tester, miniPlayerMode: true);
     await focusGuideNode(tester, 'GuideProgramRow0:0');
     expect(_focusedLabel(), 'GuideProgramRow0:0');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideBrowse');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
   });
 
