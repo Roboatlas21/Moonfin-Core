@@ -281,6 +281,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// a fling doesn't resubmit on every frame.
   Timer? _artworkPrefetchScrollDebounce;
   bool _didInitializeMiniPlayerMode = false;
+  bool _didFocusEmptyPlayerGuide = false;
   bool _didRestoreInitialChannelFocus = false;
   bool _usedChannelSearch = false;
 
@@ -820,7 +821,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     final channels = _vm.filteredChannels;
     if (channels.isEmpty) {
-      if (PlatformDetection.isTV && !_vm.hasFailedCategoryListings) {
+      if (PlatformDetection.isTV &&
+          !_didFocusEmptyPlayerGuide &&
+          !_vm.hasFailedCategoryListings) {
+        _didFocusEmptyPlayerGuide = true;
         _focusFilterRail();
       }
       return;
@@ -1101,6 +1105,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         },
       );
       if (picked != null && mounted) {
+        final previousStart = _vm.windowStart;
+        final navigation = _navigationRevision;
         final moved = await _moveWithWindowNotice(
           picked,
           () => _vm.setDate(picked),
@@ -1108,7 +1114,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         );
         if (moved && mounted) {
           _failedLiveReset = false;
-          _anchorToWindowStart(focusGrid: _gridHasFocus);
+          // A later D-pad move keeps its time offset on the chosen date.
+          final offset = navigation == _navigationRevision
+              ? Duration.zero
+              : _selection?.anchorTime.difference(previousStart) ?? Duration.zero;
+          _anchorInWindow(offset: offset, focusGrid: _gridHasFocus);
         }
       }
     } finally {
@@ -3595,21 +3605,21 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_pendingVerticalMove != null) _scrollToRow(target);
   }
 
-  /// Puts the anchor on the new window start after a jump, so it addresses the
-  /// first cell of every row instead of a time the window no longer covers.
-  void _anchorToWindowStart({bool focusGrid = true}) {
+  /// Resolves the selection at a time within the new window after a jump.
+  void _anchorInWindow({Duration offset = Duration.zero, bool focusGrid = true}) {
     final selection = _selection;
     if (selection == null) return;
+    final time = _vm.windowStart.add(offset);
     final cells = _cellsForChannel(selection.channelId);
     if (cells.isEmpty) {
       _selection = selection.copyWith(
-        anchorTime: _vm.windowStart,
+        anchorTime: time,
         clearProgramId: true,
       );
       return;
     }
-    final cell = cells[resolveCellIndexAt(cells, _vm.windowStart)];
-    final updated = GuideSelection.inCell(selection.channelId, cell, _vm.windowStart);
+    final cell = cells[resolveCellIndexAt(cells, time)];
+    final updated = GuideSelection.inCell(selection.channelId, cell, time);
     _selection = updated;
     if (focusGrid) _focusSelectedCell(updated, cells);
   }
@@ -3621,7 +3631,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_vm.state == GuideState.ready && _vm.atLivePosition) {
       _failedLiveReset = false;
     }
-    _anchorToWindowStart();
+    _anchorInWindow();
   }
 
   /// The channel the guide considers "home": the last one the user actually
@@ -3692,7 +3702,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           }
         }
         _failedLiveReset = false;
-        if (mounted) _anchorToWindowStart();
+        if (mounted) _anchorInWindow();
       }
     } catch (_) {
       // Fall back to the full reload, which shows its own error state.

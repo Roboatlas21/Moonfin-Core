@@ -706,6 +706,18 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:0');
   });
 
+  testWidgets('an empty player guide leaves focus on the video during a refresh', (tester) async {
+    useTvLayout();
+    channelCount = 2;
+    await pumpGuide(tester, miniPlayerMode: true, initialFilter: (GuideFilter.favorites, null));
+    expect(_focusedLabel(), 'GuideBrowse');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
+
+    await guideModel(tester).setWindow(const Duration(hours: 4));
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideMiniPlayer');
+  });
+
   testWidgets('touch player uses the full-screen picker and keeps groups-only mode', (tester) async {
     channelCount = 2;
     await GetIt.instance<UserPreferences>().set(
@@ -1127,6 +1139,39 @@ void main() {
     releaseDeferredGuide.clear();
     await _pumpFrames(tester);
   }
+
+  testWidgets('changing date keeps remote navigation made while listings load', (tester) async {
+    useTvLayout();
+    channelCount = 1;
+    final now = DateTime(2026, 9, 11, 10, 10);
+    await pumpGuide(tester, now: () => now);
+    const nextDay = Duration(days: 1);
+    final target = guideModel(tester).windowStart.add(nextDay);
+    final reply = Completer<Map<String, dynamic>>();
+    when(() => _guideRequest(liveTvApi, start: target)).thenAnswer((_) => reply.future);
+
+    await tapAndPump(tester, find.byIcon(Icons.calendar_today));
+    final dialog = find.byType(DatePickerDialog);
+    await tapAndPump(tester, find.descendant(of: dialog, matching: find.text('12')));
+    await tapAndPump(tester, find.descendant(of: dialog, matching: find.text('OK')));
+    expect(guideModel(tester).pendingWindowStart, target);
+
+    await focusGuideNode(tester, 'GuideProgramRow0:0');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideProgramRow0:1');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideProgramRow0:2');
+    reply.complete({'Items': [
+      for (final program in _programsFor('ch0'))
+        {
+          ...program,
+          'Id': 'next-${program['Id']}',
+          for (final key in ['StartDate', 'EndDate'])
+            key: DateTime.parse(program[key] as String).add(nextDay).toIso8601String(),
+        },
+    ]});
+    await _pumpFrames(tester);
+    expect(guideModel(tester).windowStart, target);
+    expect(_focusedLabel(), 'GuideProgramRow0:2');
+  });
 
   testWidgets('paging keeps the program selected while the new listings were pending', (tester) async {
     useTvLayout();
