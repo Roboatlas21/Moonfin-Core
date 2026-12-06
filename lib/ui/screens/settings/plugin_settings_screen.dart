@@ -242,7 +242,7 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
 
     return _SyncCard(
       autofocus: true,
-      onTap: () => _syncService.setSyncEnabled(!syncEnabled),
+      onTap: _profileSyncBusy ? null : () => _syncService.setSyncEnabled(!syncEnabled),
       builder: (context, focused) {
         final theme = Theme.of(context);
         final inverted = _inverts(focused);
@@ -308,7 +308,7 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
                     ExcludeFocus(
                       child: Switch.adaptive(
                         value: syncEnabled,
-                        onChanged: _syncService.setSyncEnabled,
+                        onChanged: _profileSyncBusy ? null : _syncService.setSyncEnabled,
                       ),
                     ),
                     Text(
@@ -642,7 +642,7 @@ class _SyncCard extends StatefulWidget {
     this.padding = const EdgeInsets.all(14),
   });
 
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final Widget Function(BuildContext context, bool focused) builder;
   final bool selected;
   final bool autofocus;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -7,9 +9,12 @@ import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/screens/settings/plugin_settings_screen.dart';
+import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _MockSyncService extends Mock implements PluginSyncService {}
+
+class _MockClient extends Mock implements MediaServerClient {}
 
 void main() {
   late _MockSyncService sync;
@@ -91,5 +96,30 @@ void main() {
     when(() => sync.setSyncEnabled(true)).thenAnswer((_) async {});
     await tester.tap(find.byType(Switch));
     verify(() => sync.setSyncEnabled(true)).called(1);
+  });
+
+  testWidgets('sync cannot be turned off while a profile reset is running', (tester) async {
+    final client = _MockClient();
+    final reset = Completer<bool>();
+    GetIt.instance.registerSingleton<MediaServerClient>(client);
+    when(() => sync.refreshAvailability(client)).thenAnswer((_) async => true);
+    when(() => sync.resetProfileToDefaults(client, profile: 'tv'))
+        .thenAnswer((_) => reset.future);
+    when(() => sync.setSyncEnabled(false)).thenAnswer((_) async {});
+    await pump(tester);
+
+    await tester.tap(find.text('Reset TV Profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reset'));
+    await tester.pump();
+    verify(() => sync.resetProfileToDefaults(client, profile: 'tv')).called(1);
+
+    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+    await tester.tap(find.text('Sync on'));
+    verifyNever(() => sync.setSyncEnabled(false));
+
+    reset.complete(true);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
   });
 }
