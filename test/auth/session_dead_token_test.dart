@@ -176,6 +176,7 @@ class _TestUserRepository extends Fake implements UserRepository {
 
 class _TestPluginSyncService extends Fake implements PluginSyncService {
   int pinReplays = 0;
+  bool Function()? pinRetryIsStable;
 
   @override
   Future<void> retryPendingGuidePins(
@@ -184,6 +185,7 @@ class _TestPluginSyncService extends Fake implements PluginSyncService {
     bool Function()? sessionIsStable,
   }) async {
     pinReplays++;
+    pinRetryIsStable = sessionIsStable;
   }
 
   @override
@@ -352,6 +354,50 @@ void main() {
     await failedProbe;
 
     expect(sync.pinReplays, 1);
+  });
+
+  test('reconnect retries after a failed selection finishes before its reply', () async {
+    final server = Server(
+      id: 'server-1',
+      name: 'Test',
+      address: 'https://server.test',
+      version: '10.11.0',
+      serverType: ServerType.emby,
+      dateAdded: DateTime.utc(2026, 8, 21),
+    );
+    final user = PrivateUser(
+      id: 'user-1',
+      name: 'viewer',
+      serverId: server.id,
+      accessToken: 'token',
+      lastUsed: DateTime.utc(2026, 8, 21),
+    );
+    final factory = _TestClientFactory();
+    final sync = _TestPluginSyncService();
+    final repo = SessionRepository(
+      _TestAuthStore(user),
+      _TestAuthPrefs(),
+      _TestCredentialStore(),
+      factory,
+      _TestSocketHandler(),
+      _BlockingServerRepository(server),
+      _TestUserRepository(),
+      sync,
+    )..setActiveSessionForTest(server.id, user.id);
+    GetIt.instance.registerSingleton<MediaServerClient>(factory.client);
+    addTearDown(() => GetIt.instance.reset());
+
+    repo.onNetworkRegained();
+    final checkOriginalRetry = sync.pinRetryIsStable!;
+    expect(sync.pinReplays, 1);
+    expect(await repo.switchCurrentSession(serverId: 'missing', userId: 'user-2'), isFalse);
+    expect(sync.pinReplays, 1);
+
+    expect(checkOriginalRetry(), isFalse);
+    expect(sync.pinReplays, 2);
+    expect(sync.pinRetryIsStable!(), isTrue);
+    expect(checkOriginalRetry(), isFalse);
+    expect(sync.pinReplays, 2);
   });
 
   // Music left playing in the background belongs to the user signing out, and
