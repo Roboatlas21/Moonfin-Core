@@ -1144,10 +1144,16 @@ void main() {
       );
       final popsBefore = observer.suppressed;
       if (earlyPop) await tester.binding.handlePopRoute();
+      if (apiLevel == 32) {
+        await _pumpFrames(tester);
+        expect(picker, findsNothing);
+        expect(_focusedLabel(), 'GuideBrowse');
+      }
       final handledKeyUp = await tester.sendKeyUpEvent(
         LogicalKeyboardKey.goBack,
         physicalKey: PhysicalKeyboardKey.escape,
       );
+      if (apiLevel == 32) expect(handledKeyUp, isFalse);
       final sendsPopRoute = apiLevel >= 33 || !handledKeyUp;
       if (sendsPopRoute && !earlyPop) await tester.binding.handlePopRoute();
       await _pumpFrames(tester);

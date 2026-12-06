@@ -281,6 +281,35 @@ void main() {
       expect(vm.hasProgramsFor('two'), isTrue);
     });
 
+    test('player group restores uncached stations until their memberships are resolved', () async {
+      final reply = Completer<ChannelGroupLineup>();
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
+      _stubChannels(api, [_channel('one'), _channel('two')]);
+      await cache.write(('fixture', 'user'), {'one': {'Local'}}, revision: 0);
+      final vm = LiveTvGuideViewModel(
+        client,
+        groupCache: cache,
+        initialFilter: (GuideFilter.all, 'Local'),
+        initialGroupChannelIds: const ['one', 'two', 'private'],
+      );
+      addTearDown(vm.dispose);
+      await vm.load().timeout(const Duration(seconds: 2));
+      expect(vm.filteredChannels.map((channel) => channel.id), ['one', 'two']);
+      expect(vm.groupsForChannel('private'), isEmpty);
+
+      reply.complete(const ChannelGroupLineup(
+        {'one': {'Local'}}, partial: true, unresolvedChannelIds: {'two'},
+      ));
+      await pumpEventQueue();
+      expect(vm.filteredChannels.map((channel) => channel.id), ['one', 'two']);
+
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({'one': {'Local'}}),
+      );
+      await vm.load();
+      expect(vm.filteredChannels.single.id, 'one');
+    });
+
     test('reopening preserves known groups through a timeout and refreshes the active group in place', () async {
       when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup({
         'one': {'Local'},
@@ -1682,6 +1711,35 @@ void main() {
         );
       },
     );
+
+    test('recording recovery refetches a category station loaded outside the scroll page', () async {
+      stubNumberedChannels(401);
+      var listing = 'before';
+      var malformedRefresh = false;
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final matches = _requestedIds(call).where((id) =>
+            int.parse(id.substring(1)) < 24 || id == 'c400');
+        if (malformedRefresh) {
+          malformedRefresh = false;
+          return {'Items': [{..._program('malformed', 'c0', isSports: true), 'Name': 5}]};
+        }
+        return {'Items': [for (final id in matches) _program('$listing-$id', id, isSports: true)]};
+      });
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setFilter(GuideFilter.sports);
+      await pumpEventQueue();
+      expect(vm.filteredChannels.last.id, 'c23');
+      expect(await vm.ensureCategoryChannel('c400'), isTrue);
+      expect(vm.programsForChannel('c400').single.id, 'before-c400');
+
+      malformedRefresh = true;
+      listing = 'recovered';
+      await vm.recordingChanged();
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c400').single.id, 'recovered-c400');
+    });
 
     test('a sparse category keeps walking until it finds rows', () async {
       stubNumberedChannels(1000);

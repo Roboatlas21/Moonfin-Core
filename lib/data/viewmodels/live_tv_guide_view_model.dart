@@ -1807,8 +1807,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _finishPendingWindow();
     final depth = _requestedPageDepth;
     final retryTargets = _categoryFailedIds.toSet();
-    // The replacement also refetches known category stations outside the search.
-    _resetPrograms(keepCategoryListings: _filter.isProgrammeCategory && _channelQuery.isNotEmpty);
+    // Recovery also refetches category stations loaded outside the scroll page.
+    _resetPrograms(keepCategoryListings: _filter.isProgrammeCategory);
     _categoryFailedIds.addAll(retryTargets);
     _reloadDepth = depth;
     final page = _pageGeneration;
@@ -1953,8 +1953,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (saved != null &&
         initialGroup != null &&
         initialGroup == _selectedGroup &&
-        _initialGroupChannelIds.isNotEmpty &&
-        !_channels.any((channel) => _channelGroups[channel.id]?.contains(initialGroup) == true)) {
+        _initialGroupChannelIds.isNotEmpty) {
       // Use the player's group until Moonbase replies. Applying the lineup
       // below keeps only stations the server returned for this viewer.
       _channelGroups = {
@@ -2145,7 +2144,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             }).toList()
           : const <GuideChannel>[];
       final rows = requestedRows.isEmpty ? _pageChannels : requestedRows;
-      final keepCategoryRows = category != null && (windowStart != null || _channelQuery.isNotEmpty);
+      final keepCategoryRows = category != null;
       final initialCategoryRows = keepCategoryRows ? surfingChannels : const <GuideChannel>[];
       final size = _batchSizeFor(category);
       final fetched = <String, List<GuideProgram>>{};
