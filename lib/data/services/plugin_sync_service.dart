@@ -1371,10 +1371,18 @@ class PluginSyncService extends ChangeNotifier {
         if (pinReply != null && canSend()) {
           // Keep pins from other devices visible even if a later queued tap
           // fails. Pending local choices still take precedence for their pins.
-          final visible = pinReply.toSet();
-          for (final change in remaining) {
-            if (change.pinAction == 'add') visible.add(change.pinFilter);
-            if (change.pinAction == 'remove') visible.remove(change.pinFilter);
+          final confirmed = pinReply.toSet();
+          final visible = {...confirmed};
+          for (var i = 0; i < remaining.length; i++) {
+            final change = remaining[i];
+            final pendingFilter = change.pinFilter;
+            if (!change.preservesMembership) {
+              final updated = change.withRollbackMembership(confirmed.contains(pendingFilter));
+              remaining[i] = updated;
+              if (latest[pendingFilter] == change) latest[pendingFilter] = updated;
+            }
+            if (change.pinAction == 'add') visible.add(pendingFilter);
+            if (change.pinAction == 'remove') visible.remove(pendingFilter);
           }
           await _prefs.set(pinsPref, visible.toList());
         } else if (rejection != null && !encoded.preservesMembership) {
@@ -1404,12 +1412,14 @@ class PluginSyncService extends ChangeNotifier {
     bool enableOnRestore = false,
     bool replayPendingPins = true,
   }) async {
+    var confirmedEmptyPins = false;
     Future<Map<String, dynamic>?> fetchAndApply({
       List<String>? replayedPins,
       Map<String, dynamic>? beforeReplay,
     }) async {
       final resolved = await _fetchResolvedProfile(
         client, profile, serverId: serverId, allowSync: current,
+        onConfirmedEmptyPins: () { confirmedEmptyPins = true; },
       );
       if (resolved == null || !current()) return null;
       if (enableOnRestore) {
@@ -1444,30 +1454,38 @@ class PluginSyncService extends ChangeNotifier {
       return resolved != null;
     }
     final beforeReplay = resolved == null ? _buildProfileFromLocal() : null;
-    var savedAnyPin = false;
-    final pins = await _replayPendingGuidePins(
-      client,
-      profile,
-      serverId: serverId,
-      // First sign-in may look for a profile before this device has enabled sync.
-      allowSync: () => _syncEnabled && current(),
-      onPinSaved: () => savedAnyPin = true,
-    );
-    if (!current()) return false;
-    if (resolved == null) {
-      // One accepted edit creates the profile, even if a later edit needs a retry.
-      return savedAnyPin &&
-          await fetchAndApply(replayedPins: pins, beforeReplay: beforeReplay) != null &&
-          current();
-    }
-    if (pins == null && _prefs.get(UserPreferences.liveTvSavedFilterChanges).isEmpty) {
-      // All edits were rejected. The original download still owns the pin list.
-      final saved = _readValue(resolved, 'liveTvSavedFilters');
-      if (saved is List && saved.every((item) => item is String)) {
-        await _prefs.set(UserPreferences.liveTvSavedFilters, List<String>.from(saved));
+    Future<bool> replayAndApply() async {
+      var savedAnyPin = false;
+      final pins = await _replayPendingGuidePins(
+        client,
+        profile,
+        serverId: serverId,
+        // First sign-in may look for a profile before this device has enabled sync.
+        allowSync: () => _syncEnabled && current(),
+        onPinSaved: () => savedAnyPin = true,
+      );
+      if (!current()) return false;
+      if (resolved == null) {
+        // One accepted edit creates the profile, even if a later edit needs a retry.
+        if (savedAnyPin) {
+          return await fetchAndApply(replayedPins: pins, beforeReplay: beforeReplay) != null &&
+              current();
+        }
+        if (confirmedEmptyPins) await _clearUnqueuedGuidePins(current);
+        return false;
       }
+      if (pins == null && _prefs.get(UserPreferences.liveTvSavedFilterChanges).isEmpty) {
+        // All edits were rejected. The original download still owns the pin list.
+        final saved = _readValue(resolved, 'liveTvSavedFilters');
+        if (saved is List && saved.every((item) => item is String)) {
+          await _prefs.set(UserPreferences.liveTvSavedFilters, List<String>.from(saved));
+        }
+      }
+      return current();
     }
-    return current();
+
+    // A pin can create a profile. Read it before an automatic save sends defaults.
+    return resolved == null ? _profileWrites.synchronized(replayAndApply) : replayAndApply();
   }
 
   Future<void> pushSettings(
@@ -2031,6 +2049,7 @@ class PluginSyncService extends ChangeNotifier {
     String profile, {
     String? serverId,
     required bool Function() allowSync,
+    VoidCallback? onConfirmedEmptyPins,
   }) async {
     final current = _guidePinAccountCheck(client, serverId: serverId);
     final ep = await moonbaseEndpoint(client, _dio);
@@ -2054,18 +2073,22 @@ class PluginSyncService extends ChangeNotifier {
       if (error.response?.statusCode == 404 && pins is List && pins.isEmpty) {
         // A pin-aware server confirmed this user has no profile. Older plugins
         // and network failures provide no authority to erase local shortcuts.
-        await _localGuidePins.synchronized(() async {
-          if (!allowSync() || !current() ||
-              _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty ||
-              _prefs.get(UserPreferences.liveTvSavedFilters).isEmpty) {
-            return;
-          }
-          await _prefs.set(UserPreferences.liveTvSavedFilters, <String>[]);
-        });
+        onConfirmedEmptyPins?.call();
+        await _clearUnqueuedGuidePins(() => allowSync() && current());
       }
     } catch (_) {}
     return null;
   }
+
+  Future<void> _clearUnqueuedGuidePins(bool Function() current) =>
+      _localGuidePins.synchronized(() async {
+        if (!current() ||
+            _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty ||
+            _prefs.get(UserPreferences.liveTvSavedFilters).isEmpty) {
+          return;
+        }
+        await _prefs.set(UserPreferences.liveTvSavedFilters, <String>[]);
+      });
 
   Future<Map<String, dynamic>?> fetchSimilarItems(
     MediaServerClient client,
