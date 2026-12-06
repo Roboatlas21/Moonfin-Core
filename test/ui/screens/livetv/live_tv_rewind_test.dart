@@ -32,7 +32,6 @@ import 'package:moonfin/ui/screens/playback/appletv_livetv_player_host_screen.da
 import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel_card.dart';
-import 'package:moonfin/ui/widgets/live_tv/live_tv_mini_player.dart';
 import 'package:moonfin/util/platform_detection.dart';
 
 class _Client extends Mock implements MediaServerClient {}
@@ -367,42 +366,6 @@ void main() {
     ));
     await tester.pump();
   }
-
-  testWidgets('browsing a different group moves the video with the guide and leaves playback alone', (tester) async {
-    final api = _GroupedLiveTvApi();
-    when(() => GetIt.instance<MediaServerClient>().liveTvApi).thenReturn(api);
-    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup(
-      {ard.id: {'Sports'}, zdf.id: {'Local'}},
-      channels: [
-        for (final channel in [ard, zdf]) {'Id': channel.id, 'Name': channel.name},
-      ],
-    ));
-    stubProgramListings();
-    await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
-    await tester.tap(find.byTooltip(l10n.guide));
-    await tester.pumpAndSettle();
-    final preview = find.byType(LiveTvMiniPlayer);
-    final video = find.byType(AnimatedPositioned).first;
-    final initial = tester.getRect(preview);
-    expect(tester.getRect(video), initial);
-    await tester.tap(find.byTooltip(l10n.filters));
-    await tester.pumpAndSettle();
-    expect(tester.getRect(preview).left, greaterThan(initial.left));
-    expect(tester.getRect(video), tester.getRect(preview));
-    await tester.tap(find.widgetWithText(ListTile, 'Local'));
-    await tester.pumpAndSettle();
-    expect(tester.getRect(video), initial);
-    expect(tester.widget<EpgChannelCell>(find.byType(EpgChannelCell)).name, zdf.name);
-    await tester.tap(preview);
-    await tester.pumpAndSettle();
-    expect(preview, findsNothing);
-    await press(tester, LogicalKeyboardKey.arrowDown);
-    await tester.tap(find.byTooltip(l10n.guide));
-    await tester.pumpAndSettle();
-    expect(tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen)).initialFilter, sports);
-    expect(manager.playedChannelIds, [ard.id]);
-    await tester.pumpWidget(const SizedBox());
-  });
 
   testWidgets('a failed native Guide tune keeps the listings denial until Retry succeeds', (tester) async {
     final api = _GroupedLiveTvApi();
