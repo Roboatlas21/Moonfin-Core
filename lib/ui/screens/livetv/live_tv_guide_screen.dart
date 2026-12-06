@@ -243,8 +243,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   // The player has no category rail, so its picker also covers lineups
   // with only programme categories, All channels and Favorites.
   bool get _usesPicker => widget.miniPlayerMode || _showGroups;
-  TextDirection get _pickerRowDirection =>
-      _usesPicker ? Directionality.of(context) : TextDirection.ltr;
+  TextDirection get _timelineDirection => Directionality.of(context);
   bool get _sidePanel =>
       PlatformDetection.isTV ||
       (PlatformDetection.useDesktopUi && _isLandscapeSize(MediaQuery.sizeOf(context)));
@@ -2886,7 +2885,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       onKeyEvent: (_, event) {
         if (!event.isActionable) return KeyEventResult.ignored;
         final key = event.logicalKey;
-        if (key.isTowardStart(_pickerRowDirection)) {
+        if (key.isTowardStart(_timelineDirection)) {
           if (index == _kWindowBarPrevious &&
               _usesPicker &&
               PlatformDetection.isTV) {
@@ -2896,7 +2895,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           }
           return KeyEventResult.handled;
         }
-        if (key.isTowardEnd(_pickerRowDirection)) {
+        if (key.isTowardEnd(_timelineDirection)) {
           _focusWindowBar(index + 1);
           return KeyEventResult.handled;
         }
@@ -2939,7 +2938,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                 _focusMiniPlayer();
               } else if (key.isDownKey) {
                 _focusLastChannelRow();
-              } else if (key.isTowardStart(_pickerRowDirection)) {
+              } else if (key.isTowardStart(_timelineDirection)) {
                 unawaited(_openFilterPicker());
               } else {
                 return KeyEventResult.ignored;
@@ -3119,9 +3118,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           width: slotWidth,
           height: profile.timeHeaderHeight,
           child: Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: Padding(
-              padding: const EdgeInsets.only(left: 8),
+              padding: const EdgeInsetsDirectional.only(start: 8),
               child: Text(
                 _formatTime(time),
                 style: const TextStyle(color: Colors.white70, fontSize: 12),
@@ -3189,12 +3188,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           }
           return KeyEventResult.handled;
         }
-        if (key.isTowardEnd(_pickerRowDirection)) {
+        if (key.isTowardEnd(_timelineDirection)) {
           _onNavigationKey();
           _focusProgramFromChannel(index);
           return KeyEventResult.handled;
         }
-        if (key.isTowardStart(_pickerRowDirection)) {
+        if (key.isTowardStart(_timelineDirection)) {
           _onNavigationKey(keepChannelRebind: _usesPicker);
           if (_usesPicker) {
             unawaited(_openFilterPicker());
@@ -3805,7 +3804,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildProgramRow(String channelId, int rowIndex) {
     return _GuideProgramRow(
       now: widget.now,
-      timelineDirection: _pickerRowDirection,
+      timelineDirection: _timelineDirection,
       listingsAccessDenied: _vm.listingsAccessDenied,
       cells: _cellsForChannel(channelId),
       rowIndex: rowIndex,

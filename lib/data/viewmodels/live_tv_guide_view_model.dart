@@ -2871,8 +2871,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  /// Guide refreshes span the viewport. Failed carousel replacements retry
-  /// around the current time even when the player has been open for hours.
+  /// Guide refreshes span the viewport. Carousel refreshes stay close to now
+  /// even when the player has been open for hours.
   Future<bool> _refreshLoadedChannels(
     DateTime now, {
     bool includeAll = false,
@@ -2888,7 +2888,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
                 (_programsByChannel[id]?.every((p) => !p.endDate.isAfter(now)) ?? true)))
           id,
     }.toList();
-    if (_retryRollingRange && !includeAll && _failedReplacementIds.isNotEmpty) {
+    if (_usesPlaybackLineup ||
+        (_retryRollingRange && !includeAll && _failedReplacementIds.isNotEmpty)) {
       return replacePrograms(
         channelIds: ids,
         from: now.subtract(rollingRefreshLookback),

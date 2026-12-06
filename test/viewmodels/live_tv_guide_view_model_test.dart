@@ -795,6 +795,24 @@ void main() {
       },
     );
 
+    test('carousel boundary refresh stays bounded after hours of playback', () async {
+      vm.usePlaybackLineup([GuideChannel.fromRawItem(_channel('c0'))]);
+      seedLapsingSchedule();
+      await vm.load(windowStart: at(-30));
+      clock = at(600);
+      items = [_span('evening', 'c0', at(590), at(630))];
+      await vm.refreshCarouselPrograms();
+
+      clock = at(631);
+      items = [_span('next', 'c0', at(630), at(700))];
+      await vm.handleBoundaryElapsed();
+
+      expect(requestedFrom.last, clock.subtract(LiveTvGuideViewModel.rollingRefreshLookback));
+      expect(requestedTo.last, clock.add(LiveTvGuideViewModel.rollingRefreshHorizon));
+      expect(vm.nowNextForChannel('c0').now?.id, 'next');
+      expect(vm.windowStart, at(-30));
+    });
+
     test('overlapping rolling refresh calls share one request', () async {
       seedLapsingSchedule();
       await vm.load();

@@ -761,6 +761,27 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:$index');
   });
 
+  testWidgets('RTL guide keeps its timeline direction when groups are hidden', (tester) async {
+    useTvLayout();
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}));
+    await pumpGuide(tester, locale: const Locale('ar'));
+    expect(find.byType(EpgFilterRail), findsNothing);
+
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    expect(_focusedCell()?.row, 0);
+
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.programmes);
+    await _pumpFrames(tester);
+    expect(find.byType(EpgFilterRail), findsOneWidget);
+    expect(tester.widget<EpgProgramCell>(find.byType(EpgProgramCell).first).timelineDirection, TextDirection.rtl);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    expect(_focusedCell()?.row, 0);
+  });
+
   testWidgets('desktop guide shows category chips when they fit and preserves search on resize', (tester) async {
     useLayout(InterfaceLayout.desktop);
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
