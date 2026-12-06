@@ -1809,6 +1809,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> _reloadPrograms() async {
     final loadGeneration = ++_loadGeneration;
+    final session = userDataSync.session;
     _finishPendingWindow();
     final depth = _requestedPageDepth;
     final retryTargets = _categoryFailedIds.toSet();
@@ -1822,10 +1823,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _state = GuideState.loading;
     _notifyListeners();
 
-    bool current() =>
+    bool ownsReload() =>
         !_disposed &&
         loadGeneration == _loadGeneration &&
         page == _pageGeneration;
+    bool current() => ownsReload() && session == userDataSync.session;
     try {
       await _replaceProgramPages(current);
     } catch (e) {
@@ -1833,6 +1835,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _error = e;
       _state = GuideState.error;
       _notifyListeners();
+    } finally {
+      if (ownsReload() && session != userDataSync.session) {
+        _discardChannelLineup();
+      }
     }
   }
 

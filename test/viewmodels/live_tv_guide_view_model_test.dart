@@ -1280,6 +1280,29 @@ void main() {
     expect(vm.unfilteredProgramsForChannel('c0'), isEmpty);
   });
 
+  test('a full listings recovery cannot publish after a user switch', () async {
+    _stubChannels(liveTv, [_channel('c0')]);
+    when(() => _guide(liveTv)).thenThrow(StateError('invalid listings'));
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    expect(vm.state, GuideState.error);
+    expect(vm.playbackChannels.single.id, 'c0');
+
+    final reply = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((_) => reply.future);
+    final recovering = vm.recordingChanged();
+    await pumpEventQueue();
+    expect(vm.state, GuideState.loading);
+    userDataSync.reset();
+    reply.complete({'Items': [_program('previous-account', 'c0')]});
+    await recovering;
+
+    expect(vm.playbackChannels, isEmpty);
+    expect(vm.unfilteredProgramsForChannel('c0'), isEmpty);
+    expect(vm.state, GuideState.ready);
+  });
+
   test('a lineup from before a user switch is dropped and reloaded on entry', () async {
     final reply = Completer<Map<String, dynamic>>();
     when(() => _channelsRequest(liveTv)).thenAnswer((_) => reply.future);
