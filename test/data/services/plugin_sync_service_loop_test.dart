@@ -478,6 +478,43 @@ void main() {
     expect(pendingPins(), isEmpty);
   });
 
+  for (final initiallyPinned in [false, true]) {
+    test('a rejected replacement restores the last confirmed pin state ($initiallyPinned)', () async {
+      const filter = 'group:Sports';
+      final confirmed = [if (initiallyPinned) filter];
+      await prefs.set(UserPreferences.liveTvSavedFilters, confirmed);
+      adapter.savedPins = [...confirmed];
+      adapter.unavailablePin = filter;
+      expect(await togglePin(filter), isNull);
+      expect(getPins().contains(filter), !initiallyPinned);
+
+      adapter.unavailablePin = null;
+      adapter.rejectedPin = filter;
+      await expectLater(togglePin(filter), throwsA(isA<DioException>()));
+      expect(getPins(), confirmed);
+      expect(adapter.savedPins, confirmed);
+      expect(pendingPins(), isEmpty);
+    });
+  }
+
+  test('a rejected replacement rolls back to the acknowledged earlier edit', () async {
+    const filter = 'group:Sports';
+    adapter.pauseResponses();
+    final first = togglePin(filter);
+    await adapter.responseReady!.future;
+    adapter.rejectedPin = filter;
+    final replacement = editPin(filter);
+    await replacement.local;
+    final rejected = expectLater(replacement.saved, throwsA(isA<DioException>()));
+    adapter.responseGate!.complete();
+    await first;
+    await rejected;
+
+    expect(getPins(), [filter]);
+    expect(adapter.savedPins, [filter]);
+    expect(pendingPins(), isEmpty);
+  });
+
   test('a rejected tap still reports its error if a later queued pin cannot sync', () async {
     const sports = 'group:Sports';
     const news = 'group:News';
