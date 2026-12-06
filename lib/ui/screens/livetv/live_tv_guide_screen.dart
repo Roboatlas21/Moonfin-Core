@@ -2426,6 +2426,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Future<void> _retryGuideLoad() async {
+    if (widget.miniPlayerMode && PlatformDetection.isTV && _guideErrorRetryFocus.hasPrimaryFocus) {
+      _focusMiniPlayer();
+    }
     final livePosition = _vm.atLivePosition;
     final target = livePosition ? guideLeftEdge(widget.now()) : _vm.windowStart;
     final request = _vm.windowRequestRevision;
@@ -2753,7 +2756,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       focusNode: _miniPlayerFocusNode,
       onKeyEvent: (_, event) {
         if (!event.isActionable) return KeyEventResult.ignored;
-        if (event.logicalKey.isDownKey) {
+        final key = event.logicalKey;
+        if (key.isTowardStart(_timelineDirection) && _browseFocus.context?.mounted == true) {
+          _onNavigationKey();
+          _focusFilterRail();
+          return KeyEventResult.handled;
+        }
+        if (key.isDownKey) {
           _onNavigationKey();
           if (_vm.filteredChannels.isEmpty) {
             _browseFocus.requestFocus();

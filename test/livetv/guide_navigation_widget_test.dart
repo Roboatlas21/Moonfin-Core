@@ -598,6 +598,35 @@ void main() {
     expect(tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title, 'Channel 0');
   });
 
+  testWidgets('a TV mini-guide can still navigate after guide-wide Retry', (tester) async {
+    useTvLayout();
+    await pumpGuide(tester, miniPlayerMode: true);
+    expect(_focusedLabel(), 'GuideChannel:0');
+
+    final vm = guideModel(tester);
+    guideFailure = Exception('offline');
+    await vm.load(windowStart: vm.windowStart);
+    await _pumpFrames(tester);
+    expect(vm.state, GuideState.error);
+    await focusGuideNode(tester, 'GuideErrorRetry');
+
+    guideFailure = null;
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(vm.state, GuideState.ready);
+    expect(_focusedLabel(), 'GuideMiniPlayer');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+  });
+
+  testWidgets('the TV mini-player can focus Browse with channels available', (tester) async {
+    useTvLayout();
+    await pumpGuide(tester, miniPlayerMode: true);
+    expect(_focusedLabel(), 'GuideChannel:0');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowLeft, 'GuideBrowse');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(picker, findsOneWidget);
+  });
+
   testWidgets('a searched channel keeps its group in the playback guide', (
     tester,
   ) async {
