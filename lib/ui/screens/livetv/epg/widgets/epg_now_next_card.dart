@@ -25,6 +25,7 @@ class EpgNowNextCard extends StatelessWidget {
   final bool apple;
   final VoidCallback onTap;
   final VoidCallback? onRetry;
+  final VoidCallback? onLongPress;
   final bool isFavorite;
   final FocusNode? focusNode;
 
@@ -42,6 +43,7 @@ class EpgNowNextCard extends StatelessWidget {
     required this.apple,
     required this.onTap,
     this.onRetry,
+    this.onLongPress,
     this.isFavorite = false,
     this.focusNode,
   });
@@ -216,6 +218,7 @@ class EpgNowNextCard extends StatelessWidget {
     return FocusableWrapper(
       focusNode: focusNode,
       onSelect: onTap,
+      onLongPress: onLongPress,
       borderRadius: radius,
       child: apple
           ? adaptiveGlass(
