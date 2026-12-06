@@ -443,13 +443,14 @@ void main() {
     expect(guideModel(tester).state, GuideState.ready);
     expect(find.byTooltip('Filters'), findsNothing);
     await focusGuideNode(tester, 'GuideChannel:3');
-    final before = tester.getTopLeft(find.text('Channel 3').first);
+    final channelRow = find.byWidgetPredicate((widget) => widget is EpgChannelCell && widget.name == 'Channel 3');
+    final before = tester.getTopLeft(channelRow);
     reply.complete(const ChannelGroupLineup({'ch1': {'Local'}}));
     await _pumpFrames(tester);
     expect(find.byTooltip('Filters'), findsOneWidget);
     expect(guideModel(tester).selectedGroup, isNull);
     expect(_focusedLabel(), 'GuideChannel:3');
-    expect(tester.getTopLeft(find.text('Channel 3').first), before);
+    expect(tester.getTopLeft(channelRow), before);
   });
 
   testWidgets('an open player Browse picker switches to Groups when Moonbase replies', (tester) async {
@@ -478,6 +479,22 @@ void main() {
     expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Local')).focusNode!.hasPrimaryFocus, isTrue);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
     expect(guideModel(tester).filteredChannels.single.id, 'ch1');
+  });
+
+  testWidgets('an open player picker cannot select a group hidden by a new preference', (tester) async {
+    useTvLayout();
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+    stubGroups(const ChannelGroupLineup({'ch1': {'Local'}}));
+    await pumpGuide(tester, miniPlayerMode: true);
+    await focusGuideNode(tester, 'GuideBrowse');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(pickerOption('Local'), findsOneWidget);
+
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.programmes);
+    await tapAndPump(tester, pickerOption('Local'));
+    expect(guideModel(tester).filterChoice, (GuideFilter.all, null));
+    expect(find.byType(GuideFilterPicker), findsNothing);
   });
 
   testWidgets('opening the Guide restores the saved station after the first lineup is reordered', (tester) async {
@@ -1351,8 +1368,7 @@ void main() {
     },
   );
 
-  testWidgets('DOWN from the controls row re-enters the grid after a full '
-      'reload put the rows back at the top', (tester) async {
+  Future<void> restoresRowAfterScrollReset(WidgetTester tester) async {
     await pumpGuide(tester);
     _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
     await tester.pumpAndSettle();
@@ -1381,6 +1397,17 @@ void main() {
       isTrue,
       reason: 'focus stayed on $label instead of entering row 20',
     );
+  }
+
+  testWidgets('DOWN from the controls row re-enters the grid after a full reload',
+      restoresRowAfterScrollReset);
+
+  group('TV row restoration', () {
+    setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.tv));
+    tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+
+    testWidgets('DOWN returns to the remembered row after a full reload',
+        restoresRowAfterScrollReset);
   });
 
   testWidgets('holding DOWN steps rows, then pages at a steady pace', (

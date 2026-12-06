@@ -1961,6 +1961,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _pendingPickerRestore = null;
     final previous = _vm.filterChoice;
     final (filter, group) = choice;
+    if (group != null && (!_showGroups || !_vm.availableGroups.contains(group))) return;
     if (group != null ||
         !filter.isProgrammeCategory ||
         (_showProgrammeCategories && _vm.availableProgrammeCategories.contains(filter))) {

@@ -573,10 +573,15 @@ void main() {
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
     try {
       prewarm.tuned(channels, 'ch0');
-      final opened = expectLater(prewarm.ensureReady(), completes);
+      var didOpen = false;
+      final opening = prewarm.ensureReady().then<void>((_) {
+        didOpen = true;
+      });
+      final opened = expectLater(opening, completes);
 
       prewarm.tuned(channels, 'ch10');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(didOpen, isFalse);
       initialLoad.complete();
       await tester.pump();
       expect(vm.requests, hasLength(2));

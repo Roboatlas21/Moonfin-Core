@@ -550,9 +550,11 @@ void main() {
       expect(requestedIds, contains('ch10'));
       if (metadata != null) {
         await sendNativeAction(tester, {'event': 'requestChannelList'});
-        final first = (metadata['channelList'] as List).first as Map;
+        final cards = (metadata['channelList'] as List).cast<Map>();
+        final first = cards.first;
         expect(first['id'], 'ch10');
         expect(first['programName'], 'Now on ch10');
+        expect(cards.where((card) => card['selected'] == true).map((card) => card['id']), ['ch1']);
       }
       await tester.pumpWidget(const SizedBox());
     });
