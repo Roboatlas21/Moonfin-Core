@@ -1909,6 +1909,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return true;
     }
 
+    const groupWait = Duration(milliseconds: 500);
+    final cacheAccount = api is DirectChannelGroupApi ? null : account;
+    // Cached labels share the Moonbase deadline so disk cannot delay fallback.
+    final cached = cacheAccount == null
+        ? null
+        : _groupCache.read(cacheAccount).timeout(groupWait, onTimeout: () => const {});
     ChannelGroupLineup? lineup;
     Future<ChannelGroupLineup?>? pending;
     if (api is DirectChannelGroupApi) {
@@ -1926,15 +1932,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // Keep a slower request alive while the native guide opens.
       pending = _optionalGroups(api as ChannelGroupApi);
       lineup = await pending.timeout(
-        const Duration(milliseconds: 500),
+        groupWait,
         onTimeout: () => null,
       );
     }
     if (!current()) return false;
-    final cacheAccount = api is DirectChannelGroupApi ? null : account;
-    final saved = cacheAccount != null && (lineup == null || lineup.partial)
-        ? _groupCache.read(cacheAccount)
-        : null;
+    final saved = lineup == null || lineup.partial ? cached : null;
     var items = lineup?.channels;
     if (items == null) {
       final response = await _readChannels(lineupRequest);

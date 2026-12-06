@@ -31,7 +31,7 @@ class GuideGroupCache {
     if (account == _account) return _recent;
     if (account.$1.isEmpty || (account.$2 ?? '').isEmpty) return const {};
     try {
-      await _lastWrite;
+      // Each write replaces the saved file atomically.
       final raw = await (await _file(account)).readAsString();
       return await compute(_decode, raw);
     } catch (_) {

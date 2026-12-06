@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 
@@ -232,6 +233,28 @@ void main() {
       expect(vm.playbackChannels, hasLength(2));
       verify(() => _channelsRequest(api)).called(1);
       verify(() => api.getChannelGroups(userId: 'user')).called(1);
+    });
+
+    test('a stalled group cache does not block the native guide', () async {
+      final disk = Completer<Directory>();
+      cache = GuideGroupCache(directory: () => disk.future);
+      final reply = Completer<ChannelGroupLineup>();
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
+      _stubChannels(api, [_channel('one')]);
+      final vm = openGuide();
+      addTearDown(() {
+        if (!reply.isCompleted) reply.complete(ChannelGroupLineup.unavailable);
+        disk.completeError(UnsupportedError('no storage'));
+      });
+
+      await vm.load().timeout(const Duration(seconds: 2));
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.single.id, 'one');
+      expect(vm.availableGroups, isEmpty);
+
+      reply.complete(const ChannelGroupLineup({'one': {'Local'}}));
+      await pumpEventQueue();
+      expect(vm.availableGroups, ['Local']);
     });
 
     test('player group survives an empty cache until the late lineup arrives', () async {
