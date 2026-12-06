@@ -366,10 +366,15 @@ class PluginSyncService extends ChangeNotifier {
     return value is num && value >= 0 ? value.toInt() : null;
   }
 
+  void discardPendingPinProfileRestores() {
+    _pendingPinProfileRestores.clear();
+  }
+
   void resetState({
     bool notify = true,
     bool stopStream = true,
     bool keepIncompleteRecordings = false,
+    bool keepPendingPinProfileRestores = false,
   }) {
     _syncRetryTimer?.cancel();
     _signInSettingsRead.clear();
@@ -378,7 +383,7 @@ class PluginSyncService extends ChangeNotifier {
       _pendingGuidePinTaps.clear();
       _stopSettingsStream();
       _signInServerId = null;
-      _pendingPinProfileRestores.clear();
+      if (!keepPendingPinProfileRestores) discardPendingPinProfileRestores();
     }
     // A snapshot describes the server state of the session being torn down, so
     // keeping it could wrongly suppress the next user's first push.

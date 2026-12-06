@@ -459,6 +459,7 @@ void main() {
       adapter.deleteFailedToConnect = failedToConnect;
 
       expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
+      expect(adapter.requests, contains('DELETE /Moonfin/Settings'));
       await (await SharedPreferences.getInstance()).reload();
 
       expect(prefs.get(queue), failedToConnect ? pending : isEmpty);
