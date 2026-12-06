@@ -3483,7 +3483,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             channelIds: ids,
             from: now?.subtract(rollingRefreshLookback) ?? _windowStart,
             to: now?.add(rollingRefreshHorizon) ?? _windowEnd,
-            current: current,
+            // A retry starts a new HTTP call but still belongs to this page.
+            current: canJoin,
           );
         }
 

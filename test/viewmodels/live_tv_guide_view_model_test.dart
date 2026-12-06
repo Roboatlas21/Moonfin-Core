@@ -1286,6 +1286,58 @@ void main() {
     expect(vm.programsHighWater, 2);
   });
 
+  test('a stale carousel retry cannot deny listings on a newer page', () async {
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialSortBy: ChannelSortBy.favoritesFirst,
+    );
+    addTearDown(vm.dispose);
+    vm.usePlaybackLineup([
+      for (final id in ['c0', 'c1'])
+        GuideChannel.fromRawItem(withServerChannelKey(client, _channel(id))),
+    ]);
+    await vm.load(initialChannelIds: ['c0']);
+    expect(vm.state, GuideState.ready);
+
+    final firstAttempt = Completer<void>();
+    final request = RequestOptions(path: '/LiveTv/Programs');
+    var requests = 0;
+    when(() => _guide(liveTv)).thenAnswer((_) async {
+      requests++;
+      if (requests == 1) {
+        firstAttempt.complete();
+        throw DioException(
+          requestOptions: request,
+          type: DioExceptionType.connectionTimeout,
+        );
+      }
+      if (requests == 2) {
+        throw DioException.badResponse(
+          requestOptions: request,
+          statusCode: 403,
+          response: Response(requestOptions: request, statusCode: 403),
+        );
+      }
+      return {'Items': [_program('current-listing', 'c1')]};
+    });
+
+    final staleRead = expectLater(
+      vm.ensureProgramsForChannels(['c1']),
+      throwsA(isA<DioException>()),
+    );
+    await firstAttempt.future;
+    userDataSync.publish(serverChannelKey(client.baseUrl, 'c0'), {'IsFavorite': true});
+    vm.syncChannelUserData();
+    expect(vm.channelForId('c0')?.isFavorite, isTrue);
+    await staleRead;
+
+    expect(requests, 2);
+    expect(vm.listingsAccessDenied, isFalse);
+    expect(vm.state, GuideState.ready);
+    await vm.ensureProgramsForChannels(['c1']);
+    expect(vm.programsForChannel('c1').single.id, 'current-listing');
+  });
+
   test('a lazy batch waits on a request already out and retries it', () async {
     stubNumberedChannels(120);
     final vm = LiveTvGuideViewModel(client);
