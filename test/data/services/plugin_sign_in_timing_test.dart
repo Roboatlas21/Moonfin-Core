@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
@@ -69,6 +70,7 @@ void main() {
 
   late PluginSyncService service;
   late UserPreferences prefs;
+  late PreferenceStore store;
   late _MockClient client;
   late _MockSeerrRepository seerr;
   late _PluginAdapter adapter;
@@ -83,7 +85,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({'pref_last_server_id': 'srv1'});
-    final store = PreferenceStore();
+    store = PreferenceStore();
     await store.init();
     prefs = UserPreferences(store);
 
@@ -131,21 +133,27 @@ void main() {
 
   test('sign-in finishes without waiting on the settings stream', () async {
     await prefs.set(UserPreferences.use24HourClock, false);
-    final release = adapter.profileGate = Completer<void>();
-    var completed = false;
-    final signIn = service.syncOnLogin(client, serverId: 'srv1').then((_) {
-      completed = true;
-    });
-    const timeout = Duration(seconds: 5);
-    await adapter.profileRequested.future.timeout(timeout);
-    await pumpEventQueue();
-    final finishedBeforeProfile = completed;
-    release.complete();
-    await signIn.timeout(timeout);
+    service.dispose();
+    fakeAsync((clock) {
+      final dio = Dio()..httpClientAdapter = adapter;
+      service = PluginSyncService(prefs, store, dio: dio);
+      final release = adapter.profileGate = Completer<void>();
+      var completed = false;
+      unawaited(service.syncOnLogin(client, serverId: 'srv1').then((_) {
+        completed = true;
+      }));
 
-    expect(finishedBeforeProfile, isFalse);
-    expect(prefs.get(UserPreferences.use24HourClock), isTrue);
-    await adapter.streamRequested.future.timeout(timeout);
+      clock.elapse(Duration.zero);
+      expect(adapter.profileRequested.isCompleted, isTrue);
+      expect(adapter.streamRequested.isCompleted, isFalse);
+      expect(completed, isFalse);
+
+      release.complete();
+      clock.elapse(Duration.zero);
+      expect(adapter.streamRequested.isCompleted, isTrue);
+      expect(completed, isTrue);
+      expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+    });
   });
 
   test('a live Seerr session skips signing in again', () async {
