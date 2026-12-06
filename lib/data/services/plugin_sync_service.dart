@@ -114,6 +114,7 @@ class PluginSyncService extends ChangeNotifier {
       ? GetIt.instance<RecordingOwnersService>()
       : null;
 
+  Future<_PluginAvailabilityStatus>? _availabilityRefresh;
   bool _pluginAvailable = false;
   bool get pluginAvailable => _pluginAvailable;
   bool get _syncEnabled =>
@@ -380,6 +381,7 @@ class PluginSyncService extends ChangeNotifier {
     _signInSettingsRead.clear();
     if (stopStream) {
       _sessionGeneration++;
+      _availabilityRefresh = null;
       _pendingGuidePinTaps.clear();
       _stopSettingsStream();
       _signInServerId = null;
@@ -571,8 +573,13 @@ class PluginSyncService extends ChangeNotifier {
   }
 
   Future<bool> refreshAvailability(MediaServerClient client) async {
-    final status = await _refreshAvailabilityStatus(client);
-    return status == _PluginAvailabilityStatus.available;
+    final refresh = _refreshAvailabilityStatus(client);
+    _availabilityRefresh = refresh;
+    try {
+      return await refresh == _PluginAvailabilityStatus.available;
+    } finally {
+      if (identical(_availabilityRefresh, refresh)) _availabilityRefresh = null;
+    }
   }
 
   bool _supportsSettingsSync(Map<String, dynamic> ping) =>
@@ -895,13 +902,19 @@ class PluginSyncService extends ChangeNotifier {
       return;
     }
 
-    if (type != 'settingsUpdated' || !_syncEnabled) {
-      return;
-    }
+    if (type != 'settingsUpdated' || !_prefs.get(UserPreferences.pluginSyncEnabled)) return;
 
     final accountCurrent = _guidePinAccountCheck(client);
     final profile = syncProfile;
     bool current() => accountCurrent() && _syncEnabled && syncProfile == profile;
+    // A capability recheck temporarily clears availability while events can still arrive.
+    if (!_pluginAvailable) {
+      final refresh = _availabilityRefresh;
+      if (refresh == null || !accountCurrent() ||
+          await refresh != _PluginAvailabilityStatus.available) {
+        return;
+      }
+    }
     await _guidePinSync.synchronized(() async {
       if (!current()) return;
       if (await _pullProfile(client, profile, current: current)) notifyListeners();

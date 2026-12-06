@@ -108,6 +108,14 @@ class _RecordingAdapter implements HttpClientAdapter {
     responseGate = Completer<void>();
   }
 
+  Future<void> waitForPausedRequest() {
+    final request = pausedPath ?? (pausePinsOnly ? 'a Guide Pin POST' : 'a Moonbase request');
+    return responseReady!.future.timeout(
+      const Duration(seconds: 10),
+      onTimeout: () => throw TimeoutException('Timed out waiting for $request'),
+    );
+  }
+
   Future<void> holdResponse() async {
     final gate = responseGate;
     if (gate == null) return;
@@ -308,7 +316,7 @@ void main() {
         adapter.pauseResponses();
         unawaited(prefs.batchNotifications(() async {
           final saving = togglePin('group:Sports');
-          await adapter.responseReady!.future;
+          await adapter.waitForPausedRequest();
           if (editClock) await prefs.set(UserPreferences.use24HourClock, true);
           await saving;
         }));
@@ -357,7 +365,7 @@ void main() {
       final pull = manual
           ? service.pullSettingsForProfile(client, profile: profile)
           : settingsUpdated();
-      await adapter.responseReady!.future;
+      await adapter.waitForPausedRequest();
       await prefs.set(UserPreferences.use24HourClock, true);
       adapter.responseGate!.complete();
       await pull;
@@ -420,7 +428,7 @@ void main() {
     await prefs.set(UserPreferences.use24HourClock, true);
     adapter.pauseResponses(path: '/Moonfin/Settings/Profile/desktop');
     final first = service.pushSettings(client);
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final queued = service.pushSettings(client);
     await service.setSyncProfile('tv');
     adapter.resolvedProfile = {'use24HourClock': false};
@@ -440,7 +448,7 @@ void main() {
     await service.setSyncProfile('desktop');
     adapter.pauseResponses(path: '/Moonfin/Settings/Profile/desktop');
     final pin = togglePin('group:Sports');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     await service.setSyncEnabled(false);
     final enabled = waitForSyncToTurnOn();
     final enabling = service.setSyncEnabled(true);
@@ -485,7 +493,7 @@ void main() {
     adapter.rejectedPin = 'group:News';
     adapter.pauseResponses();
     final saving = togglePin('group:News');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     await service.setSyncEnabled(false);
     adapter.responseGate!.complete();
     await saving;
@@ -617,7 +625,7 @@ void main() {
     adapter.savedPins = [other];
     adapter.pauseResponses();
     final first = togglePin(filter);
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     adapter.rejectedPin = filter;
     final replacement = editPin(filter);
     await replacement.local;
@@ -662,7 +670,7 @@ void main() {
     adapter.pauseResponses();
 
     final replay = service.retryPendingGuidePins(client, serverId: 'srv1');
-    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+    await adapter.waitForPausedRequest();
     expect(adapter.lastPinRequest!.data['liveTvSavedFilterChange']['filter'], 'group:News');
     // News's reply already includes Sports. The next reply sees its remote removal.
     adapter.savedPins!.remove('group:Sports');
@@ -701,7 +709,7 @@ void main() {
     adapter.savedPins = [];
     adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/${service.syncProfile}');
     final loading = service.pullSettingsForProfile(client, profile: service.syncProfile);
-    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+    await adapter.waitForPausedRequest();
 
     final newsTap = editPin(news);
     final rejection = expectLater(newsTap.saved, throwsA(isA<DioException>()));
@@ -729,7 +737,7 @@ void main() {
       adapter.pauseResponses();
       if (rejected) adapter.rejectedPin = filter;
       final first = service.changePinnedGuideFilter(client, filter: filter, pinned: true);
-      await adapter.responseReady!.future;
+      await adapter.waitForPausedRequest();
       final local = Completer<void>();
       final repeated = service.changePinnedGuideFilter(
         client, filter: filter, pinned: true, onLocalChange: local.complete,
@@ -749,7 +757,7 @@ void main() {
     adapter.savedPins = ['group:Sports'];
     adapter.pauseResponses();
     final saving = togglePin('group:News');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     adapter.rejectedPin = 'group:Rejected';
     final edit = editPin('group:Rejected');
     await edit.local;
@@ -794,7 +802,7 @@ void main() {
     adapter.resolvedProfile = {'liveTvCategoryDisplay': 'groups'};
     adapter.pauseResponses(path: '/Moonfin/Seerr/Config');
     final login = service.syncOnLogin(client, serverId: 'srv1');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final enabled = waitForSyncToTurnOn();
     final enabling = service.setSyncEnabled(true);
     await enabled;
@@ -1058,7 +1066,7 @@ void main() {
     adapter.pausePinsOnly = true;
     adapter.pauseResponses(path: '/Moonfin/Settings/Profile/desktop');
     final saving = togglePin('group:News');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     await service.setSyncProfile('tv');
     adapter.responseGate!.complete();
     expect(await saving, ['group:News']);
@@ -1085,11 +1093,11 @@ void main() {
     const resolvedPath = '/Moonfin/Settings/Resolved/tv';
     adapter.pauseResponses(path: resolvedPath);
     final updating = settingsUpdated();
-    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+    await adapter.waitForPausedRequest();
     final initialRead = adapter.responseGate!;
     adapter.pauseResponses(path: resolvedPath);
     initialRead.complete();
-    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+    await adapter.waitForPausedRequest();
     expect(adapter.savedPins, ['group:News']);
     expect(pendingPins(), isEmpty);
 
@@ -1105,6 +1113,28 @@ void main() {
     expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
     expect(adapter.pinActions, ['add']);
   });
+
+  for (final supportsSync in [false, true]) {
+    test('a settings event waits for an availability refresh (supportsSync: $supportsSync)', () async {
+      when(() => client.serverType).thenReturn(ServerType.emby);
+      adapter.serverSyncEnabled = supportsSync;
+      adapter.resolvedProfile = {'use24HourClock': true};
+      adapter.pauseResponses(path: '/Moonfin/Ping');
+      final checking = service.refreshAvailability(client);
+      await adapter.waitForPausedRequest();
+      expect(service.pluginAvailable, isFalse);
+
+      final updating = settingsUpdated();
+      await pumpEventQueue();
+      expect(resolvedCount(), 0);
+
+      adapter.responseGate!.complete();
+      expect(await checking, supportsSync);
+      await updating;
+      expect(resolvedCount(), supportsSync ? 1 : 0);
+      expect(prefs.get(UserPreferences.use24HourClock), supportsSync);
+    });
+  }
 
   test('a settings event waits for an automatic profile restore', () {
     when(() => client.serverType).thenReturn(ServerType.emby);
@@ -1165,7 +1195,7 @@ void main() {
       );
 
       final interrupted = retry();
-      await adapter.responseReady!.future;
+      await adapter.waitForPausedRequest();
       selecting = true;
       service.resetState();
       adapter.responseGate!.complete();
@@ -1195,7 +1225,7 @@ void main() {
       serverId: 'srv1',
       sessionIsStable: () => sessionStable,
     );
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     sessionStable = false;
     adapter.responseGate!.complete();
     await retry;
@@ -1221,7 +1251,7 @@ void main() {
         return !selectionChanged;
       },
     );
-    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+    await adapter.waitForPausedRequest();
     selectionChanged = true;
     service.resetState();
     adapter.responseGate!.complete();
@@ -1251,7 +1281,7 @@ void main() {
     );
 
     final first = retry();
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     selecting = true;
     adapter.responseGate!.complete();
     await first;
@@ -1292,7 +1322,7 @@ void main() {
     adapter.pauseResponses();
 
     final signIn = service.syncOnLogin(client, serverId: 'srv1');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     await prefs.set(UserPreferences.use24HourClock, true);
     adapter.responseGate!.complete();
     await signIn;
@@ -1343,7 +1373,7 @@ void main() {
     adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/$profile');
 
     final pull = service.pullSettingsForProfile(client, profile: profile);
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     await prefs.set(UserPreferences.use24HourClock, true);
     adapter.responseGate!.complete();
 
@@ -1361,7 +1391,7 @@ void main() {
     adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/$profile');
 
     final signIn = service.syncOnLogin(client, serverId: 'srv1');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final pin = editPin('group:News');
     await pin.local;
     adapter.responseGate!.complete();
@@ -1399,7 +1429,7 @@ void main() {
       }
       adapter.pauseResponses(path: '/Moonfin/Seerr/Config');
       final login = service.syncOnLogin(client, serverId: 'srv1');
-      await adapter.responseReady!.future;
+      await adapter.waitForPausedRequest();
       final save = service.pushSettingsForProfile(client, profile: 'global', force: true);
       adapter.responseGate!.complete();
       expect(await save, ProfilePushResult.saved);
@@ -1422,7 +1452,7 @@ void main() {
     adapter.failPinChanges = true;
     adapter.pauseResponses(path: '/Moonfin/Settings/Profile/${service.syncProfile}');
     final login = service.syncOnLogin(client, serverId: 'srv1');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final reconnect = service.retryPendingGuidePins(client, serverId: 'srv1');
     adapter.failPinChanges = false;
     adapter.responseGate!.complete();
@@ -1436,7 +1466,7 @@ void main() {
     adapter.rejectedPin = filter;
     adapter.pauseResponses();
     final first = togglePin(filter);
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     adapter.rejectedPin = null;
     final (saved: remove, local: removedChange) = editPin(filter);
     await removedChange;
@@ -1453,7 +1483,7 @@ void main() {
   test('queued edits keep the last pin order after an unpin and re-pin', () async {
     adapter.pauseResponses();
     final saving = togglePin('group:Sports');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final edits = <Future<List<String>?>>[saving];
     for (final pin in ['group:News', 'group:Kids', 'group:News', 'group:News']) {
       final edit = editPin(pin);
@@ -1472,7 +1502,7 @@ void main() {
   test('a session reset invalidates a held reply even if the client is reused', () async {
     adapter.pauseResponses();
     final saving = togglePin('group:Sports');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     service.resetState();
     await service.refreshAvailability(client);
     final stale = expectLater(saving, throwsStateError);
@@ -1489,7 +1519,7 @@ void main() {
     adapter.resolvedProfile = {'liveTvCategoryDisplay': 'groups'};
     adapter.pauseResponses();
     final event = settingsUpdated();
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final display = prefs.get(UserPreferences.liveTvCategoryDisplay);
     await service.setSyncProfile('global');
     adapter.responseGate!.complete();
@@ -1520,7 +1550,7 @@ void main() {
     adapter.savedPins = ['group:Sports'];
     adapter.pauseResponses();
     final reconnect = service.retryPendingGuidePins(client, serverId: 'srv1');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final stream = service.retryPendingGuidePins(client);
     await service.setSyncProfile('global');
     adapter.responseGate!.complete();
@@ -1534,7 +1564,7 @@ void main() {
     adapter.savedPins = [];
     adapter.pauseResponses();
     final first = togglePin('group:Sports');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final (saved: second, local: localChange) = editPin('group:Sports');
     await localChange;
     expect(getPins(), isEmpty);
@@ -1549,7 +1579,7 @@ void main() {
   test('switching sync off keeps queued pins local even after a settings event', () async {
     adapter.pauseResponses();
     final first = togglePin('group:Sports');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final (saved: second, local: localChange) = editPin('group:News');
     await localChange;
     final event = settingsUpdated();
@@ -1589,7 +1619,7 @@ void main() {
   test('turning sync off cancels a reset queued behind a pin upload', () async {
     adapter.pauseResponses();
     final saving = togglePin('group:Sports');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
 
     final reset = service.resetProfileToDefaults(client, profile: 'global');
     await service.setSyncEnabled(false);
@@ -1617,7 +1647,7 @@ void main() {
       adapter.pauseResponses();
       if (!pinAccepted) adapter.unavailablePin = 'group:News';
       final saving = service.pushSettingsForProfile(client, profile: 'tv', force: true);
-      await adapter.responseReady!.future;
+      await adapter.waitForPausedRequest();
       expect(postCount(), 2);
       if (accountChanged) {
         when(() => client.userId).thenReturn('other');
@@ -1633,7 +1663,7 @@ void main() {
   test('manual Save succeeds when a tap is waiting for the profile upload', () async {
     adapter.pauseResponses();
     final save = service.pushSettingsForProfile(client, profile: 'tv', force: true);
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final tap = editPin('group:Sports');
     await tap.local;
     adapter.responseGate!.complete();
@@ -1840,7 +1870,7 @@ void main() {
     final originalQueue = prefs.getEffectivePreference(UserPreferences.liveTvSavedFilterChanges);
     adapter.pauseResponses();
     final stale = togglePin('group:Movies');
-    await adapter.responseReady!.future;
+    await adapter.waitForPausedRequest();
     final (saved: queued, local: localChange) = editPin('group:Kids');
     await localChange;
     final rejected = expectLater(stale, throwsA(isA<StateError>()));
