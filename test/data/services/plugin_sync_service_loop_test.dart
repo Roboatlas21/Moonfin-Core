@@ -60,6 +60,7 @@ class _RecordingAdapter implements HttpClientAdapter {
   String? unavailablePin;
   String? rejectedPin;
   bool missingProfileUntilPins = false;
+  bool failResolvedAfterPins = false;
   bool confirmsEmptyPins = false;
   Completer<void>? responseReady;
   Completer<void>? responseGate;
@@ -120,6 +121,9 @@ class _RecordingAdapter implements HttpClientAdapter {
     } else if (path.endsWith('/Moonfin/Settings/Stream')) {
       if (settingsStreamReady?.isCompleted == false) settingsStreamReady!.complete();
     } else if (path.contains('/Moonfin/Settings/Resolved/')) {
+      if (failResolvedAfterPins && savedPins != null) {
+        return respond(ResponseBody.fromString('', 503));
+      }
       if (missingProfileUntilPins && savedPins == null) {
         return respond(ResponseBody.fromString(
           confirmsEmptyPins && options.queryParameters['includeLiveTvSavedFilters'] == true
@@ -719,6 +723,62 @@ void main() {
     expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
     expect(adapter.savedPins, ['group:News']);
     expect(pendingPins(), isEmpty);
+  });
+
+  test('reconnect retries a failed restore without resending an accepted pin', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    adapter.missingProfileUntilPins = true;
+    adapter.failResolvedAfterPins = true;
+    adapter.resolvedProfile = {'detailShowFullDate': true, 'use24HourClock': false};
+    await service.syncOnLogin(client, serverId: 'srv1');
+    expect(await togglePin('group:News'), ['group:News']);
+    expect(pendingPins(), isEmpty);
+    expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isFalse);
+
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+    expect(postCount(), 1);
+
+    adapter.failResolvedAfterPins = false;
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+    expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
+    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+    expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+    expect(adapter.pinActions, ['add']);
+  });
+
+  test('a reconnect waits when sign-out starts during its ping', () async {
+    service.resetState();
+    await togglePin('group:News');
+    adapter.pauseResponses(path: '/Moonfin/Ping');
+    var sessionStable = true;
+
+    final retry = service.retryPendingGuidePins(
+      client,
+      serverId: 'srv1',
+      sessionIsStable: () => sessionStable,
+    );
+    await adapter.responseReady!.future;
+    sessionStable = false;
+    adapter.responseGate!.complete();
+    await retry;
+
+    expect(postCount(), 0);
+    expect(pendingPins(), ['add:group:News']);
+  });
+
+  test('adopting the active account copies legacy shortcut lists', () async {
+    final store = PreferenceStore();
+    await store.init();
+    await store.setStringList('live_tv_saved_filters', ['group:News']);
+    await store.setStringList('live_tv_saved_filter_changes', ['add:group:News']);
+
+    final restored = UserPreferences(store);
+
+    expect(restored.get(UserPreferences.liveTvSavedFilters), ['group:News']);
+    expect(restored.get(UserPreferences.liveTvSavedFilterChanges), ['add:group:News']);
+    expect(store.containsKey('live_tv_saved_filters'), isFalse);
+    expect(store.containsKey('live_tv_saved_filter_changes'), isFalse);
   });
 
   test('first sign-in keeps an edit made while a queued pin creates the profile', () async {
