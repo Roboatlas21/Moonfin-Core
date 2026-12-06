@@ -629,6 +629,23 @@ void main() {
     expect(tuned?.channels.single.id, 'ch2');
   });
 
+  testWidgets('holding OK tunes once on key down without changing favorites', (tester) async {
+    useTvLayout();
+    final api = _MockUserLibrary();
+    when(() => client.userLibraryApi).thenReturn(api);
+    final tuned = <String>[];
+    await pumpGuide(tester, miniPlayerMode: true, onChannelSelected: (id, _) => tuned.add(id));
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    expect(tuned, ['ch0']);
+    await tester.pump(const Duration(milliseconds: 550));
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await _pumpFrames(tester);
+    expect(tuned, ['ch0']);
+    verifyNever(() => api.markFavorite(any()));
+  });
+
   testWidgets('player search narrows the guide without shrinking the surfing group', (tester) async {
     useTvLayout();
     channelCount = 3;
