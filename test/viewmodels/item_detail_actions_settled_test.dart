@@ -77,7 +77,7 @@ void main() {
     return vm;
   }
 
-  test('a fresh channel detail read corrects a stale guide favorite before toggling', () async {
+  test('a live channel favorite updates the scoped value from item details', () async {
     const id = 'news';
     var favorite = false;
     when(() => itemsApi.getItem(id, mediaSourceId: any(named: 'mediaSourceId')))
@@ -92,30 +92,13 @@ void main() {
       favorite = true;
     });
     final key = serverChannelKeyFor(client, id);
-    userDataSync.publish(key, {'IsFavorite': true});
+    userDataSync.publish(key, {'IsFavorite': false});
     final vm = await loadItem(id);
     expect(vm.item?.isFavorite, isFalse);
-    expect(userDataSync.favoriteFor(key), isFalse);
 
     await vm.toggleFavorite();
 
     verify(() => userLibrary.markFavorite(id)).called(1);
-    expect(userDataSync.favoriteFor(key), isTrue);
-    expect(vm.item?.isFavorite, isTrue);
-  });
-
-  test('a newer channel favorite update wins over the detail read', () async {
-    const id = 'news';
-    final reply = Completer<Map<String, dynamic>>();
-    when(() => itemsApi.getItem(id, mediaSourceId: any(named: 'mediaSourceId')))
-        .thenAnswer((_) => reply.future);
-    final loading = loadItem(id);
-    await pumpEventQueue();
-    final key = serverChannelKeyFor(client, id);
-    userDataSync.publish(key, {'IsFavorite': true});
-    reply.complete({'Id': id, 'Type': 'TvChannel', 'UserData': {'IsFavorite': false}});
-
-    final vm = await loading;
     expect(userDataSync.favoriteFor(key), isTrue);
     expect(vm.item?.isFavorite, isTrue);
   });

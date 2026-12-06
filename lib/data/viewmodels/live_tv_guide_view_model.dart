@@ -278,10 +278,6 @@ extension GuidePlaybackLineupUpdates on GuidePlaybackLineup {
     filter: filter,
   );
 
-  List<GuideChannel> get surfingChannels => filter.$1 == GuideFilter.favorites
-      ? channels.where((channel) => channel.isFavorite).toList()
-      : channels;
-
   /// A different parent group replaces the active lineup and clears Retry.
   /// Refreshes of the same group keep both selections and merge newer data.
   ({GuidePlaybackLineup active, GuidePlaybackLineup? retry})? afterParentUpdate(

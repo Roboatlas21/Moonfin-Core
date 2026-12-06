@@ -1234,13 +1234,18 @@ class ItemDetailViewModel extends ChangeNotifier {
         // Starts the series lookup an unrated episode needs alongside the item
         // rather than after it. The check below then answers from its cache.
         if (card != null && gate != null) unawaited(gate.isBlocked(card));
+        final data = await _client.itemsApi.getItem(itemId, mediaSourceId: mediaSourceId);
+        final candidate = AggregatedItem(
+          id: itemId,
+          serverId: _serverId ?? _client.baseUrl,
+          rawData: data,
+        );
         // Checked before the item is published and before the secondary loads
         // fan out, so nothing downstream can read the title and nothing goes
         // off fetching episodes for a page that will never be shown. No gate
         // registered means a boot ordering this knows nothing about, and
         // refusing the screen outright would be worse than the gap.
-        final candidate = await _readDetailItem(mediaSourceId: mediaSourceId, gate: gate);
-        if (candidate == null) {
+        if (gate != null && await gate.isBlocked(candidate)) {
           _item = null;
           _state = ItemDetailState.blocked;
           notifyListeners();
@@ -3153,42 +3158,14 @@ class ItemDetailViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<AggregatedItem?> _readDetailItem({
-    String? mediaSourceId,
-    BlockedContentGate? gate,
-  }) {
-    late final favoriteKey = serverChannelKeyFor(_client, itemId);
-    final session = userDataSync.session;
-    return userDataSync.withChannelFavoriteRead((revision) async {
-      final data = await _client.itemsApi.getItem(itemId, mediaSourceId: mediaSourceId);
-      final isChannel = MediaStreamResolver.isLiveTvItem(data);
-      final item = AggregatedItem(
-        id: itemId,
-        serverId: _serverId ?? _client.baseUrl,
-        rawData: isChannel ? withServerChannelKey(_client, data) : data,
-      );
-      if (gate != null && await gate.isBlocked(item)) return null;
-      if (!isChannel || _isDisposed || session != userDataSync.session) return item;
-      final favorite = (data['UserData'] as Map?)?['IsFavorite'];
-      if (favorite is bool) {
-        userDataSync.publishAll(
-          {favoriteKey: {'IsFavorite': favorite}},
-          channelReadRevision: revision,
-        );
-      }
-      return userDataSync.apply(item);
-    }, includes: (key) => key == favoriteKey);
-  }
-
   Future<void> _reload() async {
     if (_isBookSeries) return;
     try {
-      final item = await _readDetailItem();
-      if (item == null) return;
+      final data = await _client.itemsApi.getItem(itemId);
       _item = AggregatedItem(
-        id: item.id,
-        serverId: item.serverId,
-        rawData: _withProbedSources(item.rawData),
+        id: itemId,
+        serverId: _serverId ?? _client.baseUrl,
+        rawData: _withProbedSources(data),
       );
       notifyListeners();
     } catch (_) {}

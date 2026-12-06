@@ -358,15 +358,11 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> pumpNativeHost(
-    WidgetTester tester,
-    List<GuideChannel> channels, {
-    GuideFilterChoice guideFilter = sports,
-  }) async {
+  Future<void> pumpNativeHost(WidgetTester tester, List<GuideChannel> channels) async {
     await tester.pumpWidget(MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       home: AppleTvLiveTvPlayerHostScreen(
-        channels: channels, startIndex: 0, guideFilter: guideFilter,
+        channels: channels, startIndex: 0, guideFilter: sports,
       ),
     ));
     await tester.pump();
@@ -622,48 +618,6 @@ void main() {
     verify(() => userLibrary.unmarkFavorite('ard')).called(1);
     expect(find.byTooltip(l10n.favoriteChannel), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('Favorites surfing skips an unfavorited station and restores it after a rollback', (tester) async {
-    final client = GetIt.instance<MediaServerClient>();
-    final firstKey = serverChannelKeyFor(client, ard.id);
-    final secondKey = serverChannelKeyFor(client, zdf.id);
-    userDataSync.publish(firstKey, {'IsFavorite': true});
-    userDataSync.publish(secondKey, {'IsFavorite': true});
-    await pumpPlayer(tester, guideFilter: (GuideFilter.favorites, null));
-
-    userDataSync.requestFavorite(firstKey, false);
-    await tester.pump();
-    expect(manager.playedChannelIds, ['ard']);
-    await press(tester, LogicalKeyboardKey.channelUp);
-    await press(tester, LogicalKeyboardKey.channelUp);
-    expect(manager.playedChannelIds, ['ard', 'zdf']);
-
-    userDataSync.failFavoriteChange(firstKey);
-    await tester.pump();
-    await press(tester, LogicalKeyboardKey.channelUp);
-    expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
-    await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('native Favorites surfing drops an unfavorited station after changing channels', (tester) async {
-    final client = GetIt.instance<MediaServerClient>();
-    final firstKey = serverChannelKeyFor(client, ard.id);
-    userDataSync.publish(firstKey, {'IsFavorite': true});
-    userDataSync.publish(serverChannelKeyFor(client, zdf.id), {'IsFavorite': true});
-    final metadata = prepareNativePlayer(tester);
-    await pumpNativeHost(tester, [ard, zdf], guideFilter: (GuideFilter.favorites, null));
-
-    userDataSync.publish(firstKey, {'IsFavorite': false});
-    expect(manager.playedChannelIds, ['ard']);
-    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
-    await sendNativeAction(tester, {'event': 'requestChannelList'});
-    final cards = (metadata['channelList'] as List).cast<Map>();
-    expect(cards.map((card) => card['id']), [zdf.id]);
-    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': ard.id});
-    expect(manager.playedChannelIds, ['ard', 'zdf']);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(milliseconds: 300));
   });
 
   Future<void> pickFromGuide(
