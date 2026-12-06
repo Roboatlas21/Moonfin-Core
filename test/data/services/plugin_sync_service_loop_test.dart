@@ -1641,6 +1641,8 @@ void main() {
       expect(getPins(), ['group:Sports', 'group:News']);
     });
 
+    final originalPins = prefs.getEffectivePreference(UserPreferences.liveTvSavedFilters);
+    final originalQueue = prefs.getEffectivePreference(UserPreferences.liveTvSavedFilterChanges);
     adapter.pauseResponses();
     final stale = togglePin('group:Movies');
     await adapter.responseReady!.future;
@@ -1648,13 +1650,18 @@ void main() {
     await localChange;
     final rejected = expectLater(stale, throwsA(isA<StateError>()));
     final queuedRejected = expectLater(queued, throwsA(isA<StateError>()));
+    await prefs.set(UserPreferences.lastServerId, 'srv2');
+    await prefs.set(UserPreferences.lastUserId, 'other');
+    await prefs.set(UserPreferences.liveTvSavedFilters, ['group:LocalOnly']);
+    await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:LocalOnly']);
     when(() => client.userId).thenReturn('other');
     adapter.responseGate!.complete();
     await Future.wait([rejected, queuedRejected]);
-    // The old account keeps both local edits. Neither stale reply acknowledges them.
-    expect(getPins(),
+    expect(getPins(), ['group:LocalOnly']);
+    expect(pendingPins(), ['add:group:LocalOnly']);
+    expect(store.get(originalPins),
         ['group:Sports', 'group:News', 'group:Movies', 'group:Kids']);
-    expect(pendingPins(),
+    expect(store.get(originalQueue),
         ['add:group:Movies', 'add:group:Kids']);
     expect(adapter.pinActions, ['add', 'add']);
   });
