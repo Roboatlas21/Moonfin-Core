@@ -519,8 +519,10 @@ void main() {
     });
   }
 
-  test('a rejected replacement rolls back to the acknowledged earlier edit', () async {
+  test('a rejected replacement keeps all pins confirmed by the earlier edit', () async {
     const filter = 'group:Sports';
+    const other = 'group:News';
+    adapter.savedPins = [other];
     adapter.pauseResponses();
     final first = togglePin(filter);
     await adapter.responseReady!.future;
@@ -532,8 +534,8 @@ void main() {
     await first;
     await rejected;
 
-    expect(getPins(), [filter]);
-    expect(adapter.savedPins, [filter]);
+    expect(getPins(), unorderedEquals([other, filter]));
+    expect(adapter.savedPins, [other, filter]);
     expect(pendingPins(), isEmpty);
   });
 
