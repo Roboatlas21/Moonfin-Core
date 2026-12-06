@@ -184,6 +184,12 @@ void main() {
   test('only a successful global reset discards pending guide pins', () async {
     const pins = ['group:Sports'];
     const edits = ['add:group:Sports'];
+    const otherPins = ['group:News'];
+    const otherEdits = ['add:group:News'];
+    await prefs.set(UserPreferences.lastUserId, 'other');
+    await prefs.set(UserPreferences.liveTvSavedFilters, otherPins);
+    await prefs.set(UserPreferences.liveTvSavedFilterChanges, otherEdits);
+    await prefs.set(UserPreferences.lastUserId, 'user1');
     await prefs.set(UserPreferences.liveTvSavedFilters, pins);
     await prefs.set(UserPreferences.liveTvSavedFilterChanges, edits);
     adapter.failDeletes = true;
@@ -207,6 +213,9 @@ void main() {
     expect(prefs.get(UserPreferences.liveTvSavedFilters), ['group:Admin']);
     expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
     expect(adapter.requests.where((r) => r.startsWith('POST')), isEmpty);
+    await prefs.set(UserPreferences.lastUserId, 'other');
+    expect(prefs.get(UserPreferences.liveTvSavedFilters), otherPins);
+    expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), otherEdits);
   });
 
   test('a changed setting is back to its default afterwards', () async {

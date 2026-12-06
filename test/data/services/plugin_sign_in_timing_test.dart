@@ -25,6 +25,8 @@ class _MockSeerrRepository extends Mock implements SeerrRepository {}
 /// without sending anything the way a server holding back its first flush
 /// does.
 class _PluginAdapter implements HttpClientAdapter {
+  final streamRequested = Completer<void>();
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -33,6 +35,7 @@ class _PluginAdapter implements HttpClientAdapter {
   ) async {
     final path = options.uri.path;
     if (path.endsWith('/Moonfin/Settings/Stream')) {
+      if (!streamRequested.isCompleted) streamRequested.complete();
       return Completer<ResponseBody>().future;
     }
     Map<String, dynamic>? body;
@@ -64,6 +67,7 @@ void main() {
   late UserPreferences prefs;
   late _MockClient client;
   late _MockSeerrRepository seerr;
+  late _PluginAdapter adapter;
   late bool seerrSignedIn;
 
   Future<void> signInToSeerr() => seerr.bootstrapMoonfinSso(
@@ -110,7 +114,8 @@ void main() {
       () async => seerr,
     );
 
-    final dio = Dio()..httpClientAdapter = _PluginAdapter();
+    adapter = _PluginAdapter();
+    final dio = Dio()..httpClientAdapter = adapter;
     service = PluginSyncService(prefs, store, dio: dio);
     await prefs.set(UserPreferences.pluginSyncEnabled, true);
   });
@@ -119,9 +124,10 @@ void main() {
 
   test('sign-in finishes without waiting on the settings stream', () async {
     await prefs.set(UserPreferences.use24HourClock, false);
-    await service
-        .syncOnLogin(client, serverId: 'srv1')
-        .timeout(const Duration(seconds: 2));
+    await Future.wait([
+      service.syncOnLogin(client, serverId: 'srv1'),
+      adapter.streamRequested.future,
+    ]).timeout(const Duration(seconds: 2));
     expect(prefs.get(UserPreferences.use24HourClock), isTrue);
   });
 

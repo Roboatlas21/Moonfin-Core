@@ -55,7 +55,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   String _query = '';
   List<_Row> _visibleRows = const [];
   Set<GuideFilterChoice> _visiblePins = const {};
-  bool _saveErrorVisible = false;
+  GuideFilterChoice? _saveErrorChoice;
   Timer? _saveErrorTimer;
 
   @override
@@ -102,13 +102,13 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   Future<void> _toggle(GuideFilterChoice choice) async {
     try {
       await widget.vm.toggleSavedFilter(choice, pinned: !_visiblePins.contains(choice));
-      if (mounted && _saveErrorVisible) {
+      if (mounted && _saveErrorChoice == choice) {
         _saveErrorTimer?.cancel();
-        setState(() => _saveErrorVisible = false);
+        setState(() => _saveErrorChoice = null);
       }
     } catch (error) {
       debugPrint('Could not save guide favorites (${error.runtimeType})');
-      _showSaveError();
+      _showSaveError(choice);
     }
   }
 
@@ -140,12 +140,12 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     });
   }
 
-  void _showSaveError() {
+  void _showSaveError(GuideFilterChoice choice) {
     if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
     _saveErrorTimer?.cancel();
-    setState(() => _saveErrorVisible = true);
+    setState(() => _saveErrorChoice = choice);
     _saveErrorTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _saveErrorVisible = false);
+      if (mounted) setState(() => _saveErrorChoice = null);
     });
   }
 
@@ -496,7 +496,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                     },
                   ),
                 ),
-                if (_saveErrorVisible)
+                if (_saveErrorChoice != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Semantics(
