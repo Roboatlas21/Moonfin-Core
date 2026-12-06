@@ -891,30 +891,43 @@ void main() {
     expect(adapter.pinActions, ['add']);
   });
 
-  test('a settings event waits for an automatic profile restore', () async {
+  test('a settings event waits for an automatic profile restore', () {
     when(() => client.serverType).thenReturn(ServerType.emby);
-    adapter.missingProfileUntilPins = true;
-    adapter.failResolvedAfterPins = true;
-    await service.syncOnLogin(client, serverId: 'srv1');
-    await togglePin('group:News');
-    adapter.failResolvedAfterPins = false;
-    adapter.resolvedProfile = {'detailShowFullDate': false};
-    adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/${service.syncProfile}');
+    withSyncClock((clock) {
+      adapter.missingProfileUntilPins = true;
+      adapter.failResolvedAfterPins = true;
+      unawaited(service.syncOnLogin(client, serverId: 'srv1')
+          .then((_) => togglePin('group:News')));
+      clock.elapse(Duration.zero);
+      expect(adapter.savedPins, ['group:News']);
+      expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isFalse);
 
-    final push = service.pushSettings(client);
-    await adapter.responseReady!.future;
-    final release = adapter.responseGate!;
-    adapter.responseGate = null;
-    adapter.resolvedProfile = {'detailShowFullDate': true};
-    final readsBeforeEvent = resolvedCount();
-    final update = settingsUpdated();
-    await pumpEventQueue();
-    final readsWhileRestoring = resolvedCount();
-    release.complete();
-    await Future.wait([push, update]);
+      adapter.failResolvedAfterPins = false;
+      adapter.resolvedProfile = {'detailShowFullDate': false};
+      adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/${service.syncProfile}');
+      var pushed = false;
+      unawaited(service.pushSettings(client).then((_) => pushed = true));
+      clock.elapse(Duration.zero);
+      expect(adapter.responseReady!.isCompleted, isTrue);
+      expect(pushed, isFalse);
 
-    expect(readsWhileRestoring, readsBeforeEvent);
-    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+      final release = adapter.responseGate!;
+      adapter.responseGate = null;
+      adapter.resolvedProfile = {'detailShowFullDate': true};
+      final readsBeforeEvent = resolvedCount();
+      var updated = false;
+      unawaited(settingsUpdated().then((_) => updated = true));
+      clock.elapse(Duration.zero);
+      expect(resolvedCount(), readsBeforeEvent);
+      expect(updated, isFalse);
+
+      release.complete();
+      clock.elapse(Duration.zero);
+      expect(pushed, isTrue);
+      expect(updated, isTrue);
+      expect(resolvedCount(), readsBeforeEvent + 1);
+      expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+    });
   });
 
   for (final ping in ['available', 'disabled', 'failed']) {
