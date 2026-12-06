@@ -1329,24 +1329,27 @@ class PluginSyncService extends ChangeNotifier {
     // Read the newly created profile before an ordinary settings upload can
     // overwrite its inherited values.
     return _profileWrites.synchronized(() async {
+      final accountCurrent = _guidePinAccountCheck(client, serverId: serverId);
       final localEditBaseline = _buildProfileFromLocal();
       var savedAnyPin = false;
       bool profileCurrent() =>
           current() && (allowSync?.call() ?? _syncEnabled) && syncProfile == profile;
       try {
-        return await replay(onPinSaved: () => savedAnyPin = true);
-      } finally {
-        if (savedAnyPin && current()) {
+        return await replay(onPinSaved: () {
+          if (!accountCurrent()) return;
+          savedAnyPin = true;
+          // Keep the first read even if a switch interrupts local acknowledgement.
           _pendingPinProfileRestores[profile] ??= (
             serverId: signInServerId,
             baseline: localEditBaseline,
           );
-          if (profileCurrent()) {
-            try {
-              await _restorePinCreatedProfile(client, profileCurrent);
-            } catch (error) {
-              debugPrint('Could not finish settings sync (${error.runtimeType})');
-            }
+        });
+      } finally {
+        if (savedAnyPin && profileCurrent()) {
+          try {
+            await _restorePinCreatedProfile(client, profileCurrent);
+          } catch (error) {
+            debugPrint('Could not finish settings sync (${error.runtimeType})');
           }
         }
       }
