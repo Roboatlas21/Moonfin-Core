@@ -132,7 +132,6 @@ class SessionRepository {
   int _accountSelectionGeneration = 0;
   int _accountChangesInProgress = 0;
   ({
-    int generation,
     MediaServerClient client,
     String serverId,
     String? userId,
@@ -681,7 +680,6 @@ class SessionRepository {
     if (client == null || serverId == null) return;
     if (_accountChangesInProgress != 0) {
       _pendingGuidePinRetry = (
-        generation: _accountSelectionGeneration,
         client: client,
         serverId: serverId,
         userId: _activeUserId,
@@ -1144,7 +1142,6 @@ class SessionRepository {
         final pending = _pendingGuidePinRetry;
         _pendingGuidePinRetry = null;
         if (pending != null &&
-            pending.generation == _accountSelectionGeneration &&
             pending.serverId == _activeServerId &&
             pending.userId == _activeUserId &&
             identical(pending.client, GetIt.instance.maybeGet<MediaServerClient>())) {

@@ -301,7 +301,7 @@ void main() {
     expect(repo.accountSelectionGeneration, isNot(originalGeneration));
   });
 
-  test('a reconnect retries pins after account selection settles', () async {
+  test('a reconnect retries pins after overlapping account selections fail', () async {
     final server = Server(
       id: 'server-1',
       name: 'Test',
@@ -337,6 +337,11 @@ void main() {
     final failedProbe = expectLater(selection, throwsStateError);
     await serverRepo.started.future;
     repo.onNetworkRegained();
+    expect(sync.pinReplays, 0);
+    expect(
+      await repo.switchCurrentSession(serverId: 'missing', userId: 'user-2'),
+      isFalse,
+    );
     expect(sync.pinReplays, 0);
 
     serverRepo.probe.completeError(StateError('probe failed'));
