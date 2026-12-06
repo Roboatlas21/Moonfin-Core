@@ -192,7 +192,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   Timer? _pageRepeatTimer;
   Timer? _watchdogTimer;
   int _holdDirection = 0;
-  int _cancelledHoldDirection = 0;
+  final _cancelledHoldDirections = <int>{};
   final ValueNotifier<int> _rawIndexListenable = ValueNotifier(0);
 
   int get _channelCount => widget.channels.length;
@@ -233,7 +233,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     }
     if (oldWidget.selectionRevision != widget.selectionRevision ||
         previous.length != _channelCount || target != centered) {
-      if (_holdDirection != 0) _cancelledHoldDirection = _holdDirection;
+      if (_holdDirection != 0) _cancelledHoldDirections.add(_holdDirection);
       _endHold();
     }
     if (previous.length != _channelCount) {
@@ -331,16 +331,16 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
 
     final direction = key.isRightKey ? 1 : -1;
     if (event is KeyUpEvent) {
-      if (direction == _cancelledHoldDirection) _cancelledHoldDirection = 0;
+      _cancelledHoldDirections.remove(direction);
       _endHold();
       return KeyEventResult.handled;
     }
     if (!event.isActionable) return KeyEventResult.ignored;
 
     // A lineup change stopped this press. Only a fresh press may start it again.
-    if (direction == _cancelledHoldDirection) {
+    if (_cancelledHoldDirections.contains(direction)) {
       if (event is KeyRepeatEvent) return KeyEventResult.handled;
-      _cancelledHoldDirection = 0;
+      _cancelledHoldDirections.remove(direction);
     }
 
     // A physical key event, down or repeat, is the only thing that keeps the

@@ -171,14 +171,15 @@ class ChannelCarouselPrewarm {
     );
   }
 
-  Future<void> _runExclusive(Future<void> Function() work) async {
+  Future<void> _runExclusive(Future<void> Function() work, {bool reportErrors = false}) async {
     final inFlight = _inFlight;
     if (inFlight != null) {
       await inFlight;
       return;
     }
+    final result = Future<void>.sync(work);
     late Future<void> tracked;
-    tracked = Future<void>.sync(work).catchError((Object _) {
+    tracked = result.catchError((Object _) {
       // A failed warm/refresh leaves the last good cache in place.
     }).whenComplete(() {
       if (identical(_inFlight, tracked)) {
@@ -188,6 +189,7 @@ class ChannelCarouselPrewarm {
     });
     _inFlight = tracked;
     await tracked;
+    if (reportErrors) await result;
   }
 
   void _drainPending() {
@@ -280,16 +282,23 @@ class ChannelCarouselPrewarm {
     if (viewModel.listingsAccessDenied) return;
     final visible = _visibleChannelIds;
     await ensureReady();
-    if (_disposed || !isWarm || !identical(visible, _visibleChannelIds)) return;
-    try {
-      final ids = _missingProgramIds(channelIds);
-      if (ids.isNotEmpty) {
-        await viewModel.ensureProgramsForChannels(ids);
-        if (!_disposed) viewModel.scheduleBoundaryRefresh();
+    while (!_disposed && isWarm && identical(visible, _visibleChannelIds)) {
+      final inFlight = _inFlight;
+      if (inFlight != null) {
+        await inFlight;
+        continue;
       }
-    } finally {
-      // Include any channels that failed during the top-up, even if it threw.
-      _scheduleFailedVisibleRetry();
+      final ids = _missingProgramIds(channelIds);
+      if (ids.isEmpty) return;
+      await _runExclusive(() async {
+        try {
+          await viewModel.ensureProgramsForChannels(ids);
+          if (!_disposed) viewModel.scheduleBoundaryRefresh();
+        } finally {
+          _scheduleFailedVisibleRetry();
+        }
+      }, reportErrors: true);
+      return;
     }
   }
 

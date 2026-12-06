@@ -562,6 +562,37 @@ void main() {
     prewarm.dispose();
   });
 
+  testWidgets('recording refreshes wait for visible carousel listings to finish', (tester) async {
+    final client = _CarouselClient();
+    final channels = _guideChannels(20);
+    final vm = _CarouselGuide(client, channels);
+    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
+    try {
+      prewarm.tuned(channels, 'ch0');
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await tester.pump();
+
+      final gate = Completer<void>();
+      vm.nextTopUpGate = gate;
+      final visible = prewarm.ensureVisibleChannels(['ch10']);
+      await tester.pump();
+      expect(vm.requests.last, ['ch10']);
+      expect(vm.loadStateFor('ch10'), GuideChannelLoadState.loading);
+      notifyLiveTvRecordingsChanged();
+      notifyLiveTvRecordingsChanged();
+      await tester.pump();
+      expect(vm.refreshCalls, 0);
+
+      gate.complete();
+      await visible;
+      await tester.pump();
+      expect(vm.loadStateFor('ch10'), GuideChannelLoadState.loaded);
+      expect(vm.refreshCalls, 1);
+    } finally {
+      prewarm.dispose();
+    }
+  });
+
   testWidgets('a queued warmup failure lets the carousel finish opening', (tester) async {
     final client = _CarouselClient();
     final channels = _guideChannels(20);
@@ -895,6 +926,48 @@ void main() {
     await tester.pump();
     return centred;
   }
+
+  group('TV held carousel directions', () {
+    setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.tv));
+    tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+
+    testWidgets('reorders cancel both held directions until each key is released', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(_surfaceWidth, 600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      Future<void> updateLineup(int count) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.buildTheme(ThemeRegistry.active),
+          home: Scaffold(body: Center(child: SizedBox(
+            width: _stripWidth,
+            child: ChannelCarousel(channels: _lineup(count), initialIndex: 0),
+          ))),
+        ));
+        await tester.pump();
+      }
+
+      await updateLineup(20);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      await updateLineup(21);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+      await updateLineup(22);
+      expectCentered(tester, 0);
+
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expectCentered(tester, 0);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expectCentered(tester, 0);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expectCentered(tester, 1);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expectCentered(tester, 1);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+    });
+  });
 
   testWidgets('changing the tuned station recentres the strip', (tester) async {
     await pumpCarousel(tester, 20, initialIndex: 7);

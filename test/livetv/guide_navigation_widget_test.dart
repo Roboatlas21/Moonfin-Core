@@ -1407,8 +1407,10 @@ void main() {
       final next = _nodeLabelled(tester, 'GuideWindowBar:2');
       next.requestFocus();
       await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
+      for (var page = 0; page < 2; page++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+      }
 
       final futureRange = _windowRangeText(tester);
       expect(futureRange, isNot(liveRange));
@@ -1419,6 +1421,7 @@ void main() {
       await tester.pump(const Duration(minutes: 11));
 
       expect(_windowRangeText(tester), futureRange);
+      expect(guideModel(tester).atLivePosition, isFalse);
       expect(_focusedLabel(), 'GuideWindowBar:2');
     },
   );
