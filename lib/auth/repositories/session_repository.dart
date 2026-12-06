@@ -131,6 +131,12 @@ class SessionRepository {
   SessionState _state = SessionState.ready;
   int _accountSelectionGeneration = 0;
   int _accountChangesInProgress = 0;
+  ({
+    int generation,
+    MediaServerClient client,
+    String serverId,
+    String? userId,
+  })? _pendingGuidePinRetry;
   StreamSubscription<ServerWebSocketMessage>? _remoteCommandSubscription;
 
   /// Silo's per-session control lane, for a Silo session playing from any
@@ -670,12 +676,19 @@ class SessionRepository {
   /// its backoff reconnects now rather than at the end of the wait.
   void onNetworkRegained() {
     if (!_socketSuspended) _socketHandler.retryNow();
-    if (accountSelectionGeneration == null) return;
     final client = GetIt.instance.maybeGet<MediaServerClient>();
     final serverId = _activeServerId;
-    if (client != null && serverId != null) {
-      unawaited(_pluginSyncService.retryPendingGuidePins(client, serverId: serverId));
+    if (client == null || serverId == null) return;
+    if (_accountChangesInProgress != 0) {
+      _pendingGuidePinRetry = (
+        generation: _accountSelectionGeneration,
+        client: client,
+        serverId: serverId,
+        userId: _activeUserId,
+      );
+      return;
     }
+    unawaited(_pluginSyncService.retryPendingGuidePins(client, serverId: serverId));
   }
 
   void _evaluateSocketIdle() {
@@ -1127,6 +1140,20 @@ class SessionRepository {
       return await change();
     } finally {
       _accountChangesInProgress--;
+      if (_accountChangesInProgress == 0) {
+        final pending = _pendingGuidePinRetry;
+        _pendingGuidePinRetry = null;
+        if (pending != null &&
+            pending.generation == _accountSelectionGeneration &&
+            pending.serverId == _activeServerId &&
+            pending.userId == _activeUserId &&
+            identical(pending.client, GetIt.instance.maybeGet<MediaServerClient>())) {
+          unawaited(_pluginSyncService.retryPendingGuidePins(
+            pending.client,
+            serverId: pending.serverId,
+          ));
+        }
+      }
     }
   }
 

@@ -229,7 +229,7 @@ class PluginSyncService extends ChangeNotifier {
   /// phone. Older plugins leave the flag out and all of them could push.
   bool _pushSupported = false;
   bool get pushSupported => _pluginAvailable && _pushSupported;
-  String? _activeThemeCacheServerId;
+  String? _signInServerId;
 
   final _seerrNotifications =
       StreamController<SeerrNotificationEvent>.broadcast();
@@ -366,6 +366,7 @@ class PluginSyncService extends ChangeNotifier {
       _sessionGeneration++;
       _pendingGuidePinTaps.clear();
       _stopSettingsStream();
+      _signInServerId = null;
     }
     // A snapshot describes the server state of the session being torn down, so
     // keeping it could wrongly suppress the next user's first push.
@@ -393,7 +394,6 @@ class PluginSyncService extends ChangeNotifier {
     _pushSupported = false;
     if (!keepIncompleteRecordings) _incompleteRecordings?.setSupported(false);
     if (!keepIncompleteRecordings) _recordingOwners?.setSupported(false);
-    _activeThemeCacheServerId = null;
     if (notify) {
       _siloRequestsAvailable = false;
       _setLocalSeerrEnabled(false);
@@ -694,7 +694,7 @@ class PluginSyncService extends ChangeNotifier {
     _signInSettingsRead.remove(userKey);
     var retrying = false;
     try {
-      _activeThemeCacheServerId = serverId;
+      _signInServerId = serverId;
       await _hydrateCachedThemes(client, serverId: serverId);
 
       final availability = await _refreshAvailabilityStatus(client);
@@ -1226,12 +1226,51 @@ class PluginSyncService extends ChangeNotifier {
     Future<List<String>?> send() async {
       try {
         requireCurrent();
-        final saved = await _replayPendingGuidePins(
-          client,
-          syncProfile,
-          tap: tap,
-          editedFilter: filter,
+        final profile = syncProfile;
+        final serverId = _signInServerId;
+        Future<List<String>?> replay({VoidCallback? onPinSaved}) =>
+            _replayPendingGuidePins(
+              client,
+              profile,
+              tap: tap,
+              editedFilter: filter,
+              onPinSaved: onPinSaved,
+            );
+        final initializedPref = UserPreferences.pluginSyncInitializedForServer(
+          _serverSyncKey(client, serverId: serverId),
         );
+        Future<List<String>?> replayAndFinishSignIn() async {
+          final localEditBaseline = _buildProfileFromLocal();
+          var savedAnyPin = false;
+          final pins = await replay(onPinSaved: () => savedAnyPin = true);
+          bool profileCurrent() =>
+              current() && _syncEnabled && syncProfile == profile;
+          if (!savedAnyPin || !profileCurrent()) return pins;
+          try {
+            final restored = await _pullProfile(
+              client,
+              profile,
+              serverId: serverId,
+              current: profileCurrent,
+              replayPendingPins: false,
+              localEditBaseline: localEditBaseline,
+            );
+            if (restored && profileCurrent()) {
+              await _prefs.set(initializedPref, true);
+              if (profileCurrent()) unawaited(_startSettingsStream(client));
+            }
+          } catch (error) {
+            debugPrint('Could not finish settings sync (${error.runtimeType})');
+          }
+          return pins;
+        }
+
+        // The tap can be the first operation to create a server profile.
+        final finishingSignIn = hasReadSignInSettings(client, serverId: serverId) &&
+            !_prefs.get(initializedPref);
+        final saved = finishingSignIn
+            ? await _profileWrites.synchronized(replayAndFinishSignIn)
+            : await replay();
         requireCurrent();
         return saved;
       } finally {
@@ -1416,6 +1455,7 @@ class PluginSyncService extends ChangeNotifier {
     required bool Function() current,
     bool enableOnRestore = false,
     bool replayPendingPins = true,
+    Map<String, dynamic>? localEditBaseline,
   }) async {
     var confirmedEmptyPins = false;
     Future<Map<String, dynamic>?> fetchAndApply({
@@ -1453,12 +1493,12 @@ class PluginSyncService extends ChangeNotifier {
       return resolved;
     }
 
-    final resolved = await fetchAndApply();
+    final beforeReplay = replayPendingPins ? _buildProfileFromLocal() : null;
+    final resolved = await fetchAndApply(beforeReplay: localEditBaseline);
     if (!current()) return false;
     if (!replayPendingPins || _prefs.get(UserPreferences.liveTvSavedFilterChanges).isEmpty) {
       return resolved != null;
     }
-    final beforeReplay = resolved == null ? _buildProfileFromLocal() : null;
     Future<bool> replayAndApply() async {
       var savedAnyPin = false;
       final pins = await _replayPendingGuidePins(
@@ -2248,7 +2288,7 @@ class PluginSyncService extends ChangeNotifier {
     try {
       final baseDirectory = await GetIt.instance<StoragePathService>()
           .getThemeCacheDir();
-      final effectiveServerId = serverId ?? _activeThemeCacheServerId;
+      final effectiveServerId = serverId ?? _signInServerId;
       final scopedDirectory = Directory(
         '${baseDirectory.path}/${_serverSyncKey(client, serverId: effectiveServerId)}',
       );

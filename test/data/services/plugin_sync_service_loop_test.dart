@@ -51,6 +51,7 @@ class _RecordingAdapter implements HttpClientAdapter {
   Map<String, dynamic> resolvedProfile = {};
   Map<String, dynamic>? lastPushedProfile;
   Completer<void>? profileSaveReady;
+  Completer<void>? settingsStreamReady;
   List<String>? savedPins;
   RequestOptions? lastPinRequest;
   bool supportsPinChanges = true;
@@ -116,15 +117,17 @@ class _RecordingAdapter implements HttpClientAdapter {
     Map<String, dynamic>? body;
     if (path.endsWith('/Moonfin/Ping')) {
       body = {'installed': true, 'settingsSyncEnabled': serverSyncEnabled};
+    } else if (path.endsWith('/Moonfin/Settings/Stream')) {
+      if (settingsStreamReady?.isCompleted == false) settingsStreamReady!.complete();
     } else if (path.contains('/Moonfin/Settings/Resolved/')) {
       if (missingProfileUntilPins && savedPins == null) {
-        return ResponseBody.fromString(
+        return respond(ResponseBody.fromString(
           confirmsEmptyPins && options.queryParameters['includeLiveTvSavedFilters'] == true
               ? '{"liveTvSavedFilters":[]}'
               : '{}',
           404,
           headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
-        );
+        ));
       }
       body = {
         ...resolvedProfile,
@@ -720,15 +723,55 @@ void main() {
     await adapter.responseReady!.future;
     await prefs.set(UserPreferences.use24HourClock, true);
     await Future<void>.delayed(const Duration(milliseconds: 1400));
-    final earlySave = adapter.lastPushedProfile;
+    final savedEarly = adapter.profileSaveReady!.isCompleted;
     adapter.responseGate!.complete();
 
     expect(await pull, isTrue);
-    expect(earlySave, isEmpty);
+    expect(savedEarly, isFalse);
     expect(resolvedCount(), 2);
     await adapter.profileSaveReady!.future.timeout(const Duration(seconds: 3));
     expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
     expect(adapter.lastPushedProfile?['detailShowFullDate'], isTrue);
+  });
+
+  test('a clock edit during a missing first read survives profile recovery', () async {
+    const pin = 'group:News';
+    await prefs.set(UserPreferences.liveTvSavedFilters, [pin]);
+    await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:$pin']);
+    adapter.missingProfileUntilPins = true;
+    adapter.resolvedProfile = {'use24HourClock': false, 'detailShowFullDate': true};
+    final profile = service.syncProfile;
+    adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/$profile');
+
+    final pull = service.pullSettingsForProfile(client, profile: profile);
+    await adapter.responseReady!.future;
+    await prefs.set(UserPreferences.use24HourClock, true);
+    adapter.responseGate!.complete();
+
+    expect(await pull, isTrue);
+    expect(resolvedCount(), 2);
+    expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+  });
+
+  test('a tap waiting for sign-in finishes setup when it creates the profile', () async {
+    adapter.missingProfileUntilPins = true;
+    adapter.resolvedProfile = {'detailShowFullDate': true};
+    adapter.settingsStreamReady = Completer<void>();
+    final profile = service.syncProfile;
+    adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/$profile');
+
+    final signIn = service.syncOnLogin(client, serverId: 'srv1');
+    await adapter.responseReady!.future;
+    final pin = editPin('group:News');
+    await pin.local;
+    adapter.responseGate!.complete();
+    await signIn;
+
+    expect(await pin.saved, ['group:News']);
+    expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
+    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+    await adapter.settingsStreamReady!.future.timeout(const Duration(seconds: 3));
   });
 
   for (final confirmsEmpty in [true, false]) {
