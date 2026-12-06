@@ -26,6 +26,7 @@ import 'package:moonfin/ui/widgets/local_search_field.dart';
 import 'package:moonfin/ui/widgets/overlay_sheet.dart' show DialogBackSuppressor;
 import 'package:moonfin/util/clock_format.dart';
 import 'package:moonfin/util/platform_detection.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,6 +41,11 @@ class _DialogBackObserver extends WidgetsBindingObserver {
     suppressed++;
     return true;
   }
+}
+
+class _NoCacheDirectory extends PathProviderPlatform {
+  @override
+  Future<String?> getApplicationCachePath() async => null;
 }
 
 class _MockMediaServerClient extends Mock implements MediaServerClient {}
@@ -410,6 +416,30 @@ void main() {
     await _sendKeyAndPump(tester, key);
     expect(_focusedLabel(), label);
   }
+
+  testWidgets('late Moonbase groups add the picker without moving TV focus', (tester) async {
+    final paths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _NoCacheDirectory();
+    addTearDown(() => PathProviderPlatform.instance = paths);
+    useTvLayout();
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    final reply = Completer<ChannelGroupLineup>();
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
+    await pumpGuide(tester);
+    expect(guideModel(tester).state, GuideState.ready);
+    expect(find.byTooltip('Filters'), findsNothing);
+    await focusGuideNode(tester, 'GuideChannel:3');
+    final before = tester.getTopLeft(find.text('Channel 3').first);
+    reply.complete(const ChannelGroupLineup({'ch1': {'Local'}}));
+    await _pumpFrames(tester);
+    expect(find.byTooltip('Filters'), findsOneWidget);
+    expect(guideModel(tester).selectedGroup, isNull);
+    expect(_focusedLabel(), 'GuideChannel:3');
+    expect(tester.getTopLeft(find.text('Channel 3').first), before);
+  });
 
   testWidgets('opening the Guide restores the saved station after the first lineup is reordered', (tester) async {
     useTvLayout();

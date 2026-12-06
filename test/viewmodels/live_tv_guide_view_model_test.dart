@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moonfin/data/models/live_tv_recording_state.dart';
+import 'package:moonfin/data/services/guide_group_cache.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/preference/preference_constants.dart';
@@ -177,11 +178,104 @@ void main() {
 
   group('group membership on guide reload', () {
     late _GroupedLiveTvApi api;
+    late GuideGroupCache cache;
     setUp(() {
+      cache = GuideGroupCache(directory: () async => throw UnsupportedError('no storage'));
       api = _GroupedLiveTvApi();
       when(() => client.liveTvApi).thenReturn(api);
       when(() => client.baseUrl).thenReturn('fixture');
       when(() => _guide(api)).thenAnswer((_) async => {'Items': []});
+    });
+
+    LiveTvGuideViewModel openGuide({String? group}) {
+      final vm = LiveTvGuideViewModel(client, groupCache: cache, initialFilter: (GuideFilter.all, group));
+      addTearDown(vm.dispose);
+      return vm;
+    }
+
+    test('a slow first reply adds groups to the open guide without replacing channels or search', () async {
+      final reply = Completer<ChannelGroupLineup>();
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
+      _stubChannels(api, [_channel('one'), _channel('two')]);
+      final vm = openGuide();
+      await vm.load().timeout(const Duration(seconds: 2));
+      expect(vm.state, GuideState.ready);
+      expect(vm.availableGroups, isEmpty);
+      vm.setChannelQuery('two');
+      reply.complete(ChannelGroupLineup({
+        'one': {'Local'},
+        'private': {'Unavailable'},
+      }, channels: [_channel('private')]));
+      await pumpEventQueue();
+      expect(vm.availableGroups, ['Local']);
+      expect(vm.filteredChannels.single.id, 'two');
+      expect(vm.selectedGroup, isNull);
+      expect(vm.playbackChannels, hasLength(2));
+      verify(() => _channelsRequest(api)).called(1);
+      verify(() => api.getChannelGroups(userId: 'user')).called(1);
+    });
+
+    test('reopening preserves known groups through a timeout and refreshes the active group in place', () async {
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup({
+        'one': {'Local'},
+        'removed': {'Removed'},
+      }, channels: [_channel('one'), _channel('removed')]));
+      await openGuide().load();
+      verifyNever(() => _channelsRequest(api));
+
+      _stubChannels(api, [_channel('one'), _channel('two')]);
+      var reply = Completer<ChannelGroupLineup>();
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
+      final reopened = openGuide(group: 'Local');
+      await reopened.load().timeout(const Duration(seconds: 2));
+      expect(reopened.availableGroups, ['Local']);
+      expect(reopened.filteredChannels.single.id, 'one');
+      reply.completeError(TimeoutException('offline'));
+      await pumpEventQueue();
+      expect(reopened.filteredChannels.single.id, 'one');
+
+      reply = Completer<ChannelGroupLineup>();
+      final refreshed = openGuide(group: 'Local');
+      await refreshed.load().timeout(const Duration(seconds: 2));
+      expect(refreshed.filteredChannels.single.id, 'one');
+      reply.complete(const ChannelGroupLineup({'two': {'Local'}}));
+      await pumpEventQueue();
+      expect(refreshed.selectedGroup, 'Local');
+      expect(refreshed.filteredChannels.single.id, 'two');
+      expect(refreshed.hasProgramsFor('two'), isTrue);
+      verify(() => api.getChannelGroups(userId: 'user')).called(3);
+    });
+
+    test('a superseded reply cannot restore groups after the endpoint disappears', () async {
+      _stubChannels(api, [_channel('one')]);
+      final old = Completer<ChannelGroupLineup>();
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => old.future);
+      await cache.write(('fixture', 'user'), {'one': {'Old'}}, revision: 0);
+      final vm = openGuide(group: 'Old');
+      await vm.load().timeout(const Duration(seconds: 2));
+      expect(vm.selectedGroup, 'Old');
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup.unavailable);
+      await vm.load();
+      old.complete(const ChannelGroupLineup({'one': {'Late'}}));
+      await pumpEventQueue();
+      expect(vm.availableGroups, isEmpty);
+      expect(vm.selectedGroup, isNull);
+      expect(await cache.read(('fixture', 'user')), isEmpty);
+    });
+
+    test('partial replies reuse only unresolved memberships for the same viewer', () async {
+      _stubChannels(api, [_channel('one'), _channel('two')]);
+      await cache.write(('fixture', 'user'), {'one': {'Local'}, 'two': {'Old'}}, revision: 0);
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({}, partial: true, unresolvedChannelIds: {'one'}),
+      );
+      final vm = openGuide();
+      await vm.load();
+      expect(vm.availableGroups, ['Local']);
+      when(() => client.userId).thenReturn('other');
+      when(() => api.getChannelGroups(userId: 'other')).thenThrow(TimeoutException('offline'));
+      await vm.load();
+      expect(vm.availableGroups, isEmpty);
     });
 
     test('missing group metadata restores program categories', () async {
