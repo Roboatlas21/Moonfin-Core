@@ -1925,7 +1925,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // Keep a slower request alive while the native guide opens.
       pending = _optionalGroups(api as ChannelGroupApi);
       lineup = await pending.timeout(
-        const Duration(milliseconds: 100),
+        const Duration(milliseconds: 500),
         onTimeout: () => null,
       );
     }

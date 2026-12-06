@@ -427,8 +427,18 @@ void main() {
       LiveTvCategoryDisplay.both,
     );
     final reply = Completer<ChannelGroupLineup>();
-    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
+    late DateTime requestedAt;
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer((_) {
+      requestedAt = tester.binding.clock.now();
+      return reply.future;
+    });
     await pumpGuide(tester);
+    final elapsed = tester.binding.clock.now().difference(requestedAt);
+    await tester.pump(const Duration(milliseconds: 499) - elapsed);
+    verifyNever(() => _channelsRequest(liveTvApi));
+    await tester.pump(const Duration(milliseconds: 1));
+    verify(() => _channelsRequest(liveTvApi)).called(1);
+    await _pumpFrames(tester);
     expect(guideModel(tester).state, GuideState.ready);
     expect(find.byTooltip('Filters'), findsNothing);
     await focusGuideNode(tester, 'GuideChannel:3');
