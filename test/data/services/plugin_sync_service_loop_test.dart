@@ -758,6 +758,45 @@ void main() {
     expect(adapter.pinActions, ['add']);
   });
 
+  test('a profile switch keeps protection for a pending pin-created restore', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    await service.setSyncProfile('mobile');
+    adapter.missingProfileUntilPins = true;
+    adapter.failResolvedAfterPins = true;
+    await service.syncOnLogin(client, serverId: 'srv1');
+    await togglePin('group:News');
+
+    await service.setSyncProfile('desktop');
+    await service.setSyncProfile('mobile');
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+
+    expect(postCount(), 1);
+    adapter.failResolvedAfterPins = false;
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+    expect(service.isSyncInitializedForServer(client, serverId: 'srv1'), isTrue);
+  });
+
+  test('an older sign-in cannot publish the newer read as finished', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    adapter.pauseResponses(path: '/Moonfin/Ping');
+    final older = service.syncOnLogin(client, serverId: 'srv1');
+    await adapter.responseReady!.future;
+    final releaseOlder = adapter.responseGate!;
+    adapter.pauseResponses(path: '/Moonfin/Ping');
+    final newer = service.syncOnLogin(client, serverId: 'srv1');
+    await adapter.responseReady!.future;
+
+    releaseOlder.complete();
+    await older;
+    final reportedReadyEarly = service.hasReadSignInSettings(client, serverId: 'srv1');
+    adapter.responseGate!.complete();
+    await newer;
+
+    expect(reportedReadyEarly, isFalse);
+    expect(service.hasReadSignInSettings(client, serverId: 'srv1'), isTrue);
+  });
+
   test('a settings event waits for an automatic profile restore', () async {
     when(() => client.serverType).thenReturn(ServerType.emby);
     adapter.missingProfileUntilPins = true;
@@ -773,15 +812,14 @@ void main() {
     final release = adapter.responseGate!;
     adapter.responseGate = null;
     adapter.resolvedProfile = {'detailShowFullDate': true};
+    final readsBeforeEvent = resolvedCount();
     final update = settingsUpdated();
-    final appliedWhileRestoring = await Future.any([
-      update.then((_) => true),
-      Future.delayed(const Duration(milliseconds: 250), () => false),
-    ]);
+    await pumpEventQueue();
+    final readsWhileRestoring = resolvedCount();
     release.complete();
     await Future.wait([push, update]);
 
-    expect(appliedWhileRestoring, isFalse);
+    expect(readsWhileRestoring, readsBeforeEvent);
     expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
   });
 

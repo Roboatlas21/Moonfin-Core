@@ -230,11 +230,8 @@ class PluginSyncService extends ChangeNotifier {
   bool _pushSupported = false;
   bool get pushSupported => _pluginAvailable && _pushSupported;
   String? _signInServerId;
-  ({
-    String profile,
-    String? serverId,
-    Map<String, dynamic> baseline,
-  })? _pendingPinProfileRestore;
+  final _pendingPinProfileRestores =
+      <String, ({String? serverId, Map<String, dynamic> baseline})>{};
 
   final _seerrNotifications =
       StreamController<SeerrNotificationEvent>.broadcast();
@@ -372,7 +369,7 @@ class PluginSyncService extends ChangeNotifier {
       _pendingGuidePinTaps.clear();
       _stopSettingsStream();
       _signInServerId = null;
-      _pendingPinProfileRestore = null;
+      _pendingPinProfileRestores.clear();
     }
     // A snapshot describes the server state of the session being torn down, so
     // keeping it could wrongly suppress the next user's first push.
@@ -662,7 +659,14 @@ class PluginSyncService extends ChangeNotifier {
     if (!supportedProfiles.contains(profile)) return;
     if (profile == syncProfile) return;
     _profileSelectionRevision++;
-    _pendingPinProfileRestore = null;
+    final pending = _pendingPinProfileRestores[profile];
+    if (pending != null) {
+      // The other profile may have changed this device's local settings.
+      _pendingPinProfileRestores[profile] = (
+        serverId: pending.serverId,
+        baseline: _buildProfileFromLocal(),
+      );
+    }
     // Picking only changes where sync points. Without a snapshot the next
     // preference write of any kind would push this device's settings over the
     // picked profile, so only a real settings edit sends anything.
@@ -762,10 +766,10 @@ class PluginSyncService extends ChangeNotifier {
     } finally {
       if (identical(_signInProfileRead, readDone)) {
         _signInProfileRead = null;
+        // A retry reads them later, so the wait isn't over yet.
+        if (!retrying) _signInSettingsRead.add(userKey);
       }
       readDone.complete();
-      // A retry reads them later, so the wait isn't over yet.
-      if (!retrying) _signInSettingsRead.add(userKey);
     }
   }
 
@@ -1120,12 +1124,15 @@ class PluginSyncService extends ChangeNotifier {
         _prefs.get(UserPreferences.pluginSyncEnabled);
     bool hasPending() =>
         _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty;
-    bool hasWork() => hasPending() || _pendingPinProfileRestore != null;
+    bool hasRestore() => _pendingPinProfileRestores.containsKey(syncProfile);
+    bool hasWork() => hasPending() || hasRestore();
     if (!hasWork()) return;
     await _waitForSignInProfile();
     if (!canRetry() || !hasWork()) return;
     try {
       await _guidePinSync.synchronized(() async {
+        if (!canRetry() || !hasWork()) return;
+        await _prefs.adoptLegacyGuidePins();
         if (!canRetry() || !hasWork()) return;
         // After an offline launch, check the server's sync flag without
         // resetting the session's settings stream or profile snapshots.
@@ -1133,7 +1140,7 @@ class PluginSyncService extends ChangeNotifier {
           final ping = await _ping(client);
           if (ping == null || !_supportsSettingsSync(ping) || !canRetry()) return;
         }
-        if (_pendingPinProfileRestore != null) {
+        if (hasRestore()) {
           await _profileWrites.synchronized(
             () => _restorePinCreatedProfile(client, canRetry),
           );
@@ -1304,8 +1311,7 @@ class PluginSyncService extends ChangeNotifier {
       } finally {
         if (savedAnyPin && profileCurrent()) {
           try {
-            _pendingPinProfileRestore ??= (
-              profile: profile,
+            _pendingPinProfileRestores[profile] ??= (
               serverId: signInServerId,
               baseline: localEditBaseline,
             );
@@ -1322,13 +1328,17 @@ class PluginSyncService extends ChangeNotifier {
     MediaServerClient client,
     bool Function() current,
   ) async {
-    final pending = _pendingPinProfileRestore;
+    final profile = syncProfile;
+    final pending = _pendingPinProfileRestores[profile];
     if (pending == null) return true;
     return _pullProfile(
       client,
-      pending.profile,
+      profile,
       serverId: pending.serverId,
-      current: () => current() && syncProfile == pending.profile,
+      current: () =>
+          current() &&
+          syncProfile == profile &&
+          identical(_pendingPinProfileRestores[profile], pending),
       replayPendingPins: false,
     );
   }
@@ -1514,8 +1524,7 @@ class PluginSyncService extends ChangeNotifier {
     bool enableOnRestore = false,
     bool replayPendingPins = true,
   }) async {
-    final pending = _pendingPinProfileRestore;
-    final restore = pending?.profile == profile ? pending : null;
+    final restore = profile == syncProfile ? _pendingPinProfileRestores[profile] : null;
     var confirmedEmptyPins = false;
     Future<Map<String, dynamic>?> fetchAndApply({
       List<String>? replayedPins,
@@ -1557,8 +1566,7 @@ class PluginSyncService extends ChangeNotifier {
     if (!current()) return false;
     if (resolved != null &&
         restore != null &&
-        identical(restore, _pendingPinProfileRestore)) {
-      _pendingPinProfileRestore = null;
+        identical(restore, _pendingPinProfileRestores[profile])) {
       if (_signInProfileRead == null) {
         final initialized = UserPreferences.pluginSyncInitializedForServer(
           _serverSyncKey(client, serverId: restore.serverId),
@@ -1567,6 +1575,9 @@ class PluginSyncService extends ChangeNotifier {
           await _prefs.set(initialized, true);
           if (current()) unawaited(_startSettingsStream(client));
         }
+      }
+      if (identical(restore, _pendingPinProfileRestores[profile])) {
+        _pendingPinProfileRestores.remove(profile);
       }
     }
     if (!replayPendingPins || _prefs.get(UserPreferences.liveTvSavedFilterChanges).isEmpty) {
@@ -1592,8 +1603,7 @@ class PluginSyncService extends ChangeNotifier {
         if (savedAnyPin) {
           final restored = await fetchAndApply(replayedPins: pins, beforeReplay: beforeReplay);
           if (restored == null && current() && profile == syncProfile) {
-            _pendingPinProfileRestore ??= (
-              profile: profile,
+            _pendingPinProfileRestores[profile] ??= (
               serverId: serverId ?? _signInServerId,
               baseline: beforeReplay!,
             );
@@ -1652,7 +1662,7 @@ class PluginSyncService extends ChangeNotifier {
     Future<ProfilePushResult> push() async {
       if (!current()) return ProfilePushResult.failed;
       if (!force &&
-          _pendingPinProfileRestore?.profile == profile &&
+          _pendingPinProfileRestores.containsKey(profile) &&
           !await _restorePinCreatedProfile(client, current)) {
         return ProfilePushResult.failed;
       }
@@ -1687,7 +1697,7 @@ class PluginSyncService extends ChangeNotifier {
       final ordinary = force
           ? null
           : await _profileWrites.synchronized(() async {
-              if (_pendingPinProfileRestore?.profile == profile) return null;
+              if (_pendingPinProfileRestores.containsKey(profile)) return null;
               return push();
             });
       result = ordinary ??
@@ -2036,12 +2046,11 @@ class PluginSyncService extends ChangeNotifier {
       }
       final restoreCurrentProfile = canRestore();
       if (current()) {
-        if (profile == 'global' || _pendingPinProfileRestore?.profile == profile) {
-          _pendingPinProfileRestore = null;
-        }
         if (profile == 'global') {
+          _pendingPinProfileRestores.clear();
           _lastSyncedProfileJson.clear();
         } else {
+          _pendingPinProfileRestores.remove(profile);
           _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
         }
       }

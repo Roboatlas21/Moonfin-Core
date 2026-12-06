@@ -458,6 +458,30 @@ void main() {
     expect(store.getStringList(queue.key), pending);
   });
 
+  test('reconnect retries a failed legacy queue copy before replaying pins', () async {
+    final store = PreferenceStore();
+    await store.init();
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    const pending = ['add:group:News'];
+    await store.setStringList(queue.key, pending);
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    final scoped = prefs.getEffectivePreference(queue).key;
+    platformStore.failCopyKey = 'flutter.$scoped';
+    when(() => client.userId).thenReturn('user1');
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    await service.syncOnLogin(client, serverId: 'srv1');
+    await (await SharedPreferences.getInstance()).reload();
+    expect(store.getStringList(scoped), isNull);
+    platformStore.failCopyKey = null;
+    adapter.requests.clear();
+
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+
+    expect(postCount(), 1);
+    expect(store.getStringList(scoped), pending);
+    expect(store.containsKey(queue.key), isFalse);
+  });
+
   for (final profile in ['global', 'tv']) {
     test('a $profile reset respects pending uploads after a profile switch', () async {
       await service.setSyncProfile(profile);
