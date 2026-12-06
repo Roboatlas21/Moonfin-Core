@@ -587,6 +587,81 @@ void main() {
     expect(picked, 'ch46');
   });
 
+  testWidgets('player picker restores the channel on cancel and only commits a new lineup on tune', (tester) async {
+    useTvLayout();
+    channelCount = 3;
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    stubGroups(const ChannelGroupLineup({
+      'ch0': {'Local'},
+      'ch1': {'Local'},
+      'ch2': {'National'},
+    }));
+    GuidePlaybackLineup? tuned;
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(1)),
+      initialFilter: (GuideFilter.all, 'Local'),
+      onChannelSelected: (_, lineup) => tuned = lineup,
+    );
+    expect(_focusedLabel(), 'GuideChannel:1');
+    expect(find.text('Local'), findsOneWidget);
+    expect(find.byType(LocalSearchField), findsNothing);
+    expect(find.byType(EpgFilterRail), findsNothing);
+
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    expect(pickerOption('National'), findsOneWidget);
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideChannel:1');
+    expect(guideModel(tester).selectedGroup, 'Local');
+
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+    await expectFocusAfter(tester, LogicalKeyboardKey.select, 'GuideChannel:0');
+    expect(find.text('National'), findsOneWidget);
+    expect(guideModel(tester).filteredChannels.single.id, 'ch2');
+    expect(tuned, isNull);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
+    expect(tuned?.filter, (GuideFilter.all, 'National'));
+    expect(tuned?.channels.single.id, 'ch2');
+  });
+
+  testWidgets('player filter stays usable on empty Favorites and respects categories only', (tester) async {
+    useTvLayout();
+    channelCount = 2;
+    stubGroups(const ChannelGroupLineup({'ch1': {'Local'}}, programmeCategories: {'sports'}));
+    await pumpGuide(tester, miniPlayerMode: true);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(pickerOption('Local'), findsNothing);
+    expect(pickerOption('Sports'), findsOneWidget);
+    await tapAndPump(tester, pickerOption('Favorites'));
+    expect(guideModel(tester).filteredChannels, isEmpty);
+    expect(_focusedLabel(), 'GuideBrowse');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
+    await tapAndPump(tester, pickerOption('All channels'));
+    expect(guideModel(tester).filteredChannels, hasLength(2));
+    expect(_focusedLabel(), 'GuideChannel:0');
+  });
+
+  testWidgets('touch player uses the full-screen picker and keeps groups-only mode', (tester) async {
+    channelCount = 2;
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.groups,
+    );
+    stubGroups(const ChannelGroupLineup({'ch1': {'CA | Sports'}}));
+    const landscapePhone = Size(844, 390);
+    await pumpGuide(tester, miniPlayerMode: true, surface: landscapePhone);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(tester.getSize(picker).width, landscapePhone.width);
+    expect(pickerOption('Sports'), findsNothing);
+    await tapAndPump(tester, pickerOption('CA | Sports'));
+    expect(find.text('CA | Sports'), findsOneWidget);
+    expect(guideModel(tester).filteredChannels.single.id, 'ch1');
+  });
+
   testWidgets('a reopened Sports Guide focuses the playing station beyond its first page', (tester) async {
     useTvLayout();
     channelCount = 251;
