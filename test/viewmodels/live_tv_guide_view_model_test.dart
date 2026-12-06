@@ -142,6 +142,25 @@ void main() {
     return vm;
   }
 
+  test('Plex leaves out the genre filters its programs never carry', () {
+    when(() => client.serverType).thenReturn(ServerType.plex);
+    expect(
+      LiveTvGuideViewModel(client).filters,
+      isNot(
+        anyOf(
+          contains(GuideFilter.sports),
+          contains(GuideFilter.news),
+          contains(GuideFilter.kids),
+        ),
+      ),
+    );
+
+    for (final type in [ServerType.jellyfin, ServerType.emby]) {
+      when(() => client.serverType).thenReturn(type);
+      expect(LiveTvGuideViewModel(client).filters, GuideFilter.values);
+    }
+  });
+
   test('an incomplete Emby lineup keeps the selected group until a complete reply', () async {
     when(() => client.serverType).thenReturn(ServerType.emby);
     final news = {..._channel('news'), 'Tags': ['Local']};
