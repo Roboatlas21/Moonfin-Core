@@ -481,20 +481,40 @@ void main() {
     expect(guideModel(tester).filteredChannels.single.id, 'ch1');
   });
 
-  testWidgets('an open player picker cannot select a group hidden by a new preference', (tester) async {
-    useTvLayout();
-    final prefs = GetIt.instance<UserPreferences>();
-    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
-    stubGroups(const ChannelGroupLineup({'ch1': {'Local'}}));
-    await pumpGuide(tester, miniPlayerMode: true);
-    await focusGuideNode(tester, 'GuideBrowse');
-    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
-    expect(pickerOption('Local'), findsOneWidget);
+  group('TV Browse preference changes', () {
+    setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.tv));
+    tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
 
-    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.programmes);
-    await tapAndPump(tester, pickerOption('Local'));
-    expect(guideModel(tester).filterChoice, (GuideFilter.all, null));
-    expect(find.byType(GuideFilterPicker), findsNothing);
+    testWidgets('an open player picker removes groups hidden by a new preference', (tester) async {
+      final prefs = GetIt.instance<UserPreferences>();
+      await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+      stubGroups(const ChannelGroupLineup({'ch1': {'Local'}}));
+      await pumpGuide(tester, miniPlayerMode: true);
+      await focusGuideNode(tester, 'GuideBrowse');
+      await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+      final groupNode = tester.widget<ListTile>(find.widgetWithText(ListTile, 'Local')).focusNode!;
+      groupNode.requestFocus();
+      await _pumpFrames(tester);
+      expect(groupNode.hasPrimaryFocus, isTrue);
+
+      await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.programmes);
+      await _pumpFrames(tester);
+      expect(pickerOption('Local'), findsNothing);
+      expect(pickerOption('Favorites'), findsOneWidget);
+      expect(pickerOption('Sports'), findsOneWidget);
+      expect(guideModel(tester).filterChoice, (GuideFilter.all, null));
+      final search = tester.widget<LocalSearchField>(
+        find.descendant(of: picker, matching: find.byType(LocalSearchField)),
+      );
+      expect(search.focusNode.hasPrimaryFocus, isTrue);
+      await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+      expect(
+        tester.widget<ListTile>(find.widgetWithText(ListTile, 'All channels')).focusNode!.hasPrimaryFocus,
+        isTrue,
+      );
+      await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+      expect(find.byType(GuideFilterPicker), findsNothing);
+    });
   });
 
   testWidgets('opening the Guide restores the saved station after the first lineup is reordered', (tester) async {

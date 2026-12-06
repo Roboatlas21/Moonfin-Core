@@ -1915,13 +1915,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.black26,
       pageBuilder: (context, _, _) {
-        final picker = GuideFilterPicker(
-          vm: _vm,
-          includeGroups: _categoryDisplay != LiveTvCategoryDisplay.programmes,
-          includeCategories: () => _showProgrammeCategories,
-          filterLabel: (filter) => _filterLabel(filter, l10n),
-          sidePanel: panel,
-          onDirectionalClose: () => closedWithArrow = true,
+        final picker = ListenableBuilder(
+          listenable: _prefs,
+          builder: (context, _) => GuideFilterPicker(
+            vm: _vm,
+            includeGroups: _categoryDisplay != LiveTvCategoryDisplay.programmes,
+            includeCategories: () => _showProgrammeCategories,
+            filterLabel: (filter) => _filterLabel(filter, l10n),
+            sidePanel: panel,
+            onDirectionalClose: () => closedWithArrow = true,
+          ),
         );
         return panel
             ? Align(

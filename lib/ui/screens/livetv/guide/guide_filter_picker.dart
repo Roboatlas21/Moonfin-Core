@@ -63,6 +63,18 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     });
   }
 
+  @override
+  void didUpdateWidget(GuideFilterPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final focused = _focusedRow.value;
+    if (focused == null) return;
+    final (filter, group) = focused;
+    if ((group != null && !widget.includeGroups) ||
+        (filter.isProgrammeCategory && !widget.includeCategories())) {
+      _searchFocus.requestFocus();
+    }
+  }
+
   void _focusRow(_RowId id) {
     final index = _visibleRows.indexWhere((row) => row.id == id);
     final scroll = _scroll;

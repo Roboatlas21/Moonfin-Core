@@ -1402,12 +1402,14 @@ void main() {
     final vm = LiveTvGuideViewModel(client);
     addTearDown(vm.dispose);
     await vm.load();
+    clearInteractions(liveTv);
     final reply = Completer<Map<String, dynamic>>();
     when(() => _guide(liveTv)).thenAnswer((_) => reply.future);
     final firstChunk = [for (var i = 50; i < 100; i++) 'c$i'];
     final pending = vm.ensureProgramsForChannels(firstChunk);
     final joining = vm.ensureProgramsForChannels([...firstChunk, 'c100']);
     await pumpEventQueue();
+    expect(verify(() => _guide(liveTv, captureChannelIds: true)).captured, [firstChunk]);
     clearInteractions(liveTv);
 
     userDataSync.reset();
