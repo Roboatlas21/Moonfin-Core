@@ -24,6 +24,7 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
   late final PluginSyncService _syncService;
   late final UserPreferences _prefs;
   bool _profileSyncBusy = false;
+  bool _profileResetBusy = false;
 
   @override
   void initState() {
@@ -176,14 +177,20 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
     );
     if (confirmed != true || !mounted) return;
 
-    setState(() => _profileSyncBusy = true);
+    setState(() {
+      _profileSyncBusy = true;
+      _profileResetBusy = true;
+    });
     final ok = await _syncService.resetProfileToDefaults(
       GetIt.instance<MediaServerClient>(),
       profile: profile,
     );
 
     if (!mounted) return;
-    setState(() => _profileSyncBusy = false);
+    setState(() {
+      _profileSyncBusy = false;
+      _profileResetBusy = false;
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -243,7 +250,7 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
 
     return _SyncCard(
       autofocus: true,
-      onTap: _profileSyncBusy ? null : () => _syncService.setSyncEnabled(!syncEnabled),
+      onTap: _profileResetBusy ? null : () => _syncService.setSyncEnabled(!syncEnabled),
       builder: (context, focused) {
         final theme = Theme.of(context);
         final inverted = _inverts(focused);
@@ -309,7 +316,7 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
                     ExcludeFocus(
                       child: Switch.adaptive(
                         value: syncEnabled,
-                        onChanged: _profileSyncBusy ? null : _syncService.setSyncEnabled,
+                        onChanged: _profileResetBusy ? null : _syncService.setSyncEnabled,
                       ),
                     ),
                     Text(

@@ -139,4 +139,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
   });
+
+  testWidgets('the sync switch stays enabled during an ordinary profile load', (tester) async {
+    final client = _MockClient();
+    final load = Completer<bool>();
+    GetIt.instance.registerSingleton<MediaServerClient>(client);
+    when(() => sync.refreshAvailability(client)).thenAnswer((_) async => true);
+    when(() => sync.pullSettingsForProfile(client, profile: 'tv'))
+        .thenAnswer((_) => load.future);
+    await pump(tester);
+
+    await tester.tap(find.text('Load'));
+    await tester.pump();
+    verify(() => sync.pullSettingsForProfile(client, profile: 'tv')).called(1);
+    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
+
+    load.complete(true);
+    await tester.pumpAndSettle();
+  });
 }
