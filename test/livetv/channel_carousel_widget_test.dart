@@ -563,6 +563,35 @@ void main() {
     prewarm.dispose();
   });
 
+  testWidgets('a queued warmup failure lets the carousel finish opening', (tester) async {
+    final client = _CarouselClient();
+    final channels = _guideChannels(20);
+    final initialLoad = Completer<void>();
+    final topUp = Completer<void>();
+    final vm = _CarouselGuide(client, channels)
+      ..initialLoadGate = initialLoad
+      ..nextTopUpGate = topUp
+      ..failTopUp = true;
+    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
+    try {
+      prewarm.tuned(channels, 'ch0');
+      final opened = expectLater(prewarm.ensureReady(), completes);
+
+      prewarm.tuned(channels, 'ch10');
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      initialLoad.complete();
+      await tester.pump();
+      expect(vm.requests, hasLength(2));
+      topUp.complete();
+      await tester.pump();
+
+      await opened;
+      expect(prewarm.isWarm, isTrue);
+    } finally {
+      prewarm.dispose();
+    }
+  });
+
   testWidgets('prewarm refreshes hourly and catches a missed resume', (
     tester,
   ) async {

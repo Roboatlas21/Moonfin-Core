@@ -178,18 +178,16 @@ class ChannelCarouselPrewarm {
       return;
     }
     late Future<void> tracked;
-    tracked = Future<void>.sync(work).whenComplete(() {
+    tracked = Future<void>.sync(work).catchError((Object _) {
+      // A failed warm/refresh leaves the last good cache in place.
+    }).whenComplete(() {
       if (identical(_inFlight, tracked)) {
         _inFlight = null;
         _drainPending();
       }
     });
     _inFlight = tracked;
-    try {
-      await tracked;
-    } catch (_) {
-      // A failed warm/refresh leaves the last good cache in place.
-    }
+    await tracked;
   }
 
   void _drainPending() {

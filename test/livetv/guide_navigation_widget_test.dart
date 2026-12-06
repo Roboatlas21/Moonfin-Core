@@ -958,7 +958,7 @@ void main() {
     expect(picker, findsNothing);
     expect(guideModel(tester).filter, GuideFilter.favorites);
 
-    for (final apiLevel in [32, 33]) {
+    for (final (apiLevel, earlyPop) in [(32, false), (33, false), (33, true)]) {
       await focusGuideNode(tester, 'GuideBrowse');
       await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
       expect(picker, findsOneWidget);
@@ -968,17 +968,19 @@ void main() {
         LogicalKeyboardKey.goBack,
         physicalKey: PhysicalKeyboardKey.escape,
       );
+      final popsBefore = observer.suppressed;
+      if (earlyPop) await tester.binding.handlePopRoute();
       final handledKeyUp = await tester.sendKeyUpEvent(
         LogicalKeyboardKey.goBack,
         physicalKey: PhysicalKeyboardKey.escape,
       );
-      final popsBefore = observer.suppressed;
       final sendsPopRoute = apiLevel >= 33 || !handledKeyUp;
-      if (sendsPopRoute) await tester.binding.handlePopRoute();
+      if (sendsPopRoute && !earlyPop) await tester.binding.handlePopRoute();
       await _pumpFrames(tester);
       expect(picker, findsNothing);
       expect(observer.suppressed, popsBefore + (sendsPopRoute ? 1 : 0));
       expect(find.byType(LiveTvGuideScreen), findsOneWidget);
+      expect(_focusedLabel(), 'GuideBrowse');
     }
   });
 
@@ -1084,6 +1086,28 @@ void main() {
 
     expect(vm.windowStart, target);
     expect(focusedTitle(), selectedTitle);
+  });
+
+  testWidgets('paging leaves focus on the channel column after the viewer moves there', (tester) async {
+    useTvLayout();
+    channelCount = 3;
+    await pumpGuide(tester);
+    final vm = guideModel(tester);
+    final target = vm.windowStart.add(const Duration(minutes: 30));
+    final lastCell = _cellIndexForRow(0, vm.guideWindow.inMinutes - 1);
+    await focusGuideNode(tester, 'GuideProgramRow0:$lastCell');
+    deferredChannelId = 'ch0';
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
+    expect(vm.pendingWindowStart, target);
+
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focusedLabel(), 'GuideChannel:1');
+    deferredChannelId = null;
+    await releaseGuideData(tester);
+
+    expect(vm.windowStart, target);
+    expect(_focusedLabel(), 'GuideChannel:1');
   });
 
   for (final action in ['wait', 'move up', 'open details', 'focus search']) {
