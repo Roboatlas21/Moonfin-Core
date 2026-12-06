@@ -1134,6 +1134,7 @@ class PluginSyncService extends ChangeNotifier {
           serverId: serverId,
           current: canRetry,
           allowSync: canRetry,
+          sessionIsStable: sessionIsStable,
         );
       });
     } catch (error) {
@@ -1261,6 +1262,7 @@ class PluginSyncService extends ChangeNotifier {
     Object? tap,
     String? editedFilter,
     bool Function()? allowSync,
+    bool Function()? sessionIsStable,
   }) async {
     Future<List<String>?> replay({VoidCallback? onPinSaved}) =>
         _replayPendingGuidePins(
@@ -1270,6 +1272,7 @@ class PluginSyncService extends ChangeNotifier {
           tap: tap,
           editedFilter: editedFilter,
           allowSync: allowSync,
+          sessionIsStable: sessionIsStable,
           onPinSaved: onPinSaved,
         );
     final signInServerId = serverId ?? _signInServerId;
@@ -1322,7 +1325,7 @@ class PluginSyncService extends ChangeNotifier {
       current: () =>
           current() &&
           syncProfile == profile &&
-          identical(_pendingPinProfileRestores[profile], pending),
+          _pendingPinProfileRestores[profile] == pending,
       replayPendingPins: false,
     );
   }
@@ -1363,7 +1366,9 @@ class PluginSyncService extends ChangeNotifier {
     String? editedFilter,
     bool reportRejections = false,
     bool Function()? allowSync,
+    bool Function()? sessionIsStable,
     VoidCallback? onPinSaved,
+    VoidCallback? onDeferredToTap,
     List<String>? downloadedPins,
   }) async {
     final current = _guidePinAccountCheck(client, serverId: serverId);
@@ -1413,7 +1418,10 @@ class PluginSyncService extends ChangeNotifier {
       // Follow the durable queue's latest ordering. A re-pinned filter moves
       // to the end, and its newest tap will send it when that turn arrives.
       final owner = _pendingGuidePinTaps[filter];
-      if (owner != null && !identical(owner, tap)) break;
+      if (owner != null && !identical(owner, tap)) {
+        onDeferredToTap?.call();
+        break;
+      }
       final encoded = entry.value;
       final action = encoded.pinAction;
       final shouldSend = await _localGuidePins.synchronized(() {
@@ -1463,6 +1471,7 @@ class PluginSyncService extends ChangeNotifier {
           return;
         }
         _guidePinAwaitingReply = null;
+        if (pinReply != null && sessionIsStable?.call() == false) return;
         // If a tap joined a background retry, leave a rejected edit for its owner to report.
         if (rejection != null &&
             (!canSend() || !identical(owner, _pendingGuidePinTaps[filter]))) {
@@ -1550,7 +1559,7 @@ class PluginSyncService extends ChangeNotifier {
     if (!current()) return false;
     if (resolved != null &&
         restore != null &&
-        identical(restore, _pendingPinProfileRestores[profile])) {
+        restore == _pendingPinProfileRestores[profile]) {
       if (_signInProfileRead == null) {
         final initialized = UserPreferences.pluginSyncInitializedForServer(
           _serverSyncKey(client, serverId: restore.serverId),
@@ -1560,7 +1569,7 @@ class PluginSyncService extends ChangeNotifier {
           if (current()) unawaited(_startSettingsStream(client));
         }
       }
-      if (identical(restore, _pendingPinProfileRestores[profile])) {
+      if (restore == _pendingPinProfileRestores[profile]) {
         _pendingPinProfileRestores.remove(profile);
       }
     }
@@ -1674,12 +1683,20 @@ class PluginSyncService extends ChangeNotifier {
       if (!accountCurrent()) return ProfilePushResult.accountChanged;
       if (current()) _lastSyncedProfileJson[key] = json;
       if (force && _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty) {
+        var deferredToTap = false;
         try {
-          await _replayPendingGuidePins(client, profile, reportRejections: true, allowSync: current);
+          await _replayPendingGuidePins(
+            client,
+            profile,
+            reportRejections: true,
+            allowSync: current,
+            onDeferredToTap: () => deferredToTap = true,
+          );
         } catch (_) {
           return ProfilePushResult.savedWithPinErrors;
         }
-        if (_prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty) {
+        if (!deferredToTap &&
+            _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty) {
           return ProfilePushResult.savedWithPinErrors;
         }
       }
