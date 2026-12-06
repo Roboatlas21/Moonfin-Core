@@ -639,6 +639,62 @@ void main() {
       ];
     }
 
+    test('the boundary is the next future end, not the retained minimum', () async {
+      seedLapsingSchedule();
+      await vm.load();
+      vm.scheduleBoundaryRefresh();
+      // The retained program ended at -60 and must never be selected.
+      expect(vm.boundaryDueAt, at(30));
+    });
+
+    test(
+      'a cached future start promotes without a future-guide reload',
+      () async {
+        items = [_span('upcoming', 'c0', at(30), at(60))];
+        await vm.load(windowStart: at(90), livePosition: false);
+
+        vm.scheduleBoundaryRefresh();
+        expect(vm.boundaryDueAt, at(30));
+
+        clock = at(31);
+        await vm.handleBoundaryElapsed();
+
+        expect(requestedFrom, hasLength(1));
+        expect(vm.boundaryDueAt, at(60));
+      },
+    );
+
+    test('an elapsed boundary refreshes exactly once, not in a loop', () async {
+      seedLapsingSchedule();
+      await vm.load();
+      vm.scheduleBoundaryRefresh();
+      expect(requestedFrom, hasLength(1));
+
+      clock = at(31);
+      await vm.handleBoundaryElapsed();
+      await pumpEventQueue();
+
+      // The server returns the same retained programs. One request, no storm.
+      expect(requestedFrom, hasLength(2));
+      expect(vm.programsForChannel('c0').map((p) => p.id), ['ended', 'airing']);
+      // Both past boundaries are processed, so neither can be selected again.
+      expect(vm.nextBoundaryAt, isNull);
+    });
+
+    test('no newer coverage arms the retry delay', () async {
+      seedLapsingSchedule();
+      await vm.load();
+      vm.scheduleBoundaryRefresh();
+
+      clock = at(31);
+      await vm.handleBoundaryElapsed();
+
+      expect(
+        vm.boundaryDueAt,
+        at(31).add(LiveTvGuideViewModel.noNewCoverageRetry),
+      );
+    });
+
     test('a cached next program promotes with no request', () async {
       items = [
         _span('ended', 'c0', at(-90), at(-60)),
@@ -780,6 +836,18 @@ void main() {
 
       expect(vm.programsForChannel('c0').map((p) => p.id), ['ended', 'airing']);
       expect(vm.boundaryDueAt, clock.add(LiveTvGuideViewModel.failureBackoff));
+    });
+
+    test('a disposed view model ignores a rolling refresh request', () async {
+      seedLapsingSchedule();
+      final guide = LiveTvGuideViewModel(client, now: () => clock);
+      await guide.load();
+      clearInteractions(liveTv);
+
+      guide.dispose();
+      await guide.refreshCarouselPrograms();
+
+      verifyNever(() => _guide(liveTv));
     });
 
     test('a failed refresh backs off and keeps the data', () async {
