@@ -207,6 +207,18 @@ void main() {
   Future<void> waitForProfilePost() =>
       adapter.profileSaveReady.future.timeout(const Duration(seconds: 10));
 
+  void withSyncClock(void Function(FakeAsync) run) {
+    service.dispose();
+    fakeAsync((clock) {
+      final dio = Dio(pluginRequestOptions())..httpClientAdapter = adapter;
+      service = PluginSyncService(prefs, store, dio: dio);
+      unawaited(service.refreshAvailability(client));
+      clock.elapse(Duration.zero);
+      expect(service.pluginAvailable, isTrue);
+      run(clock);
+    });
+  }
+
   Future<void> waitForSyncToTurnOn() {
     final enabled = Completer<void>();
     void observe() {
@@ -269,44 +281,45 @@ void main() {
   });
 
   for (final editClock in [false, true]) {
-    test('pin replay with no profile snapshot only uploads a separate settings edit ($editClock)', () async {
-      adapter.pauseResponses();
-      await prefs.batchNotifications(() async {
-        final saving = togglePin('group:Sports');
-        await adapter.responseReady!.future;
-        if (editClock) await prefs.set(UserPreferences.use24HourClock, true);
+    test('pin replay with no profile snapshot only uploads a separate settings edit ($editClock)', () {
+      withSyncClock((clock) {
+        adapter.pauseResponses();
+        unawaited(prefs.batchNotifications(() async {
+          final saving = togglePin('group:Sports');
+          await adapter.responseReady!.future;
+          if (editClock) await prefs.set(UserPreferences.use24HourClock, true);
+          await saving;
+        }));
+        clock.elapse(Duration.zero);
+        expect(adapter.responseReady!.isCompleted, isTrue);
         adapter.responseGate!.complete();
-        await saving;
+        clock.elapse(const Duration(seconds: 1));
+        expect(adapter.pinActions, ['add']);
+        expect(postCount(), editClock ? 2 : 1);
+        expect(adapter.profileSaveReady.isCompleted, editClock);
+        if (editClock) expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
       });
-      if (editClock) {
-        await waitForProfilePost();
-      } else {
-        await Future<void>.delayed(const Duration(milliseconds: 1400));
-      }
-      expect(adapter.pinActions, ['add']);
-      expect(postCount(), editClock ? 2 : 1);
-      if (editClock) expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
     });
   }
 
   for (final editClock in [false, true]) {
-    test('confirmed-empty pin clear with ${editClock ? 'a concurrent clock edit' : 'no other edit'}', () async {
-      await prefs.set(UserPreferences.liveTvSavedFilters, ['group:News']);
-      adapter.missingProfileUntilPins = true;
-      adapter.confirmsEmptyPins = true;
-      if (editClock) {
-        prefs.beforePinClear = () => prefs.set(UserPreferences.use24HourClock, true);
-      }
+    test('confirmed-empty pin clear with ${editClock ? 'a concurrent clock edit' : 'no other edit'}', () {
+      withSyncClock((clock) {
+        unawaited(prefs.set(UserPreferences.liveTvSavedFilters, ['group:News']));
+        clock.elapse(Duration.zero);
+        adapter.missingProfileUntilPins = true;
+        adapter.confirmsEmptyPins = true;
+        if (editClock) {
+          prefs.beforePinClear = () => prefs.set(UserPreferences.use24HourClock, true);
+        }
 
-      await settingsUpdated();
-      expect(getPins(), isEmpty);
-      if (editClock) {
-        await waitForProfilePost();
-      } else {
-        await Future<void>.delayed(const Duration(milliseconds: 1400));
-      }
-      expect(postCount(), editClock ? 1 : 0);
-      if (editClock) expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
+        unawaited(settingsUpdated());
+        clock.elapse(const Duration(seconds: 1));
+        expect(getPins(), isEmpty);
+        expect(postCount(), editClock ? 1 : 0);
+        expect(adapter.profileSaveReady.isCompleted, editClock);
+        if (editClock) expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
+      });
     });
   }
 
@@ -987,15 +1000,8 @@ void main() {
     adapter.missingProfileUntilPins = true;
     adapter.resolvedProfile = {'detailShowFullDate': true};
     adapter.pausePinsOnly = true;
-    service.dispose();
-
-    fakeAsync((clock) {
+    withSyncClock((clock) {
       adapter.pauseResponses();
-      final dio = Dio(pluginRequestOptions())..httpClientAdapter = adapter;
-      service = PluginSyncService(prefs, store, dio: dio);
-      unawaited(service.refreshAvailability(client));
-      clock.elapse(Duration.zero);
-      expect(service.pluginAvailable, isTrue);
       bool? restored;
       unawaited(service.pullSettingsForProfile(client, profile: service.syncProfile)
           .then((result) => restored = result));
@@ -1581,19 +1587,21 @@ void main() {
     expect(postCount(), 4);
   });
 
-  test('remote settings apply without pushing them back', () async {
-    adapter.resolvedProfile = {'use24HourClock': true};
-    var notified = false;
-    prefs.addListener(() => notified = true);
-    await settingsUpdated();
-    expect(prefs.get(UserPreferences.use24HourClock), isTrue);
-    expect(notified, isTrue);
+  test('remote settings apply without pushing them back', () {
+    withSyncClock((clock) {
+      adapter.resolvedProfile = {'use24HourClock': true};
+      var notified = false;
+      prefs.addListener(() => notified = true);
+      unawaited(settingsUpdated());
+      clock.elapse(Duration.zero);
+      expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+      expect(notified, isTrue);
 
-    await service.pushSettings(client);
-    // Allow the push debounce to expire before checking for an echo.
-    await Future<void>.delayed(const Duration(milliseconds: 1400));
-    expect(resolvedCount(), 1);
-    expect(postCount(), 0);
+      unawaited(service.pushSettings(client));
+      clock.elapse(const Duration(seconds: 1));
+      expect(resolvedCount(), 1);
+      expect(postCount(), 0);
+    });
   });
 
 }

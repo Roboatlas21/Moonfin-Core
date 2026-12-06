@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
@@ -30,11 +31,15 @@ class _ResetStore extends InMemorySharedPreferencesStore {
 
   String? failClearKey;
   String? failWriteKey;
+  final refusedWrites = <(String, Object)>[];
   bool failRemove = false;
 
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
-    if (key == failWriteKey) return false;
+    if (key == failWriteKey) {
+      refusedWrites.add((key, value));
+      return false;
+    }
     if (key == failClearKey && value is List && value.isEmpty) {
       throw StateError('Platform could not persist the clear');
     }
@@ -155,6 +160,7 @@ void main() {
 
   late _RecordingAdapter adapter;
   late _ResetPreferences prefs;
+  late PreferenceStore store;
   late _ResetStore platformStore;
   late PluginSyncService service;
   late _MockClient client;
@@ -163,15 +169,23 @@ void main() {
       .where((r) => r.startsWith('POST') && r.contains('/Settings/Profile/'))
       .length;
 
-  /// Waits out the 1000ms push debounce plus slack.
-  Future<void> settle() =>
-      Future<void>.delayed(const Duration(milliseconds: 1400));
+  void withSyncClock(void Function(FakeAsync) run) {
+    service.dispose();
+    fakeAsync((clock) {
+      final dio = Dio(pluginRequestOptions())..httpClientAdapter = adapter;
+      service = PluginSyncService(prefs, store, dio: dio);
+      unawaited(service.refreshAvailability(client));
+      clock.elapse(Duration.zero);
+      expect(service.pluginAvailable, isTrue);
+      run(clock);
+    });
+  }
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     platformStore = _ResetStore();
     SharedPreferencesStorePlatform.instance = platformStore;
-    final store = PreferenceStore();
+    store = PreferenceStore();
     await store.init();
     prefs = _ResetPreferences(store);
 
@@ -284,36 +298,43 @@ void main() {
     expect(prefs.get(UserPreferences.use24HourClock), isTrue);
   });
 
-  test('the reset never pushes the cleared settings back', () async {
-    await prefs.set(UserPreferences.use24HourClock, true);
-    await service.resetProfileToDefaults(client, profile: 'desktop');
-    await settle();
-
-    expect(postCount(), 0);
+  test('the reset never pushes the cleared settings back', () {
+    withSyncClock((clock) {
+      bool? reset;
+      unawaited(prefs.set(UserPreferences.use24HourClock, true)
+          .then((_) => service.resetProfileToDefaults(client, profile: 'desktop'))
+          .then((result) => reset = result));
+      clock.elapse(const Duration(seconds: 1));
+      expect(reset, isTrue);
+      expect(postCount(), 0);
+    });
   });
 
-  test('a failed local pin clear does not undo a confirmed global delete', () async {
-    adapter.resolvedProfile = {'detailShowFullDate': true};
-    final deleteStarted = Completer<void>();
-    final releaseDelete = Completer<void>();
-    adapter.beforeResponse = (method, path) async {
-      if (method != 'DELETE') return;
-      deleteStarted.complete();
-      await releaseDelete.future;
-    };
-    prefs.failPinClear = true;
-    final reset = service.resetProfileToDefaults(client, profile: 'global');
-    await deleteStarted.future;
-    await prefs.set(UserPreferences.use24HourClock, true);
-    await settle();
-    releaseDelete.complete();
+  test('a failed local pin clear does not undo a confirmed global delete', () {
+    withSyncClock((clock) {
+      adapter.resolvedProfile = {'detailShowFullDate': true};
+      final releaseDelete = Completer<void>();
+      adapter.beforeResponse = (method, _) async {
+        if (method == 'DELETE') await releaseDelete.future;
+      };
+      prefs.failPinClear = true;
+      bool? reset;
+      unawaited(service.resetProfileToDefaults(client, profile: 'global')
+          .then((result) => reset = result));
+      clock.elapse(Duration.zero);
+      expect(adapter.requests, contains('DELETE /Moonfin/Settings'));
 
-    expect(await reset, isFalse);
-    expect(prefs.get(UserPreferences.use24HourClock), isFalse);
-    expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
-    await settle();
-    expect(adapter.requests, contains('DELETE /Moonfin/Settings'));
-    expect(postCount(), 0);
+      unawaited(prefs.set(UserPreferences.use24HourClock, true));
+      clock.elapse(const Duration(seconds: 1));
+      expect(postCount(), 0);
+      releaseDelete.complete();
+      clock.elapse(const Duration(seconds: 1));
+
+      expect(reset, isFalse);
+      expect(prefs.get(UserPreferences.use24HourClock), isFalse);
+      expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
+      expect(postCount(), 0);
+    });
   });
 
   for (final pref in [
@@ -434,14 +455,17 @@ void main() {
     await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:News']);
     adapter.failResolved = true;
     adapter.acceptedPins = ['group:News'];
+    final saved = prefs.getEffectivePreference(UserPreferences.liveTvSavedFilters);
+    final savedKey = 'flutter.${saved.key}';
     adapter.beforeResponse = (method, path) async {
       if (method == 'POST' && path.contains('/Settings/Profile/')) {
-        final saved = prefs.getEffectivePreference(UserPreferences.liveTvSavedFilters);
-        platformStore.failWriteKey = 'flutter.${saved.key}';
+        platformStore.failWriteKey = savedKey;
       }
     };
 
     expect(await service.pullSettingsForProfile(client, profile: service.syncProfile), isFalse);
+    expect(platformStore.refusedWrites.single.$1, savedKey);
+    expect(platformStore.refusedWrites.single.$2, ['group:News']);
     platformStore.failWriteKey = null;
     await prefs.set(UserPreferences.use24HourClock, true);
     await service.pushSettings(client);
@@ -450,70 +474,78 @@ void main() {
   });
 
   for (final profile in ['global', 'tv']) {
-    test('a $profile reset respects pending uploads after a profile switch', () async {
-      await service.setSyncProfile(profile);
-      final deleteStarted = Completer<void>();
-      final releaseDelete = Completer<void>();
-      adapter.beforeResponse = (method, path) async {
-        if (method != 'DELETE') return;
-        deleteStarted.complete();
-        await releaseDelete.future;
-      };
+    test('a $profile reset respects pending uploads after a profile switch', () {
+      withSyncClock((clock) {
+        unawaited(service.setSyncProfile(profile));
+        clock.elapse(Duration.zero);
+        final releaseDelete = Completer<void>();
+        adapter.beforeResponse = (method, _) async {
+          if (method == 'DELETE') await releaseDelete.future;
+        };
+        final posted = adapter.profilePosted = Completer<void>();
+        bool? reset;
+        unawaited(service.resetProfileToDefaults(client, profile: profile)
+            .then((result) => reset = result));
+        clock.elapse(Duration.zero);
+        expect(adapter.requests.any((request) => request.startsWith('DELETE ')), isTrue);
 
-      final reset = service.resetProfileToDefaults(client, profile: profile);
-      await deleteStarted.future;
-      await service.setSyncProfile('desktop');
-      await prefs.set(UserPreferences.use24HourClock, true);
-      await settle();
-      final posted = adapter.profilePosted = Completer<void>();
-      releaseDelete.complete();
+        unawaited(service.setSyncProfile('desktop')
+            .then((_) => prefs.set(UserPreferences.use24HourClock, true)));
+        clock.elapse(const Duration(seconds: 1));
+        expect(postCount(), 0);
+        releaseDelete.complete();
+        clock.elapse(Duration.zero);
 
-      expect(await reset, isFalse);
-      if (profile == 'global') {
-        await settle();
-      } else {
-        await posted.future.timeout(const Duration(seconds: 10));
-      }
-      expect(postCount(), profile == 'global' ? 0 : 1);
+        expect(reset, isFalse);
+        expect(posted.isCompleted, profile == 'tv');
+        expect(postCount(), profile == 'global' ? 0 : 1);
+      });
     });
   }
 
-  test('a background refresh during reset cannot recreate the device profile', () async {
-    final profile = service.syncProfile;
-    adapter.resolvedProfile = {'use24HourClock': true};
-    await prefs.set(UserPreferences.use24HourClock, true);
-    await service.pushSettings(client, force: true);
-    adapter.requests.clear();
+  test('a background refresh during reset cannot recreate the device profile', () {
+    withSyncClock((clock) {
+      final profile = service.syncProfile;
+      adapter.resolvedProfile = {'use24HourClock': true};
+      unawaited(prefs.set(UserPreferences.use24HourClock, true)
+          .then((_) => service.pushSettings(client, force: true)));
+      clock.elapse(Duration.zero);
+      expect(postCount(), 1);
+      adapter.requests.clear();
 
-    final deleteStarted = Completer<void>();
-    final releaseDelete = Completer<void>();
-    final reloadStarted = Completer<void>();
-    final releaseReload = Completer<void>();
-    adapter.beforeResponse = (method, path) async {
-      if (method == 'DELETE') {
-        deleteStarted.complete();
-        await releaseDelete.future;
-      } else if (path == '/Moonfin/Settings/Resolved/$profile') {
-        reloadStarted.complete();
-        await releaseReload.future;
-      }
-    };
-    final reset = service.resetProfileToDefaults(client, profile: profile);
-    await deleteStarted.future;
-    await prefs.set(UserPreferences.lastSonarrCalendarFetchTime, 123456);
-    await settle();
-    releaseDelete.complete();
+      final releaseDelete = Completer<void>();
+      final releaseReload = Completer<void>();
+      final reloadPath = '/Moonfin/Settings/Resolved/$profile';
+      adapter.beforeResponse = (method, path) async {
+        if (method == 'DELETE') {
+          await releaseDelete.future;
+        } else if (path == reloadPath) {
+          await releaseReload.future;
+        }
+      };
+      bool? reset;
+      unawaited(service.resetProfileToDefaults(client, profile: profile)
+          .then((result) => reset = result));
+      clock.elapse(Duration.zero);
+      expect(adapter.requests.any((request) => request.startsWith('DELETE ')), isTrue);
 
-    await reloadStarted.future;
-    await prefs.set(UserPreferences.lastSonarrCalendarFetchTime, 123457);
-    await settle();
-    releaseReload.complete();
+      unawaited(prefs.set(UserPreferences.lastSonarrCalendarFetchTime, 123456));
+      clock.elapse(const Duration(seconds: 1));
+      expect(postCount(), 0);
+      releaseDelete.complete();
+      clock.elapse(Duration.zero);
+      expect(adapter.requests, contains('GET $reloadPath'));
 
-    expect(await reset, isTrue);
-    await settle();
-    expect(adapter.requests, contains('GET /Moonfin/Settings/Resolved/$profile'));
-    expect(postCount(), 0);
-    expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+      unawaited(prefs.set(UserPreferences.lastSonarrCalendarFetchTime, 123457));
+      clock.elapse(const Duration(seconds: 1));
+      expect(postCount(), 0);
+      releaseReload.complete();
+      clock.elapse(const Duration(seconds: 1));
+
+      expect(reset, isTrue);
+      expect(postCount(), 0);
+      expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+    });
   });
 
   test('an edit after a reset still reaches the server', () async {
