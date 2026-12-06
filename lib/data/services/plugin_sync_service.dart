@@ -2102,7 +2102,10 @@ class PluginSyncService extends ChangeNotifier {
     }
 
     Future<bool> reset() async {
-      if (!await _localGuidePins.synchronized(deleteAndClear) || !canRestore()) return false;
+      final deleted = pinScope == null
+          ? await deleteAndClear()
+          : await _localGuidePins.synchronized(deleteAndClear);
+      if (!deleted || !canRestore()) return false;
       await _refreshCustomThemes(client);
       if (!canRestore()) return false;
       final inherited = await _fetchResolvedProfile(client, profile, allowSync: canRestore);

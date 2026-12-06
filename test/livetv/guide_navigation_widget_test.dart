@@ -1061,6 +1061,41 @@ void main() {
     await GetIt.instance.unregister<PluginSyncService>();
   });
 
+  testWidgets('a pin save warning fits above the phone keyboard', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    channelCount = 3;
+    final prefs = _PickerPreferences(GetIt.instance<PreferenceStore>());
+    await GetIt.instance.unregister<UserPreferences>();
+    GetIt.instance.registerSingleton<UserPreferences>(prefs);
+    await prefs.set(UserPreferences.lastServerId, 'srv');
+    await prefs.set(UserPreferences.lastUserId, 'user');
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+    stubGroups(const ChannelGroupLineup({'ch1': {'Sports'}}));
+
+    const screen = Size(640, 360);
+    const keyboardHeight = 280.0;
+    await pumpGuide(tester, surface: screen);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    final sports = find.descendant(of: picker, matching: find.widgetWithText(ListTile, 'Sports'));
+    final save = prefs.save = Completer<void>();
+    await tester.longPress(sports);
+    await tester.pump();
+
+    final search = find.descendant(of: picker, matching: find.byType(TextField));
+    await tester.tap(search);
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboardHeight);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    prefs.save = null;
+    save.completeError(StateError('Storage unavailable'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final warning = find.text("Couldn't save filter. Try again.");
+    expect(warning, findsOneWidget);
+    expect(tester.getRect(warning).bottom, lessThanOrEqualTo(screen.height - keyboardHeight));
+  });
+
   Future<void> checkPinSaveWarning(WidgetTester tester, {required bool sameShortcut}) async {
     useTvLayout();
     final store = GetIt.instance<PreferenceStore>();
