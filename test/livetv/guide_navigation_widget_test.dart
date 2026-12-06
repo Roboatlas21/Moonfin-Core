@@ -668,23 +668,6 @@ void main() {
     expect(tuned?.channels.single.id, 'ch2');
   });
 
-  testWidgets('holding OK tunes once on key down without changing favorites', (tester) async {
-    useTvLayout();
-    final api = _MockUserLibrary();
-    when(() => client.userLibraryApi).thenReturn(api);
-    final tuned = <String>[];
-    await pumpGuide(tester, miniPlayerMode: true, onChannelSelected: (id, _) => tuned.add(id));
-    await focusGuideNode(tester, 'GuideChannel:0');
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
-    expect(tuned, ['ch0']);
-    await tester.pump(const Duration(milliseconds: 550));
-    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
-    await _pumpFrames(tester);
-    expect(tuned, ['ch0']);
-    verifyNever(() => api.markFavorite(any()));
-  });
-
   testWidgets('player search narrows the guide without shrinking the surfing group', (tester) async {
     useTvLayout();
     channelCount = 3;
@@ -1204,6 +1187,38 @@ void main() {
       expect(saved(), ['category:sports', 'group:CA| SPORTS']);
     },
   );
+
+  testWidgets('holding Select updates Favorites and rolls back failures', (tester) async {
+    useTvLayout();
+    userDataSync.reset();
+    addTearDown(userDataSync.reset);
+    final api = _MockUserLibrary();
+    when(() => client.userLibraryApi).thenReturn(api);
+    when(() => api.markFavorite('ch0')).thenAnswer((_) async {});
+    when(() => api.unmarkFavorite('ch0')).thenThrow(Exception('offline'));
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.groups,
+    );
+    stubGroups(const ChannelGroupLineup({'ch1': {'Local'}}));
+    await pumpGuide(tester);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    bool isFavorite() => tester.widget<EpgChannelCell>(
+      find.byType(EpgChannelCell).first,
+    ).isFavorite;
+    await _holdSelect(tester);
+    verify(() => api.markFavorite('ch0')).called(1);
+    expect(isFavorite(), isTrue);
+    await _holdSelect(tester);
+    expect(isFavorite(), isTrue);
+    when(() => api.unmarkFavorite('ch0')).thenAnswer((_) async {});
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    await tapAndPump(tester, pickerOption('Favorites'));
+    expect(isFavorite(), isTrue);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _holdSelect(tester);
+    expect(find.byType(EpgChannelCell), findsNothing);
+  });
 
   /// Focuses a row-0 cell two hours into the window and then steps right once,
   /// which is the only move permitted to rewrite the anchor. Returns the
