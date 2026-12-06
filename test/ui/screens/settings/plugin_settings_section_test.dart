@@ -112,10 +112,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reset'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     verify(() => sync.resetProfileToDefaults(client, profile: 'tv')).called(1);
 
+    final syncStatus = find.text('Sync on').hitTestable();
+    expect(syncStatus, findsOneWidget);
     expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
-    await tester.tap(find.text('Sync on'));
+    await tester.tap(syncStatus);
     verifyNever(() => sync.setSyncEnabled(false));
 
     reset.complete(true);
