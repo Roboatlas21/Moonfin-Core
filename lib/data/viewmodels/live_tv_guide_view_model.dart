@@ -13,6 +13,7 @@ import '../../util/settings_save_retry.dart';
 import '../repositories/item_mutation_repository.dart';
 import '../services/recording_owners_service.dart';
 import '../services/user_data_sync.dart';
+import '../services/plugin_sync_service.dart';
 import '../models/live_tv_recording_state.dart';
 import '../models/series_recording_episodes.dart';
 
@@ -656,10 +657,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> toggleSavedFilter(GuideFilterChoice choice) async {
     if (!choice.canFavorite) return;
-    final prefs = GetIt.instance<UserPreferences>();
-    final pins = prefs.get(UserPreferences.liveTvSavedFilters).toSet();
-    if (!pins.remove(choice.preferenceKey)) pins.add(choice.preferenceKey);
-    await prefs.set(UserPreferences.liveTvSavedFilters, pins.toList());
+    await GetIt.instance<PluginSyncService>().changePinnedGuideFilter(
+      _client,
+      filter: choice.preferenceKey,
+      onLocalChange: _notifyListeners,
+    );
     _notifyListeners();
   }
 
