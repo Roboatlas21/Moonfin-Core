@@ -683,6 +683,37 @@ void main() {
     expect(pendingPins(), isEmpty);
   });
 
+  test('a tap blocked by an earlier queued pin still receives its own rejection', () async {
+    const sports = 'group:Sports';
+    const news = 'group:News';
+    service.resetState();
+    expect(await togglePin(sports), isNull);
+    expect(await service.refreshAvailability(client), isTrue);
+    adapter.savedPins = [];
+    adapter.pauseResponses(path: '/Moonfin/Settings/Resolved/${service.syncProfile}');
+    final loading = service.pullSettingsForProfile(client, profile: service.syncProfile);
+    await adapter.responseReady!.future.timeout(const Duration(seconds: 10));
+
+    final newsTap = editPin(news);
+    final rejection = expectLater(newsTap.saved, throwsA(isA<DioException>()));
+    await newsTap.local;
+    final sportsLocal = Completer<void>();
+    final sportsTap = service.changePinnedGuideFilter(
+      client, filter: sports, pinned: true, onLocalChange: sportsLocal.complete,
+    );
+    await sportsLocal.future;
+    expect(pendingPins(), ['add:$sports', 'add:$news']);
+
+    adapter.rejectedPin = news;
+    adapter.responseGate!.complete();
+    expect(await loading, isTrue);
+    expect(await sportsTap, [sports]);
+    await rejection.timeout(const Duration(seconds: 10));
+    expect(postCount(), 2);
+    expect(pendingPins(), isEmpty);
+    expect(getPins(), [sports]);
+  });
+
   for (final rejected in [true, false]) {
     test('identical taps share the in-flight result (rejected=$rejected)', () async {
       const filter = 'group:Sports';
