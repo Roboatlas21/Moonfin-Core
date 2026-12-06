@@ -20,7 +20,6 @@ class GuideFilterPicker extends StatefulWidget {
   const GuideFilterPicker({
     super.key,
     required this.vm,
-    required this.includeGroups,
     required this.includeCategories,
     required this.filterLabel,
     required this.sidePanel,
@@ -28,7 +27,6 @@ class GuideFilterPicker extends StatefulWidget {
   });
 
   final LiveTvGuideViewModel vm;
-  final bool includeGroups;
   final bool includeCategories;
   final String Function(GuideFilter) filterLabel;
   final bool sidePanel;
@@ -125,12 +123,10 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
       if (rows.length == start + 1) rows.removeLast();
     }
 
-    if (widget.includeGroups) {
-      addSection(
-        l10n.liveTvChannelGroups,
-        widget.vm.availableGroups.map((g) => (GuideFilter.all, g)),
-      );
-    }
+    addSection(
+      l10n.liveTvChannelGroups,
+      widget.vm.availableGroups.map((g) => (GuideFilter.all, g)),
+    );
     if (widget.includeCategories) {
       addSection(
         l10n.liveTvProgrammeCategories,
@@ -191,11 +187,9 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
       controller: _search,
       focusNode: _searchFocus,
       compact: compact,
-      hint: !widget.includeGroups || widget.vm.availableGroups.isEmpty
-          ? l10n.search
-          : widget.includeCategories
-              ? l10n.guideSearchGroupsAndCategories
-              : l10n.guideSearchGroups,
+      hint: widget.includeCategories
+          ? l10n.guideSearchGroupsAndCategories
+          : l10n.guideSearchGroups,
       onChanged: (value) {
         setState(() => _query = value.trim().toLowerCase());
         if (_scroll?.hasClients == true) {
