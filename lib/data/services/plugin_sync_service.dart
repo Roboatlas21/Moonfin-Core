@@ -44,21 +44,30 @@ extension _GuidePinQueueEntry on String {
   // Persist whether the requested membership matches the rollback state,
   // including when a newer tap replaces an unacknowledged edit.
   static const unchangedPrefix = 'unchanged-';
+  static const serverUnchangedPrefix = 'server-unchanged-';
+
+  String get _membershipPrefix {
+    if (startsWith(serverUnchangedPrefix)) return serverUnchangedPrefix;
+    if (hasUnchangedLocalMembership) return unchangedPrefix;
+    return '';
+  }
 
   String get pinFilter => substring(indexOf(':') + 1);
-  bool get preservesMembership => startsWith(unchangedPrefix);
+  bool get hasUnchangedLocalMembership => startsWith(unchangedPrefix);
+  bool get preservesMembership => _membershipPrefix.isNotEmpty;
   bool get rollbackPinned => pinAction == 'add' ? preservesMembership : !preservesMembership;
 
-  String withRollbackMembership(bool pinned) {
+  String withRollbackMembership(bool pinned, {bool fromServer = false}) {
     final action = pinAction;
-    final prefix = pinned == (action == 'add') ? unchangedPrefix : '';
+    if (pinned != (action == 'add')) return '$action:$pinFilter';
+    final prefix = fromServer ? serverUnchangedPrefix : unchangedPrefix;
     return '$prefix$action:$pinFilter';
   }
 
   String get pinAction {
     final separator = indexOf(':');
     if (separator < 0) return '';
-    return substring(preservesMembership ? unchangedPrefix.length : 0, separator);
+    return substring(_membershipPrefix.length, separator);
   }
 }
 
@@ -1394,8 +1403,8 @@ class PluginSyncService extends ChangeNotifier {
       final updated = <String>[];
       for (final change in pending) {
         final filter = change.pinFilter;
-        final entry = filter == supersededFilter || !change.preservesMembership
-            ? change.withRollbackMembership(confirmed.contains(filter))
+        final entry = filter == supersededFilter || !change.hasUnchangedLocalMembership
+            ? change.withRollbackMembership(confirmed.contains(filter), fromServer: true)
             : change;
         updated.add(entry);
         if (latest[filter] == change) latest[filter] = entry;
