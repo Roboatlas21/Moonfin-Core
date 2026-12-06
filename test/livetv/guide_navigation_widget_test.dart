@@ -649,8 +649,10 @@ void main() {
     );
     expect(_focusedLabel(), 'GuideChannel:1');
     expect(find.text('Local'), findsOneWidget);
-    expect(find.byType(LocalSearchField), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, 'Favorites'), findsOneWidget);
+    expect(find.byType(LocalSearchField, skipOffstage: false), findsNothing);
+    expect(find.byIcon(Icons.search), findsNothing);
+    expect(find.byType(EpgFilterRail), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Favorites'), findsNothing);
     expect(find.byIcon(Icons.calendar_today), findsNothing);
 
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
@@ -686,31 +688,21 @@ void main() {
     verifyNever(() => api.markFavorite(any()));
   });
 
-  testWidgets('player search narrows the guide without shrinking the surfing group', (tester) async {
+  testWidgets('player filter stays usable on empty Favorites and respects categories only', (tester) async {
     useTvLayout();
-    channelCount = 3;
-    await GetIt.instance<UserPreferences>().set(
-      UserPreferences.liveTvCategoryDisplay,
-      LiveTvCategoryDisplay.both,
-    );
-    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}, 'ch1': {'Local'}}));
-    GuidePlaybackLineup? tuned;
-    await pumpGuide(
-      tester,
-      miniPlayerMode: true,
-      initialFilter: (GuideFilter.all, 'Local'),
-      onChannelSelected: (_, lineup) => tuned = lineup,
-    );
-    await focusGuideNode(tester, 'GuideSearch');
-    tester.widget<LocalSearchField>(find.byType(LocalSearchField)).controller.text = 'Channel 1';
-    await _pumpFrames(tester);
-    expect(guideModel(tester).filteredChannels.single.id, 'ch1');
-    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideMiniPlayer');
-    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
-    expect(tuned, isNull);
+    channelCount = 2;
+    stubGroups(const ChannelGroupLineup({'ch1': {'Local'}}, programmeCategories: {'sports'}));
+    await pumpGuide(tester, miniPlayerMode: true);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(pickerOption('Local'), findsNothing);
+    expect(pickerOption('Sports'), findsOneWidget);
+    await tapAndPump(tester, pickerOption('Favorites'));
+    expect(guideModel(tester).filteredChannels, isEmpty);
+    expect(_focusedLabel(), 'GuideBrowse');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
-    expect(tuned?.filter, (GuideFilter.all, 'Local'));
-    expect(tuned?.channels.map((c) => c.id), ['ch0', 'ch1']);
+    await tapAndPump(tester, pickerOption('All channels'));
+    expect(guideModel(tester).filteredChannels, hasLength(2));
+    expect(_focusedLabel(), 'GuideChannel:0');
   });
 
   testWidgets('touch player uses the full-screen picker and keeps groups-only mode', (tester) async {
@@ -801,11 +793,16 @@ void main() {
     await pumpGuide(tester, miniPlayerMode: true, surface: wide);
     final favorites = find.widgetWithText(FilledButton, 'Favorites');
     final sports = find.widgetWithText(FilledButton, 'Sports');
-    expect(favorites, findsOneWidget);
+    expect(favorites, findsNothing);
     expect(sports, findsNothing);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(pickerOption('Favorites'), findsOneWidget);
+    expect(pickerOption('Sports'), findsNothing);
+    await tapAndPump(tester, pickerOption('All channels'));
     await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
     await _pumpFrames(tester);
-    expect(sports, findsOneWidget);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(pickerOption('Sports'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     useLayout(InterfaceLayout.phone);
     await pumpGuide(tester, surface: wide);
@@ -1378,8 +1375,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
-    await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideFilter:0');
-    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideMiniPlayer');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
     await tester.pump(const Duration(seconds: 1));
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
   });

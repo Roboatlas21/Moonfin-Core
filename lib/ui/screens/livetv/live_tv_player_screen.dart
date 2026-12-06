@@ -2246,6 +2246,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         _exitPlayback();
       },
       child: Scaffold(
+        // The filter picker handles its own keyboard inset above the fixed preview.
+        resizeToAvoidBottomInset: !_isGuidePickerOpen,
         backgroundColor: Colors.black,
         body: Focus(
           focusNode: _overlayFocus,
@@ -2382,21 +2384,16 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Widget _buildGuideOverlay() {
     return Positioned.fill(
-      // Scaffold already reduced the available height for the keyboard.
-      // Preserve its inset so the guide can switch to compact search too.
-      child: MediaQuery(
-        data: MediaQuery.of(context),
-        child: LiveTvGuideScreen(
-          embedded: true,
-          miniPlayerMode: true,
-          currentChannel: _currentChannel,
-          initialFilter: _activeLineup.filter,
-          onChannelSelected: _onGuideChannelSelected,
-          onClose: _closeGuideOverlay,
-          onFilterPanelChanged: (open) => setState(() => _filterPanelOpen = open),
-          onOpenRecordings: _openRecordings,
-          backController: _guideBackController,
-        ),
+      child: LiveTvGuideScreen(
+        embedded: true,
+        miniPlayerMode: true,
+        currentChannel: _currentChannel,
+        initialFilter: _activeLineup.filter,
+        onChannelSelected: _onGuideChannelSelected,
+        onClose: _closeGuideOverlay,
+        onFilterPanelChanged: (open) => setState(() => _filterPanelOpen = open),
+        onOpenRecordings: _openRecordings,
+        backController: _guideBackController,
       ),
     );
   }

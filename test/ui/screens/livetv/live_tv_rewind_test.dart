@@ -385,8 +385,9 @@ void main() {
     final video = find.byType(AnimatedPositioned).first;
     final initial = tester.getRect(preview);
     expect(initial.size, const Size(300, 168));
-    expect(tester.getBottomLeft(find.byTooltip(l10n.filters)).dy, lessThan(initial.top));
-    expect(tester.getTopLeft(find.byType(EpgChannelCell).first).dy, greaterThan(initial.bottom));
+    final filter = tester.getRect(find.byTooltip(l10n.filters));
+    expect(filter.top, greaterThan(initial.bottom));
+    expect(filter.bottom, lessThanOrEqualTo(tester.getTopLeft(find.byType(EpgChannelCell).first).dy));
     expect(tester.getRect(video), initial);
     await tester.tap(find.byTooltip(l10n.filters));
     await tester.pumpAndSettle();
@@ -407,7 +408,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('phone search fits above the keyboard and Back closes only the guide', (tester) async {
+  testWidgets('compact phone guide keeps the video aligned and Close exits only the guide', (tester) async {
     PlatformDetection.setTvMode(false);
     PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
     addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
@@ -427,18 +428,23 @@ void main() {
     expect(tester.getSize(preview), const Size(300, 168));
     expect(tester.getRect(find.byType(AnimatedPositioned).first), tester.getRect(preview));
     expect(find.byType(EpgChannelCell).first.hitTestable(), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.byTooltip(l10n.filters));
+    await tester.pumpAndSettle();
     final field = find.byType(TextField);
     await tester.tap(field);
     tester.view.viewInsets = const FakeViewPadding(bottom: 215);
     await tester.pump();
-    await tester.enterText(field, zdf.name);
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.pump();
-    expect(find.widgetWithText(ListTile, zdf.name).hitTestable(), findsOneWidget);
+    await tester.enterText(field, 'Sports');
+    await tester.pumpAndSettle();
+    expect(field.hitTestable(), findsOneWidget);
+    expect(tester.getSize(preview), const Size(300, 168));
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
-    expect(tester.getSize(preview), const Size(300, 168));
-    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.tap(find.widgetWithText(ListTile, 'Sports').first);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(AnimatedPositioned).first), tester.getRect(preview));
+    await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
     expect(find.byType(LiveTvGuideScreen), findsNothing);
     expect(find.byType(LiveTvPlayerScreen), findsOneWidget);
