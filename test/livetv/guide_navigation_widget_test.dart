@@ -889,6 +889,40 @@ void main() {
     expect(vm.guideWindow, const Duration(hours: 4));
   });
 
+  testWidgets('a queued Guide resize waits for Browse to close', (tester) async {
+    useLayout(InterfaceLayout.desktop);
+    channelCount = 2;
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.groups,
+    );
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}}));
+    await pumpGuide(tester, surface: const Size(900, 700));
+    final vm = guideModel(tester);
+    final pending = Completer<Map<String, dynamic>>();
+    final response = {'Items': _programsFor('ch0')};
+    var resizeReads = 0;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((_) =>
+        ++resizeReads == 1 ? pending.future : Future.value(response));
+
+    tester.view.physicalSize = const Size(1300, 700);
+    await _pumpFrames(tester);
+    expect(vm.pendingWindowResult, isNotNull);
+    tester.view.physicalSize = const Size(1800, 800);
+    await _pumpFrames(tester);
+    await focusGuideNode(tester, 'GuideBrowse');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
+    expect(picker, findsOneWidget);
+
+    pending.complete(response);
+    await _pumpFrames(tester);
+    expect(resizeReads, 1);
+    Navigator.of(tester.element(picker)).pop();
+    await _pumpFrames(tester);
+    expect(resizeReads, 2);
+    expect(vm.guideWindow, const Duration(hours: 4));
+  });
+
   testWidgets('mobile filter picker changes the visible channel group', (
     tester,
   ) async {

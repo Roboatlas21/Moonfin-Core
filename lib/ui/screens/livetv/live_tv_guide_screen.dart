@@ -120,6 +120,9 @@ class LiveTvGuideScreen extends StatefulWidget {
   /// of [Navigator] pops.
   final bool embedded;
 
+  /// The player already knows these stations belong to the starting group.
+  final Iterable<String> initialGroupChannelIds;
+
   /// Called with the current surfing lineup and filter when the viewer tunes.
   final void Function(String, GuidePlaybackLineup)? onChannelSelected;
 
@@ -145,6 +148,7 @@ class LiveTvGuideScreen extends StatefulWidget {
     this.miniPlayerMode = false,
     this.currentChannel,
     this.initialFilter = (GuideFilter.all, null),
+    this.initialGroupChannelIds = const [],
     this.appleTvTextureId,
     this.embedded = false,
     this.onChannelSelected,
@@ -343,6 +347,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
               widget.initialFilter.$2 != null
           ? (GuideFilter.all, null)
           : widget.initialFilter,
+      initialGroupChannelIds: widget.initialGroupChannelIds,
     );
     _prefs.addListener(_onCategoryDisplayChanged);
     _vm.addListener(_onChanged);
@@ -1499,6 +1504,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       var failed = false;
       try {
         if (!mounted || _lastLayoutWindow != window) return;
+        if (ModalRoute.isCurrentOf(context) == false) {
+          _lastLayoutWindow = null;
+          return;
+        }
         await _vm.setWindow(window);
         if (!mounted || _lastLayoutWindow != window || _vm.guideWindow == window) {
           return;

@@ -2389,6 +2389,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         miniPlayerMode: true,
         currentChannel: _currentChannel,
         initialFilter: _activeLineup.filter,
+        initialGroupChannelIds: _activeLineup.channels.map((channel) => channel.id),
         onChannelSelected: _onGuideChannelSelected,
         onClose: _closeGuideOverlay,
         onFilterPanelChanged: (open) => setState(() => _filterPanelOpen = open),

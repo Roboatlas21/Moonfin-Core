@@ -463,12 +463,14 @@ void main() {
     ));
     final request = RequestOptions();
     var reads = 0;
-    prepareNativePlayer(tester, beforeListings: (_) async {
+    final messages = <Map>[];
+    prepareNativePlayer(tester, onMessage: messages.add, beforeListings: (_) async {
       if (++reads == 1) {
         throw DioException(requestOptions: request, response: Response(requestOptions: request, statusCode: 403));
       }
     });
     await pumpNativeHost(tester, [ard]);
+    await sendNativeAction(tester, {'event': 'presented'});
     await tester.pump(const Duration(seconds: 1));
     expect(reads, 1);
 
@@ -487,9 +489,10 @@ void main() {
     expect(reads, readsBeforeSelection);
     await tester.pump(const Duration(seconds: 1));
     expect(reads, readsBeforeSelection);
+    expect(messages.single['actionLabel'], 'Retry');
 
     manager.failedChannel = null;
-    await sendNativeAction(tester, {'event': 'selectChannel', 'channelId': zdf.id});
+    await sendNativeAction(tester, {'event': 'messageAction'});
     await tester.pump(const Duration(seconds: 1));
     expect(manager.playedChannelIds, [ard.id, zdf.id, zdf.id]);
     expect(reads, greaterThan(readsBeforeSelection));

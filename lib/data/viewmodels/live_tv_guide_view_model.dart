@@ -426,7 +426,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   ({
     DateTime start,
-    Duration span,
     bool paging,
     bool Function() current,
     Completer<bool> settled,
@@ -481,6 +480,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     this._client, {
     ChannelSortBy? initialSortBy,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
+    this._initialGroupChannelIds = const [],
     GuideGroupCache? groupCache,
     DateTime Function()? now,
   }) : _groupCache = groupCache ?? GuideGroupCache.shared,
@@ -636,6 +636,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   List<GuideChannel> _pageChannels = const [];
   int _lineupRequest = 0;
   final GuideGroupCache _groupCache;
+  final Iterable<String> _initialGroupChannelIds;
   GuideGroupAccount? _groupAccount;
 
   List<String> groupsForChannel(String channelId) {
@@ -1017,10 +1018,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     } catch (error) {
       if (windowRequest == _windowRequest && current() && !_accessDenied(error)) {
-        final move = _pendingWindow;
-        // A resize can make the move obsolete before its reply arrives.
-        if (move != null && move.span == _requestedGuideWindow) {
-          unawaited(_runAfterWindow(move.settled.future, () async {
+        final move = pendingWindowResult;
+        if (move != null) {
+          unawaited(_runAfterWindow(move, () async {
             if (current()) await reloadIfRecordingsChanged();
           }));
         } else {
@@ -1733,7 +1733,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         session == userDataSync.session;
     final move = (
       start: start,
-      span: _requestedGuideWindow,
       paging: paging,
       current: current,
       settled: Completer<bool>(),
@@ -1890,6 +1889,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final account = api is ChannelGroupApi
         ? (_client.baseUrl, _client.userId)
         : null;
+    final initialGroup = _groupAccount == null ? _selectedGroup : null;
     if (account != _groupAccount) {
       // Keep the launching guide's group on the first load. A later account
       // change must discard it along with that account's group membership.
@@ -1948,6 +1948,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _channelGroups = groups;
     }
     _publishChannels(items, revision);
+    if (saved != null &&
+        initialGroup != null &&
+        initialGroup == _selectedGroup &&
+        _initialGroupChannelIds.isNotEmpty &&
+        !_channels.any((channel) => _channelGroups[channel.id]?.contains(initialGroup) == true)) {
+      // Use the player's group until Moonbase replies. Applying the lineup
+      // below keeps only stations the server returned for this viewer.
+      _channelGroups = {
+        ..._channelGroups,
+        for (final id in _initialGroupChannelIds) id: {...?_channelGroups[id], initialGroup},
+      };
+    }
     if (lineup != null) {
       _updateGroups(lineup, cacheAccount, revision);
     } else if (account != null) {

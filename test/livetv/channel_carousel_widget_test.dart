@@ -8,7 +8,6 @@ import 'package:moonfin/data/models/live_tv_recording_state.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
-import 'package:moonfin/preference/preference_constants.dart' show ChannelSortBy;
 import 'package:moonfin/ui/theme/app_theme.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel_card.dart';
@@ -321,8 +320,7 @@ void main() {
       GuideChannel(id: 'ch10', name: 'Ten', number: '10', rawData: {}),
       GuideChannel(id: 'ch12', name: 'Twelve', number: '12', rawData: {}),
     ];
-    final guide = _CarouselGuide(_CarouselClient(), lineup)
-      ..setSortBy(ChannelSortBy.favoritesFirst);
+    final guide = _CarouselGuide(_CarouselClient(), lineup);
     await pumpOverlay(tester, coldGuide: guide, lineup: lineup);
     List<ChannelCarouselEntry> entries() =>
         tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels;

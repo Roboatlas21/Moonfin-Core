@@ -234,6 +234,30 @@ void main() {
       verify(() => api.getChannelGroups(userId: 'user')).called(1);
     });
 
+    test('player group survives an empty cache until the late lineup arrives', () async {
+      final reply = Completer<ChannelGroupLineup>();
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
+      _stubChannels(api, [_channel('one'), _channel('two')]);
+      final vm = LiveTvGuideViewModel(
+        client,
+        groupCache: cache,
+        initialFilter: (GuideFilter.all, 'Local'),
+        initialGroupChannelIds: const ['one', 'private'],
+      );
+      addTearDown(vm.dispose);
+      await vm.load().timeout(const Duration(seconds: 2));
+      expect(vm.selectedGroup, 'Local');
+      expect(vm.filteredChannels.single.id, 'one');
+      expect(vm.groupsForChannel('private'), isEmpty);
+      verify(() => _channelsRequest(api)).called(1);
+
+      reply.complete(const ChannelGroupLineup({'two': {'Local'}}));
+      await pumpEventQueue();
+      expect(vm.selectedGroup, 'Local');
+      expect(vm.filteredChannels.single.id, 'two');
+      expect(vm.hasProgramsFor('two'), isTrue);
+    });
+
     test('reopening preserves known groups through a timeout and refreshes the active group in place', () async {
       when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup({
         'one': {'Local'},
@@ -428,6 +452,45 @@ void main() {
 
     expect(vm.windowStart, later);
     expect(vm.programsForChannel('c1').single.id, 'current');
+  });
+
+  test('failed recording refresh does not cancel a time move during resize', () async {
+    final early = DateTime(2026, 9, 11, 10);
+    final later = early.add(const Duration(hours: 3));
+    const wider = Duration(hours: 5);
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.sports, null),
+      now: () => early,
+    );
+    addTearDown(vm.dispose);
+    _stubChannels(liveTv, [_channel('c0')]);
+    when(() => _guide(liveTv, category: GuideFilter.sports, start: early))
+        .thenAnswer((_) async => {'Items': [_program('early', 'c0', start: early, isSports: true)]});
+    await vm.load(windowStart: early);
+    expect(vm.filteredChannels.single.id, 'c0');
+
+    final moveReply = Completer<Map<String, dynamic>>();
+    var moveReads = 0;
+    final laterListings = {'Items': [_program('later', 'c0', start: later, isSports: true)]};
+    when(() => _guide(liveTv, category: GuideFilter.sports, start: later))
+        .thenAnswer((_) => ++moveReads == 1 ? moveReply.future : Future.value(laterListings));
+    final move = vm.setWindowStart(later, paging: true);
+    var recordingReads = 0;
+    when(() => _guide(liveTv, category: GuideFilter.sports, start: early))
+        .thenAnswer((_) async => ++recordingReads == 1
+            ? {'Items': 'invalid'}
+            : {'Items': [_program('early', 'c0', start: early, isSports: true)]});
+
+    final refresh = vm.recordingChanged();
+    final resize = vm.setWindow(wider);
+    await refresh;
+    moveReply.complete(laterListings);
+    expect(await move, isTrue);
+    await resize;
+    expect(vm.windowStart, later);
+    expect(vm.guideWindow, wider);
+    expect(vm.programsForChannel('c0').single.id, 'later');
   });
 
   test('paging during an outage keeps the old window until at least one batch recovers', () async {
