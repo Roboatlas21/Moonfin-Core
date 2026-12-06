@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -68,6 +69,7 @@ class _RecordingAdapter implements HttpClientAdapter {
 
   /// Set when the server should refuse to delete.
   bool failDeletes = false;
+  bool? deleteFailedToConnect;
   Future<void> Function(String method, String path)? beforeResponse;
 
   /// Set when nothing is left to resolve after a delete.
@@ -93,6 +95,15 @@ class _RecordingAdapter implements HttpClientAdapter {
     await beforeResponse?.call(options.method, path);
 
     if (options.method == 'DELETE') {
+      if (deleteFailedToConnect case final bool failedToConnect) {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'Simulated connection failure',
+          error: failedToConnect
+              ? const SocketException('Host lookup failed')
+              : const HttpException('Connection closed before full header was received'),
+        );
+      }
       return ResponseBody.fromString('', failDeletes ? 500 : 200);
     }
 
@@ -371,6 +382,44 @@ void main() {
     expect(prefs.get(queue), pending);
   });
 
+  for (final failedToConnect in [true, false]) {
+    test('a reset with no reply restores pins only if unsent ($failedToConnect)', () async {
+      await prefs.set(UserPreferences.lastUserId, 'user1');
+      const queue = UserPreferences.liveTvSavedFilterChanges;
+      const pending = ['add:group:News'];
+      await prefs.set(queue, pending);
+      adapter.deleteFailedToConnect = failedToConnect;
+
+      expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
+      await (await SharedPreferences.getInstance()).reload();
+
+      expect(prefs.get(queue), failedToConnect ? pending : isEmpty);
+    });
+  }
+
+  test('a confirmed delete invalidates the saved snapshot even if local cleanup fails', () async {
+    await service.pushSettings(client, force: true);
+    prefs.failPinClear = true;
+    expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await prefs.set(UserPreferences.use24HourClock, false);
+    await service.pushSettings(client);
+
+    expect(postCount(), 2);
+  });
+
+  test('a refused platform write stops a pin upload', () async {
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    platformStore.failCopyKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
+
+    await expectLater(service.changePinnedGuideFilter(client, filter: 'group:News'), throwsStateError);
+
+    expect(postCount(), 0);
+    expect(prefs.get(queue), isEmpty);
+    expect(prefs.get(UserPreferences.liveTvSavedFilters), isEmpty);
+  });
+
   test('a failed scoped copy keeps the original shortcut journal on disk', () async {
     final store = PreferenceStore();
     await store.init();
@@ -384,6 +433,28 @@ void main() {
     await store.flushPendingWrites();
     await (await SharedPreferences.getInstance()).reload();
 
+    expect(store.getStringList(queue.key), pending);
+  });
+
+  test('only the first account to claim a bare shortcut journal can use it', () async {
+    final store = PreferenceStore();
+    await store.init();
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    const pending = ['add:group:News'];
+    await store.setStringList(queue.key, pending);
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    platformStore.failCopyKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
+    when(() => client.userId).thenReturn('user1');
+    await service.syncOnLogin(client, serverId: 'srv1');
+    expect(store.getStringList(queue.key), pending);
+
+    await prefs.set(UserPreferences.lastUserId, 'user2');
+    when(() => client.userId).thenReturn('user2');
+    await service.syncOnLogin(client, serverId: 'srv1');
+    expect(prefs.get(queue), isEmpty);
+    adapter.failDeletes = true;
+    expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
+    expect(prefs.get(queue), isEmpty);
     expect(store.getStringList(queue.key), pending);
   });
 

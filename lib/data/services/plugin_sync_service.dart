@@ -702,6 +702,8 @@ class PluginSyncService extends ChangeNotifier {
     var retrying = false;
     try {
       _signInServerId = serverId;
+      await _prefs.adoptLegacyGuidePins();
+      if (!accountCurrent() || !identical(_signInProfileRead, readDone)) return;
       await _hydrateCachedThemes(client, serverId: serverId);
 
       final availability = await _refreshAvailabilityStatus(client);
@@ -1112,8 +1114,8 @@ class PluginSyncService extends ChangeNotifier {
   }) async {
     final current = _guidePinAccountCheck(client, serverId: serverId);
     bool canRetry() =>
-        current() &&
         (sessionIsStable?.call() ?? true) &&
+        current() &&
         _signInProfileRead == null &&
         _prefs.get(UserPreferences.pluginSyncEnabled);
     bool hasPending() =>
@@ -1680,10 +1682,16 @@ class PluginSyncService extends ChangeNotifier {
 
     ProfilePushResult result;
     try {
-      // The server can echo a settings event as soon as the profile is saved.
-      // Finish the explicit transfer, including its pin edits, before that pull.
-      Future<ProfilePushResult> write() => _profileWrites.synchronized(push);
-      result = await (force ? _guidePinSync.synchronized(write) : write());
+      // Keep ordinary writes independent of the pin queue. A restore or
+      // explicit transfer must take the pin lock before the profile lock.
+      final ordinary = force
+          ? null
+          : await _profileWrites.synchronized(() async {
+              if (_pendingPinProfileRestore?.profile == profile) return null;
+              return push();
+            });
+      result = ordinary ??
+          await _guidePinSync.synchronized(() => _profileWrites.synchronized(push));
     } catch (_) {
       result = ProfilePushResult.failed;
     }
@@ -2015,16 +2023,27 @@ class PluginSyncService extends ChangeNotifier {
           options: Options(headers: ep.headers),
         );
       } on DioException catch (error) {
-        // A missing reply can mean the server already accepted the deletion.
-        if (error.response != null) {
+        // On native Dio wraps socket errors from opening the connection in
+        // connectionError. A closed connection awaiting a reply uses HttpException.
+        final failedToSend = !kIsWeb &&
+            (error.type == DioExceptionType.connectionTimeout ||
+                (error.type == DioExceptionType.connectionError &&
+                    error.error is SocketException));
+        if (error.response != null || failedToSend) {
           await _prefs.restoreGuidePinQueueAfterRefusedReset(pinScope, pendingPins);
         }
         rethrow;
       }
       final restoreCurrentProfile = canRestore();
-      if (current() &&
-          (profile == 'global' || _pendingPinProfileRestore?.profile == profile)) {
-        _pendingPinProfileRestore = null;
+      if (current()) {
+        if (profile == 'global' || _pendingPinProfileRestore?.profile == profile) {
+          _pendingPinProfileRestore = null;
+        }
+        if (profile == 'global') {
+          _lastSyncedProfileJson.clear();
+        } else {
+          _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
+        }
       }
       if (restoreCurrentProfile || (profile == 'global' && current())) {
         // A confirmed delete supersedes queued automatic uploads, even if
@@ -2039,11 +2058,6 @@ class PluginSyncService extends ChangeNotifier {
       }
       if (!canRestore()) return false;
 
-      if (profile == 'global') {
-        _lastSyncedProfileJson.clear();
-      } else {
-        _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
-      }
       await _restoreLocalDefaults();
       return true;
     }
