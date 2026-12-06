@@ -1291,8 +1291,8 @@ class PluginSyncService extends ChangeNotifier {
     final initializedPref = UserPreferences.pluginSyncInitializedForServer(
       _serverSyncKey(client, serverId: signInServerId),
     );
-    if (!hasReadSignInSettings(client, serverId: signInServerId) ||
-        _prefs.get(initializedPref)) {
+    if (_prefs.get(initializedPref) ||
+        (signInServerId == null && !hasReadSignInSettings(client))) {
       return replay();
     }
 

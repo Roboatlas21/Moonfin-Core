@@ -812,6 +812,40 @@ void main() {
     expect(pendingPins(), isEmpty);
   });
 
+  for (final reconnectBeforeSignIn in [false, true]) {
+    test('a pin-created profile still needs its first read (early reconnect: $reconnectBeforeSignIn)', () async {
+      when(() => client.serverType).thenReturn(ServerType.emby);
+      adapter.missingProfileUntilPins = true;
+      adapter.failResolvedAfterPins = true;
+      adapter.resolvedProfile = {'detailShowFullDate': true};
+      const pin = 'group:News';
+
+      if (reconnectBeforeSignIn) {
+        await prefs.set(UserPreferences.liveTvSavedFilters, [pin]);
+        await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:$pin']);
+        await service.retryPendingGuidePins(client, serverId: 'srv1');
+      } else {
+        await service.syncOnLogin(client, serverId: 'srv1');
+        expect(service.hasReadSignInSettings(client, serverId: 'srv1'), isTrue);
+        expect(await service.refreshAvailability(client), isTrue);
+        expect(await togglePin(pin), [pin]);
+      }
+
+      expect(adapter.savedPins, [pin]);
+      expect(pendingPins(), isEmpty);
+      await prefs.set(UserPreferences.use24HourClock, true);
+      await service.pushSettings(client);
+      expect(postCount(), 1);
+
+      adapter.failResolvedAfterPins = false;
+      await service.pushSettings(client);
+      expect(postCount(), 2);
+      expect(adapter.lastPushedProfile?['detailShowFullDate'], isTrue);
+      expect(adapter.lastPushedProfile?['use24HourClock'], isTrue);
+      expect(adapter.pinActions, ['add']);
+    });
+  }
+
   test('reconnect retries a failed restore without resending an accepted pin', () async {
     when(() => client.serverType).thenReturn(ServerType.emby);
     adapter.missingProfileUntilPins = true;
