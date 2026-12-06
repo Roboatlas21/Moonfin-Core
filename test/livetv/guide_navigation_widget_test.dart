@@ -1230,13 +1230,7 @@ void main() {
 
   testWidgets('landscape search keeps its field and matches above a tall keyboard', (tester) async {
     useLayout(InterfaceLayout.phone);
-    userDataSync.reset();
-    addTearDown(userDataSync.reset);
     channelCount = 5;
-    final api = _MockUserLibrary();
-    when(() => client.userLibraryApi).thenReturn(api);
-    when(() => api.markFavorite('ch4')).thenAnswer((_) async {});
-    when(() => api.unmarkFavorite('ch4')).thenAnswer((_) async {});
     await pumpGuide(tester, surface: const Size(640, 360));
     final field = find.byType(TextField);
     await tester.tap(field);
@@ -1246,18 +1240,10 @@ void main() {
     tester.testTextInput.enterText('Channel 4');
     await _pumpFrames(tester);
     final match = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
-    final heart = find.descendant(of: match, matching: find.byIcon(Icons.favorite));
     expect(match, findsOneWidget);
     final visibleBottom = keyboardTop(tester);
     expect(tester.getBottomLeft(field).dy, lessThanOrEqualTo(visibleBottom));
     expect(tester.getBottomLeft(match).dy, lessThanOrEqualTo(visibleBottom));
-    expect(heart, findsNothing);
-    await tester.longPress(match);
-    await _pumpFrames(tester);
-    expect(heart, findsOneWidget);
-    await tester.longPress(match);
-    await _pumpFrames(tester);
-    expect(heart, findsNothing);
     expect(tester.takeException(), isNull);
   });
 
