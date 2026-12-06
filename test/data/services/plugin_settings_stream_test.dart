@@ -26,7 +26,7 @@ class _StreamAdapter implements HttpClientAdapter {
   final List<RequestOptions> streamRequests = [];
   final List<String> syncEvents = [];
   final resolved = <String, dynamic>{};
-  int pinPosts = 0;
+  final List<RequestOptions> pinRequests = [];
   int pinStatus = 503;
   Completer<void>? reopenGate;
 
@@ -42,7 +42,7 @@ class _StreamAdapter implements HttpClientAdapter {
     final path = options.uri.path;
     if (options.method == 'POST' && options.data is Map &&
         (options.data as Map).containsKey('liveTvSavedFilterChange')) {
-      pinPosts++;
+      pinRequests.add(options);
       syncEvents.add('pin POST');
       return ResponseBody.fromString('{"liveTvSavedFilters":["group:Sports"]}', pinStatus,
         headers: {Headers.contentTypeHeader: [Headers.jsonContentType]});
@@ -148,7 +148,7 @@ void main() {
         async.elapse(const Duration(seconds: 5));
         service.changePinnedGuideFilter(client, filter: 'group:Sports');
         async.elapse(const Duration(seconds: 2));
-        expect(adapter.pinPosts, 1);
+        expect(adapter.pinRequests, hasLength(1));
         expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), ['add:group:Sports']);
         adapter.pinStatus = 200;
         adapter.send(':connected\n\n');
@@ -160,7 +160,13 @@ void main() {
         reopen.complete();
         async.elapse(Duration.zero);
         expect(adapter.syncEvents, ['stream opened', 'pin POST', 'stream opened', 'pin POST']);
-        expect(adapter.pinPosts, 2);
+        expect(adapter.pinRequests, hasLength(2));
+        final replay = adapter.pinRequests.last;
+        expect(replay.uri.path, '/Moonfin/Settings/Profile/${service.syncProfile}');
+        expect(replay.data['liveTvSavedFilterChange'], {
+          'action': 'add',
+          'filter': 'group:Sports',
+        });
         expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
         expect(prefs.get(UserPreferences.liveTvSavedFilters), ['group:Sports']);
         service.dispose();
