@@ -296,6 +296,8 @@ void main() {
       await service.resetProfileToDefaults(client, profile: 'global'),
       isFalse,
     );
+    expect(adapter.requests, contains('DELETE /Moonfin/Settings'));
+    expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), edits);
     adapter.deleteStatus = 200;
     adapter.deleteError = null;
     expect(await service.resetProfileToDefaults(client, profile: 'desktop'), isTrue);
