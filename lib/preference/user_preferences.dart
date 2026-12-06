@@ -224,10 +224,26 @@ class UserPreferences extends ChangeNotifier {
       if (!_store.containsKey(key)) continue;
 
       final scopedKey = '${key}_$suffix';
+      if (key == liveTvSavedFilters.key || key == liveTvSavedFilterChanges.key) {
+        unawaited(_adoptGuidePinList(key, scopedKey));
+        continue;
+      }
       if (!_store.containsKey(scopedKey)) {
         _copyStoredValue(key, scopedKey);
       }
       _store.remove(key);
+    }
+  }
+
+  Future<void> _adoptGuidePinList(String from, String to) async {
+    try {
+      if (!_store.containsKey(to)) {
+        final value = _store.getStringList(from);
+        if (value != null && !await _store.setStringList(to, value)) return;
+      }
+      await _store.remove(from);
+    } catch (_) {
+      // Keep the legacy list available if the scoped copy could not be saved.
     }
   }
 
@@ -252,15 +268,7 @@ class UserPreferences extends ChangeNotifier {
 
     try {
       final asString = _store.getString(from);
-      if (asString != null) {
-        _store.setString(to, asString);
-        return;
-      }
-    } catch (_) {}
-
-    try {
-      final asStrings = _store.getStringList(from);
-      if (asStrings != null) _store.setStringList(to, asStrings);
+      if (asString != null) _store.setString(to, asString);
     } catch (_) {}
   }
 
@@ -941,33 +949,63 @@ class UserPreferences extends ChangeNotifier {
     return pref.withKey('${pref.key}_$scopeSuffix');
   }
 
+  Preference<List<String>> _guidePinPreferenceForAccount(
+    Preference<List<String>> pref,
+    String? accountScope,
+  ) => accountScope == null ? pref : pref.withKey('${pref.key}_$accountScope');
+
+  Future<void> _clearGuidePinList(
+    Preference<List<String>> pref,
+    String? accountScope,
+  ) async {
+    final key = _guidePinPreferenceForAccount(pref, accountScope).key;
+    // The cache may already look empty after a failed platform write.
+    try {
+      if (await _store.setStringList(key, <String>[])) return;
+    } catch (_) {}
+    if ((accountScope == null || !_store.containsKey(pref.key)) &&
+        await _store.remove(key)) {
+      return;
+    }
+    throw StateError('Could not clear ${pref.key}');
+  }
+
+  /// Retires existing queued edits before a confirmed global reset goes to
+  /// the server. The caller holds the pin lock until the request finishes.
+  Future<List<String>> holdGuidePinQueueForReset(String? accountScope) async {
+    final pref = _guidePinPreferenceForAccount(liveTvSavedFilterChanges, accountScope);
+    final pending = _store.get(_store.containsKey(pref.key) ? pref : liveTvSavedFilterChanges);
+    if (pending.isEmpty) return pending;
+    try {
+      await _clearGuidePinList(liveTvSavedFilterChanges, accountScope);
+    } catch (_) {
+      await restoreGuidePinQueueAfterRefusedReset(accountScope, pending);
+      rethrow;
+    }
+    return pending;
+  }
+
+  Future<void> restoreGuidePinQueueAfterRefusedReset(
+    String? accountScope,
+    List<String> pending,
+  ) async {
+    if (pending.isEmpty) return;
+    final key = _guidePinPreferenceForAccount(liveTvSavedFilterChanges, accountScope).key;
+    if (!await _store.setStringList(key, pending)) {
+      throw StateError('Could not restore the guide shortcut queue');
+    }
+  }
+
   /// Clears the account that requested the global reset, even if the viewer
   /// switched accounts while the server was deleting its settings.
   Future<void> clearSavedGuidePins({required String? accountScope}) async {
-    Future<void> clear(Preference<List<String>> pref) async {
-      final key = accountScope == null ? pref.key : '${pref.key}_$accountScope';
-      // The generic set can skip a write based on a cache that already looks
-      // empty after a failed platform write. Require a platform acknowledgment.
-      try {
-        if (await _store.setStringList(key, <String>[])) return;
-      } catch (_) {}
-
-      // Removing the key also clears it, provided an old unscoped value
-      // cannot become visible again through the preference fallback.
-      if ((accountScope == null || !_store.containsKey(pref.key)) &&
-          await _store.remove(key)) {
-        return;
-      }
-      throw StateError('Could not clear ${pref.key}');
-    }
-
     // SharedPreferences changes its cached value before persisting it.
     // Attempt both clears after the server delete and notify the open Guide.
     try {
-      await clear(liveTvSavedFilterChanges);
+      await _clearGuidePinList(liveTvSavedFilterChanges, accountScope);
     } finally {
       try {
-        await clear(liveTvSavedFilters);
+        await _clearGuidePinList(liveTvSavedFilters, accountScope);
       } finally {
         _notifyChange(liveTvSavedFilters.key);
       }

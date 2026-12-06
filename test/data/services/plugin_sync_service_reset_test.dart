@@ -25,10 +25,12 @@ class _ResetStore extends InMemorySharedPreferencesStore {
   _ResetStore() : super.withData({'flutter.pref_last_server_id': 'srv1'});
 
   String? failClearKey;
+  String? failCopyKey;
   bool failRemove = false;
 
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
+    if (key == failCopyKey) return false;
     if (key == failClearKey && value is List && value.isEmpty) {
       throw StateError('Platform could not persist the clear');
     }
@@ -305,8 +307,12 @@ void main() {
       await prefs.set(UserPreferences.liveTvSavedFilterChanges, ['add:group:News']);
       var visible = prefs.get(UserPreferences.liveTvSavedFilters);
       prefs.addListener(() => visible = prefs.get(UserPreferences.liveTvSavedFilters));
-      platformStore.failClearKey = 'flutter.${prefs.getEffectivePreference(pref).key}';
-      platformStore.failRemove = true;
+      adapter.beforeResponse = (method, _) async {
+        if (method == 'DELETE') {
+          platformStore.failClearKey = 'flutter.${prefs.getEffectivePreference(pref).key}';
+          platformStore.failRemove = true;
+        }
+      };
 
       expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
 
@@ -328,6 +334,57 @@ void main() {
     await service.retryPendingGuidePins(client);
     expect(postCount(), 0);
     expect(reset, isTrue);
+  });
+
+  test('a global reset cannot replay old pins when storage fails after the delete starts', () async {
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    await prefs.set(queue, ['add:group:News']);
+    adapter.beforeResponse = (method, _) async {
+      if (method == 'DELETE') {
+        platformStore.failClearKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
+        platformStore.failRemove = true;
+      }
+    };
+
+    await service.resetProfileToDefaults(client, profile: 'global');
+    await (await SharedPreferences.getInstance()).reload();
+
+    expect(adapter.requests, contains('DELETE /Moonfin/Settings'));
+    expect(prefs.get(queue), isEmpty);
+    await service.retryPendingGuidePins(client);
+    expect(postCount(), 0);
+  });
+
+  test('a reset leaves the server alone when the queue cannot be made safe', () async {
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    const pending = ['add:group:News'];
+    await prefs.set(queue, pending);
+    platformStore.failClearKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
+    platformStore.failRemove = true;
+
+    expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
+    await (await SharedPreferences.getInstance()).reload();
+
+    expect(adapter.requests, isNot(contains('DELETE /Moonfin/Settings')));
+    expect(prefs.get(queue), pending);
+  });
+
+  test('a failed scoped copy keeps the original shortcut journal on disk', () async {
+    final store = PreferenceStore();
+    await store.init();
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    const pending = ['add:group:News'];
+    await store.setStringList(queue.key, pending);
+    platformStore.failCopyKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
+
+    UserPreferences(store);
+    await store.flushPendingWrites();
+    await (await SharedPreferences.getInstance()).reload();
+
+    expect(store.getStringList(queue.key), pending);
   });
 
   for (final profile in ['global', 'tv']) {

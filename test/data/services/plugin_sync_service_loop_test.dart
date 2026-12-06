@@ -784,6 +784,7 @@ void main() {
     await store.setStringList('live_tv_saved_filter_changes', ['add:group:News']);
 
     final restored = UserPreferences(store);
+    await store.flushPendingWrites();
 
     expect(restored.get(UserPreferences.liveTvSavedFilters), ['group:News']);
     expect(restored.get(UserPreferences.liveTvSavedFilterChanges), ['add:group:News']);

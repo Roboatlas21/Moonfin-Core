@@ -2000,12 +2000,27 @@ class PluginSyncService extends ChangeNotifier {
       if (ep == null || !canRestore()) return false;
       endpoint = ep;
 
-      await _dio.delete(
-        profile == 'global'
-            ? '${ep.base}/Moonfin/Settings'
-            : '${ep.base}/Moonfin/Settings/Profile/$profile',
-        options: Options(headers: ep.headers),
-      );
+      final pendingPins = profile == 'global'
+          ? await _prefs.holdGuidePinQueueForReset(pinScope)
+          : const <String>[];
+      if (!canRestore()) {
+        await _prefs.restoreGuidePinQueueAfterRefusedReset(pinScope, pendingPins);
+        return false;
+      }
+      try {
+        await _dio.delete(
+          profile == 'global'
+              ? '${ep.base}/Moonfin/Settings'
+              : '${ep.base}/Moonfin/Settings/Profile/$profile',
+          options: Options(headers: ep.headers),
+        );
+      } on DioException catch (error) {
+        // A missing reply can mean the server already accepted the deletion.
+        if (error.response != null) {
+          await _prefs.restoreGuidePinQueueAfterRefusedReset(pinScope, pendingPins);
+        }
+        rethrow;
+      }
       final restoreCurrentProfile = canRestore();
       if (current() &&
           (profile == 'global' || _pendingPinProfileRestore?.profile == profile)) {
