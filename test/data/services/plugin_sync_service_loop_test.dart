@@ -888,19 +888,23 @@ void main() {
     expect(pendingPins(), ['add:group:News']);
   });
 
-  test('adopting the active account copies legacy shortcut lists', () async {
-    final store = PreferenceStore();
-    await store.init();
-    await store.setStringList('live_tv_saved_filters', ['group:News']);
-    await store.setStringList('live_tv_saved_filter_changes', ['add:group:News']);
+  test('guide shortcut storage belongs to the signed-in account', () async {
+    const pins = UserPreferences.liveTvSavedFilters;
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    await store.setStringList(pins.key, ['group:News']);
+    await store.setStringList(queue.key, ['add:group:News']);
+    expect(getPins(), isEmpty);
+    expect(pendingPins(), isEmpty);
 
-    final restored = UserPreferences(store);
-    await restored.adoptLegacyGuidePins();
+    await prefs.set(pins, ['group:Sports']);
+    await store.setString('pref_last_user_id', '');
+    expect(getPins(), isEmpty);
+    expect(pendingPins(), isEmpty);
+    await expectLater(prefs.set(pins, ['group:Movies']), throwsStateError);
+    expect(store.getStringList(pins.key), ['group:News']);
 
-    expect(restored.get(UserPreferences.liveTvSavedFilters), ['group:News']);
-    expect(restored.get(UserPreferences.liveTvSavedFilterChanges), ['add:group:News']);
-    expect(store.containsKey('live_tv_saved_filters'), isFalse);
-    expect(store.containsKey('live_tv_saved_filter_changes'), isFalse);
+    await store.setString('pref_last_user_id', 'user1');
+    expect(getPins(), ['group:Sports']);
   });
 
   test('first sign-in keeps an edit made while a queued pin creates the profile', () async {

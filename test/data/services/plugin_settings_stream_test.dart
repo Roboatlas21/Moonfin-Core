@@ -166,30 +166,6 @@ void main() {
         service.dispose();
       });
     });
-    for (final type in [ServerType.jellyfin, ServerType.plex]) {
-      test('enabling sync after login receives an admin guide pin on ${type.name}', () async {
-        when(() => client.serverType).thenReturn(type);
-        await prefs.set(UserPreferences.pluginSyncEnabled, false);
-        await prefs.set(UserPreferences.pluginSyncInitializedForServer('srv1'), true);
-        fakeAsync((async) {
-          final service = createService();
-          service.syncOnLogin(client, serverId: 'srv1');
-          async.elapse(const Duration(seconds: 5));
-          expect(service.pluginAvailable, isTrue);
-          expect(adapter.streams, isEmpty);
-
-          service.setSyncEnabled(true);
-          async.elapse(Duration.zero);
-          expect(adapter.streams, hasLength(1));
-          adapter.resolved['liveTvSavedFilters'] = ['group:Sports'];
-          adapter.send('data: {"type":"settingsUpdated"}\n\n');
-          async.elapse(Duration.zero);
-          expect(prefs.get(UserPreferences.liveTvSavedFilters), ['group:Sports']);
-          service.dispose();
-        });
-      });
-    }
-
     test('a quiet stream stays open past the server heartbeat', () {
       fakeAsync((async) {
         final service = createService();

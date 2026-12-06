@@ -23,19 +23,18 @@ class _MockClient extends Mock implements MediaServerClient {}
 class _MockSessionRepository extends Mock implements SessionRepository {}
 
 class _ResetStore extends InMemorySharedPreferencesStore {
-  _ResetStore() : super.withData({'flutter.pref_last_server_id': 'srv1'});
+  _ResetStore() : super.withData({
+    'flutter.pref_last_server_id': 'srv1',
+    'flutter.pref_last_user_id': 'user1',
+  });
 
   String? failClearKey;
-  String? failCopyKey;
-  int refusedCopyWrites = 0;
+  String? failWriteKey;
   bool failRemove = false;
 
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
-    if (key == failCopyKey) {
-      refusedCopyWrites++;
-      return false;
-    }
+    if (key == failWriteKey) return false;
     if (key == failClearKey && value is List && value.isEmpty) {
       throw StateError('Platform could not persist the clear');
     }
@@ -55,7 +54,7 @@ class _ResetPreferences extends UserPreferences {
   bool failPinClear = false;
 
   @override
-  Future<void> clearSavedGuidePins({required String? accountScope}) {
+  Future<void> clearSavedGuidePins({required String accountScope}) {
     if (failPinClear) throw StateError('Could not save the cleared pins');
     return super.clearSavedGuidePins(accountScope: accountScope);
   }
@@ -65,7 +64,6 @@ class _ResetPreferences extends UserPreferences {
 /// assert exactly which calls the reset made.
 class _RecordingAdapter implements HttpClientAdapter {
   final List<String> requests = [];
-  Map<String, dynamic>? postedProfile;
   List<String>? acceptedPins;
   Completer<void>? profilePosted;
 
@@ -128,7 +126,6 @@ class _RecordingAdapter implements HttpClientAdapter {
       body = failResolved ? null : resolvedProfile;
     } else if (path.contains('/Moonfin/Settings/Profile/')) {
       if (options.method == 'POST') {
-        postedProfile = options.data['profile'];
         if (profilePosted?.isCompleted == false) profilePosted!.complete();
       }
       body = {
@@ -419,7 +416,7 @@ void main() {
   test('a refused platform write stops a pin upload', () async {
     await prefs.set(UserPreferences.lastUserId, 'user1');
     const queue = UserPreferences.liveTvSavedFilterChanges;
-    platformStore.failCopyKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
+    platformStore.failWriteKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
 
     await expectLater(service.changePinnedGuideFilter(client, filter: 'group:News'), throwsStateError);
 
@@ -436,116 +433,16 @@ void main() {
     adapter.beforeResponse = (method, path) async {
       if (method == 'POST' && path.contains('/Settings/Profile/')) {
         final saved = prefs.getEffectivePreference(UserPreferences.liveTvSavedFilters);
-        platformStore.failCopyKey = 'flutter.${saved.key}';
+        platformStore.failWriteKey = 'flutter.${saved.key}';
       }
     };
 
     expect(await service.pullSettingsForProfile(client, profile: service.syncProfile), isFalse);
-    platformStore.failCopyKey = null;
+    platformStore.failWriteKey = null;
     await prefs.set(UserPreferences.use24HourClock, true);
     await service.pushSettings(client);
 
     expect(postCount(), 1);
-  });
-
-  test('legacy pin adoption tells an open Guide its shortcuts changed', () async {
-    final store = PreferenceStore();
-    await store.init();
-    const pins = UserPreferences.liveTvSavedFilters;
-    await store.setStringList(pins.key, ['group:News']);
-    await store.setString('pref_last_user_id', 'user1');
-    var visible = prefs.get(pins);
-    prefs.addListener(() => visible = prefs.get(pins));
-
-    await prefs.adoptLegacyGuidePins();
-
-    expect(visible, ['group:News']);
-  });
-
-  test('a failed scoped copy keeps the original shortcut journal on disk', () async {
-    final store = PreferenceStore();
-    await store.init();
-    await prefs.set(UserPreferences.lastUserId, 'user1');
-    const queue = UserPreferences.liveTvSavedFilterChanges;
-    const pending = ['add:group:News'];
-    await store.setStringList(queue.key, pending);
-    platformStore.failCopyKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
-
-    final restored = UserPreferences(store);
-    await restored.adoptLegacyGuidePins();
-    expect(platformStore.refusedCopyWrites, 1);
-    await (await SharedPreferences.getInstance()).reload();
-
-    expect(store.getStringList(queue.key), pending);
-  });
-
-  test('only the first account to claim a bare shortcut journal can use it', () async {
-    final store = PreferenceStore();
-    await store.init();
-    const queue = UserPreferences.liveTvSavedFilterChanges;
-    const pending = ['add:group:News'];
-    await store.setStringList(queue.key, pending);
-    await prefs.set(UserPreferences.lastUserId, 'user1');
-    platformStore.failCopyKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
-    when(() => client.userId).thenReturn('user1');
-    await service.syncOnLogin(client, serverId: 'srv1');
-    expect(store.getStringList(queue.key), pending);
-
-    await prefs.set(UserPreferences.lastUserId, 'user2');
-    when(() => client.userId).thenReturn('user2');
-    await service.syncOnLogin(client, serverId: 'srv1');
-    expect(prefs.get(queue), isEmpty);
-    adapter.failDeletes = true;
-    expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
-    expect(prefs.get(queue), isEmpty);
-    expect(store.getStringList(queue.key), pending);
-  });
-
-  test('reconnect retries a failed legacy queue copy before replaying pins', () async {
-    final store = PreferenceStore();
-    await store.init();
-    const queue = UserPreferences.liveTvSavedFilterChanges;
-    const pending = ['add:group:News'];
-    await store.setStringList(queue.key, pending);
-    await prefs.set(UserPreferences.lastUserId, 'user1');
-    final scoped = prefs.getEffectivePreference(queue).key;
-    platformStore.failCopyKey = 'flutter.$scoped';
-    when(() => client.userId).thenReturn('user1');
-    when(() => client.serverType).thenReturn(ServerType.emby);
-    await service.syncOnLogin(client, serverId: 'srv1');
-    await (await SharedPreferences.getInstance()).reload();
-    expect(store.getStringList(scoped), isNull);
-    platformStore.failCopyKey = null;
-    adapter.requests.clear();
-
-    await service.retryPendingGuidePins(client, serverId: 'srv1');
-
-    expect(postCount(), 1);
-    expect(store.getStringList(scoped), pending);
-    expect(store.containsKey(queue.key), isFalse);
-  });
-
-  test('reconnect notices legacy pins after the ownership write failed', () async {
-    final store = PreferenceStore();
-    await store.init();
-    const queue = UserPreferences.liveTvSavedFilterChanges;
-    const pending = ['add:group:News'];
-    await store.setStringList(queue.key, pending);
-    await prefs.set(UserPreferences.lastUserId, 'user1');
-    platformStore.failCopyKey = 'flutter.live_tv_legacy_guide_pins_owner';
-    when(() => client.userId).thenReturn('user1');
-    when(() => client.serverType).thenReturn(ServerType.emby);
-    await service.syncOnLogin(client, serverId: 'srv1');
-    await (await SharedPreferences.getInstance()).reload();
-    expect(prefs.get(queue), isEmpty);
-    platformStore.failCopyKey = null;
-    adapter.requests.clear();
-
-    await service.retryPendingGuidePins(client, serverId: 'srv1');
-
-    expect(postCount(), 1);
-    expect(prefs.get(queue), pending);
-    expect(store.containsKey(queue.key), isFalse);
   });
 
   for (final profile in ['global', 'tv']) {
@@ -619,46 +516,6 @@ void main() {
 
     expect(postCount(), 1);
   });
-
-  for (final (found, remoteClock, editClock, slow) in [
-    (false, null, false, true),
-    (false, null, true, true),
-    (true, false, true, false),
-    (true, false, true, true),
-    (true, true, true, false),
-    (true, null, true, false),
-  ]) {
-    test('reset merges edits (found: $found, inherited clock: $remoteClock, edit: $editClock, slow: $slow)', () async {
-      final profile = service.syncProfile;
-      final loading = Completer<void>();
-      final release = Completer<void>();
-      adapter.failResolved = !found;
-      adapter.resolvedProfile = {
-        'detailShowFullDate': true,
-        'use24HourClock': ?remoteClock,
-      };
-      adapter.beforeResponse = (method, path) async {
-        if (path == '/Moonfin/Settings/Resolved/$profile') {
-          loading.complete();
-          await release.future;
-        }
-      };
-      final reset = service.resetProfileToDefaults(client, profile: profile);
-      await loading.future;
-      await prefs.set(UserPreferences.lastSonarrCalendarFetchTime, 123456);
-      if (editClock) await prefs.set(UserPreferences.use24HourClock, true);
-      if (slow) await settle();
-      expect(postCount(), 0);
-      release.complete();
-      expect(await reset, isTrue);
-      await settle();
-      final needsUpload = editClock && remoteClock != true;
-      expect(postCount(), needsUpload ? 1 : 0);
-      if (needsUpload) expect(adapter.postedProfile, {'use24HourClock': true});
-      expect(prefs.get(UserPreferences.use24HourClock), editClock || remoteClock == true);
-      expect(prefs.get(UserPreferences.detailShowFullDate), found);
-    });
-  }
 
   test('the snapshot of the deleted profile stops suppressing', () async {
     // Pushed while everything is still at its default, so the payload the

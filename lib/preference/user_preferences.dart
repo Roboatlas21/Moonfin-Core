@@ -221,65 +221,13 @@ class UserPreferences extends ChangeNotifier {
     if (suffix == null) return;
 
     for (final key in _scopedPreferenceKeys) {
-      if (!_store.containsKey(key)) continue;
+      if (_isGuidePinKey(key) || !_store.containsKey(key)) continue;
 
       final scopedKey = '${key}_$suffix';
-      if (_isGuidePinKey(key)) continue;
       if (!_store.containsKey(scopedKey)) {
         _copyStoredValue(key, scopedKey);
       }
       _store.remove(key);
-    }
-    unawaited(adoptLegacyGuidePins());
-  }
-
-  static const _legacyGuidePinsOwnerKey = 'live_tv_legacy_guide_pins_owner';
-  Future<void>? _legacyGuidePinAdoption;
-
-  bool get hasLegacyGuidePins =>
-      _store.containsKey(liveTvSavedFilters.key) ||
-      _store.containsKey(liveTvSavedFilterChanges.key);
-
-  Future<void> adoptLegacyGuidePins() =>
-      _legacyGuidePinAdoption ??= _adoptLegacyGuidePins().whenComplete(() {
-        _legacyGuidePinAdoption = null;
-      });
-
-  Future<void> _adoptLegacyGuidePins() async {
-    final scope = _activeProfileScopeSuffix();
-    if (scope == null) return;
-    final bareKeys = [liveTvSavedFilters.key, liveTvSavedFilterChanges.key]
-        .where(_store.containsKey)
-        .toList();
-    if (bareKeys.isEmpty) return;
-
-    try {
-      final owner = _store.getString(_legacyGuidePinsOwnerKey);
-      if (owner != null && owner != scope) return;
-      // A copy can fail. Remember which account can retry it before touching
-      // the lists so another account never falls back to the old bare keys.
-      if (!await _store.setString(_legacyGuidePinsOwnerKey, scope)) return;
-      var copied = false;
-      for (final key in bareKeys) {
-        copied = await _adoptGuidePinList(key, '${key}_$scope') || copied;
-      }
-      if (copied && _activeProfileScopeSuffix() == scope) {
-        _notifyChange(liveTvSavedFilters.key);
-      }
-    } catch (_) {
-      // Leave the old values available for migration when storage recovers.
-    }
-  }
-
-  Future<bool> _adoptGuidePinList(String from, String to) async {
-    try {
-      final value = _store.getStringList(to) ?? _store.getStringList(from);
-      if (value == null || !await _store.setStringList(to, value)) return false;
-      await _store.remove(from);
-      return true;
-    } catch (_) {
-      // Keep the legacy list available if the scoped copy could not be saved.
-      return false;
     }
   }
 
@@ -985,36 +933,24 @@ class UserPreferences extends ChangeNotifier {
     return pref.withKey('${pref.key}_$scopeSuffix');
   }
 
-  Preference<List<String>> _guidePinPreferenceForAccount(
-    Preference<List<String>> pref,
-    String? accountScope,
-  ) => accountScope == null ? pref : pref.withKey('${pref.key}_$accountScope');
-
   Future<void> _clearGuidePinList(
     Preference<List<String>> pref,
-    String? accountScope,
+    String accountScope,
   ) async {
-    final key = _guidePinPreferenceForAccount(pref, accountScope).key;
+    final key = '${pref.key}_$accountScope';
     // The cache may already look empty after a failed platform write.
     try {
       if (await _store.setStringList(key, <String>[])) return;
     } catch (_) {}
-    if ((accountScope == null || !_store.containsKey(pref.key)) &&
-        await _store.remove(key)) {
-      return;
-    }
+    if (await _store.remove(key)) return;
     throw StateError('Could not clear ${pref.key}');
   }
 
   /// Retires existing queued edits before a confirmed global reset goes to
   /// the server. The caller holds the pin lock until the request finishes.
-  Future<List<String>> holdGuidePinQueueForReset(String? accountScope) async {
-    final pref = _guidePinPreferenceForAccount(liveTvSavedFilterChanges, accountScope);
-    final ownsLegacyQueue = accountScope != null &&
-        _store.getString(_legacyGuidePinsOwnerKey) == accountScope;
-    final pending = _store.containsKey(pref.key) || !ownsLegacyQueue
-        ? _store.get(pref)
-        : _store.get(liveTvSavedFilterChanges);
+  Future<List<String>> holdGuidePinQueueForReset(String accountScope) async {
+    final queue = liveTvSavedFilterChanges;
+    final pending = _store.get(queue.withKey('${queue.key}_$accountScope'));
     if (pending.isEmpty) return pending;
     try {
       await _clearGuidePinList(liveTvSavedFilterChanges, accountScope);
@@ -1026,11 +962,11 @@ class UserPreferences extends ChangeNotifier {
   }
 
   Future<void> restoreGuidePinQueueAfterRefusedReset(
-    String? accountScope,
+    String accountScope,
     List<String> pending,
   ) async {
     if (pending.isEmpty) return;
-    final key = _guidePinPreferenceForAccount(liveTvSavedFilterChanges, accountScope).key;
+    final key = '${liveTvSavedFilterChanges.key}_$accountScope';
     if (!await _store.setStringList(key, pending)) {
       throw StateError('Could not restore the guide shortcut queue');
     }
@@ -1038,7 +974,7 @@ class UserPreferences extends ChangeNotifier {
 
   /// Clears the account that requested the global reset, even if the viewer
   /// switched accounts while the server was deleting its settings.
-  Future<void> clearSavedGuidePins({required String? accountScope}) async {
+  Future<void> clearSavedGuidePins({required String accountScope}) async {
     // SharedPreferences changes its cached value before persisting it.
     // Attempt both clears after the server delete and notify the open Guide.
     try {
@@ -1055,13 +991,11 @@ class UserPreferences extends ChangeNotifier {
   T get<T>(Preference<T> pref) {
     if (_isScopedPreference(pref)) {
       final scoped = _scopedPreference(pref);
+      if (_isGuidePinKey(pref.key)) {
+        return scoped == null ? pref.defaultValue : _store.get(scoped);
+      }
       if (scoped != null && _store.containsKey(scoped.key)) {
         return _store.get(scoped);
-      }
-      if (scoped != null &&
-          _isGuidePinKey(pref.key) &&
-          _store.getString(_legacyGuidePinsOwnerKey) != _activeProfileScopeSuffix()) {
-        return pref.defaultValue;
       }
       return _store.get(pref);
     }
@@ -1085,6 +1019,9 @@ class UserPreferences extends ChangeNotifier {
 
     final effective = getEffectivePreference(pref);
     if (value is List<String> && _isGuidePinKey(pref.key)) {
+      if (_isScopedPreference(effective)) {
+        throw StateError('Saving guide shortcuts requires an active account');
+      }
       if (!await _store.setStringList(effective.key, value)) {
         throw StateError('Could not save ${pref.key}');
       }
