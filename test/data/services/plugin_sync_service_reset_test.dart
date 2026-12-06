@@ -463,6 +463,43 @@ void main() {
     });
   }
 
+  for (final refused in [false, true]) {
+    test('reconnect waits for a pending global reset (refused: $refused)', () {
+      when(() => client.userId).thenReturn('user1');
+      withSyncClock((clock) {
+        const queue = UserPreferences.liveTvSavedFilterChanges;
+        unawaited(prefs.set(queue, ['add:group:News']));
+        clock.elapse(Duration.zero);
+        final release = Completer<void>();
+        adapter.beforeResponse = (method, _) async {
+          if (method == 'DELETE') await release.future;
+        };
+        adapter.deleteStatus = refused ? 403 : 200;
+        adapter.acceptedPins = ['group:News'];
+        bool? reset;
+        unawaited(service.resetProfileToDefaults(client, profile: 'global')
+            .then((result) => reset = result));
+        clock.elapse(Duration.zero);
+        expect(adapter.requests, contains('DELETE /Moonfin/Settings'));
+        expect(prefs.get(queue), isEmpty);
+
+        var retried = false;
+        unawaited(service.retryPendingGuidePins(client, serverId: 'srv1')
+            .then((_) => retried = true));
+        clock.elapse(Duration.zero);
+        expect(retried, isFalse);
+        expect(postCount(), 0);
+
+        release.complete();
+        clock.elapse(Duration.zero);
+        expect(reset, !refused);
+        expect(retried, isTrue);
+        expect(postCount(), refused ? 1 : 0);
+        expect(prefs.get(queue), isEmpty);
+      });
+    });
+  }
+
   for (final status in [500, 502, 503, 504]) {
     test('a reset with an ambiguous HTTP $status response does not replay old pins', () async {
       when(() => client.userId).thenReturn('user1');

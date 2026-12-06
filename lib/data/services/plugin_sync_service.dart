@@ -1110,11 +1110,11 @@ class PluginSyncService extends ChangeNotifier {
         _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty;
     bool hasRestore() => _pendingPinProfileRestores.containsKey(syncProfile);
     bool hasWork() => hasPending() || hasRestore();
-    if (!hasWork()) return;
     await _waitForSignInProfile();
-    if (!canRetry() || !hasWork()) return;
+    if (!canRetry()) return;
     try {
       await _guidePinSync.synchronized(() async {
+        // A reset can temporarily hold the journal while it waits for the server.
         if (!canRetry() || !hasWork()) return;
         // After an offline launch, check the server's sync flag without
         // resetting the session's settings stream or profile snapshots.
