@@ -546,6 +546,48 @@ void main() {
     expect(vm.programsForChannel('c0').single.id, 'later');
   });
 
+  test('changing sort during recording recovery keeps the loaded depth', () async {
+    stubNumberedChannels(120);
+    final vm = LiveTvGuideViewModel(client, initialSortBy: ChannelSortBy.number);
+    addTearDown(vm.dispose);
+    await vm.load();
+    await vm.loadMorePrograms();
+    expect(vm.programsHighWater, 100);
+
+    final recoveryStarted = Completer<void>();
+    final oldPage = Completer<Map<String, dynamic>>();
+    final request = RequestOptions(path: '/LiveTv/Programs');
+    var requests = 0;
+    when(() => _guide(liveTv)).thenAnswer((_) async {
+      requests++;
+      if (requests == 1) {
+        throw DioException.badResponse(
+          requestOptions: request,
+          statusCode: 400,
+          response: Response(requestOptions: request, statusCode: 400),
+        );
+      }
+      if (requests == 2) {
+        recoveryStarted.complete();
+        return oldPage.future;
+      }
+      return {'Items': []};
+    });
+    final recording = vm.recordingChanged();
+    await recoveryStarted.future.timeout(const Duration(seconds: 2));
+    expect(vm.state, GuideState.loading);
+
+    vm.setSortBy(ChannelSortBy.name);
+    oldPage.complete({'Items': []});
+    await recording;
+    await pumpEventQueue();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsHighWater, 100);
+    expect(vm.filteredChannels.take(100).every((channel) => vm.hasProgramsFor(channel.id)), isTrue);
+    expect(vm.hasProgramsFor(vm.filteredChannels[100].id), isFalse);
+  });
+
   test('paging during an outage keeps the old window until at least one batch recovers', () async {
     stubNumberedChannels(120);
     final vm = LiveTvGuideViewModel(client);
@@ -1388,6 +1430,35 @@ void main() {
     expect(vm.state, GuideState.ready);
     await vm.ensureProgramsForChannels(['c1']);
     expect(vm.programsForChannel('c1').single.id, 'current-listing');
+  });
+
+  test('an hourly carousel refresh waits for a new tune after listings are denied', () async {
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    vm.usePlaybackLineup([
+      for (final id in ['c0', 'c1']) GuideChannel.fromRawItem(_channel(id)),
+    ]);
+    await vm.load(initialChannelIds: ['c0']);
+
+    final request = RequestOptions(path: '/LiveTv/Programs');
+    when(() => _guide(liveTv)).thenThrow(DioException.badResponse(
+      requestOptions: request,
+      statusCode: 403,
+      response: Response(requestOptions: request, statusCode: 403),
+    ));
+    await expectLater(vm.ensureProgramsForChannels(['c1']), throwsA(isA<DioException>()));
+    expect(vm.listingsAccessDenied, isTrue);
+    expect(vm.hasProgramsFor('c0'), isTrue);
+
+    clearInteractions(liveTv);
+    await vm.refreshCarouselPrograms();
+    verifyNever(() => _guide(liveTv));
+    expect(vm.hasProgramsFor('c0'), isTrue);
+
+    when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': [_program('new-tune', 'c1')]});
+    await vm.load(initialChannelIds: ['c1']);
+    expect(vm.listingsAccessDenied, isFalse);
+    expect(vm.programsForChannel('c1').single.id, 'new-tune');
   });
 
   test('a lazy batch waits on a request already out and retries it', () async {

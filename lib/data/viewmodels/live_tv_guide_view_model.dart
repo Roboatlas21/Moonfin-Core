@@ -509,6 +509,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void setSortBy(ChannelSortBy value) {
     if (_sortBy == value) return;
+    final recoveryDepth = _state == GuideState.loading && _listingsStatePage == _pageGeneration
+        ? _reloadDepth
+        : 0;
     _windowRequest++;
     _finishPendingWindow();
     _programGeneration++;
@@ -519,6 +522,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // The lazy-load prefix follows list order, so walk it again from the top.
     // Already-fetched channels are skipped in _loadNextBatch.
     _programsHighWater = 0;
+    if (recoveryDepth > 0) {
+      _reloadDepth = recoveryDepth;
+      unawaited(_reloadPrograms());
+      return;
+    }
     final categoryLoaded = _categoryLoadedFor == _filter;
     final sortingDuringSearch = _categoryFetchInFlight && _state == GuideState.loading;
     if (_filter.isProgrammeCategory && !listingsAccessDenied &&
@@ -2727,7 +2735,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// The bounded range is independent of the guide viewport. Concurrent calls
   /// coalesce, and a failed or stale response preserves the existing cache.
   Future<void> refreshCarouselPrograms() {
-    if (_disposed) return Future<void>.value();
+    if (_disposed || listingsAccessDenied) return Future<void>.value();
     _boundarySchedulingEnabled = true;
     final inFlight = _carouselRefreshInFlight;
     if (inFlight != null) return inFlight;
