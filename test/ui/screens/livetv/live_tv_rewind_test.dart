@@ -142,19 +142,20 @@ class _Manager extends PlaybackManager {
     final id = item.id;
     playedServerId = item.serverId;
     playedChannelIds.add(id);
+    final sessionToken = playedChannelIds.length;
     if (id == failedChannel) await failedTune?.future;
     _bringup
       ..add(
         PlaybackBringupState(
           phase: PlaybackBringupPhase.opening,
-          sessionToken: 1,
+          sessionToken: sessionToken,
           itemId: id,
         ),
       )
       ..add(
         PlaybackBringupState(
           phase: id == failedChannel ? PlaybackBringupPhase.failed : PlaybackBringupPhase.ready,
-          sessionToken: 1,
+          sessionToken: sessionToken,
           itemId: id,
         ),
       );

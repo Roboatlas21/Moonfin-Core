@@ -1655,11 +1655,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _categoryFetchInFlight = true;
     _notifyListeners();
     try {
-      await _refreshCategoryRows(
-        liveTvRecordingRevision.value,
-        windowRequest: _windowRequest,
-        manualRetry: true,
-      );
+      final recordingRevision = liveTvRecordingRevision.value;
+      // Two failed batches can use the full retry budget before the walk starts.
+      if (filteredChannels.isEmpty && hasMorePrograms &&
+          _categoryFailedIds.length >= 2 * _batchSizeFor(_filter) &&
+          _loadingMorePage?.key != (_filter, request)) {
+        await _walkCategory(recordingRevision: recordingRevision);
+      } else {
+        await _refreshCategoryRows(
+          recordingRevision,
+          windowRequest: _windowRequest,
+          manualRetry: true,
+        );
+      }
     } catch (_) {
       // Keep the failed IDs for the next explicit selection. An authorization
       // error is handled by _fetchGuide's existing guide-wide error path.

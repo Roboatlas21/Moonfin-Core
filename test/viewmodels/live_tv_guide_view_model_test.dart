@@ -1812,6 +1812,36 @@ void main() {
       expect(vm.programsForChannel('c400').single.id, 'recovered-c400');
     });
 
+    test('category Retry can reach unchecked stations beyond two failed batches', () async {
+      stubNumberedChannels(450);
+      final requested = <List<String>>[];
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requested.add(ids);
+        if (ids.any((id) => int.parse(id.substring(1)) < 400)) {
+          throw TimeoutException('listings timed out');
+        }
+        return {'Items': [for (final id in ids) _program('show-$id', id, isSports: true)]};
+      });
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+      addTearDown(vm.dispose);
+      await vm.load();
+      expect(vm.hasFailedCategoryListings, isTrue);
+      expect(vm.filteredChannels, isEmpty);
+
+      vm.setFilter(GuideFilter.sports);
+      await pumpEventQueue();
+      expect(vm.filteredChannels, isEmpty);
+      expect(requested.any((ids) => ids.contains('c200')), isTrue);
+
+      requested.clear();
+      vm.setFilter(GuideFilter.sports);
+      await pumpEventQueue();
+      expect(requested, [[for (var i = 400; i < 450; i++) 'c$i']]);
+      expect(vm.filteredChannels.first.id, 'c400');
+      expect(vm.hasFailedCategoryListings, isTrue);
+    });
+
     test('a sparse category keeps walking until it finds rows', () async {
       stubNumberedChannels(1000);
       when(() => _guide(liveTv, category: GuideFilter.sports))

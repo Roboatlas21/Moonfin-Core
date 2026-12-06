@@ -1144,7 +1144,7 @@ void main() {
       );
       final popsBefore = observer.suppressed;
       if (earlyPop) await tester.binding.handlePopRoute();
-      if (apiLevel == 32) {
+      if (!earlyPop) {
         await _pumpFrames(tester);
         expect(picker, findsNothing);
         expect(_focusedLabel(), 'GuideBrowse');
