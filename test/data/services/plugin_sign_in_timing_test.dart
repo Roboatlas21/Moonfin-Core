@@ -29,6 +29,8 @@ class _PluginAdapter implements HttpClientAdapter {
   final streamRequested = Completer<void>();
   final profileRequested = Completer<void>();
   Completer<void>? profileGate;
+  Completer<void>? pingRequested;
+  Completer<void>? pingGate;
 
   @override
   Future<ResponseBody> fetch(
@@ -43,6 +45,8 @@ class _PluginAdapter implements HttpClientAdapter {
     }
     Map<String, dynamic>? body;
     if (path.endsWith('/Moonfin/Ping')) {
+      if (pingRequested?.isCompleted == false) pingRequested!.complete();
+      await pingGate?.future;
       body = {'installed': true, 'settingsSyncEnabled': true};
     } else if (path.contains('/Moonfin/Settings/Resolved/')) {
       if (!profileRequested.isCompleted) profileRequested.complete();
@@ -168,6 +172,26 @@ void main() {
 
     expect(await service.configureSeerr(client), isFalse);
     verifyNever(signInToSeerr);
+  });
+
+  test('a settings event survives the refresh after Seerr signs in', () async {
+    expect(await service.refreshAvailability(client), isTrue);
+    final pingRequested = adapter.pingRequested = Completer<void>();
+    final releasePing = adapter.pingGate = Completer<void>();
+    final signingIn = service.configureSeerr(client);
+    await pingRequested.future.timeout(const Duration(seconds: 3));
+    expect(seerrSignedIn, isTrue);
+    expect(service.pluginAvailable, isFalse);
+
+    final updating = service.handleServerEvent(client, {'type': 'settingsUpdated'});
+    await pumpEventQueue();
+    expect(adapter.profileRequested.isCompleted, isFalse);
+    releasePing.complete();
+
+    expect(await signingIn, isTrue);
+    await updating;
+    expect(adapter.profileRequested.isCompleted, isTrue);
+    expect(prefs.get(UserPreferences.use24HourClock), isTrue);
   });
 
   test('signing in to Seerr asks the home to load its rows again', () async {
