@@ -126,10 +126,11 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
     if (!mounted) return;
     setState(() => _profileSyncBusy = false);
     final l10n = AppLocalizations.of(context);
+    final label = _profileLabel(profile, l10n);
     final message = switch (result) {
-      ProfilePushResult.saved => l10n.syncedSettingsToProfile(_profileLabel(profile, l10n)),
+      ProfilePushResult.saved => l10n.syncedSettingsToProfile(label),
       ProfilePushResult.savedWithPinErrors => l10n.profileSavedWithPinErrors,
-      ProfilePushResult.failed => l10n.friendsSaveFailed,
+      ProfilePushResult.failed => l10n.failedToSaveProfileSettings(label),
       ProfilePushResult.accountChanged => null,
     };
     if (message != null) {
