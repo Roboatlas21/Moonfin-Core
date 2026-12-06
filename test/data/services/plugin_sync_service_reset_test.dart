@@ -264,6 +264,30 @@ void main() {
     expect(postCount(), 0);
   });
 
+  for (final profile in ['global', 'tv']) {
+    test('a $profile reset respects pending uploads after a profile switch', () async {
+      await service.setSyncProfile(profile);
+      final deleteStarted = Completer<void>();
+      final releaseDelete = Completer<void>();
+      adapter.beforeResponse = (method, path) async {
+        if (method != 'DELETE') return;
+        deleteStarted.complete();
+        await releaseDelete.future;
+      };
+
+      final reset = service.resetProfileToDefaults(client, profile: profile);
+      await deleteStarted.future;
+      await service.setSyncProfile('desktop');
+      await prefs.set(UserPreferences.use24HourClock, true);
+      await settle();
+      releaseDelete.complete();
+
+      expect(await reset, isFalse);
+      await settle();
+      expect(postCount(), profile == 'global' ? 0 : 1);
+    });
+  }
+
   test('a background refresh during reset cannot recreate the device profile', () async {
     final profile = service.syncProfile;
     adapter.resolvedProfile = {'use24HourClock': true};

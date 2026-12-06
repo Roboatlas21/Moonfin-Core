@@ -1839,13 +1839,15 @@ class PluginSyncService extends ChangeNotifier {
             : '${ep.base}/Moonfin/Settings/Profile/$profile',
         options: Options(headers: ep.headers),
       );
-      if (canRestore()) {
+      final restoreCurrentProfile = canRestore();
+      if (restoreCurrentProfile || (profile == 'global' && current())) {
         // A confirmed delete supersedes queued automatic uploads, even if
-        // clearing this device's preferences fails.
+        // clearing this device's preferences fails. Global deletes also cover
+        // the same account's other device profiles.
         _pushDebounceTimer?.cancel();
         _profileResetRevision++;
-        _restoringResetAccount = current;
       }
+      if (restoreCurrentProfile) _restoringResetAccount = current;
       if (profile == 'global') {
         await _prefs.clearSavedGuidePins(accountScope: pinScope);
       }
