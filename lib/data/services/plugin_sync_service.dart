@@ -2574,9 +2574,9 @@ class PluginSyncService extends ChangeNotifier {
     String profile,
     Map<String, dynamic> resolved,
   ) async {
-    final canRebasePins = _pendingPinProfileRestores.isEmpty
-        ? null
-        : _guidePinAccountCheck(client);
+    final hasOtherPinRestores = _pendingPinProfileRestores.keys.any((key) => key != profile);
+    final canRebasePins = hasOtherPinRestores ? _guidePinAccountCheck(client) : null;
+    final beforeApply = hasOtherPinRestores ? _buildProfileFromLocal() : null;
     // Batched so the dozens of pref writes below collapse into one listener
     // notification instead of one per key. Every notification makes the nav
     // chrome reload its libraries from the server.
@@ -2599,13 +2599,19 @@ class PluginSyncService extends ChangeNotifier {
     try {
       final local = _buildProfileFromLocal();
       _lastSyncedProfileJson[_snapshotKey(client, profile)] = jsonEncode(local);
-      // A load can replace local settings. Picking a destination alone cannot.
-      if (canRebasePins?.call() == true) {
+      if (beforeApply != null && canRebasePins?.call() == true) {
+        const equality = DeepCollectionEquality();
+        // Settings this load left alone still need their original baselines.
+        final applied = {
+          for (final key in {...beforeApply.keys, ...local.keys})
+            if (!equality.equals(beforeApply[key], local[key])) key: local[key],
+        };
+        if (applied.isEmpty) return;
         for (final entry in _pendingPinProfileRestores.entries) {
           if (entry.key == profile) continue;
           _pendingPinProfileRestores[entry.key] = (
             serverId: entry.value.serverId,
-            baseline: local,
+            baseline: {...entry.value.baseline, ...applied},
           );
         }
       }
