@@ -444,15 +444,6 @@ void main() {
     expect(postCount(), 1);
   });
 
-  test('a failed downloaded pin write makes the profile pull fail', () async {
-    await prefs.set(UserPreferences.lastUserId, 'user1');
-    final saved = prefs.getEffectivePreference(UserPreferences.liveTvSavedFilters);
-    platformStore.failCopyKey = 'flutter.${saved.key}';
-    adapter.resolvedProfile = {'liveTvSavedFilters': ['group:News']};
-
-    expect(await service.pullSettingsForProfile(client, profile: service.syncProfile), isFalse);
-  });
-
   test('legacy pin adoption tells an open Guide its shortcuts changed', () async {
     final store = PreferenceStore();
     await store.init();
@@ -526,6 +517,29 @@ void main() {
 
     expect(postCount(), 1);
     expect(store.getStringList(scoped), pending);
+    expect(store.containsKey(queue.key), isFalse);
+  });
+
+  test('reconnect notices legacy pins after the ownership write failed', () async {
+    final store = PreferenceStore();
+    await store.init();
+    const queue = UserPreferences.liveTvSavedFilterChanges;
+    const pending = ['add:group:News'];
+    await store.setStringList(queue.key, pending);
+    await prefs.set(UserPreferences.lastUserId, 'user1');
+    platformStore.failCopyKey = 'flutter.live_tv_legacy_guide_pins_owner';
+    when(() => client.userId).thenReturn('user1');
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    await service.syncOnLogin(client, serverId: 'srv1');
+    await (await SharedPreferences.getInstance()).reload();
+    expect(prefs.get(queue), isEmpty);
+    platformStore.failCopyKey = null;
+    adapter.requests.clear();
+
+    await service.retryPendingGuidePins(client, serverId: 'srv1');
+
+    expect(postCount(), 1);
+    expect(prefs.get(queue), pending);
     expect(store.containsKey(queue.key), isFalse);
   });
 

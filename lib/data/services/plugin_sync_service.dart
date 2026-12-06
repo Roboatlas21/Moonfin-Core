@@ -1126,12 +1126,12 @@ class PluginSyncService extends ChangeNotifier {
         _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty;
     bool hasRestore() => _pendingPinProfileRestores.containsKey(syncProfile);
     bool hasWork() => hasPending() || hasRestore();
-    if (!hasWork()) return;
+    if (!hasWork() && !_prefs.hasLegacyGuidePins) return;
     await _waitForSignInProfile();
-    if (!canRetry() || !hasWork()) return;
+    if (!canRetry()) return;
     try {
       await _guidePinSync.synchronized(() async {
-        if (!canRetry() || !hasWork()) return;
+        if (!canRetry()) return;
         await _prefs.adoptLegacyGuidePins();
         if (!canRetry() || !hasWork()) return;
         // After an offline launch, check the server's sync flag without
@@ -1553,7 +1553,7 @@ class PluginSyncService extends ChangeNotifier {
       }
       // A pin retry can take long enough for the user to edit another setting.
       // Apply this snapshot now. Queued pins already take precedence during apply.
-      await _applyServerSettings(client, profile, resolved, current);
+      await _applyServerSettings(client, profile, resolved);
       if (hasLocalEdits && current()) {
         // These changes are still local. Let the queued settings upload send them.
         _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
@@ -2099,7 +2099,7 @@ class PluginSyncService extends ChangeNotifier {
             equality.equals(value, cleared[key]) ||
             (inherited != null && equality.equals(value, _readValue(inherited, key))));
       if (inherited != null) {
-        await _applyServerSettings(client, profile, {...inherited, ...edits}, canRestore);
+        await _applyServerSettings(client, profile, {...inherited, ...edits});
       }
       if (edits.isEmpty || !canRestore()) return true;
 
@@ -2587,7 +2587,6 @@ class PluginSyncService extends ChangeNotifier {
     MediaServerClient client,
     String profile,
     Map<String, dynamic> resolved,
-    bool Function() current,
   ) async {
     // Batched so the dozens of pref writes below collapse into one listener
     // notification instead of one per key. Every notification makes the nav
@@ -2600,7 +2599,7 @@ class PluginSyncService extends ChangeNotifier {
     _isSyncingFromServer = true;
     try {
       await _prefs.batchNotifications(
-        () => _applyServerSettingsUnbatched(resolved, current),
+        () => _applyServerSettingsUnbatched(resolved),
       );
     } finally {
       _isSyncingFromServer = false;
@@ -2608,7 +2607,6 @@ class PluginSyncService extends ChangeNotifier {
 
     // Local now matches the server for every synced field, so a later push of
     // this same payload is the echo of this apply and gets skipped.
-    if (!current()) return;
     try {
       _lastSyncedProfileJson[_snapshotKey(client, profile)] = jsonEncode(
         _buildProfileFromLocal(),
@@ -2618,7 +2616,6 @@ class PluginSyncService extends ChangeNotifier {
 
   Future<void> _applyServerSettingsUnbatched(
     Map<String, dynamic> resolved,
-    bool Function() current,
   ) async {
     final serverId = (_store.getString('pref_last_server_id') ?? '').trim();
     if (serverId.isNotEmpty) {
@@ -2632,11 +2629,7 @@ class PluginSyncService extends ChangeNotifier {
       // the send and receive directions can't drift apart. The settings that need
       // real logic follow below.
       for (final field in syncedFields) {
-        final write = _applySyncedField(resolved, field);
-        if (write != null) {
-          await write;
-          if (!current()) return;
-        }
+        _applySyncedField(resolved, field);
       }
     }
 
@@ -2961,7 +2954,7 @@ class PluginSyncService extends ChangeNotifier {
   }
 
   /// Applies one table-driven field from an incoming profile.
-  Future<void>? _applySyncedField(Map<String, dynamic> data, SyncedField field) {
+  void _applySyncedField(Map<String, dynamic> data, SyncedField field) {
     switch (field.codec) {
       case SyncCodec.boolean:
         _applyBool(data, field.serverKey, field.pref as Preference<bool>);
@@ -2984,10 +2977,9 @@ class PluginSyncService extends ChangeNotifier {
         _applyStringList(
             data, field.serverKey, field.pref as Preference<String>);
       case SyncCodec.stringList:
-        return _applyStringArray(
+        _applyStringArray(
             data, field.serverKey, field.pref as Preference<List<String>>);
     }
-    return null;
   }
 
   /// An unset Movie or Episode toggle still follows the old single switch, so
@@ -3220,18 +3212,21 @@ class PluginSyncService extends ChangeNotifier {
     }
   }
 
-  Future<void>? _applyStringArray(
+  void _applyStringArray(
     Map<String, dynamic> data,
     String serverKey,
     Preference<List<String>> pref,
   ) {
     if (pref == UserPreferences.liveTvSavedFilters &&
         _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty) {
-      return null;
+      return;
     }
     final value = _readValue(data, serverKey);
-    if (value is! List || value.any((item) => item is! String)) return null;
-    return _prefs.set(pref, List<String>.from(value));
+    if (value is! List || value.any((item) => item is! String)) return;
+    _store.set(
+      _prefs.getEffectivePreference(pref),
+      List<String>.from(value),
+    );
   }
 
   void _applyMediaBarMode(Map<String, dynamic> data) {
