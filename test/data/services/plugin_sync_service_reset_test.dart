@@ -434,6 +434,7 @@ void main() {
 
   for (final status in [500, 502, 503, 504]) {
     test('a reset with an ambiguous HTTP $status response does not replay old pins', () async {
+      when(() => client.userId).thenReturn('user1');
       const queue = UserPreferences.liveTvSavedFilterChanges;
       await prefs.set(queue, ['add:group:News']);
       adapter.deleteStatus = status;
@@ -449,6 +450,12 @@ void main() {
 
       await service.retryPendingGuidePins(client, serverId: 'srv1');
       expect(postCount(), 0);
+
+      adapter.acceptedPins = ['group:Movies'];
+      await prefs.set(queue, ['add:group:Movies']);
+      await service.retryPendingGuidePins(client, serverId: 'srv1');
+      expect(postCount(), 1);
+      expect(prefs.get(queue), isEmpty);
     });
   }
 
