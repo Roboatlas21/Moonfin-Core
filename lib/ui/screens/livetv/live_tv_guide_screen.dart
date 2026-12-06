@@ -502,7 +502,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         !_vm.hasFailedCategoryListings &&
         !_pickerOpen) {
       if (channelIds.isEmpty) {
-        _focusWindowBarFromGrid();
+        _focusAboveGrid();
       } else if (_mayTakeFocus) {
         final row = _programScrollController.hasClients
             ? (_programScrollController.offset / _layoutProfile.rowHeight)
@@ -1019,14 +1019,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   /// UP out of the grid or channel column.
-  void _focusWindowBarFromGrid() {
+  void _focusAboveGrid() {
     if (!_categoryRetryFocus.hasFocus && _focusCategoryRetry()) return;
-    if (_windowBarFocusNodes[_lastWindowBarIndex]?.context?.mounted != true &&
-        _channelSearchFocus.context?.mounted == true) {
+    // Compact search hides both the video and the window controls.
+    final target = widget.miniPlayerMode
+        ? _miniPlayerFocusNode
+        : _windowBarFocusNodes[_lastWindowBarIndex];
+    if (target?.context?.mounted != true && _channelSearchFocus.context?.mounted == true) {
       _channelSearchFocus.requestFocus();
       return;
     }
-    _focusWindowBar(_lastWindowBarIndex);
+    _focusBelowToolbar();
   }
 
   void _focusBelowToolbar() {
@@ -1556,7 +1559,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         // The window control sits directly above the grid. The tick strip's
         // left region is only channel-column wide and 22-24 px tall, so it
         // can't hold the chevrons and the range text at the narrowest size.
-        if (!compactSearch) _buildGuideWindowBar(),
+        if (!widget.miniPlayerMode && !compactSearch) _buildGuideWindowBar(),
         if (_showPartialCategoryRetry)
           _buildCategoryRetryButton(partial: true),
         Expanded(child: _buildBody()),
@@ -2389,7 +2392,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         canRequestFocus: false,
         onKeyEvent: (_, event) {
           if (event.isActionable && event.logicalKey.isUpKey) {
-            _focusWindowBarFromGrid();
+            _focusAboveGrid();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
@@ -2463,7 +2466,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       onKeyEvent: (_, event) {
         if (!event.isActionable) return KeyEventResult.ignored;
         if (event.logicalKey.isUpKey) {
-          _focusWindowBarFromGrid();
+          _focusAboveGrid();
           return KeyEventResult.handled;
         }
         if (partial && event.logicalKey.isDownKey) {
@@ -2742,7 +2745,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
         if (event.logicalKey.isDownKey) {
           _onNavigationKey();
-          _focusWindowBar(_lastWindowBarIndex);
+          _focusLastChannelRow();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -3156,7 +3159,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           _onNavigationKey();
           _resumePickerRestorePrefetch();
           if (index == 0) {
-            _focusWindowBarFromGrid();
+            _focusAboveGrid();
           } else {
             _focusChannelRow(index - 1);
           }
@@ -3833,7 +3836,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             }
         }
       },
-      onTopEdge: rowIndex == 0 ? _focusWindowBarFromGrid : null,
+      onTopEdge: rowIndex == 0 ? _focusAboveGrid : null,
       onProgramFocused: (cell, _, _) {
         _channelRailFocused.value = false;
         _focusedProgram.value = cell.program;

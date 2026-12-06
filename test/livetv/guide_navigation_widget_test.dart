@@ -611,7 +611,7 @@ void main() {
     expect(find.text('Local'), findsOneWidget);
     expect(find.byType(LocalSearchField), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Favorites'), findsOneWidget);
-    expect(find.byIcon(Icons.calendar_today), findsOneWidget);
+    expect(find.byIcon(Icons.calendar_today), findsNothing);
 
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
     expect(pickerOption('National'), findsOneWidget);
@@ -649,7 +649,6 @@ void main() {
     await _pumpFrames(tester);
     expect(guideModel(tester).filteredChannels.single.id, 'ch1');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideMiniPlayer');
-    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideWindowBar:0');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
     expect(tuned, isNull);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
@@ -1011,6 +1010,7 @@ void main() {
     await pumpGuide(tester);
     Future<void> move(LogicalKeyboardKey key, String label) => expectFocusAfter(tester, key, label);
     await focusGuideNode(tester, 'GuideProgramRow0:0');
+    expect(find.byIcon(Icons.calendar_today), findsOneWidget);
     await move(LogicalKeyboardKey.arrowUp, 'GuideWindowBar:0');
     await move(LogicalKeyboardKey.arrowUp, 'GuideFilter:0');
     await move(LogicalKeyboardKey.arrowDown, 'GuideWindowBar:0');
@@ -1275,7 +1275,6 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:0');
     await tester.pump(const Duration(seconds: 1));
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
-    await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideWindowBar:0');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideFilter:0');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideMiniPlayer');

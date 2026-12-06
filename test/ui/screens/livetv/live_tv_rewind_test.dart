@@ -386,7 +386,7 @@ void main() {
     final initial = tester.getRect(preview);
     expect(initial.size, const Size(300, 168));
     expect(tester.getBottomLeft(find.byTooltip(l10n.filters)).dy, lessThan(initial.top));
-    expect(tester.getTopLeft(find.byIcon(Icons.calendar_today)).dy, greaterThan(initial.bottom));
+    expect(tester.getTopLeft(find.byType(EpgChannelCell).first).dy, greaterThan(initial.bottom));
     expect(tester.getRect(video), initial);
     await tester.tap(find.byTooltip(l10n.filters));
     await tester.pumpAndSettle();
