@@ -441,10 +441,13 @@ void main() {
   test('a refused platform write stops a pin upload', () async {
     await prefs.set(UserPreferences.lastUserId, 'user1');
     const queue = UserPreferences.liveTvSavedFilterChanges;
-    platformStore.failWriteKey = 'flutter.${prefs.getEffectivePreference(queue).key}';
+    final key = 'flutter.${prefs.getEffectivePreference(queue).key}';
+    platformStore.failWriteKey = key;
 
     await expectLater(service.changePinnedGuideFilter(client, filter: 'group:News'), throwsStateError);
 
+    expect(platformStore.refusedWrites.first.$1, key);
+    expect(platformStore.refusedWrites.first.$2, ['add:group:News']);
     expect(postCount(), 0);
     expect(prefs.get(queue), isEmpty);
     expect(prefs.get(UserPreferences.liveTvSavedFilters), isEmpty);

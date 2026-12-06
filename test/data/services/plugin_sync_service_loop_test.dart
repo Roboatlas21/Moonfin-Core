@@ -57,6 +57,7 @@ class _RecordingAdapter implements HttpClientAdapter {
   RequestOptions? lastPinRequest;
   bool supportsPinChanges = true;
   bool serverSyncEnabled = true;
+  bool failPing = false;
   bool failPinChanges = false;
   String? unavailablePin;
   String? rejectedPin;
@@ -118,6 +119,7 @@ class _RecordingAdapter implements HttpClientAdapter {
 
     Map<String, dynamic>? body;
     if (path.endsWith('/Moonfin/Ping')) {
+      if (failPing) return respond(ResponseBody.fromString('', 503));
       body = {'installed': true, 'settingsSyncEnabled': serverSyncEnabled};
     } else if (path.endsWith('/Moonfin/Settings/Stream')) {
       if (settingsStreamReady?.isCompleted == false) settingsStreamReady!.complete();
@@ -882,29 +884,44 @@ void main() {
     expect(prefs.get(UserPreferences.detailShowFullDate), isTrue);
   });
 
-  test('a superseded reconnect still tells account selection it was interrupted', () async {
-    service.resetState();
-    await togglePin('group:News');
-    adapter.pauseResponses(path: '/Moonfin/Ping');
-    var selecting = false;
-    var deferred = false;
-    final retry = service.retryPendingGuidePins(
-      client,
-      serverId: 'srv1',
-      sessionIsStable: () {
-        if (selecting) deferred = true;
-        return !selecting;
-      },
-    );
-    await adapter.responseReady!.future;
-    selecting = true;
-    service.resetState();
-    adapter.responseGate!.complete();
-    await retry;
+  for (final ping in ['available', 'disabled', 'failed']) {
+    test('a reconnect tells account selection it was interrupted (ping: $ping)', () async {
+      service.resetState();
+      await togglePin('group:News');
+      adapter.serverSyncEnabled = ping != 'disabled';
+      adapter.failPing = ping == 'failed';
+      adapter.pauseResponses(path: '/Moonfin/Ping');
+      var selecting = false;
+      var deferred = false;
 
-    expect(deferred, isTrue);
-    expect(postCount(), 0);
-  });
+      Future<void> retry() => service.retryPendingGuidePins(
+        client,
+        serverId: 'srv1',
+        sessionIsStable: () {
+          if (selecting) deferred = true;
+          return !selecting;
+        },
+      );
+
+      final interrupted = retry();
+      await adapter.responseReady!.future;
+      selecting = true;
+      service.resetState();
+      adapter.responseGate!.complete();
+      await interrupted;
+
+      expect(deferred, isTrue);
+      expect(postCount(), 0);
+      expect(pendingPins(), ['add:group:News']);
+
+      selecting = false;
+      adapter.serverSyncEnabled = true;
+      adapter.failPing = false;
+      await retry();
+      expect(adapter.savedPins, ['group:News']);
+      expect(pendingPins(), isEmpty);
+    });
+  }
 
   test('a reconnect waits when sign-out starts during its ping', () async {
     service.resetState();
@@ -1502,20 +1519,28 @@ void main() {
   });
 
   test('queued pin replies cannot overwrite newer settings or another account', () async {
-    adapter.savedPins = [];
-    adapter.pauseResponses();
-    final saving = togglePin('group:Sports');
-    await adapter.responseReady!.future;
-    adapter.savedPins = ['group:Sports', 'group:News'];
-    expect(getPins(), ['group:Sports']);
-    final updating = settingsUpdated();
-    await Future<void>.delayed(Duration.zero);
-    expect(resolvedCount(), 0);
-    adapter.responseGate!.complete();
-    expect(await saving, ['group:Sports']);
-    await updating;
-    expect(getPins(),
-        ['group:Sports', 'group:News']);
+    withSyncClock((clock) {
+      adapter.savedPins = [];
+      adapter.pauseResponses();
+      List<String>? saved;
+      unawaited(togglePin('group:Sports').then((pins) => saved = pins));
+      clock.elapse(Duration.zero);
+      expect(adapter.responseReady!.isCompleted, isTrue);
+      adapter.savedPins = ['group:Sports', 'group:News'];
+      expect(getPins(), ['group:Sports']);
+
+      var updated = false;
+      unawaited(settingsUpdated().then((_) => updated = true));
+      clock.elapse(Duration.zero);
+      expect(resolvedCount(), 0);
+      expect(updated, isFalse);
+
+      adapter.responseGate!.complete();
+      clock.elapse(Duration.zero);
+      expect(saved, ['group:Sports']);
+      expect(updated, isTrue);
+      expect(getPins(), ['group:Sports', 'group:News']);
+    });
 
     adapter.pauseResponses();
     final stale = togglePin('group:Movies');
@@ -1547,35 +1572,40 @@ void main() {
       if (pinned == false) await prefs.set(UserPreferences.liveTvSavedFilters, [sports]);
       adapter.savedPins = [news, if (pinned != false) sports];
       await prefs.set(UserPreferences.pluginSyncInitializedForServer('srv1'), true);
-      adapter.pauseResponses();
-      final signingIn = service.syncOnLogin(client, serverId: 'srv1');
-      await adapter.responseReady!.future;
-      final localChange = Completer<void>();
-      final edit = pinned == null ? null : service.changePinnedGuideFilter(
-        client, filter: sports, pinned: pinned, onLocalChange: localChange.complete,
-      );
-      final event = pinned == null ? settingsUpdated() : null;
-      if (pinned == null) {
-        await pumpEventQueue();
-      } else {
-        await localChange.future.timeout(const Duration(seconds: 3));
-      }
-      expect(resolvedCount(), 1);
-      expect(adapter.pinActions, isEmpty);
-      if (pinned != null) {
-        expect(getPins().contains(sports), pinned);
-        expect(pendingPins(), [pinned ? 'add:$sports' : 'remove:$sports']);
-      }
-      adapter.responseGate!.complete();
-      await signingIn;
-      await event;
-      await edit;
-      expect(prefs.get(UserPreferences.use24HourClock), isTrue);
-      expect(adapter.pinActions, [if (pinned != null) pinned ? 'add' : 'remove']);
-      expect(getPins(), [news, if (pinned != false) sports]);
-      expect(adapter.savedPins, getPins());
-      expect(pendingPins(), isEmpty);
-      service.resetState();
+      withSyncClock((clock) {
+        adapter.pauseResponses();
+        var signedIn = false;
+        unawaited(service.syncOnLogin(client, serverId: 'srv1').then((_) => signedIn = true));
+        clock.elapse(Duration.zero);
+        expect(adapter.responseReady!.isCompleted, isTrue);
+
+        var localChange = false;
+        final action = pinned == null ? settingsUpdated() : service.changePinnedGuideFilter(
+          client, filter: sports, pinned: pinned, onLocalChange: () => localChange = true,
+        );
+        var finished = false;
+        unawaited(action.then((_) => finished = true));
+        clock.elapse(Duration.zero);
+        expect(resolvedCount(), 1);
+        expect(finished, isFalse);
+        expect(adapter.pinActions, isEmpty);
+        if (pinned != null) {
+          expect(localChange, isTrue);
+          expect(getPins().contains(sports), pinned);
+          expect(pendingPins(), [pinned ? 'add:$sports' : 'remove:$sports']);
+        }
+
+        adapter.responseGate!.complete();
+        clock.elapse(Duration.zero);
+        expect(signedIn, isTrue);
+        expect(finished, isTrue);
+        expect(prefs.get(UserPreferences.use24HourClock), isTrue);
+        expect(adapter.pinActions, [if (pinned != null) pinned ? 'add' : 'remove']);
+        expect(getPins(), [news, if (pinned != false) sports]);
+        expect(adapter.savedPins, getPins());
+        expect(pendingPins(), isEmpty);
+        service.resetState();
+      });
     });
   }
 

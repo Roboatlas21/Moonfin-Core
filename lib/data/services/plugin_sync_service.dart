@@ -1120,7 +1120,7 @@ class PluginSyncService extends ChangeNotifier {
         // resetting the session's settings stream or profile snapshots.
         if (!_pluginAvailable) {
           final ping = await _ping(client);
-          if (ping == null || !_supportsSettingsSync(ping) || !canRetry()) return;
+          if (!canRetry() || ping == null || !_supportsSettingsSync(ping)) return;
         }
         if (hasRestore()) {
           await _profileWrites.synchronized(
