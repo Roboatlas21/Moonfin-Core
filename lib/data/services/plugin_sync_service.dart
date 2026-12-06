@@ -1309,15 +1309,17 @@ class PluginSyncService extends ChangeNotifier {
       try {
         return await replay(onPinSaved: () => savedAnyPin = true);
       } finally {
-        if (savedAnyPin && profileCurrent()) {
-          try {
-            _pendingPinProfileRestores[profile] ??= (
-              serverId: signInServerId,
-              baseline: localEditBaseline,
-            );
-            await _restorePinCreatedProfile(client, profileCurrent);
-          } catch (error) {
-            debugPrint('Could not finish settings sync (${error.runtimeType})');
+        if (savedAnyPin && current()) {
+          _pendingPinProfileRestores[profile] ??= (
+            serverId: signInServerId,
+            baseline: localEditBaseline,
+          );
+          if (profileCurrent()) {
+            try {
+              await _restorePinCreatedProfile(client, profileCurrent);
+            } catch (error) {
+              debugPrint('Could not finish settings sync (${error.runtimeType})');
+            }
           }
         }
       }

@@ -24,9 +24,11 @@ class _MockSessionRepository extends Mock implements SessionRepository {}
 class _StreamAdapter implements HttpClientAdapter {
   final List<StreamController<Uint8List>> streams = [];
   final List<RequestOptions> streamRequests = [];
+  final List<String> syncEvents = [];
   final resolved = <String, dynamic>{};
   int pinPosts = 0;
   int pinStatus = 503;
+  Completer<void>? reopenGate;
 
   void send(String text) =>
       streams.last.add(Uint8List.fromList(utf8.encode(text)));
@@ -41,13 +43,16 @@ class _StreamAdapter implements HttpClientAdapter {
     if (options.method == 'POST' && options.data is Map &&
         (options.data as Map).containsKey('liveTvSavedFilterChange')) {
       pinPosts++;
+      syncEvents.add('pin POST');
       return ResponseBody.fromString('{"liveTvSavedFilters":["group:Sports"]}', pinStatus,
         headers: {Headers.contentTypeHeader: [Headers.jsonContentType]});
     }
     if (path.endsWith('/Moonfin/Settings/Stream')) {
+      streamRequests.add(options);
+      if (streams.isNotEmpty) await reopenGate?.future;
       final body = StreamController<Uint8List>();
       streams.add(body);
-      streamRequests.add(options);
+      syncEvents.add('stream opened');
       return ResponseBody(
         body.stream,
         200,
@@ -147,8 +152,14 @@ void main() {
         expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), ['add:group:Sports']);
         adapter.pinStatus = 200;
         adapter.send(':connected\n\n');
+        final reopen = adapter.reopenGate = Completer<void>();
         async.elapse(const Duration(seconds: 90));
-        expect(adapter.streams.length, greaterThan(1));
+        expect(adapter.streamRequests, hasLength(2));
+        expect(adapter.syncEvents, ['stream opened', 'pin POST']);
+
+        reopen.complete();
+        async.elapse(Duration.zero);
+        expect(adapter.syncEvents, ['stream opened', 'pin POST', 'stream opened', 'pin POST']);
         expect(adapter.pinPosts, 2);
         expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
         expect(prefs.get(UserPreferences.liveTvSavedFilters), ['group:Sports']);
