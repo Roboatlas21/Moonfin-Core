@@ -1282,6 +1282,7 @@ class PluginSyncService extends ChangeNotifier {
               client,
               syncProfile,
               current: current,
+              allowSync: () => current() && _syncEnabled,
               tap: tap,
               editedFilter: filter,
               onDeferredToTap: (future) => earlierTap = future,
