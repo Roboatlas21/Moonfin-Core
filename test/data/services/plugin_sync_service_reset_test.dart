@@ -75,8 +75,8 @@ class _RecordingAdapter implements HttpClientAdapter {
   /// Body returned for the Resolved endpoint, replaceable per test.
   Map<String, dynamic> resolvedProfile = {};
 
-  /// Set when the server should refuse to delete.
-  bool failDeletes = false;
+  int deleteStatus = 200;
+  Map<String, dynamic>? deleteError;
   bool? deleteFailedToConnect;
   Future<void> Function(String method, String path)? beforeResponse;
 
@@ -112,7 +112,11 @@ class _RecordingAdapter implements HttpClientAdapter {
               : const HttpException('Connection closed before full header was received'),
         );
       }
-      return ResponseBody.fromString('', failDeletes ? 500 : 200);
+      return ResponseBody.fromString(
+        deleteError == null ? '' : jsonEncode(deleteError),
+        deleteStatus,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
     }
 
     Map<String, dynamic>? body;
@@ -255,12 +259,14 @@ void main() {
     await prefs.set(UserPreferences.lastUserId, 'user1');
     await prefs.set(UserPreferences.liveTvSavedFilters, pins);
     await prefs.set(UserPreferences.liveTvSavedFilterChanges, edits);
-    adapter.failDeletes = true;
+    adapter.deleteStatus = 503;
+    adapter.deleteError = {'Error': 'Settings sync is disabled'};
     expect(
       await service.resetProfileToDefaults(client, profile: 'global'),
       isFalse,
     );
-    adapter.failDeletes = false;
+    adapter.deleteStatus = 200;
+    adapter.deleteError = null;
     expect(await service.resetProfileToDefaults(client, profile: 'desktop'), isTrue);
     expect(adapter.requests, contains('DELETE /Moonfin/Settings/Profile/desktop'));
     expect(prefs.get(UserPreferences.liveTvSavedFilters), pins);
@@ -423,6 +429,26 @@ void main() {
       await (await SharedPreferences.getInstance()).reload();
 
       expect(prefs.get(queue), failedToConnect ? pending : isEmpty);
+    });
+  }
+
+  for (final status in [500, 502, 503, 504]) {
+    test('a reset with an ambiguous HTTP $status response does not replay old pins', () async {
+      const queue = UserPreferences.liveTvSavedFilterChanges;
+      await prefs.set(queue, ['add:group:News']);
+      adapter.deleteStatus = status;
+      var deletedOnServer = false;
+      adapter.beforeResponse = (method, path) async {
+        if (method == 'DELETE' && path == '/Moonfin/Settings') deletedOnServer = true;
+      };
+
+      expect(await service.resetProfileToDefaults(client, profile: 'global'), isFalse);
+      expect(deletedOnServer, isTrue);
+      await (await SharedPreferences.getInstance()).reload();
+      expect(prefs.get(queue), isEmpty);
+
+      await service.retryPendingGuidePins(client, serverId: 'srv1');
+      expect(postCount(), 0);
     });
   }
 
@@ -596,7 +622,7 @@ void main() {
   test('a refused delete leaves the settings alone', () async {
     final posted = adapter.profilePosted = Completer<void>();
     await prefs.set(UserPreferences.use24HourClock, true);
-    adapter.failDeletes = true;
+    adapter.deleteStatus = 403;
 
     final ok = await service.resetProfileToDefaults(client, profile: 'desktop');
 

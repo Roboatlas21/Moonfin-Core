@@ -138,7 +138,8 @@ class _RecordingAdapter implements HttpClientAdapter {
       }
       body = {
         ...resolvedProfile,
-        if (savedPins != null) 'liveTvSavedFilters': List<String>.of(savedPins!),
+        if (supportsPinChanges && savedPins != null)
+          'liveTvSavedFilters': List<String>.of(savedPins!),
       };
     } else if (path.contains('/Moonfin/Settings/Profile/')) {
       final change = options.data?['liveTvSavedFilterChange'];
@@ -360,6 +361,25 @@ void main() {
     expect(getPins(), ['group:Sports']);
     expect(pendingPins(), isEmpty);
   });
+
+  for (final pinned in [true, false]) {
+    test('a rejected unchanged pin edit restores confirmed membership ($pinned)', () async {
+      const filter = 'group:Sports';
+      final action = pinned ? 'add' : 'remove';
+      await prefs.set(UserPreferences.liveTvSavedFilters, [if (pinned) filter]);
+      adapter.failPinChanges = true;
+      expect(await service.changePinnedGuideFilter(client, filter: filter, pinned: pinned), isNull);
+      expect(pendingPins(), ['unchanged-$action:$filter']);
+
+      adapter.failPinChanges = false;
+      adapter.savedPins = ['group:News', if (!pinned) filter];
+      adapter.rejectedPin = filter;
+      await settingsUpdated();
+
+      expect(getPins(), adapter.savedPins);
+      expect(pendingPins(), isEmpty);
+    });
+  }
 
   test('a rejected replay keeps a downloaded pin when the next edit needs retry', () async {
     adapter.failPinChanges = true;

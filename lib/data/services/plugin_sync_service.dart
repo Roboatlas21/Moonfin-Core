@@ -1460,7 +1460,7 @@ class PluginSyncService extends ChangeNotifier {
 
       await _localGuidePins.synchronized(() async {
         if (!current()) return;
-        var pending = _prefs.get(changesPref);
+        final pending = _prefs.get(changesPref);
         bool forThisFilter(String change) => change.pinFilter == filter;
         final index = pending.lastIndexWhere(forThisFilter);
         if (_guidePinAwaitingReply != filter) {
@@ -1479,27 +1479,27 @@ class PluginSyncService extends ChangeNotifier {
         }
         // A newer choice for this group supersedes this response.
         if (index < 0 || pending[index] != encoded) return;
-        if (rejection != null && rollbackPins != null) {
-          await mergeConfirmedPins(rollbackPins!, pending);
-          rollbackPins = null;
-          pending = _prefs.get(changesPref);
-        }
         final remaining = pending.where((e) => !forThisFilter(e)).toList();
         if (pinReply != null && canSend()) {
           // Keep pins from other devices visible even if a later queued tap
           // fails. Pending local choices still take precedence for their pins.
           await mergeConfirmedPins(pinReply, remaining);
           return;
-        } else if (rejection != null && !pending[index].preservesMembership) {
-          final local = _prefs.get(pinsPref).toSet();
-          if (action == 'add') {
-            local.remove(filter);
-          } else {
-            local.add(filter);
-          }
-          await _prefs.set(pinsPref, local.toList());
         }
-        await _prefs.set(changesPref, remaining);
+        if (rejection != null && rollbackPins != null) {
+          await mergeConfirmedPins(rollbackPins, remaining);
+        } else {
+          if (rejection != null && !pending[index].preservesMembership) {
+            final local = _prefs.get(pinsPref).toSet();
+            if (action == 'add') {
+              local.remove(filter);
+            } else {
+              local.add(filter);
+            }
+            await _prefs.set(pinsPref, local.toList());
+          }
+          await _prefs.set(changesPref, remaining);
+        }
         if (rejection != null && (reportRejections || filter == editedFilter)) {
           reportedRejection = rejection;
         }
@@ -2053,7 +2053,16 @@ class PluginSyncService extends ChangeNotifier {
             (error.type == DioExceptionType.connectionTimeout ||
                 (error.type == DioExceptionType.connectionError &&
                     error.error is SocketException));
-        if (pinScope != null && (error.response != null || failedToSend)) {
+        final response = error.response;
+        final body = response?.data;
+        // A gateway can report an error after Moonbase has already deleted the settings.
+        final refused = switch (response?.statusCode) {
+          400 || 401 || 403 || 404 || 405 => true,
+          503 => body is Map<String, dynamic> &&
+              _readString(body, 'error') == 'Settings sync is disabled',
+          _ => false,
+        };
+        if (pinScope != null && (refused || failedToSend)) {
           await _prefs.restoreGuidePinQueueAfterRefusedReset(pinScope, pendingPins);
         }
         rethrow;
