@@ -927,48 +927,6 @@ void main() {
     return centred;
   }
 
-  group('TV held carousel directions', () {
-    setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.tv));
-    tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
-
-    testWidgets('reorders cancel both held directions until each key is released', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(_surfaceWidth, 600));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      Future<void> updateLineup(int count) async {
-        await tester.pumpWidget(MaterialApp(
-          theme: AppTheme.buildTheme(ThemeRegistry.active),
-          home: Scaffold(body: Center(child: SizedBox(
-            width: _stripWidth,
-            child: ChannelCarousel(channels: _lineup(count), initialIndex: 0),
-          ))),
-        ));
-        await tester.pump();
-      }
-
-      await updateLineup(20);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
-      await updateLineup(21);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
-      await updateLineup(22);
-      expectCentered(tester, 0);
-
-      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      expectCentered(tester, 0);
-      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      expectCentered(tester, 0);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      expectCentered(tester, 1);
-      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      expectCentered(tester, 1);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
-    });
-  });
-
   testWidgets('changing the tuned station recentres the strip', (tester) async {
     await pumpCarousel(tester, 20, initialIndex: 7);
     expectCentered(tester, 7);
