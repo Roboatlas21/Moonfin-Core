@@ -820,8 +820,18 @@ void main() {
     expect(_focusedLabel(), 'GuideBrowse');
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
 
-    await guideModel(tester).setWindow(const Duration(hours: 4));
+    final reply = Completer<Map<String, dynamic>>();
+    when(() => _channelsRequest(liveTvApi)).thenAnswer((_) => reply.future);
+    final vm = guideModel(tester);
+    final refresh = vm.load(windowStart: vm.windowStart);
     await _pumpFrames(tester);
+    expect(vm.state, GuideState.loading);
+    expect(_focusedLabel(), 'GuideMiniPlayer');
+
+    reply.complete({'Items': [for (var i = 0; i < channelCount; i++) _channelRaw(i)]});
+    await refresh;
+    await _pumpFrames(tester);
+    expect(vm.state, GuideState.ready);
     expect(_focusedLabel(), 'GuideMiniPlayer');
   });
 

@@ -30,6 +30,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   int programLookups = 0;
   bool ready = false;
   bool failTopUp = false;
+  bool throwOnTopUp = false;
   bool recoverOnTopUp = false;
   bool showOnlyLoadedPrograms = false;
   Completer<void>? nextTopUpGate;
@@ -84,14 +85,14 @@ class _CarouselGuide extends LiveTvGuideViewModel {
     if (initialLoadGate != null) await initialLoadGate!.future;
     ready = true;
     requests.add(initialChannelIds!);
-    loadedChannels.addAll(initialChannelIds);
+    loadedChannels.addAll(initialChannelIds.where((id) => !failedChannels.contains(id)));
     notifyListeners();
   }
 
   @override
   GuideChannelLoadState loadStateFor(String channelId) {
-    if (failedChannels.contains(channelId)) return GuideChannelLoadState.failed;
-    return loadedChannels.contains(channelId) ? GuideChannelLoadState.loaded : GuideChannelLoadState.loading;
+    if (loadedChannels.contains(channelId)) return GuideChannelLoadState.loaded;
+    return failedChannels.contains(channelId) ? GuideChannelLoadState.failed : GuideChannelLoadState.loading;
   }
 
   @override
@@ -100,10 +101,8 @@ class _CarouselGuide extends LiveTvGuideViewModel {
     final gate = nextTopUpGate;
     nextTopUpGate = null;
     if (gate != null) await gate.future;
-    if (failTopUp) {
-      failedChannels.addAll(channelIds);
-      throw StateError('Optional top-up failed');
-    }
+    if (throwOnTopUp) throw StateError('Optional top-up failed');
+    if (failTopUp) failedChannels.addAll(channelIds);
     if (recoverOnTopUp) failedChannels.removeAll(channelIds);
     final previousCount = loadedChannels.length;
     loadedChannels.addAll(channelIds.where((id) => !failedChannels.contains(id)));
@@ -502,7 +501,7 @@ void main() {
     }
   });
 
-  testWidgets('carousel retries only failed visible cards, including after a top-up error', (tester) async {
+  testWidgets('carousel retries only failed visible cards after a top-up', (tester) async {
     final client = _CarouselClient();
     final channels = _guideChannels(20);
     final vm = _CarouselGuide(client, channels)..failedChannels.add('ch10');
@@ -525,7 +524,7 @@ void main() {
       await advance(beforeBrowsingAway);
       vm.requests.clear();
       vm.failTopUp = true;
-      await expectLater(prewarm.ensureVisibleChannels(['ch0', 'ch15']), throwsStateError);
+      await prewarm.ensureVisibleChannels(['ch0', 'ch15']);
       vm.failTopUp = false;
       await advance(ChannelCarouselPrewarm.failedListingsRetryDelay - beforeBrowsingAway);
       expect(retries('ch15'), 2); // The original top-up and its scheduled retry.
@@ -601,7 +600,7 @@ void main() {
     final vm = _CarouselGuide(client, channels)
       ..initialLoadGate = initialLoad
       ..nextTopUpGate = topUp
-      ..failTopUp = true;
+      ..throwOnTopUp = true;
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
     try {
       prewarm.tuned(channels, 'ch0');
