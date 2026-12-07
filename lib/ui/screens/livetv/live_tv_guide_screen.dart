@@ -3202,6 +3202,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       focusNode: _channelFocusNodeFor(index),
       onPressed: () => _watchChannel(channel.id),
       onKeyEvent: (_, event) {
+        final pendingChannelId = _pendingChannelRebindId;
+        if (pendingChannelId != null && event.logicalKey.isSelectKey) {
+          return handleOneShotSelect(
+            event,
+            () => _watchChannel(pendingChannelId),
+          );
+        }
         if (!event.isActionable) return KeyEventResult.ignored;
         final pageDirection = _pageDirectionFor(event);
         if (pageDirection == null) return KeyEventResult.handled;

@@ -629,6 +629,55 @@ void main() {
     expect(tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title, 'Channel 0');
   });
 
+  testWidgets('Select tunes the focused station while category rows are being rebound', (tester) async {
+    useTvLayout();
+    channelCount = 2;
+    stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+    final release = Completer<void>();
+    var retrying = false;
+    final selections = <String>[];
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      final sports = call.namedArguments[#isSports] == true;
+      if (sports && retrying) await release.future;
+      return {
+        'Items': [
+          for (final id in ids)
+            if (!sports || retrying || id == 'ch1') ..._programsFor(id, sports: true),
+        ],
+        if (sports && !retrying && ids.contains('ch0')) 'FailedChannelIds': ['ch0'],
+      };
+    });
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      initialFilter: (GuideFilter.sports, null),
+      onChannelSelected: (id, _) => selections.add(id),
+    );
+    final vm = guideModel(tester);
+    expect(vm.filteredChannels.single.id, 'ch1');
+    await focusGuideNode(tester, 'GuideChannel:0');
+    retrying = true;
+    final retry = vm.retryFailedCategoryListings();
+    await tester.pump();
+    release.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(vm.filteredChannels.first.id, 'ch0');
+    expect(tester.widget<EpgChannelCell>(find.byType(EpgChannelCell).first).name, 'Channel 0');
+    expect(_focusedLabel(), 'GuideChannel:0');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    expect(selections, ['ch1']);
+    await retry;
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:1');
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(selections, ['ch1', 'ch0']);
+  });
+
   testWidgets('a TV mini-guide can still navigate after guide-wide Retry', (tester) async {
     useTvLayout();
     await pumpGuide(tester, miniPlayerMode: true);
