@@ -640,7 +640,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   List<String> get availableGroups => _availableGroups;
   String? _selectedGroup;
   String? get selectedGroup => _selectedGroup;
-  String? _pendingInitialGroup;
   String _channelQuery = '';
   List<GuideChannel> _pageChannels = const [];
   int _lineupRequest = 0;
@@ -1349,7 +1348,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void setFilter(GuideFilter value, {String? group, bool clearSearch = false}) {
     if (group != null && !_availableGroups.contains(group)) return;
-    _pendingInitialGroup = null;
     final queryChanged = clearSearch && _channelQuery.isNotEmpty;
     if (!queryChanged && _filter == value && _selectedGroup == group) {
       if (value.isProgrammeCategory && _categoryFailedIds.isNotEmpty) {
@@ -1908,7 +1906,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   Future<bool> _readLineup(int lineupRequest, int revision) async {
-    _pendingInitialGroup = null;
     final session = userDataSync.session;
     final api = _client.liveTvApi;
     final account = api is ChannelGroupApi
@@ -1935,14 +1932,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return true;
     }
 
-    const groupWait = Duration(milliseconds: 500);
     final cacheAccount = api is DirectChannelGroupApi ? null : account;
-    // Cached labels share the Moonbase deadline so disk cannot delay fallback.
+    // Keep the disk read bounded when a fallback or partial reply needs labels.
     final cached = cacheAccount == null
         ? null
-        : _groupCache.read(cacheAccount).timeout(groupWait, onTimeout: () => const {});
+        : _groupCache.read(cacheAccount).timeout(
+            const Duration(milliseconds: 500),
+            onTimeout: () => const {},
+          );
     ChannelGroupLineup? lineup;
-    Future<ChannelGroupLineup?>? pending;
     if (api is DirectChannelGroupApi) {
       // Emby already reads the authoritative channel list, even without tags.
       try {
@@ -1954,13 +1952,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         rethrow;
       }
     } else if (api is ChannelGroupApi) {
-      // Fast Moonbase replies include channels, saving a second large request.
-      // Keep a slower request alive while the native guide opens.
-      pending = _optionalGroups(api as ChannelGroupApi);
-      lineup = await pending.timeout(
-        groupWait,
-        onTimeout: () => null,
-      );
+      // Moonbase supplies the full channel lineup with its groups.
+      lineup = await _optionalGroups(api as ChannelGroupApi);
     }
     if (!current()) return false;
     final saved = lineup == null || lineup.partial ? cached : null;
@@ -1982,8 +1975,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         initialGroup != null &&
         initialGroup == _selectedGroup &&
         _initialGroupChannelIds.isNotEmpty) {
-      // Use the player's group until Moonbase replies. Applying the lineup
-      // below keeps only stations the server returned for this viewer.
+      // Restore the player's known group for stations the viewer can see
+      // when Moonbase could not supply all of their memberships.
       _channelGroups = {
         ..._channelGroups,
         for (final id in _initialGroupChannelIds) id: {...?_channelGroups[id], initialGroup},
@@ -1993,14 +1986,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _updateGroups(lineup, cacheAccount, revision);
     } else if (account != null) {
       // Never leave a cold guide filtered to a group with no known members.
-      final openingGroup = initialGroup == _selectedGroup ? initialGroup : null;
       _programmeCategories = null;
       _applyChannelGroupLineup(ChannelGroupLineup(_channelGroups));
-      if (pending != null) {
-        // Browse the native lineup while Moonbase resolves the opening group.
-        if (_selectedGroup == null) _pendingInitialGroup = openingGroup;
-        unawaited(_refreshGroups(pending, account, revision, current, _openingLineup?.future));
-      }
     } else {
       _updatePageRows();
     }
@@ -2022,36 +2009,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (account != null) {
       unawaited(_groupCache.write(account, _channelGroups, revision: revision));
     }
-  }
-
-  Future<void> _refreshGroups(
-    Future<ChannelGroupLineup?> pending,
-    GuideGroupAccount account,
-    int revision,
-    bool Function() current,
-    Future<bool>? opening,
-  ) async {
-    final lineup = await pending;
-    // Let the first page settle before changing the rows it was loading.
-    await opening;
-    if (!current() || _usesPlaybackLineup) return;
-    final openingGroup = _pendingInitialGroup;
-    _pendingInitialGroup = null;
-    if (lineup == null) return;
-    final previous = _pageChannels;
-    if (openingGroup != null && _channels.any(
-      (channel) => lineup.groupsByChannelId[channel.id]?.contains(openingGroup) ?? false,
-    )) {
-      _selectedGroup = openingGroup;
-    }
-    _updateGroups(lineup, account, revision);
-    // Keep the current search, loaded programmes and scroll position. Only
-    // page again if membership changed under the viewer's active filter.
-    if (!GuideChannel.sameStationOrder(previous, _pageChannels) && !listingsAccessDenied) {
-      _resetPageCursor();
-      if (_state == GuideState.ready) unawaited(loadMorePrograms());
-    }
-    _notifyListeners();
   }
 
   Future<Map<String, dynamic>?> _readChannels(int request) async {
@@ -2121,7 +2078,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   void _clearGroupMetadata({bool keepSelection = false}) {
-    _pendingInitialGroup = null;
     _programmeCategories = null;
     _channelGroups = {};
     _availableGroups = const [];

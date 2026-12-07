@@ -431,58 +431,46 @@ void main() {
     expect(_focusedLabel(), label);
   }
 
-  testWidgets('late Moonbase groups add the picker without moving TV focus', (tester) async {
-    when(() => client.baseUrl).thenReturn('late-groups-fixture');
+  testWidgets('a slow Moonbase lineup opens the TV guide with its groups', (tester) async {
     useTvLayout();
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.liveTvCategoryDisplay,
       LiveTvCategoryDisplay.both,
     );
     final reply = Completer<ChannelGroupLineup>();
-    late DateTime requestedAt;
-    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer((_) {
-      requestedAt = tester.binding.clock.now();
-      return reply.future;
-    });
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
     await pumpGuide(tester);
-    final elapsed = tester.binding.clock.now().difference(requestedAt);
-    await tester.pump(const Duration(milliseconds: 499) - elapsed);
+    await tester.pump(const Duration(milliseconds: 600));
     verifyNever(() => _channelsRequest(liveTvApi));
-    await tester.pump(const Duration(milliseconds: 1));
-    verify(() => _channelsRequest(liveTvApi)).called(1);
+    expect(guideModel(tester).state, GuideState.loading);
+
+    reply.complete(ChannelGroupLineup(
+      {'ch1': {'Local'}},
+      channels: [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
+    ));
     await _pumpFrames(tester);
     expect(guideModel(tester).state, GuideState.ready);
-    expect(find.byTooltip('Filters'), findsNothing);
-    await focusGuideNode(tester, 'GuideChannel:3');
-    final channelRow = find.byWidgetPredicate((widget) => widget is EpgChannelCell && widget.name == 'Channel 3');
-    final before = tester.getTopLeft(channelRow);
-    reply.complete(const ChannelGroupLineup({'ch1': {'Local'}}));
-    await _pumpFrames(tester);
     expect(find.byTooltip('Filters'), findsOneWidget);
     expect(guideModel(tester).selectedGroup, isNull);
+    verifyNever(() => _channelsRequest(liveTvApi));
+    await focusGuideNode(tester, 'GuideChannel:3');
     expect(_focusedLabel(), 'GuideChannel:3');
-    expect(tester.getTopLeft(channelRow), before);
   });
 
-  testWidgets('an open player Browse picker switches to Groups when Moonbase replies', (tester) async {
-    when(() => client.userId).thenReturn(null);
+  testWidgets('the player Browse picker uses groups from the Moonbase lineup', (tester) async {
     useTvLayout();
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.liveTvCategoryDisplay,
       LiveTvCategoryDisplay.groups,
     );
-    final reply = Completer<ChannelGroupLineup>();
-    when(() => liveTvApi.getChannelGroups()).thenAnswer((_) => reply.future);
+    stubGroups(ChannelGroupLineup(
+      {'ch1': {'Local'}},
+      channels: [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
+    ));
     await pumpGuide(tester, miniPlayerMode: true);
-    await tester.pump(const Duration(milliseconds: 500));
-    await _pumpFrames(tester);
     expect(guideModel(tester).state, GuideState.ready);
     await focusGuideNode(tester, 'GuideBrowse');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
-    expect(pickerOption('Sports'), findsOneWidget);
-
-    reply.complete(const ChannelGroupLineup({'ch1': {'Local'}}));
-    await _pumpFrames(tester);
     expect(pickerOption('Sports'), findsNothing);
     expect(pickerOption('Local'), findsOneWidget);
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
