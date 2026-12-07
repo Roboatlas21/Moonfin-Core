@@ -1852,6 +1852,41 @@ void main() {
       expect(vm.programsForChannel('c400').single.id, 'recovered-c400');
     });
 
+    test('a stale category lookup denial preserves a newer confirmed match', () async {
+      stubNumberedChannels(450);
+      when(() => _guide(liveTv, category: GuideFilter.sports))
+          .thenAnswer(_serverFiltered((_) => true));
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+      addTearDown(vm.dispose);
+      await vm.load();
+      expect(vm.programsForChannel('c400'), isEmpty);
+
+      final denied = Completer<Map<String, dynamic>>();
+      var reads = 0;
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((invocation) async {
+        expect(_requestedIds(invocation), ['c400']);
+        return ++reads == 1
+            ? denied.future
+            : {'Items': [_program('confirmed', 'c400', isSports: true)]};
+      });
+      final older = vm.ensureCategoryChannel('c400');
+      final olderResult = expectLater(older, completion(isTrue));
+      expect(await vm.ensureCategoryChannel('c400'), isTrue);
+
+      final request = RequestOptions(path: '/LiveTv/Programs');
+      final denial = DioException.badResponse(
+        requestOptions: request,
+        statusCode: 403,
+        response: Response(requestOptions: request, statusCode: 403),
+      );
+      denied.completeError(denial);
+      await olderResult;
+      expect(vm.listingsAccessDenied, isFalse);
+      expect(vm.programsForChannel('c400').single.id, 'confirmed');
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenThrow(denial);
+      await expectLater(vm.ensureCategoryChannel('c401'), throwsA(same(denial)));
+      expect(vm.listingsAccessDenied, isTrue);
+    });
     test('category Retry revisits failed rows before unread stations after paging', () async {
       stubNumberedChannels(601);
       final early = DateTime(2026, 9, 11, 10);

@@ -1475,16 +1475,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         category == _filter &&
         recordingRevision == liveTvRecordingRevision.value &&
         _pageChannels.any((c) => c.id == channelId);
-    final reply = await _fetchPrograms(
-      [channel.id],
-      category: category,
-      // A lookup must still own the station before changing access state.
-      current: () => current() && (_categoryResultOrder[channelId] ?? readOrder) <= readOrder,
-    ).onError<Object>(
+    final reply = await _fetchCategoryPrograms([channel.id], category, readOrder, current).onError<Object>(
       (_, _) => (programs: <String, List<GuideProgram>>{}, failedChannelIds: {channelId}),
       test: (error) => _temporaryListingsFailure(error) || _listingsDecodeError(error) != null,
     );
-    if (reply == null || !current()) return false;
+    if (!current()) return false;
+    if (reply == null) return _categoryPrograms.containsKey(channelId);
     final changed = _applyCategoryResult(
       channelId,
       readOrder,
