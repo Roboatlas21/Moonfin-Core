@@ -633,7 +633,8 @@ void main() {
     GuideFilterChoice selectedFilter = (GuideFilter.all, null),
   }) async {
     await tester.tap(find.byTooltip(l10n.guide));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.byType(EpgChannelCell), findsWidgets);
     final guide = tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen));
     expect(guide.initialFilter, expectedFilter);
     guide.onChannelSelected!(station.id, (channels: [station], filter: selectedFilter));
@@ -737,6 +738,13 @@ void main() {
     testWidgets('filtered lineup follows a successful guide tune ($attempt)', (tester) async {
       const sports = (GuideFilter.all, 'Sports');
       const favorites = (GuideFilter.favorites, null);
+      final api = _GroupedLiveTvApi();
+      when(() => GetIt.instance<MediaServerClient>().liveTvApi).thenReturn(api);
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup(
+        {ard.id: {'Sports'}, zdf.id: {'Local'}},
+        channels: [for (final channel in [ard, zdf]) {'Id': channel.id, 'Name': channel.name}],
+      ));
+      stubProgramListings();
       await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
       if (attempt != 'success') manager.failedChannel = zdf.id;
       await pickFromGuide(tester, zdf, expectedFilter: sports, selectedFilter: favorites);
