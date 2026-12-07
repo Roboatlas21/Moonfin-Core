@@ -1665,6 +1665,38 @@ void main() {
     expect(vm.programsForChannel('c1').single.id, 'new-tune');
   });
 
+  test('a later ordinary guide page with a malformed title can be retried', () async {
+    stubNumberedChannels(51);
+    final now = DateTime(2026, 9, 11, 10);
+    var malformed = true;
+    when(() => _guide(liveTv)).thenAnswer((call) async => {
+      'Items': [
+        for (final id in _requestedIds(call))
+          {
+            ..._program('p-$id', id, start: now),
+            if (malformed && id == 'c50') 'Name': 42,
+          },
+      ],
+    });
+    final vm = LiveTvGuideViewModel(client, now: () => now);
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: now);
+    expect(vm.programsHighWater, 50);
+    expect(vm.programsForChannel('c0').single.id, 'p-c0');
+
+    await vm.loadMorePrograms();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.loadStateFor('c50'), GuideChannelLoadState.failed);
+    expect(vm.programsForChannel('c0').single.id, 'p-c0');
+
+    malformed = false;
+    await vm.retryFailedPrograms();
+
+    expect(vm.loadStateFor('c50'), GuideChannelLoadState.loaded);
+    expect(vm.programsForChannel('c50').single.id, 'p-c50');
+  });
+
   test('a lazy batch waits on a request already out and retries it', () async {
     stubNumberedChannels(120);
     final vm = LiveTvGuideViewModel(client);

@@ -2501,10 +2501,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .sublist(_programsHighWater, end)
         .where((c) => !_programsLoadedIds.contains(c.id))
         .toList();
-    final keepSearchListings = _channelQuery.isNotEmpty &&
+    final hasLoadedListings =
         rows.any((channel) => _programsLoadedIds.contains(channel.id));
     // Failed rows remain retryable without blocking later channel batches.
-    if (await _loadProgramsBatch(batch, keepSearchListings: keepSearchListings) &&
+    if (await _loadProgramsBatch(batch, allowDecodeRetry: hasLoadedListings) &&
         pageGeneration == _pageGeneration &&
         batch.every((c) =>
             _programsLoadedIds.contains(c.id) ||
@@ -3469,15 +3469,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// merges them into the cache.
   Future<bool> _loadProgramsBatch(
     List<GuideChannel> batch, {
-    bool keepSearchListings = false,
+    bool allowDecodeRetry = false,
   }) => traceAsync(
     'mf.guide.loadPrograms',
-    () => _fetchProgramsBatch(batch, keepSearchListings: keepSearchListings),
+    () => _fetchProgramsBatch(batch, allowDecodeRetry: allowDecodeRetry),
   );
 
   Future<bool> _fetchProgramsBatch(
     List<GuideChannel> batch, {
-    required bool keepSearchListings,
+    required bool allowDecodeRetry,
   }) async {
     final generation = _programGeneration;
     final session = userDataSync.session;
@@ -3567,10 +3567,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             error is DioException &&
             !_accessDenied(error) &&
             error.type != DioExceptionType.cancel;
-        final malformedSearch = keepSearchListings &&
+        final decodeFailure = allowDecodeRetry &&
             !_accessDenied(error) &&
             _listingsDecodeError(error) != null;
-        if (!transientFailure && !carouselFailure && !malformedSearch) rethrow;
+        if (!transientFailure && !carouselFailure && !decodeFailure) rethrow;
         if (!current() || page != _pageGeneration) return false;
         _failedProgramIds.addAll(ids.where(ownsRead));
       } finally {
