@@ -76,7 +76,6 @@ void main() {
       ..registerSingleton<PluginSyncService>(sync)
       ..registerSingleton<AchievementsService>(achievements)
       ..registerSingleton<SessionRepository>(session)
-      ..registerSingleton(UserPreferences(prefs))
       ..registerSingleton<MediaServerClient>(active)
       ..registerSingleton(
         MediaServerClientFactory(
@@ -98,6 +97,7 @@ void main() {
     for (final type in serverTypes) {
       when(() => active.features).thenReturn(type.features);
       when(() => active.serverType).thenReturn(type);
+      GetIt.instance.registerSingleton(UserPreferences(prefs));
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
@@ -126,9 +126,8 @@ void main() {
       if (type == ServerType.silo) {
         expect(find.text(l10n.noResultsForQuery(query)), findsOneWidget);
       }
-      await tester.enterText(search, '');
-      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await GetIt.instance.unregister<UserPreferences>();
     }
-    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
