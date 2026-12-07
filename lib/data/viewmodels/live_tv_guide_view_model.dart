@@ -431,6 +431,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     Completer<bool> settled,
   })? _pendingWindow;
   Completer<bool>? _openingLineup;
+  bool _initialMoonbaseLineup = false;
   int _categoryRequest = 0;
   bool _categoryFetchInFlight = false;
 
@@ -446,6 +447,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   bool _atLivePosition = true;
 
   bool get atLivePosition => _atLivePosition;
+
+  bool get showInitialMoonbaseLineup =>
+      _initialMoonbaseLineup &&
+      _lineupRequest == 1 &&
+      _listingsStatePage == _pageGeneration &&
+      !_filter.isProgrammeCategory;
+
 
   /// True while more channels remain to lazily load in scroll order.
   bool get hasMorePrograms => _filter.isProgrammeCategory
@@ -1308,6 +1316,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final initial = loadInitialPrograms(channelIds: initialChannelIds);
       listingsPage = _pageGeneration;
       _listingsStatePage = listingsPage;
+      if (showInitialMoonbaseLineup) _notifyListeners();
       try {
         await initial;
       } finally {
@@ -1333,6 +1342,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _error = e;
       _state = GuideState.error;
     } finally {
+      if (lineupRequest == 1) _initialMoonbaseLineup = false;
       if (opening != null && identical(_openingLineup, opening)) {
         _openingLineup = null;
         if (current() && session != userDataSync.session) _discardChannelLineup();
@@ -1956,6 +1966,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       lineup = await _optionalGroups(api as ChannelGroupApi);
     }
     if (!current()) return false;
+    if (lineupRequest == 1) {
+      _initialMoonbaseLineup = cacheAccount != null && lineup?.channels != null;
+    }
     final saved = lineup == null || lineup.partial ? cached : null;
     var items = lineup?.channels;
     if (items == null) {

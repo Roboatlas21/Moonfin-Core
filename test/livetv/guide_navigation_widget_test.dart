@@ -457,6 +457,45 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:3');
   });
 
+  testWidgets('the first Moonbase lineup is visible while programmes load', (tester) async {
+    useTvLayout();
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    deferredChannelId = 'ch0';
+    stubGroups(ChannelGroupLineup(
+      {'ch0': {'Local'}},
+      channels: [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
+    ));
+    await pumpGuide(tester);
+
+    final guide = guideModel(tester);
+    expect(guide.state, GuideState.loading);
+    expect(guide.availableGroups, ['Local']);
+    expect(find.byTooltip('Filters'), findsOneWidget);
+    expect(find.byType(EpgChannelCell), findsWidgets);
+    expect(find.byWidgetPredicate((w) => w is EpgProgramCell && w.loading), findsWidgets);
+    expect(releaseDeferredGuide, hasLength(1));
+
+    deferredChannelId = null;
+    releaseDeferredGuide.removeAt(0)();
+    await _pumpFrames(tester);
+    expect(guide.state, GuideState.ready);
+    expect(guide.hasProgramsFor('ch0'), isTrue);
+
+    deferredChannelId = 'ch0';
+    final reloading = guide.load();
+    await _pumpFrames(tester);
+    expect(guide.state, GuideState.loading);
+    expect(find.byType(EpgChannelCell), findsNothing);
+    expect(releaseDeferredGuide, hasLength(1));
+    deferredChannelId = null;
+    releaseDeferredGuide.removeAt(0)();
+    await reloading;
+    verifyNever(() => _channelsRequest(liveTvApi));
+  });
+
   testWidgets('the player Browse picker uses groups from the Moonbase lineup', (tester) async {
     useTvLayout();
     await GetIt.instance<UserPreferences>().set(

@@ -3029,7 +3029,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildBody({bool showNowNext = false, bool compactSearch = false}) {
     final channels = _vm.filteredChannels;
     final placeholder = switch (_vm.state) {
-      GuideState.loading => const Center(child: CircularProgressIndicator()),
+      GuideState.loading when !_vm.showInitialMoonbaseLineup || channels.isEmpty =>
+        const Center(child: CircularProgressIndicator()),
       GuideState.error
           when _vm.listingsAccessDenied &&
               channels.isEmpty &&
