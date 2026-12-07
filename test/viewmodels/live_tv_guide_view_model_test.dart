@@ -10,6 +10,7 @@ import 'package:moonfin/data/services/guide_group_cache.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/preference/preference_constants.dart';
+import 'package:moonfin/ui/widgets/live_tv/channel_carousel_overlay.dart';
 
 import 'package:server_core/server_core.dart';
 import 'package:server_emby/server_emby.dart';
@@ -1349,6 +1350,58 @@ void main() {
     expect(vm.programsForChannel('c110').single.id, 'favorite-listing');
   });
 
+  testWidgets('recording refresh waits for the automatic carousel retry', (tester) async {
+    final now = DateTime(2026, 9, 11, 10);
+    final lineup = List.generate(20, (i) => GuideChannel.fromRawItem(_channel('c$i')));
+    final vm = LiveTvGuideViewModel(client, now: () => now);
+    final prewarm = ChannelCarouselPrewarm(client, now: () => now, viewModelFactory: (_) => vm);
+    final retry = Completer<Map<String, dynamic>>();
+    final recording = Completer<Map<String, dynamic>>();
+    var stationReads = 0;
+    var recordingReads = 0;
+    var recordingChanged = false;
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      final ids = _requestedIds(invocation);
+      if (recordingChanged && ids.contains('c0')) {
+        recordingReads++;
+        return recording.future;
+      }
+      if (ids.contains('c10')) {
+        if (++stationReads == 1) return {'Items': [], 'FailedChannelIds': ['c10']};
+        return retry.future;
+      }
+      return {'Items': [_program('warm', 'c0', start: now)]};
+    });
+
+    try {
+      prewarm.tuned(lineup, 'c0');
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await tester.pump();
+      await prewarm.ensureVisibleChannels(['c10']);
+      expect(vm.loadStateFor('c10'), GuideChannelLoadState.failed);
+
+      await tester.pump(ChannelCarouselPrewarm.failedListingsRetryDelay);
+      await tester.pump();
+      expect(stationReads, 2);
+      recordingChanged = true;
+      notifyLiveTvRecordingsChanged();
+      await tester.pump();
+      expect(recordingReads, 0);
+
+      final recovered = _program('recovered', 'c10', start: now);
+      retry.complete({'Items': [recovered]});
+      await tester.pump();
+      expect(vm.programsForChannel('c10').single.id, 'recovered');
+      expect(recordingReads, 1);
+
+      recording.complete({'Items': [recovered]});
+      await tester.pump();
+      expect(stationReads, 2);
+      expect(vm.programsForChannel('c10').single.id, 'recovered');
+    } finally {
+      prewarm.dispose();
+    }
+  });
   test('overlapping program requests fetch a channel once', () async {
     stubNumberedChannels(120);
     final vm = LiveTvGuideViewModel(client);

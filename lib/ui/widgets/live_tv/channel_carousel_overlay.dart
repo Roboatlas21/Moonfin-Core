@@ -324,15 +324,16 @@ class ChannelCarouselPrewarm {
   Future<void> _retryFailedVisibleListings() async {
     _failedListingsRetry = null;
     if (_disposed || !isWarm || viewModel.listingsAccessDenied) return;
-    final failed = _failedVisibleIds;
-    if (failed.isEmpty) return;
-
     _retryingFailedListings = true;
-    _failedListingsRetryNotBefore = _now().add(_failedListingsRetryCooldown);
     try {
-      await viewModel.ensureProgramsForChannels(failed);
-    } catch (_) {
-      // Keep the cached cards and retry any remaining failures after cooldown.
+      await _waitForExclusiveWork();
+      if (_disposed || !isWarm || viewModel.listingsAccessDenied) return;
+      final failed = _failedVisibleIds;
+      if (failed.isEmpty) return;
+      await _runExclusive(() {
+        _failedListingsRetryNotBefore = _now().add(_failedListingsRetryCooldown);
+        return viewModel.ensureProgramsForChannels(failed);
+      });
     } finally {
       _retryingFailedListings = false;
       if (!_disposed) {
