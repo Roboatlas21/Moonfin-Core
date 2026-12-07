@@ -1325,6 +1325,31 @@ void main() {
     expect(_focusedCell(), (row: 50, index: _cellIndexForRow(50, anchor)));
   });
 
+  testWidgets('date changes keep focus in the channel column', (tester) async {
+    useTvLayout();
+    channelCount = 2;
+    final now = DateTime(2026, 9, 11, 10, 10);
+    await pumpGuide(tester, now: () => now);
+    final vm = guideModel(tester);
+    final target = vm.windowStart.add(const Duration(days: 1));
+    final reply = Completer<Map<String, dynamic>>();
+    when(() => _guideRequest(liveTvApi, start: target)).thenAnswer((_) => reply.future);
+
+    await focusGuideNode(tester, 'GuideProgramRow0:0');
+    await tapAndPump(tester, find.byIcon(Icons.calendar_today));
+    final dialog = find.byType(DatePickerDialog);
+    await tapAndPump(tester, find.descendant(of: dialog, matching: find.text('12')));
+    await tapAndPump(tester, find.descendant(of: dialog, matching: find.text('OK')));
+    expect(vm.pendingWindowStart, target);
+
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:1');
+    reply.complete({'Items': []});
+    await _pumpFrames(tester);
+    expect(vm.windowStart, target);
+    expect(_focusedLabel(), 'GuideChannel:1');
+  });
+
   testWidgets('changing date keeps remote navigation made while listings load', (tester) async {
     useTvLayout();
     channelCount = 1;
