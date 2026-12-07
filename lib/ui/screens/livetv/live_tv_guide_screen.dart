@@ -1330,6 +1330,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       onKeyEvent: (_, event) {
         if (widget.miniPlayerMode && event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.tab) {
+          _cancelPickerRestore();
           _onNavigationKey();
         }
         if (!event.logicalKey.isRecordingsKey) {

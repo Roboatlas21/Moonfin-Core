@@ -973,6 +973,62 @@ void main() {
     expect(pickerOption('Local'), findsNothing);
   });
 
+  testWidgets('Tab resumes category paging after canceling a delayed Browse restore', (tester) async {
+    useTvLayout();
+    channelCount = 1001;
+    stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+    final lookup = Completer<Map<String, dynamic>>();
+    final requests = <List<String>>[];
+    var omitPreviousStation = false;
+    var holdRestore = false;
+    var lookupStarted = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      if (call.namedArguments[#isSports] != true) return {'Items': []};
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      requests.add(ids);
+      if (holdRestore && ids.length == 1 && ids.single == 'ch1000') {
+        lookupStarted = true;
+        return lookup.future;
+      }
+      return {'Items': [
+        for (final id in ids)
+          if (!omitPreviousStation || id != 'ch1000') ..._programsFor(id, sports: true),
+      ]};
+    });
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(1000)),
+      initialFilter: (GuideFilter.sports, null),
+    );
+    final vm = guideModel(tester);
+    final lastIndex = vm.filteredChannels.indexWhere((channel) => channel.id == 'ch1000');
+    expect(lastIndex, greaterThan(0));
+    expect(_focusedLabel(), 'GuideChannel:$lastIndex');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    expect(picker, findsOneWidget);
+
+    omitPreviousStation = true;
+    final move = vm.shiftWindow(const Duration(minutes: 30));
+    await _pumpFrames(tester);
+    expect(await move, isTrue);
+    expect(vm.filteredChannels.any((channel) => channel.id == 'ch1000'), isFalse);
+    expect(vm.hasMorePrograms, isTrue);
+    holdRestore = true;
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.escape);
+    expect(picker, findsNothing);
+    expect(lookupStarted, isTrue);
+    expect(_focusedLabel(), 'GuideBrowse');
+    expect(vm.hasMorePrograms, isTrue);
+    requests.clear();
+
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.tab);
+    lookup.complete({'Items': []});
+    await _pumpFrames(tester);
+
+    expect(requests.any((ids) => ids.length > 1), isTrue);
+  });
+
   testWidgets('a reopened Sports Guide focuses the playing station beyond its first page', (tester) async {
     useTvLayout();
     channelCount = 251;
