@@ -1966,7 +1966,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (saved != null) {
       final groups = await saved;
       if (!current()) return false;
-      _channelGroups = groups;
+      if (groups.isNotEmpty) {
+        _channelGroups = {...groups, ..._channelGroups};
+      }
     }
     _publishChannels(items, revision);
     if (saved != null &&

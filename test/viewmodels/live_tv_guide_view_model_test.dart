@@ -359,6 +359,46 @@ void main() {
       expect(await cache.read(('fixture', 'user')), isEmpty);
     });
 
+    test('a stalled cache does not drop an unresolved group member on reload', () async {
+      final disk = Completer<Directory>();
+      var stallCache = false;
+      cache = GuideGroupCache(directory: () async {
+        if (stallCache) return disk.future;
+        throw UnsupportedError('no storage');
+      });
+      addTearDown(() => disk.completeError(UnsupportedError('no storage')));
+      final channels = [_channel('one'), _channel('two')];
+      _stubChannels(api, channels);
+      when(() => api.getChannelGroups(userId: 'user')).thenThrow(TimeoutException('offline'));
+      final vm = LiveTvGuideViewModel(
+        client,
+        groupCache: cache,
+        initialFilter: (GuideFilter.all, 'Local'),
+        initialGroupChannelIds: const ['one'],
+      );
+      addTearDown(vm.dispose);
+      await vm.load();
+      expect(vm.filteredChannels.single.id, 'one');
+
+      stallCache = true;
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => ChannelGroupLineup(
+          {'two': {'Local'}},
+          channels: channels,
+          partial: true,
+          unresolvedChannelIds: {'one'},
+        ),
+      );
+      await vm.load();
+      expect(vm.filteredChannels.map((channel) => channel.id), ['one', 'two']);
+
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => ChannelGroupLineup({'two': {'Local'}}, channels: channels),
+      );
+      await vm.load();
+      expect(vm.filteredChannels.single.id, 'two');
+    });
+
     test('partial replies reuse only unresolved memberships for the same viewer', () async {
       _stubChannels(api, [_channel('one'), _channel('two')]);
       await cache.write(('fixture', 'user'), {'one': {'Local'}, 'two': {'Old'}}, revision: 0);
