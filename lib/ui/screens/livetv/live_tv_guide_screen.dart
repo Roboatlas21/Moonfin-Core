@@ -1644,11 +1644,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   ({GuideChannel? channel, GuideProgram? program}) _currentPreview() {
     final focused = _channelRailFocused.value ? null : _focusedProgram.value;
     final trackedId = focused?.channelId ?? _focusedChannel.value?.id;
+    final playing = widget.miniPlayerMode ? widget.currentChannel : null;
     final id = trackedId != null &&
             _vm.filteredChannels.any((channel) => channel.id == trackedId)
         ? trackedId
-        : (widget.miniPlayerMode ? widget.currentChannel?.id : null);
-    final channel = id == null ? null : _vm.channelForId(id);
+        : playing?.id;
+    final channel = id == null ? null : _vm.channelForId(id) ?? playing;
     if (channel == null) return (channel: null, program: null);
 
     if (focused != null && focused.channelId == channel.id) {

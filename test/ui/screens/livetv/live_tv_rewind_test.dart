@@ -698,14 +698,18 @@ void main() {
   testWidgets('a held arrow stops when the guide tune removes the highlighted station', (tester) async {
     const third = GuideChannel(id: 'third', name: 'Third', rawData: {});
     const last = GuideChannel(id: 'last', name: 'Last', rawData: {});
+    await pumpPlayer(tester, channels: const [third, ard, zdf]);
+    expect(manager.playedChannelIds, [third.id]);
+    expect(manager.state.isPlaying, isTrue);
     manager.failedChannel = ard.id;
-    final starting = manager.failedTune = Completer<void>();
-    await pumpPlayer(tester, channels: const [ard, zdf, third]);
+    final pendingTune = manager.failedTune = Completer<void>();
     await tester.tap(find.byTooltip(l10n.guide));
     await tester.pump();
     final guide = tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen));
     guide.onChannelSelected!(ard.id, (channels: const [third, ard, last], filter: sports));
     await tester.pump();
+    expect(manager.playedChannelIds, [third.id, ard.id]);
+    expect(pendingTune.isCompleted, isFalse);
     await press(tester, LogicalKeyboardKey.arrowUp);
     await tester.pump(const Duration(milliseconds: 200));
     String? centered() => tester.widget<ChannelCarouselCard>(
@@ -715,7 +719,7 @@ void main() {
     await tester.pump();
     expect(centered(), zdf.name);
     manager.failedChannel = null;
-    starting.complete();
+    pendingTune.complete();
     await tester.pump();
     expect(centered(), ard.name);
     await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);

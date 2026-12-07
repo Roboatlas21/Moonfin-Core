@@ -766,6 +766,19 @@ void main() {
     expect(tuned?.channels.single.id, 'ch2');
   });
 
+  testWidgets('the player guide names the tuned station outside its lineup', (tester) async {
+    useTvLayout();
+    channelCount = 0;
+    final current = GuideChannel.fromRawItem(_channelRaw(7));
+    await pumpGuide(tester, miniPlayerMode: true, currentChannel: current);
+    await tester.pump(const Duration(milliseconds: 500));
+    await _pumpFrames(tester);
+    expect(guideModel(tester).state, GuideState.ready);
+    expect(guideModel(tester).channelForId(current.id), isNull);
+    expect(find.text(current.name), findsNWidgets(2));
+    expect(find.text('Guide Timeline'), findsNothing);
+  });
+
   testWidgets('holding OK tunes once on key down without changing favorites', (tester) async {
     useTvLayout();
     final api = _MockUserLibrary();

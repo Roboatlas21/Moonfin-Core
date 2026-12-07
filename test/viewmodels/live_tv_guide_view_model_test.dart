@@ -586,6 +586,7 @@ void main() {
     expect(vm.programsHighWater, 100);
     expect(vm.filteredChannels.take(100).every((channel) => vm.hasProgramsFor(channel.id)), isTrue);
     expect(vm.hasProgramsFor(vm.filteredChannels[100].id), isFalse);
+    expect(vm.filteredChannels.take(3).map((channel) => channel.id), ['c0', 'c1', 'c10']);
   });
 
   test('paging during an outage keeps the old window until at least one batch recovers', () async {
@@ -1851,6 +1852,40 @@ void main() {
       expect(vm.programsForChannel('c400').single.id, 'recovered-c400');
     });
 
+    test('category Retry revisits failed rows before unread stations after paging', () async {
+      stubNumberedChannels(601);
+      final early = DateTime(2026, 9, 11, 10);
+      final later = early.add(const Duration(minutes: 30));
+      final requested = <List<String>>[];
+      var retrying = false;
+      when(() => _guide(liveTv, category: GuideFilter.sports, start: later)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requested.add(ids);
+        if (!retrying && ids.any((id) => int.parse(id.substring(1)) >= 200)) {
+          throw TimeoutException('listings timed out');
+        }
+        return {'Items': [
+          if (retrying && ids.contains('c200'))
+            _program('recovered', 'c200', start: later, isSports: true),
+        ]};
+      });
+
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: early);
+      expect(await vm.setWindowStart(later), isTrue);
+      expect(vm.filteredChannels, isEmpty);
+      expect(vm.hasMorePrograms, isTrue);
+      expect(vm.hasFailedCategoryListings, isTrue);
+      expect(requested.expand((ids) => ids), isNot(contains('c600')));
+
+      retrying = true;
+      requested.clear();
+      vm.setFilter(GuideFilter.sports);
+      await pumpEventQueue();
+      expect(requested.first, contains('c200'));
+      expect(vm.programsForChannel('c200').single.id, 'recovered');
+    });
     test('category Retry can reach unchecked stations beyond two failed batches', () async {
       stubNumberedChannels(450);
       final requested = <List<String>>[];

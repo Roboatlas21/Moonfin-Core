@@ -1661,9 +1661,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
     try {
       final recordingRevision = liveTvRecordingRevision.value;
-      // Two failed batches can use the full retry budget before the walk starts.
+      // Give failures from the window move their first dedicated retry.
+      // Later attempts can move on if two failed batches used the budget.
       if (filteredChannels.isEmpty && hasMorePrograms &&
           _categoryFailedIds.length >= 2 * _batchSizeFor(_filter) &&
+          _categoryFailedIds.every(_categoryResultOrder.containsKey) &&
           _loadingMorePage?.key != (_filter, request)) {
         await _walkCategory(recordingRevision: recordingRevision);
       } else {
