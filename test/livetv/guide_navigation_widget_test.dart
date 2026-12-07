@@ -632,9 +632,10 @@ void main() {
   Future<void> insertEarlierSportsStation(
     WidgetTester tester, {
     void Function(String, GuidePlaybackLineup)? onChannelSelected,
+    int totalChannels = 2,
   }) async {
     useTvLayout();
-    channelCount = 2;
+    channelCount = totalChannels;
     stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
     final release = Completer<void>();
     var retrying = false;
@@ -645,7 +646,7 @@ void main() {
       return {
         'Items': [
           for (final id in ids)
-            if (!sports || retrying || id == 'ch1') ..._programsFor(id, sports: true),
+            if (!sports || retrying || id != 'ch0') ..._programsFor(id, sports: true),
         ],
         if (sports && !retrying && ids.contains('ch0')) 'FailedChannelIds': ['ch0'],
       };
@@ -657,7 +658,9 @@ void main() {
       onChannelSelected: onChannelSelected,
     );
     final vm = guideModel(tester);
-    expect(vm.filteredChannels.single.id, 'ch1');
+    expect(vm.filteredChannels.map((channel) => channel.id), [
+      for (var i = 1; i < totalChannels; i++) 'ch$i',
+    ]);
     await focusGuideNode(tester, 'GuideChannel:0');
     retrying = true;
     final retry = vm.retryFailedCategoryListings();
@@ -693,6 +696,17 @@ void main() {
     await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
     expect(_focusedCell()?.row, 1);
   });
+
+  for (final (key, destination) in [
+    (LogicalKeyboardKey.arrowUp, 0),
+    (LogicalKeyboardKey.arrowDown, 2),
+  ]) {
+    testWidgets('${key.keyLabel} moves from the focused station while category rows are being rebound', (tester) async {
+      await insertEarlierSportsStation(tester, totalChannels: 3);
+      await expectFocusAfter(tester, key, 'GuideChannel:$destination');
+      expect(guideModel(tester).filteredChannels[destination].id, 'ch$destination');
+    });
+  }
 
   testWidgets('Right follows a focused station when search shortens the channel list', (tester) async {
     useTvLayout();

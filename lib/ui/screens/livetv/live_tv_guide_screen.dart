@@ -3214,13 +3214,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (!event.isActionable) return KeyEventResult.ignored;
         final pageDirection = _pageDirectionFor(event);
         if (pageDirection == null) return KeyEventResult.handled;
+        final channels = _vm.filteredChannels;
+        final reboundIndex = pendingChannelId == null
+            ? -1
+            : channels.indexWhere((channel) => channel.id == pendingChannelId);
+        final focusedIndex = reboundIndex >= 0 ? reboundIndex : index;
         if (pageDirection != 0) {
           _onNavigationKey();
           _resumePickerRestorePrefetch();
           _focusChannelRow(
-            (index + pageDirection * _rowsPerViewport()).clamp(
+            (focusedIndex + pageDirection * _rowsPerViewport()).clamp(
               0,
-              _vm.filteredChannels.length - 1,
+              channels.length - 1,
             ),
           );
           return KeyEventResult.handled;
@@ -3229,18 +3234,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (key.isUpKey) {
           _onNavigationKey();
           _resumePickerRestorePrefetch();
-          if (index == 0) {
+          if (focusedIndex == 0) {
             _focusAboveGrid();
           } else {
-            _focusChannelRow(index - 1);
+            _focusChannelRow(focusedIndex - 1);
           }
           return KeyEventResult.handled;
         }
         if (key.isDownKey) {
           _onNavigationKey();
           _resumePickerRestorePrefetch();
-          if (index < _vm.filteredChannels.length - 1) {
-            _focusChannelRow(index + 1);
+          if (focusedIndex < channels.length - 1) {
+            _focusChannelRow(focusedIndex + 1);
           }
           return KeyEventResult.handled;
         }
