@@ -360,13 +360,13 @@ void main() {
     });
 
     test('a stalled cache does not drop an unresolved group member on reload', () async {
-      final disk = Completer<Directory>();
+      Completer<Directory>? disk;
       var stallCache = false;
       cache = GuideGroupCache(directory: () async {
-        if (stallCache) return disk.future;
+        if (stallCache) return (disk ??= Completer<Directory>()).future;
         throw UnsupportedError('no storage');
       });
-      addTearDown(() => disk.completeError(UnsupportedError('no storage')));
+      addTearDown(() => disk?.completeError(UnsupportedError('no storage')));
       final channels = [_channel('one'), _channel('two')];
       _stubChannels(api, channels);
       when(() => api.getChannelGroups(userId: 'user')).thenThrow(TimeoutException('offline'));

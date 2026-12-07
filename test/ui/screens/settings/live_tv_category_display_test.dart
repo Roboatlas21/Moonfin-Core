@@ -36,7 +36,8 @@ void main() {
     final auth = AuthenticationStore();
     await auth.init();
     final now = DateTime(2026);
-    for (final type in [ServerType.silo, ServerType.jellyfin]) {
+    const serverTypes = [ServerType.silo, ServerType.jellyfin, ServerType.emby];
+    for (final type in serverTypes) {
       await auth.putServer(
         Server(
           id: type.name,
@@ -94,7 +95,7 @@ void main() {
     );
 
     final l10n = lookupAppLocalizations(const Locale('en'));
-    for (final type in [ServerType.silo, ServerType.jellyfin]) {
+    for (final type in serverTypes) {
       when(() => active.features).thenReturn(type.features);
       when(() => active.serverType).thenReturn(type);
       await tester.pumpWidget(
@@ -107,9 +108,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final expected = type == ServerType.jellyfin
-          ? findsOneWidget
-          : findsNothing;
+      final expected = type == ServerType.silo ? findsNothing : findsOneWidget;
       await tester.tap(find.text(l10n.general).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.appearance));
