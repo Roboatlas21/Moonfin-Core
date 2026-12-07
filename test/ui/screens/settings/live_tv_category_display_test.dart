@@ -116,9 +116,16 @@ void main() {
       expect(find.text(l10n.liveTvCategoryDisplay), expected);
 
       final search = find.byType(TextField).first;
-      await tester.enterText(search, 'guide filters');
+      const query = 'guide filters';
+      await tester.enterText(search, query);
       await tester.pumpAndSettle();
-      expect(find.text(l10n.liveTvCategoryDisplay), expected);
+      expect(
+        find.byKey(const ValueKey('appearance.live_tv_category_display')),
+        expected,
+      );
+      if (type == ServerType.silo) {
+        expect(find.text(l10n.noResultsForQuery(query)), findsOneWidget);
+      }
       await tester.enterText(search, '');
       await tester.pumpAndSettle();
     }
