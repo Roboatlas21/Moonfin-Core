@@ -3251,7 +3251,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (key.isTowardEnd(_timelineDirection)) {
-          _onNavigationKey();
           _focusProgramFromChannel(index, pendingChannelId: pendingChannelId);
           return KeyEventResult.handled;
         }
@@ -3315,9 +3314,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _focusProgramFromChannel(int rowIndex, {String? pendingChannelId}) {
     final channels = _vm.filteredChannels;
     final channelId = pendingChannelId ?? channels.elementAtOrNull(rowIndex)?.id;
-    if (channelId == null) return;
-    final cells = _cellsForChannel(channelId);
-    if (cells.isEmpty || _cellsAreLoading(cells)) return;
+    final cells = channelId == null ? const <GuideCell>[] : _cellsForChannel(channelId);
+    final canEnter = cells.isNotEmpty && !_cellsAreLoading(cells);
+    // If Right can't open the timeline yet, let the channel finish rebinding.
+    if (canEnter || pendingChannelId == null) _onNavigationKey();
+    if (channelId == null || !canEnter) return;
 
     final current = _selection;
     final rawAnchor = current?.anchorTime ?? widget.now();

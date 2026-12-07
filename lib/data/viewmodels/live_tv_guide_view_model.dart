@@ -746,8 +746,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _pageGeneration++;
   }
 
-  void _resetPageCursor({bool advancePage = true}) {
-    if (advancePage) _advancePage();
+  void _resetPageCursor({
+    bool advancePage = true,
+    bool keepListingsDenial = false,
+  }) {
+    if (advancePage) _advancePage(keepListingsDenial: keepListingsDenial);
     _programsHighWater = 0;
     _advanceProgramsCursor();
   }
@@ -930,6 +933,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         advancePage: !_filter.isProgrammeCategory &&
             !recoveringSameRows &&
             !(_usesPlaybackLineup && listingsAccessDenied),
+        keepListingsDenial: _filter != GuideFilter.favorites,
       );
     }
   }

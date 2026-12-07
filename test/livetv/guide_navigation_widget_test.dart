@@ -1468,6 +1468,28 @@ void main() {
     await _pumpFrames(tester);
   }
 
+  testWidgets('Right on a loading timeline keeps the focused station rebind', (tester) async {
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvChannelSortBy,
+      ChannelSortBy.favoritesFirst,
+    );
+    await reachLoadedEdge(tester);
+    await focusGuideNode(tester, 'GuideChannel:49');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:50');
+    final vm = guideModel(tester);
+    expect(vm.loadStateFor('ch50'), GuideChannelLoadState.loading);
+
+    userDataSync.publish(serverChannelKeyFor(client, 'ch55'), {'IsFavorite': true});
+    expect(vm.filteredChannels[51].id, 'ch50');
+    expect(_focusedLabel(), 'GuideChannel:50');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
+    final focused = _focusedLabel();
+
+    deferredChannelId = null;
+    await releaseGuideData(tester);
+    expect(focused, 'GuideChannel:51');
+  });
+
   testWidgets('a deferred vertical move keeps its time on the new date', (tester) async {
     final anchor = await reachLoadedEdge(tester);
     final vm = guideModel(tester);

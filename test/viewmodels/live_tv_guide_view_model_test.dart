@@ -1542,6 +1542,30 @@ void main() {
     expect(vm.programsHighWater, 2);
   });
 
+  test('a favorite-only reorder keeps listings access denied', () async {
+    stubNumberedChannels(2);
+    final request = RequestOptions(path: '/LiveTv/Programs');
+    when(() => _guide(liveTv)).thenThrow(DioException.badResponse(
+      requestOptions: request,
+      statusCode: 403,
+      response: Response(requestOptions: request, statusCode: 403),
+    ));
+    final vm = LiveTvGuideViewModel(client, initialSortBy: ChannelSortBy.favoritesFirst);
+    addTearDown(vm.dispose);
+    await vm.load();
+    expect(vm.listingsAccessDenied, isTrue);
+    clearInteractions(liveTv);
+
+    userDataSync.publish(serverChannelKey(client.baseUrl, 'c1'), {'IsFavorite': true});
+    vm.syncChannelUserData();
+    await pumpEventQueue();
+
+    expect(vm.filteredChannels.map((channel) => channel.id), ['c1', 'c0']);
+    expect(vm.listingsAccessDenied, isTrue);
+    expect(vm.state, GuideState.error);
+    verifyNever(() => _guide(liveTv));
+  });
+
   test('a stale carousel retry cannot deny listings on a newer page', () async {
     final vm = LiveTvGuideViewModel(
       client,
