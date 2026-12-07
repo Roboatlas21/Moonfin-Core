@@ -1488,6 +1488,7 @@ void main() {
     deferredChannelId = null;
     await releaseGuideData(tester);
     expect(focused, 'GuideChannel:51');
+    expect(_focusedLabel(), 'GuideChannel:51');
   });
 
   testWidgets('a deferred vertical move keeps its time on the new date', (tester) async {
