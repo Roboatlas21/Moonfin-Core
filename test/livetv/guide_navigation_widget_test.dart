@@ -44,8 +44,18 @@ class _DialogBackObserver extends WidgetsBindingObserver {
 }
 
 class _NoCacheDirectory extends PathProviderPlatform {
+  _NoCacheDirectory(this.fallback);
+
+  final PathProviderPlatform fallback;
+
   @override
   Future<String?> getApplicationCachePath() async => null;
+
+  @override
+  Future<String?> getTemporaryPath() => fallback.getTemporaryPath();
+
+  @override
+  Future<String?> getApplicationSupportPath() => fallback.getApplicationSupportPath();
 }
 
 class _MockMediaServerClient extends Mock implements MediaServerClient {}
@@ -206,6 +216,7 @@ void main() {
 
   late _MockMediaServerClient client;
   late _MockLiveTvApi liveTvApi;
+  var fixtureServerId = 0;
 
   /// Overridable per test so a lineup can outgrow a single program batch.
   late int channelCount;
@@ -219,6 +230,9 @@ void main() {
   setUp(() async {
     await GetIt.instance.reset();
     userDataSync.reset();
+    final paths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _NoCacheDirectory(paths);
+    addTearDown(() => PathProviderPlatform.instance = paths);
     SharedPreferences.setMockInitialValues(const {});
     final store = PreferenceStore();
     await store.init();
@@ -245,7 +259,7 @@ void main() {
     liveTvApi = _MockLiveTvApi();
     when(() => client.liveTvApi).thenReturn(liveTvApi);
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
-    when(() => client.baseUrl).thenReturn('fixture');
+    when(() => client.baseUrl).thenReturn('fixture-${++fixtureServerId}');
     when(() => liveTvApi.getChannelGroups(userId: 'user'))
         .thenAnswer((_) async => const ChannelGroupLineup({}));
     when(() => client.userId).thenReturn('user');
@@ -418,9 +432,6 @@ void main() {
   }
 
   testWidgets('late Moonbase groups add the picker without moving TV focus', (tester) async {
-    final paths = PathProviderPlatform.instance;
-    PathProviderPlatform.instance = _NoCacheDirectory();
-    addTearDown(() => PathProviderPlatform.instance = paths);
     when(() => client.baseUrl).thenReturn('late-groups-fixture');
     useTvLayout();
     await GetIt.instance<UserPreferences>().set(
