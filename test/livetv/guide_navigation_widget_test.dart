@@ -694,6 +694,25 @@ void main() {
     expect(_focusedCell()?.row, 1);
   });
 
+  testWidgets('Right follows a focused station when search shortens the channel list', (tester) async {
+    useTvLayout();
+    channelCount = 3;
+    await pumpGuide(tester, miniPlayerMode: true);
+    await focusGuideNode(tester, 'GuideChannel:2');
+
+    final vm = guideModel(tester);
+    vm.setChannelQuery('Channel 2');
+    expect(vm.filteredChannels.single.id, 'ch2');
+    expect(_focusedLabel(), 'GuideChannel:2');
+
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
+    expect(_focusedCell()?.row, 0);
+    final programme = tester.widget<EpgProgramCell>(find.byWidgetPredicate(
+      (widget) => widget is EpgProgramCell && widget.focused,
+    ));
+    expect(programme.title, startsWith('ch2 show'));
+  });
+
   testWidgets('a TV mini-guide can still navigate after guide-wide Retry', (tester) async {
     useTvLayout();
     await pumpGuide(tester, miniPlayerMode: true);

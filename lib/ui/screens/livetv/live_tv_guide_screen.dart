@@ -3306,8 +3306,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// used, falling back to now when focus arrived through the channel rail.
   void _focusProgramFromChannel(int rowIndex, {String? pendingChannelId}) {
     final channels = _vm.filteredChannels;
-    if (rowIndex < 0 || rowIndex >= channels.length) return;
-    final channelId = pendingChannelId ?? channels[rowIndex].id;
+    final channelId = pendingChannelId ?? channels.elementAtOrNull(rowIndex)?.id;
+    if (channelId == null) return;
     final cells = _cellsForChannel(channelId);
     if (cells.isEmpty || _cellsAreLoading(cells)) return;
 
