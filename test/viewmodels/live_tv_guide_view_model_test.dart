@@ -1288,6 +1288,45 @@ void main() {
     vm.dispose();
   });
 
+
+  test('a favorite added during a time move gets the new listings', () async {
+    final early = DateTime(2026, 9, 11, 10);
+    final later = early.add(const Duration(minutes: 30));
+    _stubChannels(liveTv, List.generate(51, (i) => _channel('c$i', number: '$i')));
+    final vm = LiveTvGuideViewModel(client, initialSortBy: ChannelSortBy.number);
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: early);
+    vm.setFilter(GuideFilter.favorites);
+    userDataSync.publish(serverChannelKey(client.baseUrl, 'c0'), {'IsFavorite': true});
+    vm.syncChannelUserData();
+    await pumpEventQueue();
+    expect(vm.hasProgramsFor('c0'), isTrue);
+    expect(vm.hasProgramsFor('c50'), isFalse);
+
+    final reply = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      final ids = _requestedIds(invocation);
+      final start = invocation.namedArguments[#startDate] as DateTime;
+      if (ids.contains('c0')) return reply.future;
+      return {'Items': [_program('new-favorite', 'c50', start: start)]};
+    });
+
+    final move = vm.setWindowStart(later);
+    await pumpEventQueue();
+    userDataSync.publish(serverChannelKey(client.baseUrl, 'c50'), {'IsFavorite': true});
+    vm.syncChannelUserData();
+    await pumpEventQueue();
+    reply.complete({'Items': [_program('new-time', 'c0', start: later)]});
+    await move;
+    await pumpEventQueue();
+
+    expect(vm.windowStart, later);
+    expect(vm.filteredChannels.map((channel) => channel.id), ['c0', 'c50']);
+    final programs = vm.programsForChannel('c50');
+    expect(programs.map((program) => program.id), ['new-favorite']);
+    expect(programs.single.startDate, later);
+  });
+
   test('a channel favorited under the favorites filter gets its programs', () async {
     stubNumberedChannels(120);
     final vm = LiveTvGuideViewModel(client);

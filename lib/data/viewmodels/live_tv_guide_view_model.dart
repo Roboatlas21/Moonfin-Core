@@ -874,14 +874,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _updateFavoriteRows();
     _notifyListeners();
     if (_filter == GuideFilter.favorites) {
-      unawaited(
-        ensureProgramsForChannels([
-          for (final c in _pageChannels) c.id,
-        ]).catchError((Object _) {
-          // The row stays unloaded, so reselecting the filter or the next
-          // favorite change asks again.
-        }),
-      );
+      unawaited(_loadSyncedFavoritePrograms());
     }
     if (!_usesPlaybackLineup &&
         _sortReadsFavorite &&
@@ -890,6 +883,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadSyncedFavoritePrograms() async {
+    final move = pendingWindowResult;
+    if (move != null) {
+      await _runAfterWindow(move, _loadSyncedFavoritePrograms);
+      return;
+    }
+    try {
+      await ensureProgramsForChannels(_pageChannels.map((channel) => channel.id).toList());
+    } catch (_) {
+      // The next favorite change can ask again for the unloaded row.
+    }
+  }
   Future<void> toggleChannelFavorite(String channelId) async {
     final index = _channels.indexWhere((c) => c.id == channelId);
     if (index < 0) return;
