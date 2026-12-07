@@ -1568,6 +1568,48 @@ void main() {
     expect(vm.programsForChannel('c1').single.id, 'current-listing');
   });
 
+  testWidgets('the same station tune retries an initial listings denial', (tester) async {
+    final now = DateTime(2026, 9, 11, 10);
+    final station = _channel('c0');
+    final channels = [GuideChannel.fromRawItem(station)];
+    final vm = LiveTvGuideViewModel(client, now: () => now);
+    final prewarm = ChannelCarouselPrewarm(client, now: () => now, viewModelFactory: (_) => vm);
+    final request = RequestOptions();
+    var denied = true;
+    var reads = 0;
+    when(() => _guide(liveTv)).thenAnswer((_) async {
+      reads++;
+      if (denied) {
+        throw DioException.badResponse(
+          requestOptions: request,
+          statusCode: 403,
+          response: Response(requestOptions: request, statusCode: 403),
+        );
+      }
+      return {'Items': [_program('listing', 'c0', start: now)]};
+    });
+    try {
+      prewarm.tuned(channels, 'c0');
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await tester.pump();
+      expect(reads, 1);
+      expect(vm.state, GuideState.error);
+      denied = false;
+      prewarm.tuned(channels, 'c0', tuneSucceeded: false);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await tester.pump();
+      expect(reads, 1);
+      prewarm.tuned(channels, 'c0');
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await tester.pump();
+      expect(reads, 2);
+      expect(vm.programsForChannel('c0').single.id, 'listing');
+    } finally {
+      prewarm.dispose();
+    }
+  });
+
+
   test('an hourly carousel refresh waits for a new tune after listings are denied', () async {
     final vm = LiveTvGuideViewModel(client);
     addTearDown(vm.dispose);
