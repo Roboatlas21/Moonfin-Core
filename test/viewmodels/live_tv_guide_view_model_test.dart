@@ -1399,10 +1399,12 @@ void main() {
     final recording = Completer<Map<String, dynamic>>();
     var stationReads = 0;
     var recordingReads = 0;
+    List<String>? recordingTargets;
     var recordingChanged = false;
     when(() => _guide(liveTv)).thenAnswer((invocation) async {
       final ids = _requestedIds(invocation);
       if (recordingChanged && ids.contains('c0')) {
+        recordingTargets = ids;
         recordingReads++;
         return recording.future;
       }
@@ -1433,11 +1435,12 @@ void main() {
       await tester.pump();
       expect(vm.programsForChannel('c10').single.id, 'recovered');
       expect(recordingReads, 1);
+      expect(recordingTargets, contains('c10'));
 
-      recording.complete({'Items': [recovered]});
+      recording.complete({'Items': [{...recovered, 'TimerId': 'recording'}]});
       await tester.pump();
       expect(stationReads, 2);
-      expect(vm.programsForChannel('c10').single.id, 'recovered');
+      expect(vm.programsForChannel('c10').single.hasTimer, isTrue);
     } finally {
       prewarm.dispose();
     }
