@@ -282,6 +282,32 @@ void main() {
       expect(vm.hasProgramsFor('two'), isTrue);
     });
 
+    for (final (action, keepAll) in [('restores the group', false), ('keeps the chosen All filter', true)]) {
+      test('late lineup $action when all starting group stations were removed', () async {
+        final reply = Completer<ChannelGroupLineup>();
+        when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
+        _stubChannels(api, [_channel('two'), _channel('three')]);
+        final vm = LiveTvGuideViewModel(
+          client,
+          groupCache: cache,
+          initialFilter: (GuideFilter.all, 'Local'),
+          initialGroupChannelIds: const ['one'],
+        );
+        addTearDown(vm.dispose);
+
+        await vm.load().timeout(const Duration(seconds: 2));
+        expect(vm.selectedGroup, isNull);
+        expect(vm.filteredChannels.map((channel) => channel.id), unorderedEquals(['two', 'three']));
+        if (keepAll) vm.setFilter(GuideFilter.all);
+
+        reply.complete(const ChannelGroupLineup({'two': {'Local'}}));
+        await pumpEventQueue();
+        expect(vm.availableGroups, ['Local']);
+        expect(vm.selectedGroup, keepAll ? isNull : 'Local');
+        expect(vm.filteredChannels.map((channel) => channel.id), unorderedEquals(keepAll ? ['two', 'three'] : ['two']));
+      });
+    }
+
     test('player group restores uncached stations until their memberships are resolved', () async {
       final reply = Completer<ChannelGroupLineup>();
       when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);

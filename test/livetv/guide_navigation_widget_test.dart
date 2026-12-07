@@ -989,36 +989,41 @@ void main() {
     setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.tv));
     tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
 
-    testWidgets('Up from Browse keeps focus on the mini-player when a delayed lookup finishes', (tester) async {
-      channelCount = 251;
-      stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
-      final lookup = Completer<Map<String, dynamic>>();
-      var lookupStarted = false;
-      when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
-        if (call.namedArguments[#isSports] != true) return {'Items': []};
-        final ids = (call.namedArguments[#channelIds] as List).cast<String>();
-        if (ids.length == 1 && ids.single == 'ch250') {
-          lookupStarted = true;
-          return lookup.future;
-        }
-        return {'Items': [for (final id in ids) _programsFor(id, sports: true).first]};
+    for (final (direction, key, target) in [
+      ('Up', LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer'),
+      ('Down', LogicalKeyboardKey.arrowDown, 'GuideChannel:0'),
+    ]) {
+      testWidgets('$direction from Browse keeps focus on its target when a delayed lookup finishes', (tester) async {
+        channelCount = 251;
+        stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
+        final lookup = Completer<Map<String, dynamic>>();
+        var lookupStarted = false;
+        when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+          if (call.namedArguments[#isSports] != true) return {'Items': []};
+          final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+          if (ids.length == 1 && ids.single == 'ch250') {
+            lookupStarted = true;
+            return lookup.future;
+          }
+          return {'Items': [for (final id in ids) _programsFor(id, sports: true).first]};
+        });
+        await pumpGuide(
+          tester,
+          miniPlayerMode: true,
+          currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
+          initialFilter: (GuideFilter.sports, null),
+        );
+        expect(lookupStarted, isTrue);
+
+        await focusGuideNode(tester, 'GuideBrowse');
+        await expectFocusAfter(tester, key, target);
+        lookup.complete({'Items': [_programsFor('ch250', sports: true).first]});
+        await _pumpFrames(tester);
+
+        expect(guideModel(tester).filteredChannels.any((channel) => channel.id == 'ch250'), isTrue);
+        expect(_focusedLabel(), target);
       });
-      await pumpGuide(
-        tester,
-        miniPlayerMode: true,
-        currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
-        initialFilter: (GuideFilter.sports, null),
-      );
-      expect(lookupStarted, isTrue);
-
-      await focusGuideNode(tester, 'GuideBrowse');
-      await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
-      lookup.complete({'Items': [_programsFor('ch250', sports: true).first]});
-      await _pumpFrames(tester);
-
-      expect(guideModel(tester).filteredChannels.any((channel) => channel.id == 'ch250'), isTrue);
-      expect(_focusedLabel(), 'GuideMiniPlayer');
-    });
+    }
   });
   testWidgets('RTL guide keeps its timeline direction when groups are hidden', (tester) async {
     useTvLayout();

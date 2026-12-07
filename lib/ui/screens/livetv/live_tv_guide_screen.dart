@@ -1806,7 +1806,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     _suppressPickerRestorePrefetch = false;
     setState(() => _categoryDisplay = mode);
-    if ((_vm.selectedGroup != null && mode == LiveTvCategoryDisplay.programmes) ||
+    if ((mode == LiveTvCategoryDisplay.programmes &&
+            (_vm.selectedGroup != null || _vm.filter == GuideFilter.all)) ||
         (_showGroups &&
             mode == LiveTvCategoryDisplay.groups &&
             _vm.filter.isProgrammeCategory)) {
@@ -2984,6 +2985,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                 _onNavigationKey();
                 _focusMiniPlayer();
               } else if (key.isDownKey) {
+                _onNavigationKey();
                 _focusLastChannelRow();
               } else if (key.isTowardStart(_timelineDirection)) {
                 unawaited(_openFilterPicker());
