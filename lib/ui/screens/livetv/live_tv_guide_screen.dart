@@ -2978,6 +2978,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
               if (!event.isActionable) return KeyEventResult.ignored;
               final key = event.logicalKey;
               if (key.isUpKey) {
+                _onNavigationKey();
                 _focusMiniPlayer();
               } else if (key.isDownKey) {
                 _focusLastChannelRow();
