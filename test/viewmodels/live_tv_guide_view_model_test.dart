@@ -2134,6 +2134,7 @@ void main() {
       expect(vm.hasFailedCategoryListings, isTrue);
       expect(vm.filteredChannels, isEmpty);
 
+      requested.clear();
       vm.setFilter(GuideFilter.sports);
       await pumpEventQueue();
       expect(vm.filteredChannels, isEmpty);
