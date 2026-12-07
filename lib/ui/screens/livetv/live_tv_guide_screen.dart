@@ -3244,7 +3244,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
         if (key.isTowardEnd(_timelineDirection)) {
           _onNavigationKey();
-          _focusProgramFromChannel(index);
+          _focusProgramFromChannel(index, pendingChannelId: pendingChannelId);
           return KeyEventResult.handled;
         }
         if (key.isTowardStart(_timelineDirection)) {
@@ -3304,12 +3304,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   /// Enters the program row at the same timeline anchor the viewer last
   /// used, falling back to now when focus arrived through the channel rail.
-  void _focusProgramFromChannel(int rowIndex) {
+  void _focusProgramFromChannel(int rowIndex, {String? pendingChannelId}) {
     final channels = _vm.filteredChannels;
     if (rowIndex < 0 || rowIndex >= channels.length) return;
-    final cells = _cellsForChannel(channels[rowIndex].id);
-    final rowState = _rowStates[rowIndex];
-    if (cells.isEmpty || rowState == null || _cellsAreLoading(cells)) return;
+    final channelId = pendingChannelId ?? channels[rowIndex].id;
+    final cells = _cellsForChannel(channelId);
+    if (cells.isEmpty || _cellsAreLoading(cells)) return;
 
     final current = _selection;
     final rawAnchor = current?.anchorTime ?? widget.now();
@@ -3318,8 +3318,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         : rawAnchor.isAfter(_vm.windowEnd)
         ? _vm.windowEnd.subtract(const Duration(microseconds: 1))
         : rawAnchor;
+    if (pendingChannelId != null) {
+      _pendingVerticalMove = _PendingVerticalMove(channelId: channelId, anchorTime: anchor);
+      _scheduleApplyPendingVerticalMove();
+      WidgetsBinding.instance.ensureVisualUpdate();
+      return;
+    }
+
+    final rowState = _rowStates[rowIndex];
+    if (rowState == null) return;
     final index = resolveCellIndexAt(cells, anchor);
-    _selection = GuideSelection.inCell(channels[rowIndex].id, cells[index], anchor);
+    _selection = GuideSelection.inCell(channelId, cells[index], anchor);
     rowState.focusCellAt(index);
   }
 

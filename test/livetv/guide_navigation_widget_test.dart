@@ -629,13 +629,15 @@ void main() {
     expect(tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title, 'Channel 0');
   });
 
-  testWidgets('Select tunes the focused station while category rows are being rebound', (tester) async {
+  Future<void> insertEarlierSportsStation(
+    WidgetTester tester, {
+    void Function(String, GuidePlaybackLineup)? onChannelSelected,
+  }) async {
     useTvLayout();
     channelCount = 2;
     stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
     final release = Completer<void>();
     var retrying = false;
-    final selections = <String>[];
     when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
       final ids = (call.namedArguments[#channelIds] as List).cast<String>();
       final sports = call.namedArguments[#isSports] == true;
@@ -652,7 +654,7 @@ void main() {
       tester,
       miniPlayerMode: true,
       initialFilter: (GuideFilter.sports, null),
-      onChannelSelected: (id, _) => selections.add(id),
+      onChannelSelected: onChannelSelected,
     );
     final vm = guideModel(tester);
     expect(vm.filteredChannels.single.id, 'ch1');
@@ -663,19 +665,33 @@ void main() {
     release.complete();
     await tester.pump();
     await tester.pump();
+    await retry;
 
     expect(vm.filteredChannels.first.id, 'ch0');
     expect(tester.widget<EpgChannelCell>(find.byType(EpgChannelCell).first).name, 'Channel 0');
     expect(_focusedLabel(), 'GuideChannel:0');
+  }
+
+  testWidgets('Select tunes the focused station while category rows are being rebound', (tester) async {
+    final selections = <String>[];
+    await insertEarlierSportsStation(
+      tester,
+      onChannelSelected: (id, _) => selections.add(id),
+    );
     await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
     expect(selections, ['ch1']);
-    await retry;
     await _pumpFrames(tester);
     expect(_focusedLabel(), 'GuideChannel:1');
     await focusGuideNode(tester, 'GuideChannel:0');
     await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
     expect(selections, ['ch1', 'ch0']);
+  });
+
+  testWidgets('Right opens the focused station listings while category rows are being rebound', (tester) async {
+    await insertEarlierSportsStation(tester);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowRight);
+    expect(_focusedCell()?.row, 1);
   });
 
   testWidgets('a TV mini-guide can still navigate after guide-wide Retry', (tester) async {
