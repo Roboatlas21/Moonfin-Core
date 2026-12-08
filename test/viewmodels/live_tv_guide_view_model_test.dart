@@ -208,8 +208,19 @@ void main() {
       when(() => _guide(api)).thenAnswer((_) async => {'Items': []});
     });
 
-    LiveTvGuideViewModel openGuide({String? group}) {
-      final vm = LiveTvGuideViewModel(client, groupCache: cache, initialFilter: (GuideFilter.all, group));
+    void stubGroups(ChannelGroupLineup lineup) =>
+        when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => lineup);
+
+    LiveTvGuideViewModel openGuide({
+      String? group,
+      List<String> initialGroupChannelIds = const [],
+    }) {
+      final vm = LiveTvGuideViewModel(
+        client,
+        groupCache: cache,
+        initialFilter: (GuideFilter.all, group),
+        initialGroupChannelIds: initialGroupChannelIds,
+      );
       addTearDown(vm.dispose);
       return vm;
     }
@@ -217,7 +228,8 @@ void main() {
     testWidgets('a slow combined reply supplies both channels and groups', (tester) async {
       final reply = Completer<ChannelGroupLineup>();
       when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => reply.future);
-      _stubChannels(api, [_channel('one'), _channel('two')]);
+      final channels = [_channel('one'), _channel('two')];
+      _stubChannels(api, channels);
       final vm = openGuide();
       final loading = vm.load();
       await tester.pump();
@@ -228,7 +240,7 @@ void main() {
       reply.complete(ChannelGroupLineup({
         'one': {'Local'},
         'private': {'Unavailable'},
-      }, channels: [_channel('one'), _channel('two')]));
+      }, channels: channels));
       await loading;
       expect(vm.state, GuideState.ready);
       expect(vm.availableGroups, ['Local']);
@@ -256,29 +268,22 @@ void main() {
     });
 
     test('player group survives a timeout with an empty cache', () async {
+      final channels = [_channel('one'), _channel('two')];
       when(() => api.getChannelGroups(userId: 'user')).thenThrow(
         TimeoutException('offline'),
       );
-      _stubChannels(api, [_channel('one'), _channel('two')]);
-      final vm = LiveTvGuideViewModel(
-        client,
-        groupCache: cache,
-        initialFilter: (GuideFilter.all, 'Local'),
+      _stubChannels(api, channels);
+      final vm = openGuide(
+        group: 'Local',
         initialGroupChannelIds: const ['one', 'private'],
       );
-      addTearDown(vm.dispose);
       await vm.load();
       expect(vm.selectedGroup, 'Local');
       expect(vm.filteredChannels.single.id, 'one');
       expect(vm.groupsForChannel('private'), isEmpty);
       verify(() => _channelsRequest(api)).called(1);
 
-      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-        (_) async => ChannelGroupLineup(
-          {'two': {'Local'}},
-          channels: [_channel('one'), _channel('two')],
-        ),
-      );
+      stubGroups(ChannelGroupLineup({'two': {'Local'}}, channels: channels));
       await vm.load();
       expect(vm.selectedGroup, 'Local');
       expect(vm.filteredChannels.single.id, 'two');
@@ -287,42 +292,36 @@ void main() {
 
     test('player group restores uncached stations until their memberships are resolved', () async {
       final channels = [_channel('one'), _channel('two')];
-      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-        (_) async => ChannelGroupLineup(
-          {'one': {'Local'}},
-          channels: channels,
-          partial: true,
-          unresolvedChannelIds: {'two'},
-        ),
-      );
+      stubGroups(ChannelGroupLineup(
+        {'one': {'Local'}},
+        channels: channels,
+        partial: true,
+        unresolvedChannelIds: {'two'},
+      ));
       await cache.write(('fixture', 'user'), {'one': {'Local'}}, revision: 0);
-      final vm = LiveTvGuideViewModel(
-        client,
-        groupCache: cache,
-        initialFilter: (GuideFilter.all, 'Local'),
+      final vm = openGuide(
+        group: 'Local',
         initialGroupChannelIds: const ['one', 'two', 'private'],
       );
-      addTearDown(vm.dispose);
       await vm.load();
       expect(vm.filteredChannels.map((channel) => channel.id), ['one', 'two']);
       expect(vm.groupsForChannel('private'), isEmpty);
 
-      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-        (_) async => ChannelGroupLineup({'one': {'Local'}}, channels: channels),
-      );
+      stubGroups(ChannelGroupLineup({'one': {'Local'}}, channels: channels));
       await vm.load();
       expect(vm.filteredChannels.single.id, 'one');
     });
 
     test('a timeout preserves known groups and the next Guide open retries Moonbase', () async {
-      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup({
+      stubGroups(ChannelGroupLineup({
         'one': {'Local'},
         'removed': {'Removed'},
       }, channels: [_channel('one'), _channel('removed')]));
       await openGuide().load();
       verifyNever(() => _channelsRequest(api));
 
-      _stubChannels(api, [_channel('one'), _channel('two')]);
+      final channels = [_channel('one'), _channel('two')];
+      _stubChannels(api, channels);
       when(() => api.getChannelGroups(userId: 'user')).thenThrow(
         DioException(
           requestOptions: RequestOptions(path: '/Moonfin/LiveTv/ChannelGroups'),
@@ -334,12 +333,7 @@ void main() {
       expect(reopened.availableGroups, ['Local']);
       expect(reopened.filteredChannels.single.id, 'one');
 
-      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-        (_) async => ChannelGroupLineup(
-          {'two': {'Local'}},
-          channels: [_channel('one'), _channel('two')],
-        ),
-      );
+      stubGroups(ChannelGroupLineup({'two': {'Local'}}, channels: channels));
       final refreshed = openGuide(group: 'Local');
       await refreshed.load();
       expect(refreshed.selectedGroup, 'Local');
@@ -357,7 +351,7 @@ void main() {
       final vm = openGuide(group: 'Old');
       final superseded = vm.load();
       await pumpEventQueue();
-      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup.unavailable);
+      stubGroups(ChannelGroupLineup.unavailable);
       await vm.load();
       old.complete(ChannelGroupLineup(
         {'one': {'Late'}},
@@ -380,31 +374,24 @@ void main() {
       final channels = [_channel('one'), _channel('two')];
       _stubChannels(api, channels);
       when(() => api.getChannelGroups(userId: 'user')).thenThrow(TimeoutException('offline'));
-      final vm = LiveTvGuideViewModel(
-        client,
-        groupCache: cache,
-        initialFilter: (GuideFilter.all, 'Local'),
+      final vm = openGuide(
+        group: 'Local',
         initialGroupChannelIds: const ['one'],
       );
-      addTearDown(vm.dispose);
       await vm.load();
       expect(vm.filteredChannels.single.id, 'one');
 
       stallCache = true;
-      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-        (_) async => ChannelGroupLineup(
-          {'two': {'Local'}},
-          channels: channels,
-          partial: true,
-          unresolvedChannelIds: {'one'},
-        ),
-      );
+      stubGroups(ChannelGroupLineup(
+        {'two': {'Local'}},
+        channels: channels,
+        partial: true,
+        unresolvedChannelIds: {'one'},
+      ));
       await vm.load();
       expect(vm.filteredChannels.map((channel) => channel.id), ['one', 'two']);
 
-      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-        (_) async => ChannelGroupLineup({'two': {'Local'}}, channels: channels),
-      );
+      stubGroups(ChannelGroupLineup({'two': {'Local'}}, channels: channels));
       await vm.load();
       expect(vm.filteredChannels.single.id, 'two');
     });
@@ -412,9 +399,7 @@ void main() {
     test('partial replies reuse only unresolved memberships for the same viewer', () async {
       _stubChannels(api, [_channel('one'), _channel('two')]);
       await cache.write(('fixture', 'user'), {'one': {'Local'}, 'two': {'Old'}}, revision: 0);
-      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-        (_) async => const ChannelGroupLineup({}, partial: true, unresolvedChannelIds: {'one'}),
-      );
+      stubGroups(const ChannelGroupLineup({}, partial: true, unresolvedChannelIds: {'one'}));
       final vm = openGuide();
       await vm.load();
       expect(vm.availableGroups, ['Local']);

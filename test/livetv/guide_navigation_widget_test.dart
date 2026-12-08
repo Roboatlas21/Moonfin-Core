@@ -361,6 +361,12 @@ void main() {
   void stubGroups(ChannelGroupLineup lineup) =>
       when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer((_) async => lineup);
 
+  ChannelGroupLineup moonbaseLineup(Map<String, Set<String>> groups) =>
+      ChannelGroupLineup(
+        groups,
+        channels: [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
+      );
+
   void stubFavoriteChannel(int index) {
     final favorite = _channelRaw(index)
       ..['UserData'] = <String, dynamic>{'IsFavorite': true};
@@ -444,10 +450,7 @@ void main() {
     verifyNever(() => _channelsRequest(liveTvApi));
     expect(guideModel(tester).state, GuideState.loading);
 
-    reply.complete(ChannelGroupLineup(
-      {'ch1': {'Local'}},
-      channels: [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
-    ));
+    reply.complete(moonbaseLineup({'ch1': {'Local'}}));
     await _pumpFrames(tester);
     expect(guideModel(tester).state, GuideState.ready);
     expect(find.byTooltip('Filters'), findsOneWidget);
@@ -464,10 +467,7 @@ void main() {
       LiveTvCategoryDisplay.both,
     );
     deferredChannelId = 'ch0';
-    stubGroups(ChannelGroupLineup(
-      {'ch0': {'Local'}},
-      channels: [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
-    ));
+    stubGroups(moonbaseLineup({'ch0': {'Local'}}));
     await pumpGuide(tester);
 
     final guide = guideModel(tester);
@@ -502,10 +502,7 @@ void main() {
       UserPreferences.liveTvCategoryDisplay,
       LiveTvCategoryDisplay.groups,
     );
-    stubGroups(ChannelGroupLineup(
-      {'ch1': {'Local'}},
-      channels: [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
-    ));
+    stubGroups(moonbaseLineup({'ch1': {'Local'}}));
     await pumpGuide(tester, miniPlayerMode: true);
     expect(guideModel(tester).state, GuideState.ready);
     await focusGuideNode(tester, 'GuideBrowse');
@@ -622,47 +619,7 @@ void main() {
     });
   }
 
-  testWidgets('Sports Retry focuses and previews the newly inserted first station', (tester) async {
-    useTvLayout();
-    channelCount = 2;
-    stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
-    final release = Completer<void>();
-    var retrying = false;
-    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
-      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
-      final sports = call.namedArguments[#isSports] == true;
-      if (sports && retrying) await release.future;
-      return {
-        'Items': [
-          for (final id in ids)
-            if (!sports || retrying || id == 'ch1') ..._programsFor(id, sports: true),
-        ],
-        if (sports && !retrying && ids.contains('ch0')) 'FailedChannelIds': ['ch0'],
-      };
-    });
-    await pumpGuide(tester, initialFilter: (GuideFilter.sports, null));
-    final vm = guideModel(tester);
-    expect(vm.filteredChannels.single.id, 'ch1');
-    expect(vm.hasFailedCategoryListings, isTrue);
-    await focusGuideNode(tester, 'GuideCategoryRetry');
-    retrying = true;
-    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
-    expect(vm.retryingCategoryListings, isTrue);
-    release.complete();
-    await _pumpFrames(tester);
-
-    expect(vm.filteredChannels.first.id, 'ch0');
-    expect(_focusedLabel(), 'GuideChannel:0');
-    expect(tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title, 'Channel 0');
-  });
-
-  Future<void> insertEarlierSportsStation(
-    WidgetTester tester, {
-    void Function(String, GuidePlaybackLineup)? onChannelSelected,
-    int totalChannels = 2,
-  }) async {
-    useTvLayout();
-    channelCount = totalChannels;
+  ({VoidCallback begin, VoidCallback release}) stubDelayedSportsRetry() {
     stubGroups(const ChannelGroupLineup({}, programmeCategories: {'sports'}));
     final release = Completer<void>();
     var retrying = false;
@@ -678,6 +635,37 @@ void main() {
         if (sports && !retrying && ids.contains('ch0')) 'FailedChannelIds': ['ch0'],
       };
     });
+    return (begin: () => retrying = true, release: () => release.complete());
+  }
+
+  testWidgets('Sports Retry focuses and previews the newly inserted first station', (tester) async {
+    useTvLayout();
+    channelCount = 2;
+    final retry = stubDelayedSportsRetry();
+    await pumpGuide(tester, initialFilter: (GuideFilter.sports, null));
+    final vm = guideModel(tester);
+    expect(vm.filteredChannels.single.id, 'ch1');
+    expect(vm.hasFailedCategoryListings, isTrue);
+    await focusGuideNode(tester, 'GuideCategoryRetry');
+    retry.begin();
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.select);
+    expect(vm.retryingCategoryListings, isTrue);
+    retry.release();
+    await _pumpFrames(tester);
+
+    expect(vm.filteredChannels.first.id, 'ch0');
+    expect(_focusedLabel(), 'GuideChannel:0');
+    expect(tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title, 'Channel 0');
+  });
+
+  Future<void> insertEarlierSportsStation(
+    WidgetTester tester, {
+    void Function(String, GuidePlaybackLineup)? onChannelSelected,
+    int totalChannels = 2,
+  }) async {
+    useTvLayout();
+    channelCount = totalChannels;
+    final retry = stubDelayedSportsRetry();
     await pumpGuide(
       tester,
       miniPlayerMode: true,
@@ -689,13 +677,13 @@ void main() {
       for (var i = 1; i < totalChannels; i++) 'ch$i',
     ]);
     await focusGuideNode(tester, 'GuideChannel:0');
-    retrying = true;
-    final retry = vm.retryFailedCategoryListings();
+    retry.begin();
+    final loading = vm.retryFailedCategoryListings();
     await tester.pump();
-    release.complete();
+    retry.release();
     await tester.pump();
     await tester.pump();
-    await retry;
+    await loading;
 
     expect(vm.filteredChannels.first.id, 'ch0');
     expect(tester.widget<EpgChannelCell>(find.byType(EpgChannelCell).first).name, 'Channel 0');
