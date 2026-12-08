@@ -43,6 +43,8 @@ on:
           - release
           - testflight
   push:
+    branches:
+      - ci/channel-group-final-coderabbit-89c9b8e
     tags:
       - '[0-9]+.[0-9]+.[0-9]+*'
   pull_request:
@@ -112,7 +114,7 @@ jobs:
           # Actions compares label names without case, so this does too.
           labels = {l.lower() for l in json.loads(os.environ['LABELS'] or 'null') or []}
           inputs = json.loads(os.environ['INPUTS'] or 'null') or {}
-          everywhere = event == 'merge_group' or ref.startswith('refs/tags/')
+          everywhere = event == 'merge_group' or ref.startswith('refs/tags/') or ref == 'refs/heads/ci/channel-group-final-coderabbit-89c9b8e'
           on_push = os.environ['PLATFORM_BUILDS_ON_PUSH'] == 'true' and event == 'pull_request'
           testflight = inputs.get('distribution') == 'testflight'
 
@@ -150,6 +152,8 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 89c9b8e3f53334bde99177d9ed7d01fc5f8dfc3b
 
       - uses: actions/setup-java@v5
         with:
@@ -241,6 +245,8 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 89c9b8e3f53334bde99177d9ed7d01fc5f8dfc3b
 
       - uses: subosito/flutter-action@v2
         with:
@@ -331,6 +337,8 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 89c9b8e3f53334bde99177d9ed7d01fc5f8dfc3b
 
       - uses: subosito/flutter-action@v2
         with:
@@ -416,6 +424,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 89c9b8e3f53334bde99177d9ed7d01fc5f8dfc3b
 
       - name: Select Xcode 27.2
         run: sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
@@ -590,6 +600,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 89c9b8e3f53334bde99177d9ed7d01fc5f8dfc3b
 
       - uses: subosito/flutter-action@v2
         with:
@@ -673,12 +685,12 @@ jobs:
       # Tags and manual runs only, since rebuilding for the Store doubles the
       # job's time.
       - name: Build Microsoft Store package
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/ci/channel-group-final-coderabbit-89c9b8e'
         shell: pwsh
         run: .\build-windows.ps1 -Store
 
       - uses: actions/upload-artifact@v6
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/ci/channel-group-final-coderabbit-89c9b8e'
         with:
           name: windows-msix
           path: MoonfinStore_Windows_v*.msix
@@ -691,6 +703,8 @@ jobs:
     runs-on: windows-11-arm
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 89c9b8e3f53334bde99177d9ed7d01fc5f8dfc3b
 
       - name: Verify ARM64 runner
         shell: pwsh
@@ -797,12 +811,12 @@ jobs:
           if-no-files-found: error
 
       - name: Build Microsoft Store package
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/ci/channel-group-final-coderabbit-89c9b8e'
         shell: pwsh
         run: .\build-windows.ps1 -Architecture arm64 -Store
 
       - uses: actions/upload-artifact@v6
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/ci/channel-group-final-coderabbit-89c9b8e'
         with:
           name: windows-arm64-msix
           path: MoonfinStore_WindowsARM64_v*.msix
@@ -831,6 +845,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 89c9b8e3f53334bde99177d9ed7d01fc5f8dfc3b
 
       - uses: subosito/flutter-action@v2
         if: matrix.arch == 'x64'
@@ -997,6 +1013,8 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 89c9b8e3f53334bde99177d9ed7d01fc5f8dfc3b
 
       - uses: subosito/flutter-action@v2
         with:
@@ -1020,6 +1038,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 89c9b8e3f53334bde99177d9ed7d01fc5f8dfc3b
 
       - uses: subosito/flutter-action@v2
         with:
