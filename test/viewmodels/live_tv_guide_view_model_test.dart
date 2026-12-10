@@ -347,6 +347,30 @@ void main() {
     expect(vm.filteredChannels.map((c) => c.id), ['c0', 'c1']);
   });
 
+  test('a failed date reload retries the channel search entered during it', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
+    ]);
+    final first = DateTime(2026, 9, 11, 10);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: first);
+    final oldPage = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      if (_requestedIds(invocation).contains('c110')) {
+        return {'Items': [_program('p110', 'c110')]};
+      }
+      return oldPage.future;
+    });
+    final reload = vm.setDate(first.add(const Duration(days: 1)));
+    await pumpEventQueue();
+    vm.setChannelQuery('Ch c110');
+    oldPage.completeError(Exception('offline'));
+    await reload;
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c110').single.id, 'p110');
+  });
+
   test('Plex leaves out the genre filters its programs never carry', () {
     when(() => client.serverType).thenReturn(ServerType.plex);
     expect(
@@ -1547,6 +1571,38 @@ void main() {
       });
       await pumpEventQueue();
       expect(vm.programsForChannel('c200').single.id, 'p-c200');
+    });
+
+    test('sorting restarts the active category search', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 500; i++) _channel('c$i', number: '$i'),
+      ]);
+      final oldSearch = Completer<Map<String, dynamic>>();
+      final answer = _serverFiltered((_) => true);
+      var lookups = 0;
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        (invocation) async {
+          final ids = _requestedIds(invocation);
+          if (ids.length == 1 && ids.single == 'c500' && lookups++ == 0) {
+            return oldSearch.future;
+          }
+          return answer(invocation);
+        },
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setChannelQuery('Ch c500');
+      await pumpEventQueue();
+      vm.setSortBy(ChannelSortBy.favoritesFirst);
+      await pumpEventQueue();
+      oldSearch.complete({'Items': <dynamic>[]});
+      await pumpEventQueue();
+      expect(vm.filteredChannels.single.id, 'c500');
+      expect(vm.programsForChannel('c500').single.id, 'p-c500');
     });
 
     test('a category chip walks the lineup in flagged batches', () async {

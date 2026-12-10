@@ -402,6 +402,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _categoryHighWater = 0;
     _categoryRequest++;
     _notifyListeners();
+    if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
+      unawaited(_loadCategorySearchMatches());
+    }
     unawaited(loadMorePrograms());
   }
 
@@ -995,10 +998,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         !_disposed &&
         scope == (_categoryRequest, _windowStart, _windowEnd, _listingRevision);
     final matches = _channelRows(query);
+    final batchSize = _categoryBatchSizeFor(_filter);
     try {
-      for (var i = 0; i < matches.length; i += _categoryBatchSize) {
+      for (var i = 0; i < matches.length; i += batchSize) {
         if (!ownsQuery()) return;
-        final end = min(i + _categoryBatchSize, matches.length);
+        final end = min(i + batchSize, matches.length);
         await _loadCategoryChannels(
           matches.sublist(i, end),
           searchRevision: searchRevision,
@@ -1062,9 +1066,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     while (_categoryHighWater < _channels.length &&
         (_categoryPrograms.length - startRows < _categoryMinRowsPerPage ||
             _categoryHighWater < minHighWater)) {
-      final size = _serverFilteredCategories.contains(filter)
-          ? _categoryBatchSize
-          : _programBatchSize;
+      final size = _categoryBatchSizeFor(filter);
       final end = min(_categoryHighWater + size, _channels.length);
       final batch = _channels
           .sublist(_categoryHighWater, end)
@@ -1079,6 +1081,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _notifyListeners();
     }
   }
+
+  static int _categoryBatchSizeFor(GuideFilter filter) =>
+      _serverFilteredCategories.contains(filter)
+      ? _categoryBatchSize
+      : _programBatchSize;
 
   void _resetCategory() {
     _categoryPrograms.clear();
@@ -1176,8 +1183,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (_disposed || loadGeneration != _loadGeneration) return;
         await _loadLatestCategorySearchMatches();
       } else {
-        while (_programsHighWater < target && hasMorePrograms) {
-          await _loadNextBatch();
+        while (!_isCategory(_filter) &&
+            _programsHighWater < target &&
+            hasMorePrograms) {
+          await _loadCurrentListingPage(loadGeneration);
           if (_disposed || loadGeneration != _loadGeneration) return;
         }
       }
@@ -1349,7 +1358,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// initial guide open and whenever the time window changes.
   Future<void> loadInitialPrograms() async {
     _resetPrograms();
-    final generation = _loadGeneration;
+    await _loadCurrentListingPage(_loadGeneration);
+  }
+
+  Future<void> _loadCurrentListingPage(int generation) async {
     while (!_disposed && generation == _loadGeneration) {
       final revision = _listingRevision;
       try {
