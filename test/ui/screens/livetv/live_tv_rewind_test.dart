@@ -365,7 +365,7 @@ void main() {
     when(api.getTimers).thenAnswer((_) async => const {});
   }
 
-  for (final attempt in ['success', 'failure', 'retry', 'late']) {
+  for (final attempt in ['success', 'failure', 'retry', 'late', 'carousel']) {
     testWidgets(
       'in-player group changes the lineup after a successful tune ($attempt)',
       (tester) async {
@@ -373,7 +373,9 @@ void main() {
         const news = (GuideFilter.all, 'News');
         stubGuideGroups();
         await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
-        final ready = attempt == 'late' ? Completer<void>() : null;
+        final ready = attempt == 'late' || attempt == 'carousel'
+            ? Completer<void>()
+            : null;
         manager.nextTuneReady = ready?.future;
         if (attempt == 'failure' || attempt == 'retry') {
           manager.failedChannel = zdf.id;
@@ -399,6 +401,27 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
+        if (attempt == 'carousel') {
+          await press(tester, LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          final carousel = find.byType(ChannelCarousel);
+          Iterable<String> visibleIds() => tester
+              .widget<ChannelCarousel>(carousel)
+              .channels
+              .map((card) => card.channelId);
+          expect(visibleIds(), ['ard']);
+          ready!.complete();
+          await tester.pumpAndSettle();
+          expect(visibleIds(), ['zdf', 'news24']);
+          await press(tester, LogicalKeyboardKey.arrowRight);
+          await tester.pumpAndSettle();
+          await press(tester, LogicalKeyboardKey.select);
+          await tester.pumpAndSettle();
+          expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
+          expect(carousel, findsNothing);
+          await tester.pumpWidget(const SizedBox());
+          return;
+        }
         if (ready != null) {
           await tester.pump(channelTuneTimeout);
           expect(find.text(l10n.retry), findsOneWidget);

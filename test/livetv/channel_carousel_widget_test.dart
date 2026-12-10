@@ -64,6 +64,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   Future<void> load({
     Duration? window,
     List<String>? initialChannelIds,
+    String? currentChannelId,
     DateTime? windowStart,
     bool livePosition = true,
   }) async {

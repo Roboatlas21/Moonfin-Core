@@ -2412,6 +2412,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   Widget _buildChannelCarouselOverlay() {
     return Positioned.fill(
       child: ChannelCarouselOverlay(
+        // A carousel opened mid-tune still holds the previous filter's lineup.
+        key: ValueKey(_guideFilter),
         client: _client,
         channels: _syncedChannels,
         currentChannelId: _currentChannel.id,
