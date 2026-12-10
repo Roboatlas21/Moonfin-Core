@@ -293,6 +293,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   // How many of [_channels] (in order) have had their programs requested.
   int _programsHighWater = 0;
+  int _listingRevision = 0;
 
   // Every channel id whose programs have been fetched (ordered scroll batches
   // plus any ensured-loaded set like favorites), so rows can show a placeholder
@@ -538,7 +539,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   void _resetListingCursor() {
-    _programGeneration++;
+    _listingRevision++;
     _programsHighWater = 0;
   }
 
@@ -1306,7 +1307,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// toward the loaded edge. No-op once every channel has been requested.
   Future<void> loadMorePrograms() async {
     if (_loadingMore || !hasMorePrograms) return;
-    final generation = _programGeneration;
+    final revision = (_programGeneration, _listingRevision);
     _loadingMore = true;
     try {
       if (_isCategory(_filter)) {
@@ -1319,7 +1320,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // A reload owns the first batch until the guide is ready.
       if (!_disposed &&
           _state == GuideState.ready &&
-          generation != _programGeneration &&
+          revision != (_programGeneration, _listingRevision) &&
           hasMorePrograms) {
         unawaited(loadMorePrograms());
       }
@@ -1330,7 +1331,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _loadNextBatch() async {
     final channels = _listingChannels;
     if (_programsHighWater >= channels.length) return;
-    final generation = _programGeneration;
+    final revision = (_programGeneration, _listingRevision);
     final end = min(_programsHighWater + _programBatchSize, channels.length);
     // A re-sort can move already-fetched channels back into the unwalked
     // suffix. Fetching them again would append duplicate programs.
@@ -1341,7 +1342,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // A channel whose earlier request failed stays below the mark, so the
     // next pass asks for it again.
     if (await _loadProgramsBatch(batch) &&
-        generation == _programGeneration &&
+        revision == (_programGeneration, _listingRevision) &&
         batch.every((c) => _programsLoadedIds.contains(c.id))) {
       _programsHighWater = end;
     }

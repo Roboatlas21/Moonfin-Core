@@ -209,6 +209,39 @@ void main() {
     expect(vm.availableGroups, ['Local']);
   });
 
+  test('changing groups keeps a pending schedule page', () async {
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(
+        const {'c1': {'Local'}},
+        channels: [_channel('c1'), _channel('c2')],
+      ),
+    );
+    final page = Completer<Map<String, dynamic>>();
+    final first = DateTime.utc(2026, 9, 11, 10);
+    final next = first.add(const Duration(hours: 1));
+    when(() => _guide(api)).thenAnswer(
+      (invocation) async {
+        if (invocation.namedArguments[#startDate] == next) return page.future;
+        return {'Items': [_program('old', 'c1', start: first)]};
+      },
+    );
+    final vm = LiveTvGuideViewModel(client, includeChannelGroups: true);
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: first);
+    expect(vm.programsForChannel('c1').single.id, 'old');
+
+    final move = vm.setWindowStart(next);
+    vm.setFilter(GuideFilter.all, group: 'Local');
+    page.complete({'Items': [_program('new', 'c1', start: next)]});
+    await move;
+    await pumpEventQueue();
+
+    expect(vm.filteredChannels.single.id, 'c1');
+    expect(vm.programsForChannel('c1').single.id, 'new');
+  });
+
   test('Plex leaves out the genre filters its programs never carry', () {
     when(() => client.serverType).thenReturn(ServerType.plex);
     expect(

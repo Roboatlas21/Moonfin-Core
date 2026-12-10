@@ -946,27 +946,42 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (!mounted || _isStopping || _currentChannel.id != channel.id) {
       return false;
     }
-    final succeeded = terminalState?.phase == PlaybackBringupPhase.ready;
-    _channelIsUp = succeeded;
-    if (!succeeded) {
+    final ready = terminalState?.phase == PlaybackBringupPhase.ready ||
+        (terminalState == null && _isPendingGuideTuneReady(_manager.bringupState));
+    if (!ready) {
       _showChannelFailedCard(channel.name);
       return false;
     }
+    _finishChannelTune();
+    return true;
+  }
+
+  bool _isPendingGuideTuneReady(PlaybackBringupState state) =>
+      state.phase == PlaybackBringupPhase.ready &&
+      _pendingGuideTune?.channel.id == state.itemId &&
+      state.itemId != null;
+
+  void _finishChannelTune() {
+    _channelIsUp = true;
     if (_pendingGuideTune case final selection?) {
       setState(() => _adoptGuideSelection(selection));
     }
+    _clearChannelFailedCard();
     _applySubtitleStyle(force: true);
     unawaited(_fetchCurrentProgram());
     _warmChannelCarousel();
-    return true;
   }
 
   /// A failure that arrives once a channel is playing is the manager saying
   /// its bounded recovery could not save the stream. The tune path never sees
   /// it, because by then it has already returned.
   void _onBringupState(PlaybackBringupState state) {
-    if (!mounted || _isStopping || !_channelIsUp) return;
-    if (state.phase != PlaybackBringupPhase.failed) return;
+    if (!mounted || _isStopping) return;
+    if (_channelFailed && _isPendingGuideTuneReady(state)) {
+      _finishChannelTune();
+      return;
+    }
+    if (!_channelIsUp || state.phase != PlaybackBringupPhase.failed) return;
     _channelIsUp = false;
     _showChannelFailedCard(_currentChannel.name);
   }
@@ -976,7 +991,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   /// the failure card up while the stream is genuinely playing again, drop
   /// it rather than leave the viewer looking at a stale Retry card.
   void _reconcileFailureCardWithPlayback() {
-    if (!mounted || !_channelFailed) return;
+    // Pending guide tunes need a ready event for the requested channel.
+    if (!mounted || !_channelFailed || _pendingGuideTune != null) return;
     if (!_state.isPlaying || _state.isBuffering) return;
     _channelIsUp = true;
     _clearChannelFailedCard();

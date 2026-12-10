@@ -25,6 +25,7 @@ import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
+import 'package:moonfin/ui/screens/livetv/channel_tune_observer.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_player_screen.dart';
 import 'package:moonfin/ui/screens/playback/appletv_livetv_player_host_screen.dart';
 import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
@@ -97,6 +98,7 @@ class _Manager extends PlaybackManager {
   final resumes = <bool>[];
   var stops = 0;
   String? failedChannel;
+  Future<void>? nextTuneReady;
   final _bringup = StreamController<PlaybackBringupState>.broadcast();
 
   @override
@@ -132,24 +134,25 @@ class _Manager extends PlaybackManager {
   }) async {
     final id = (items.first as AggregatedItem).id;
     playedChannelIds.add(id);
-    _bringup
-      ..add(
-        PlaybackBringupState(
-          phase: PlaybackBringupPhase.opening,
-          sessionToken: 1,
-          itemId: id,
-        ),
-      )
-      ..add(
-        PlaybackBringupState(
-          phase: id == failedChannel
-              ? PlaybackBringupPhase.failed
-              : PlaybackBringupPhase.ready,
-          sessionToken: 1,
-          itemId: id,
-        ),
-      );
+    _bringup.add(PlaybackBringupState(
+      phase: PlaybackBringupPhase.opening,
+      sessionToken: 1,
+      itemId: id,
+    ));
+    final waitForReady = nextTuneReady;
+    nextTuneReady = null;
+    if (waitForReady != null) {
+      state.setPlaying(false);
+      await waitForReady;
+    }
     state.setPlaying(id != failedChannel);
+    _bringup.add(PlaybackBringupState(
+      phase: id == failedChannel
+          ? PlaybackBringupPhase.failed
+          : PlaybackBringupPhase.ready,
+      sessionToken: 1,
+      itemId: id,
+    ));
   }
 
   @override
@@ -362,7 +365,7 @@ void main() {
     when(api.getTimers).thenAnswer((_) async => const {});
   }
 
-  for (final attempt in ['success', 'failure', 'retry']) {
+  for (final attempt in ['success', 'failure', 'retry', 'late']) {
     testWidgets(
       'in-player group changes the lineup after a successful tune ($attempt)',
       (tester) async {
@@ -370,7 +373,11 @@ void main() {
         const news = (GuideFilter.all, 'News');
         stubGuideGroups();
         await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
-        if (attempt != 'success') manager.failedChannel = zdf.id;
+        final ready = attempt == 'late' ? Completer<void>() : null;
+        manager.nextTuneReady = ready?.future;
+        if (attempt == 'failure' || attempt == 'retry') {
+          manager.failedChannel = zdf.id;
+        }
 
         await tester.tap(find.byTooltip(l10n.guide));
         await tester.pumpAndSettle();
@@ -392,6 +399,13 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
+        if (ready != null) {
+          await tester.pump(channelTuneTimeout);
+          expect(find.text(l10n.retry), findsOneWidget);
+          ready.complete();
+          await tester.pump();
+          expect(find.text(l10n.retry), findsNothing);
+        }
         if (attempt == 'retry') {
           manager.failedChannel = null;
           await tester.tap(find.text(l10n.retry));
