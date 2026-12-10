@@ -116,6 +116,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideTune;
+  int? _guideTuneSession;
 
   GuideChannel get _currentChannel =>
       _pendingGuideTune?.channel ?? _syncedChannels[_currentIndex];
@@ -160,15 +161,27 @@ class _AppleTvLiveTvPlayerHostScreenState
       (_) => _onPlayerTracksChanged(),
     );
     _bringupSub = _manager.bringupStateStream.listen((state) {
+      if (!mounted || _exiting) return;
+      // The short-lived tune observer can time out while playback continues.
+      // Follow the pending station through any newer transcode attempt.
+      final token = state.sessionToken;
+      if (state.phase.isInProgress &&
+          token != null &&
+          state.itemId != null &&
+          state.itemId == _pendingGuideTune?.channel.id &&
+          (_guideTuneSession == null || token > _guideTuneSession!)) {
+        _guideTuneSession = token;
+      }
+      if (!_switching && _isPendingGuideTuneReady(state)) {
+        _finishChannelTune();
+      }
       _pushMetadata();
       if (state.phase == PlaybackBringupPhase.ready) {
         _pushSubtitleStyle(force: true);
       }
       // A failure once the channel is playing means the manager's recovery
       // couldn't save the stream. The tune never sees it.
-      if (state.phase == PlaybackBringupPhase.failed &&
-          _channelIsUp &&
-          !_exiting) {
+      if (state.phase == PlaybackBringupPhase.failed && _channelIsUp) {
         _channelIsUp = false;
         _showChannelFailed(_currentChannel.name);
       }
@@ -331,6 +344,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     _captionTrackApplied = false;
     // Until the new channel is up, a failure belongs to the tune below.
     _channelIsUp = false;
+    _guideTuneSession = null;
     final channel = _currentChannel;
     unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
     final item = AggregatedItem(
@@ -356,16 +370,31 @@ class _AppleTvLiveTvPlayerHostScreenState
       ),
     );
     if (!mounted || _exiting || _currentChannel.id != channel.id) return;
-    _channelIsUp = terminalState?.phase == PlaybackBringupPhase.ready;
-    if (!_channelIsUp) {
+    final ready =
+        terminalState?.phase == PlaybackBringupPhase.ready ||
+        (terminalState == null &&
+            _isPendingGuideTuneReady(_manager.bringupState));
+    if (!ready) {
       _showChannelFailed(channel.name);
       return;
     }
+    _finishChannelTune();
+    _pushMetadata();
+  }
+
+  bool _isPendingGuideTuneReady(PlaybackBringupState state) =>
+      state.phase == PlaybackBringupPhase.ready &&
+      _guideTuneSession != null &&
+      state.sessionToken == _guideTuneSession &&
+      state.itemId != null &&
+      state.itemId == _pendingGuideTune?.channel.id;
+
+  void _finishChannelTune() {
+    _channelIsUp = true;
     if (_pendingGuideTune case final selection?) {
       _adoptGuideSelection(selection);
       _readSchedule();
     }
-    _pushMetadata();
     _warmSchedule();
   }
 
@@ -399,7 +428,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   }
 
   Future<void> _retryCurrentChannel() async {
-    if (_switching || _exiting) return;
+    if (_switching || _exiting || _channelIsUp) return;
     _switching = true;
     try {
       await _playCurrentChannel();

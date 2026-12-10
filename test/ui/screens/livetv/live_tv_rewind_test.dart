@@ -453,6 +453,7 @@ void main() {
     );
   }
 
+  final nativeTune = ValueVariant<String>({'retry', 'late ready'});
   testWidgets(
     'native guide tune keeps metadata and favorites with the requested channel',
     (tester) async {
@@ -472,9 +473,11 @@ void main() {
       const events = MethodChannel('moonfin/native_apple_player_events');
       final messenger = tester.binding.defaultBinaryMessenger;
       var metadata = <dynamic, dynamic>{};
+      var retryAlerts = 0;
       messenger.setMockMethodCallHandler(events, (_) async => null);
       messenger.setMockMethodCallHandler(control, (call) async {
         if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
+        if (call.method == 'showMessage') retryAlerts++;
         return null;
       });
       final native = NativeApplePlayerBackend(
@@ -524,9 +527,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>(news)));
       await tester.pumpAndSettle();
       expect(manager.playedChannelIds, ['ard']);
-      manager.failedChannel = 'zdf';
+      final lateReady = nativeTune.currentValue == 'late ready'
+          ? Completer<void>()
+          : null;
+      if (lateReady == null) manager.failedChannel = 'zdf';
+      manager.nextTuneReady = lateReady?.future;
       await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
       await tester.pumpAndSettle();
+      if (lateReady != null) await tester.pump(channelTuneTimeout);
+      expect(retryAlerts, 1);
       expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(metadata['topTitle'], 'ZDF');
       expect(metadata['topSubtitle'], isEmpty);
@@ -537,20 +546,45 @@ void main() {
       verify(() => userLibrary.markFavorite('zdf')).called(1);
       verify(() => userLibrary.unmarkFavorite('zdf')).called(1);
 
-      manager.failedChannel = null;
-      await sendAction({'event': 'messageAction'});
+      if (lateReady == null) {
+        manager.failedChannel = null;
+        await sendAction({'event': 'messageAction'});
+      } else {
+        // A previous session for the same station cannot confirm this tune.
+        manager._bringup.add(
+          const PlaybackBringupState(
+            phase: PlaybackBringupPhase.ready,
+            sessionToken: 0,
+            itemId: 'zdf',
+          ),
+        );
+        await tester.pump();
+        expect((metadata['channelList'] as List).single['id'], 'ard');
+        lateReady.complete();
+      }
       await tester.pumpAndSettle();
-      expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf']);
-      expect(
-        (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
-        ['zdf', 'news24'],
-      );
+      final cards = (metadata['channelList'] as List).cast<Map>();
+      expect(cards.map((card) => card['id']), ['zdf', 'news24']);
+      expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'zdf');
+      if (lateReady != null) {
+        // A delayed Retry action must not restart a channel already playing.
+        await sendAction({'event': 'messageAction'});
+      }
       await sendAction({'event': 'selectChannel', 'channelId': 'news24'});
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf', 'news24']);
+      expect(manager.playedChannelIds, [
+        'ard',
+        'zdf',
+        if (lateReady == null) 'zdf',
+        'news24',
+      ]);
+      await sendAction({'event': 'openGuide'});
+      await tester.pumpAndSettle();
+      expect(tester.widget<LiveTvGuideScreen>(guide).initialFilter, news);
       await tester.pumpWidget(const SizedBox());
     },
+    variant: nativeTune,
   );
 
   testWidgets('Channel Up works off TV too', (tester) async {
