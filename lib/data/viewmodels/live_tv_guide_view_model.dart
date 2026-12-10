@@ -1395,6 +1395,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _loadMorePrograms({bool reportListingError = false}) async {
     if (_loadingMore || !hasMorePrograms) return;
     final revision = (_programGeneration, _listingRevision);
+    final categoryRequest = _categoryRequest;
     final showFailure = !_isCategory(_filter) &&
         (reportListingError || _channelQuery.isNotEmpty);
     _loadingMore = true;
@@ -1405,7 +1406,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _loadNextBatch();
       }
     } catch (error) {
-      if (revision == (_programGeneration, _listingRevision)) {
+      if (revision == (_programGeneration, _listingRevision) &&
+          categoryRequest == _categoryRequest) {
         if (!showFailure) rethrow;
         _listingLoadError = error;
       }

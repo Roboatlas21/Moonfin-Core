@@ -370,6 +370,45 @@ void main() {
     expect(vm.filteredChannels.map((c) => c.id), ['c0', 'c1']);
   });
 
+  test('a pending All Channels error cannot hide a loaded category', () async {
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(
+        const {'c0': {'Local'}},
+        channels: [_channel('c0'), _channel('c1')],
+      ),
+    );
+    final allChannels = Completer<Map<String, dynamic>>();
+    when(() => _guide(api)).thenAnswer((invocation) async {
+      if (_requestedIds(invocation).contains('c1')) return allChannels.future;
+      return {'Items': <dynamic>[]};
+    });
+    when(() => _guide(api, category: GuideFilter.sports)).thenAnswer(
+      _serverFiltered((_) => true),
+    );
+    final vm = LiveTvGuideViewModel(
+      client,
+      includeChannelGroups: true,
+      initialFilter: (GuideFilter.all, 'Local'),
+    );
+    addTearDown(vm.dispose);
+    await vm.load();
+    expect(vm.filteredChannels.single.id, 'c0');
+
+    vm.setFilter(GuideFilter.all);
+    await pumpEventQueue();
+    vm.setFilter(GuideFilter.sports);
+    await pumpEventQueue();
+    expect(vm.state, GuideState.ready);
+
+    allChannels.completeError(Exception('All Channels offline'));
+    await pumpEventQueue();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.map((c) => c.id), ['c0', 'c1']);
+  });
+
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
