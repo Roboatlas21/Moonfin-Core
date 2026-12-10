@@ -1773,8 +1773,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ? null
         : _pendingChannelRebindId ?? channels.elementAtOrNull(previousRow)?.id;
     _pendingChannelRebindId = null;
-    // Clear channel search before browsing groups; the picker has its own search.
-    _clearChannelSearch();
     var closedWithArrow = false;
     setState(() => _pickerOpen = true);
     if (panel) widget.onFilterPanelChanged?.call(true);

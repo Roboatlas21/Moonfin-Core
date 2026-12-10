@@ -242,6 +242,30 @@ void main() {
     expect(vm.programsForChannel('c1').single.id, 'new');
   });
 
+  test('a failed channel search keeps the query for Retry', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
+    ]);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    expect(vm.hasProgramsFor('c110'), isFalse);
+    when(() => _guide(liveTv)).thenThrow(Exception('offline'));
+
+    vm.setChannelQuery('Ch c110');
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+    expect(vm.filteredChannels.single.id, 'c110');
+
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('p110', 'c110')],
+    });
+    await vm.load();
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.single.id, 'c110');
+    expect(vm.programsForChannel('c110').single.id, 'p110');
+  });
+
   test('Plex leaves out the genre filters its programs never carry', () {
     when(() => client.serverType).thenReturn(ServerType.plex);
     expect(

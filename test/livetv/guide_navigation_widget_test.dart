@@ -378,6 +378,13 @@ void main() {
       );
       search.controller.text = 'Channel 1';
       await _pumpFrames(tester);
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      expect(find.byType(GuideFilterPicker), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await _pumpFrames(tester);
+      expect(find.byType(GuideFilterPicker), findsNothing);
+      expect(search.controller.text, 'Channel 1');
       _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
