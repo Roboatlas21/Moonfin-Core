@@ -1441,6 +1441,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         revision == (_programGeneration, _listingRevision) &&
         batch.every((c) => _programsLoadedIds.contains(c.id))) {
       _programsHighWater = end;
+      _listingLoadError = null;
     }
   }
 

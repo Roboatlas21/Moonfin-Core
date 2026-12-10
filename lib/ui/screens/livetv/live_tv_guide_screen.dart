@@ -816,6 +816,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _scheduleInitialChannelFocus() {
     if (widget.miniPlayerMode ||
         _didRestoreInitialChannelFocus ||
+        _navigationRevision != 0 ||
         _usedChannelSearch ||
         _channelSearchFocus.hasFocus ||
         _vm.state != GuideState.ready ||
@@ -824,19 +825,25 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     _didRestoreInitialChannelFocus = true;
-    final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
     unawaited(
       _restoreChannelFocus(
         _prefs.get(UserPreferences.liveTvLastChannelId).trim(),
-        () =>
-            _mayTakeFocus &&
-            !_pickerOpen &&
-            _navigationRevision == navigation &&
-            _vm.filterChoice == choice &&
-            !_usedChannelSearch &&
-            !_channelSearchFocus.hasFocus &&
-            _vm.state == GuideState.ready,
+        () {
+          if (!_mayTakeFocus ||
+              _pickerOpen ||
+              _navigationRevision != 0 ||
+              _vm.filterChoice != choice ||
+              _usedChannelSearch ||
+              _channelSearchFocus.hasFocus) {
+            return false;
+          }
+          if (_vm.state == GuideState.loading) {
+            // Let the next ready notification try again after a resize.
+            _didRestoreInitialChannelFocus = false;
+          }
+          return _vm.state == GuideState.ready;
+        },
         fallbackToFirst: true,
       ),
     );
@@ -993,8 +1000,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     final index = targetIndex.clamp(0, channels.length - 1);
-    if (_nowNextScrollController.hasClients &&
-        _channelFocusNodes[index]?.context?.mounted != true) {
+    if (_nowNextScrollController.hasClients) {
       _cancelPendingVerticalMove();
       final navigation = _navigationRevision;
       final filter = _vm.filterChoice;
@@ -3321,7 +3327,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     _cancelPendingVerticalMove();
     _selection = updated;
-    _focusSelectedCell(updated, cells);
+    if (!_channelSearchFocus.hasFocus) _focusSelectedCell(updated, cells);
   }
 
   void _focusSelectedCell(GuideSelection selection, List<GuideCell> cells) {

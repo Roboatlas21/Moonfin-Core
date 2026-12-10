@@ -231,6 +231,7 @@ void main() {
   Future<void> pumpGuide(
     WidgetTester tester, {
     bool miniPlayerMode = false,
+    DateTime Function() now = DateTime.now,
   }) async {
     // Wide enough for a multi-hour window and tall enough for a dozen rows.
     // The guide sizes its own time density to whatever surface it is given.
@@ -246,6 +247,7 @@ void main() {
         // supplies it. Stand in for that host here.
         home: _hosted(
           LiveTvGuideScreen(
+            now: now,
             miniPlayerMode: miniPlayerMode,
             embedded: miniPlayerMode,
             onChannelSelected: miniPlayerMode ? (_) {} : null,
@@ -430,6 +432,79 @@ void main() {
     tester,
   ) async {
     await expectNoDrift(tester, 6);
+  });
+
+  testWidgets('restores the last channel after an opening window reload', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvLastChannelId,
+      'ch3',
+    );
+    deferredChannelId = 'ch0';
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const LiveTvGuideScreen(),
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(releaseDeferredGuide, hasLength(1));
+
+    tester.view.physicalSize = const Size(1900, 900);
+    await tester.pump();
+    releaseDeferredGuide.removeAt(0)();
+    await _pumpFrames(tester);
+    expect(releaseDeferredGuide, hasLength(1));
+
+    deferredChannelId = null;
+    releaseDeferredGuide.removeAt(0)();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:3');
+  });
+
+  testWidgets('DOWN reveals a still-mounted Now/Next card', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.epgMobileView,
+      EpgMobileView.list,
+    );
+    await pumpGuide(tester);
+    tester.view.physicalSize = const Size(580, 720);
+    await _pumpFrames(tester);
+
+    _nodeLabelled(tester, 'GuideFilter:0').requestFocus();
+    await tester.pump();
+    final cards = find.byWidgetPredicate(
+      (widget) => widget is ListView && widget.scrollDirection == Axis.vertical,
+    );
+    final firstChannel = find.byKey(const ValueKey('ch0'), skipOffstage: false);
+    final list = tester.widget<ListView>(cards);
+    final viewportTop = tester.getTopLeft(cards).dy;
+    final cardBottom = tester.getRect(firstChannel).bottom;
+    list.controller!.jumpTo(cardBottom - viewportTop + 1);
+    await tester.pump();
+    expect(firstChannel, findsOneWidget);
+    expect(tester.getRect(firstChannel).bottom, lessThan(viewportTop));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:0');
+    expect(
+      tester.getTopLeft(firstChannel).dy,
+      greaterThanOrEqualTo(viewportTop),
+    );
   });
 
   testWidgets('forty-five DOWN presses leave the horizontal offset untouched', (
@@ -748,6 +823,33 @@ void main() {
       expect(_focusedLabel(), 'GuideWindowBar:2');
     },
   );
+
+  testWidgets('a live window refresh keeps focus in channel search', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    var now = DateTime(2026, 1, 10, 10, 29, 30);
+    _fixtureWindowStart = guideLeftEdge(now);
+    await pumpGuide(tester, now: () => now);
+
+    _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
+    await tester.pumpAndSettle();
+    expect(_focusedLabel(), 'GuideProgramRow0:0');
+    await tester.tap(find.byType(LocalSearchField));
+    await tester.pumpAndSettle();
+    expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
+
+    final beforeRefresh = _windowRangeText(tester);
+    now = now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    await _pumpFrames(tester);
+
+    expect(_windowRangeText(tester), isNot(beforeRefresh));
+    expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
+  });
 
   testWidgets('holding DOWN steps rows, then pages at a steady pace', (
     tester,

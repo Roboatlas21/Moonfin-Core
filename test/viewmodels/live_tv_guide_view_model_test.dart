@@ -266,6 +266,29 @@ void main() {
     expect(vm.programsForChannel('c110').single.id, 'p110');
   });
 
+  test('a successful sort reload clears the earlier listing error', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
+    ]);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    when(() => _guide(liveTv)).thenThrow(Exception('offline'));
+
+    vm.setChannelQuery('Ch c110');
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('p110', 'c110')],
+    });
+    vm.setSortBy(ChannelSortBy.favoritesFirst);
+    await pumpEventQueue();
+
+    expect(vm.programsForChannel('c110').single.id, 'p110');
+    expect(vm.state, GuideState.ready);
+  });
+
   for (final oldPageFails in [false, true]) {
     test('a search entered during loading requests the matching channel (old page fails: $oldPageFails)', () async {
       _stubChannels(liveTv, [
