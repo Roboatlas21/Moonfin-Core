@@ -252,6 +252,16 @@ class GuidePlaybackSelection {
   });
 
   GuideChannel get channel => channels[index];
+
+  GuidePlaybackSelection? withSyncedChannelUserData() {
+    final updated = channel.withSyncedUserData();
+    if (identical(updated, channel)) return null;
+    return GuidePlaybackSelection(
+      channels: [...channels]..[index] = updated,
+      index: index,
+      filter: filter,
+    );
+  }
 }
 
 enum GuideState { loading, ready, error }
@@ -831,6 +841,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> load({
     Duration? window,
     List<String>? initialChannelIds,
+    String? currentChannelId,
     DateTime? windowStart,
     bool livePosition = true,
   }) => traceAsync(
@@ -838,6 +849,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     () => _load(
       window: window,
       initialChannelIds: initialChannelIds,
+      currentChannelId: currentChannelId,
       windowStart: windowStart,
       livePosition: livePosition,
     ),
@@ -846,6 +858,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _load({
     Duration? window,
     List<String>? initialChannelIds,
+    String? currentChannelId,
     DateTime? windowStart,
     required bool livePosition,
   }) async {
@@ -879,6 +892,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (_isCategory(_filter)) {
         await _walkCategory();
+        if (_disposed || loadGeneration != _loadGeneration) return;
+        if (currentChannelId != null) await ensureCategoryChannel(currentChannelId);
         await _loadCategorySearchMatches();
       } else if (_filter == GuideFilter.favorites) {
         await ensureProgramsForChannels(

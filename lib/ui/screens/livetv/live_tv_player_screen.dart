@@ -877,7 +877,12 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   void _onChannelUserDataChanged() {
     if (!mounted) return;
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
-    if (updated != null) setState(() => _syncedChannels = updated);
+    final pending = _pendingGuideTune?.withSyncedChannelUserData();
+    if (updated == null && pending == null) return;
+    setState(() {
+      if (updated != null) _syncedChannels = updated;
+      if (pending != null) _pendingGuideTune = pending;
+    });
   }
 
   Future<void> _toggleChannelFavorite() async {

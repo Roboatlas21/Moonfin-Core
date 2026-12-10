@@ -436,6 +436,8 @@ class _AppleTvLiveTvPlayerHostScreenState
         _currentIndex = index;
         _readSchedule();
         _pushMetadata();
+      } else {
+        _currentProgram = null;
       }
       await _playCurrentChannel();
     } finally {
@@ -1014,17 +1016,20 @@ class _AppleTvLiveTvPlayerHostScreenState
   void _onChannelUserDataChanged() {
     if (!mounted) return;
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
-    if (updated == null) return;
+    final pending = _pendingGuideTune?.withSyncedChannelUserData();
+    if (updated == null && pending == null) return;
     // The native carousel and channel buttons follow this order, so it sorts
     // the way the guide and the Flutter carousel do.
-    if (_carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst) {
+    if (updated != null &&
+        _carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst) {
       final currentId = _syncedChannels[_currentIndex].id;
       updated.sort(
         LiveTvGuideViewModel.comparatorFor(ChannelSortBy.favoritesFirst),
       );
       _currentIndex = updated.indexWhere((c) => c.id == currentId);
     }
-    _syncedChannels = updated;
+    if (updated != null) _syncedChannels = updated;
+    if (pending != null) _pendingGuideTune = pending;
     _pushMetadata();
   }
 

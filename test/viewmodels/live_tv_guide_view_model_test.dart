@@ -1099,43 +1099,37 @@ void main() {
     },
   );
 
-  test(
-    'channel favorites follow user-data updates and the favorites filter',
-    () async {
-      _stubChannels(liveTv, [_channel('c1'), _channel('c2')]);
-      final vm = LiveTvGuideViewModel(client);
-      await vm.load();
-      vm.setFilter(GuideFilter.favorites);
-      expect(vm.filteredChannels, isEmpty);
+  test('channel favorites follow user-data updates and the favorites filter', () async {
+    _stubChannels(liveTv, [_channel('c1'), _channel('c2')]);
+    final vm = LiveTvGuideViewModel(client);
+    await vm.load();
+    vm.setFilter(GuideFilter.favorites);
+    expect(vm.filteredChannels, isEmpty);
 
-      userDataSync.publish('c2', {'IsFavorite': true});
-      vm.syncChannelUserData();
-      expect(vm.filteredChannels.map((channel) => channel.id), ['c2']);
-      userDataSync.publish('c2', {'IsFavorite': false});
-      vm.syncChannelUserData();
-      expect(vm.filteredChannels, isEmpty);
-      vm.dispose();
-    },
-  );
+    userDataSync.publish('c2', {'IsFavorite': true});
+    vm.syncChannelUserData();
+    expect(vm.filteredChannels.map((channel) => channel.id), ['c2']);
+    userDataSync.publish('c2', {'IsFavorite': false});
+    vm.syncChannelUserData();
+    expect(vm.filteredChannels, isEmpty);
+    vm.dispose();
+  });
 
-  test(
-    'a channel favorited under the favorites filter gets its programs',
-    () async {
-      _stubChannels(liveTv, [
-        for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
-      ]);
-      final vm = LiveTvGuideViewModel(client);
-      await vm.load();
-      vm.setFilter(GuideFilter.favorites);
-      expect(vm.hasProgramsFor('c110'), isFalse);
+  test('a channel favorited under the favorites filter gets its programs', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
+    ]);
+    final vm = LiveTvGuideViewModel(client);
+    await vm.load();
+    vm.setFilter(GuideFilter.favorites);
+    expect(vm.hasProgramsFor('c110'), isFalse);
 
-      userDataSync.publish('c110', {'IsFavorite': true});
-      vm.syncChannelUserData();
-      await Future<void>.delayed(Duration.zero);
-      expect(vm.hasProgramsFor('c110'), isTrue);
-      vm.dispose();
-    },
-  );
+    userDataSync.publish('c110', {'IsFavorite': true});
+    vm.syncChannelUserData();
+    await Future<void>.delayed(Duration.zero);
+    expect(vm.hasProgramsFor('c110'), isTrue);
+    vm.dispose();
+  });
 
   test('overlapping program requests fetch a channel once', () async {
     _stubChannels(liveTv, [
@@ -1251,6 +1245,26 @@ void main() {
   });
 
   group('category filters', () {
+    test(
+      'opening a category guide loads the playing channel beyond the first page',
+      () async {
+        final ids = List.generate(201, (i) => 'c${i.toString().padLeft(3, '0')}');
+        _stubChannels(liveTv, ids.map((id) => _channel(id)).toList());
+        when(() => _guide(liveTv, category: GuideFilter.sports))
+            .thenAnswer(_serverFiltered((_) => true));
+        final vm = LiveTvGuideViewModel(
+          client,
+          initialFilter: (GuideFilter.sports, null),
+        );
+        addTearDown(vm.dispose);
+        await vm.load(currentChannelId: 'c200');
+
+        expect(vm.state, GuideState.ready);
+        expect(vm.filteredChannels.last.id, 'c200');
+        expect(vm.programsForChannel('c200').single.id, 'p-c200');
+      },
+    );
+
     test('a category chip walks the lineup in flagged batches', () async {
       final channels = List.generate(120, (i) => _channel('c$i', number: '$i'));
       _stubChannels(liveTv, channels);
@@ -1473,35 +1487,32 @@ void main() {
       'TimerId': 'timer-1',
     };
 
-    test(
-      'recordingChanged re-reads programs without a loading state',
-      () async {
-        _stubChannels(liveTv, [_channel('c0')]);
-        when(() => _guide(liveTv)).thenAnswer(
-          (_) async => {
-            'Items': [_program('p0', 'c0')],
-          },
-        );
-        final vm = LiveTvGuideViewModel(client);
-        await vm.load();
-        expect(vm.programsForChannel('c0').single.hasTimer, isFalse);
+    test('recordingChanged re-reads programs without a loading state', () async {
+      _stubChannels(liveTv, [_channel('c0')]);
+      when(() => _guide(liveTv)).thenAnswer(
+        (_) async => {
+          'Items': [_program('p0', 'c0')],
+        },
+      );
+      final vm = LiveTvGuideViewModel(client);
+      await vm.load();
+      expect(vm.programsForChannel('c0').single.hasTimer, isFalse);
 
-        when(() => _guide(liveTv)).thenAnswer(
-          (_) async => {
-            'Items': [recorded(_program('p0', 'c0'))],
-          },
-        );
-        final states = <GuideState>[];
-        vm.addListener(() => states.add(vm.state));
-        final revision = liveTvRecordingRevision.value;
-        await vm.recordingChanged();
+      when(() => _guide(liveTv)).thenAnswer(
+        (_) async => {
+          'Items': [recorded(_program('p0', 'c0'))],
+        },
+      );
+      final states = <GuideState>[];
+      vm.addListener(() => states.add(vm.state));
+      final revision = liveTvRecordingRevision.value;
+      await vm.recordingChanged();
 
-        expect(states, isNot(contains(GuideState.loading)));
-        expect(vm.state, GuideState.ready);
-        expect(vm.programsForChannel('c0').single.hasTimer, isTrue);
-        expect(liveTvRecordingRevision.value, revision + 1);
-      },
-    );
+      expect(states, isNot(contains(GuideState.loading)));
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c0').single.hasTimer, isTrue);
+      expect(liveTvRecordingRevision.value, revision + 1);
+    });
 
     test('a category filter refreshes its own rows too', () async {
       _stubChannels(liveTv, List.generate(10, (i) => _channel('c$i')));
@@ -1530,40 +1541,37 @@ void main() {
       expect(vm.programsForChannel('c5').single.hasTimer, isTrue);
     });
 
-    test(
-      'reloadIfRecordingsChanged does nothing until a recording changes',
-      () async {
-        _stubChannels(liveTv, [_channel('c0')]);
-        when(() => _guide(liveTv)).thenAnswer(
-          (_) async => {
-            'Items': [_program('p0', 'c0')],
-          },
-        );
-        final vm = LiveTvGuideViewModel(client);
-        await vm.load();
-        clearInteractions(liveTv);
+    test('reloadIfRecordingsChanged does nothing until a recording changes', () async {
+      _stubChannels(liveTv, [_channel('c0')]);
+      when(() => _guide(liveTv)).thenAnswer(
+        (_) async => {
+          'Items': [_program('p0', 'c0')],
+        },
+      );
+      final vm = LiveTvGuideViewModel(client);
+      await vm.load();
+      clearInteractions(liveTv);
 
-        await vm.reloadIfRecordingsChanged();
-        verifyNever(() => _guide(liveTv));
+      await vm.reloadIfRecordingsChanged();
+      verifyNever(() => _guide(liveTv));
 
-        when(() => _guide(liveTv)).thenAnswer(
-          (_) async => {
-            'Items': [recorded(_program('p0', 'c0'))],
-          },
-        );
-        final states = <GuideState>[];
-        vm.addListener(() => states.add(vm.state));
-        notifyLiveTvRecordingsChanged();
-        await vm.reloadIfRecordingsChanged();
+      when(() => _guide(liveTv)).thenAnswer(
+        (_) async => {
+          'Items': [recorded(_program('p0', 'c0'))],
+        },
+      );
+      final states = <GuideState>[];
+      vm.addListener(() => states.add(vm.state));
+      notifyLiveTvRecordingsChanged();
+      await vm.reloadIfRecordingsChanged();
 
-        expect(states, isNot(contains(GuideState.loading)));
-        expect(vm.programsForChannel('c0').single.hasTimer, isTrue);
+      expect(states, isNot(contains(GuideState.loading)));
+      expect(vm.programsForChannel('c0').single.hasTimer, isTrue);
 
-        clearInteractions(liveTv);
-        await vm.reloadIfRecordingsChanged();
-        verifyNever(() => _guide(liveTv));
-      },
-    );
+      clearInteractions(liveTv);
+      await vm.reloadIfRecordingsChanged();
+      verifyNever(() => _guide(liveTv));
+    });
 
     test(
       're-entry after a recording change refreshes the rows in place',
@@ -1604,10 +1612,11 @@ void main() {
   test(
     'artworkSourceFor evicts only the oldest entry past the cache cap',
     () async {
-      when(() => liveTv.getProgram(any(), userId: any(named: 'userId')))
-          .thenAnswer(
-            (inv) async => _program(inv.positionalArguments[0] as String, 'c0'),
-          );
+      when(
+        () => liveTv.getProgram(any(), userId: any(named: 'userId')),
+      ).thenAnswer(
+        (inv) async => _program(inv.positionalArguments[0] as String, 'c0'),
+      );
 
       final vm = LiveTvGuideViewModel(client);
       GuideProgram program(String id) => GuideProgram(
@@ -1633,108 +1642,114 @@ void main() {
     },
   );
 
-  test('a failed artwork lookup does not poison the cache and a later call retries', () async {
-    var callCount = 0;
-    when(() => liveTv.getProgram(any(), userId: any(named: 'userId')))
-        .thenAnswer((inv) async {
-          callCount++;
-          if (callCount == 1) throw Exception('transient failure');
-          return _program(inv.positionalArguments[0] as String, 'c0');
-        });
+  test(
+    'a failed artwork lookup does not poison the cache and a later call retries',
+    () async {
+      var callCount = 0;
+      when(
+        () => liveTv.getProgram(any(), userId: any(named: 'userId')),
+      ).thenAnswer((inv) async {
+        callCount++;
+        if (callCount == 1) throw Exception('transient failure');
+        return _program(inv.positionalArguments[0] as String, 'c0');
+      });
 
-    final vm = LiveTvGuideViewModel(client);
-    final program = GuideProgram(
-      id: 'p1',
-      channelId: 'c0',
-      name: 'p1',
-      startDate: DateTime.parse('2026-09-11T10:00:00Z'),
-      endDate: DateTime.parse('2026-09-11T10:30:00Z'),
-      rawData: const {},
-    );
+      final vm = LiveTvGuideViewModel(client);
+      final program = GuideProgram(
+        id: 'p1',
+        channelId: 'c0',
+        name: 'p1',
+        startDate: DateTime.parse('2026-09-11T10:00:00Z'),
+        endDate: DateTime.parse('2026-09-11T10:30:00Z'),
+        rawData: const {},
+      );
 
-    final first = await vm.artworkSourceFor(program);
-    expect(first, isNull);
-    expect(
-      vm.hasArtworkResult('p1'),
-      isFalse,
-      reason:
-          'a transient lookup failure must not be cached as a permanent '
-          'negative',
-    );
+      final first = await vm.artworkSourceFor(program);
+      expect(first, isNull);
+      expect(
+        vm.hasArtworkResult('p1'),
+        isFalse,
+        reason:
+            'a transient lookup failure must not be cached as a permanent '
+            'negative',
+      );
 
-    await vm.artworkSourceFor(program);
-    expect(
-      callCount,
-      2,
-      reason:
-          'the retry must issue a fresh request, not reuse a cached '
-          'null from the failed attempt',
-    );
-    expect(
-      vm.hasArtworkResult('p1'),
-      isTrue,
-      reason: 'a genuine (non-error) result is still cached',
-    );
-  });
+      await vm.artworkSourceFor(program);
+      expect(
+        callCount,
+        2,
+        reason: 'the retry must issue a fresh request, not reuse a cached '
+            'null from the failed attempt',
+      );
+      expect(
+        vm.hasArtworkResult('p1'),
+        isTrue,
+        reason: 'a genuine (non-error) result is still cached',
+      );
+    },
+  );
 
-  test('same-named programs without an episode title do not share artwork '
-      'across channels', () async {
-    var callCount = 0;
-    when(() => liveTv.getProgram(any(), userId: any(named: 'userId')))
-        .thenAnswer((inv) async {
-          callCount++;
-          final id = inv.positionalArguments[0] as String;
-          return {
-            'Id': id,
-            'ChannelId': id == 'p1' ? 'c0' : 'c1',
-            'Name': 'Paid Programming',
-            'StartDate': '2026-09-11T10:00:00Z',
-            'EndDate': '2026-09-11T10:30:00Z',
-            'ImageTags': {'Primary': 'tag-$id'},
-          };
-        });
+  test(
+    'same-named programs without an episode title do not share artwork '
+    'across channels',
+    () async {
+      var callCount = 0;
+      when(
+        () => liveTv.getProgram(any(), userId: any(named: 'userId')),
+      ).thenAnswer((inv) async {
+        callCount++;
+        final id = inv.positionalArguments[0] as String;
+        return {
+          'Id': id,
+          'ChannelId': id == 'p1' ? 'c0' : 'c1',
+          'Name': 'Paid Programming',
+          'StartDate': '2026-09-11T10:00:00Z',
+          'EndDate': '2026-09-11T10:30:00Z',
+          'ImageTags': {'Primary': 'tag-$id'},
+        };
+      });
 
-    final vm = LiveTvGuideViewModel(client);
-    GuideProgram filler(String id, String channelId) => GuideProgram(
-      id: id,
-      channelId: channelId,
-      name: 'Paid Programming',
-      startDate: DateTime.parse('2026-09-11T10:00:00Z'),
-      endDate: DateTime.parse('2026-09-11T10:30:00Z'),
-      rawData: const {},
-    );
+      final vm = LiveTvGuideViewModel(client);
+      GuideProgram filler(String id, String channelId) => GuideProgram(
+        id: id,
+        channelId: channelId,
+        name: 'Paid Programming',
+        startDate: DateTime.parse('2026-09-11T10:00:00Z'),
+        endDate: DateTime.parse('2026-09-11T10:30:00Z'),
+        rawData: const {},
+      );
 
-    final first = await vm.artworkSourceFor(filler('p1', 'c0'));
-    final second = await vm.artworkSourceFor(filler('p2', 'c1'));
+      final first = await vm.artworkSourceFor(filler('p1', 'c0'));
+      final second = await vm.artworkSourceFor(filler('p2', 'c1'));
 
-    expect(first?.tag, 'tag-p1');
-    expect(
-      second?.tag,
-      'tag-p2',
-      reason:
-          'a generic name with no episode title recurs across unrelated '
-          'channels, so it must not inherit artwork from another channel',
-    );
-    expect(
-      callCount,
-      2,
-      reason:
-          'the second channel must resolve its own artwork rather than '
-          'reusing the content-key entry of the first',
-    );
-  });
+      expect(first?.tag, 'tag-p1');
+      expect(
+        second?.tag,
+        'tag-p2',
+        reason: 'a generic name with no episode title recurs across unrelated '
+            'channels, so it must not inherit artwork from another channel',
+      );
+      expect(
+        callCount,
+        2,
+        reason: 'the second channel must resolve its own artwork rather than '
+            'reusing the content-key entry of the first',
+      );
+    },
+  );
 
   test(
     'an empty replacing submission clears the pending prefetch queue',
     () async {
       final completers = <String, Completer<Map<String, dynamic>>>{};
-      when(() => liveTv.getProgram(any(), userId: any(named: 'userId')))
-          .thenAnswer((inv) {
-            final id = inv.positionalArguments[0] as String;
-            return completers
-                .putIfAbsent(id, () => Completer<Map<String, dynamic>>())
-                .future;
-          });
+      when(
+        () => liveTv.getProgram(any(), userId: any(named: 'userId')),
+      ).thenAnswer((inv) {
+        final id = inv.positionalArguments[0] as String;
+        return completers
+            .putIfAbsent(id, () => Completer<Map<String, dynamic>>())
+            .future;
+      });
 
       final vm = LiveTvGuideViewModel(client);
       GuideProgram program(String id) => GuideProgram(
@@ -1775,70 +1790,71 @@ void main() {
     },
   );
 
-  test('replacing the prefetch queue drops previously queued, now-obsolete '
-      'programs', () async {
-    final completers = <String, Completer<Map<String, dynamic>>>{};
-    when(() => liveTv.getProgram(any(), userId: any(named: 'userId')))
-        .thenAnswer((inv) {
-          final id = inv.positionalArguments[0] as String;
-          return completers
-              .putIfAbsent(id, () => Completer<Map<String, dynamic>>())
-              .future;
-        });
+  test(
+    'replacing the prefetch queue drops previously queued, now-obsolete '
+    'programs',
+    () async {
+      final completers = <String, Completer<Map<String, dynamic>>>{};
+      when(
+        () => liveTv.getProgram(any(), userId: any(named: 'userId')),
+      ).thenAnswer((inv) {
+        final id = inv.positionalArguments[0] as String;
+        return completers
+            .putIfAbsent(id, () => Completer<Map<String, dynamic>>())
+            .future;
+      });
 
-    final vm = LiveTvGuideViewModel(client);
-    GuideProgram program(String id) => GuideProgram(
-      id: id,
-      channelId: 'c0',
-      name: id,
-      startDate: DateTime.parse('2026-09-11T10:00:00Z'),
-      endDate: DateTime.parse('2026-09-11T10:30:00Z'),
-      rawData: const {},
-    );
+      final vm = LiveTvGuideViewModel(client);
+      GuideProgram program(String id) => GuideProgram(
+        id: id,
+        channelId: 'c0',
+        name: id,
+        startDate: DateTime.parse('2026-09-11T10:00:00Z'),
+        endDate: DateTime.parse('2026-09-11T10:30:00Z'),
+        rawData: const {},
+      );
 
-    // Concurrency is 3: p0-p2 start fetching immediately (blocked on
-    // their completers) and p3/p4 sit queued behind them, never dequeued.
-    vm.queueArtworkPrefetch([
-      program('p0'),
-      program('p1'),
-      program('p2'),
-      program('p3'),
-      program('p4'),
-    ]);
+      // Concurrency is 3: p0-p2 start fetching immediately (blocked on
+      // their completers) and p3/p4 sit queued behind them, never dequeued.
+      vm.queueArtworkPrefetch([
+        program('p0'),
+        program('p1'),
+        program('p2'),
+        program('p3'),
+        program('p4'),
+      ]);
 
-    // Replace the queue with an unrelated program before any of the
-    // active three complete.
-    vm.queueArtworkPrefetch([program('q0')], replace: true);
+      // Replace the queue with an unrelated program before any of the
+      // active three complete.
+      vm.queueArtworkPrefetch([program('q0')], replace: true);
 
-    completers['p0']!.complete(_program('p0', 'c0'));
-    await Future<void>.delayed(Duration.zero);
-    completers['p1']!.complete(_program('p1', 'c0'));
-    await Future<void>.delayed(Duration.zero);
-    completers['p2']!.complete(_program('p2', 'c0'));
-    await Future<void>.delayed(Duration.zero);
+      completers['p0']!.complete(_program('p0', 'c0'));
+      await Future<void>.delayed(Duration.zero);
+      completers['p1']!.complete(_program('p1', 'c0'));
+      await Future<void>.delayed(Duration.zero);
+      completers['p2']!.complete(_program('p2', 'c0'));
+      await Future<void>.delayed(Duration.zero);
 
-    expect(
-      completers.containsKey('p3'),
-      isFalse,
-      reason:
-          'p3 was only queued, not in flight, and the replace should '
-          'have dropped it',
-    );
-    expect(
-      completers.containsKey('p4'),
-      isFalse,
-      reason:
-          'p4 was only queued, not in flight, and the replace should '
-          'have dropped it',
-    );
-    expect(
-      completers.containsKey('q0'),
-      isTrue,
-      reason:
-          'the replacement program should start once a concurrency '
-          'slot frees up',
-    );
-  });
+      expect(
+        completers.containsKey('p3'),
+        isFalse,
+        reason: 'p3 was only queued, not in flight, and the replace should '
+            'have dropped it',
+      );
+      expect(
+        completers.containsKey('p4'),
+        isFalse,
+        reason: 'p4 was only queued, not in flight, and the replace should '
+            'have dropped it',
+      );
+      expect(
+        completers.containsKey('q0'),
+        isTrue,
+        reason: 'the replacement program should start once a concurrency '
+            'slot frees up',
+      );
+    },
+  );
 
   group("artwork prefetch doesn't run away", () {
     List<GuideProgram> makePrograms(int n) => [
@@ -1857,12 +1873,13 @@ void main() {
 
     test('resubmitting a resolved lineup fetches nothing', () async {
       var fetches = 0;
-      when(() => liveTv.getProgram(any(), userId: any(named: 'userId')))
-          .thenAnswer((inv) async {
-            fetches++;
-            final id = inv.positionalArguments[0] as String;
-            return _program(id, 'c${id.substring(1)}');
-          });
+      when(
+        () => liveTv.getProgram(any(), userId: any(named: 'userId')),
+      ).thenAnswer((inv) async {
+        fetches++;
+        final id = inv.positionalArguments[0] as String;
+        return _program(id, 'c${id.substring(1)}');
+      });
 
       final vm = LiveTvGuideViewModel(client);
       final programs = makePrograms(600);
@@ -1887,11 +1904,12 @@ void main() {
     test("a server that can't answer getProgram is asked a bounded number "
         'of times', () async {
       var fetches = 0;
-      when(() => liveTv.getProgram(any(), userId: any(named: 'userId')))
-          .thenAnswer((_) async {
-            fetches++;
-            throw StateError('no such route');
-          });
+      when(
+        () => liveTv.getProgram(any(), userId: any(named: 'userId')),
+      ).thenAnswer((_) async {
+        fetches++;
+        throw StateError('no such route');
+      });
 
       final vm = LiveTvGuideViewModel(client);
       final programs = makePrograms(600);
@@ -1906,19 +1924,19 @@ void main() {
       expect(
         fetches,
         lessThan(20),
-        reason:
-            "failures aren't cached per program, so without the breaker "
+        reason: "failures aren't cached per program, so without the breaker "
             'every program in the lineup was retried on every resubmission',
       );
     });
 
     test('a program that already carries its art is never fetched', () async {
       var fetches = 0;
-      when(() => liveTv.getProgram(any(), userId: any(named: 'userId')))
-          .thenAnswer((inv) async {
-            fetches++;
-            return _program(inv.positionalArguments[0] as String, 'c0');
-          });
+      when(
+        () => liveTv.getProgram(any(), userId: any(named: 'userId')),
+      ).thenAnswer((inv) async {
+        fetches++;
+        return _program(inv.positionalArguments[0] as String, 'c0');
+      });
 
       final vm = LiveTvGuideViewModel(client);
       final carriesOwnArt = GuideProgram(
@@ -2013,8 +2031,7 @@ void main() {
       expect(
         source?.isThumb,
         isTrue,
-        reason:
-            'ParentThumbImageTag tags the parent Thumb image, so asking '
+        reason: 'ParentThumbImageTag tags the parent Thumb image, so asking '
             'for its Primary with that tag serves the wrong image or nothing',
       );
     });

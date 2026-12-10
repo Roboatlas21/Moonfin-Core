@@ -310,11 +310,16 @@ void main() {
     expect(find.byTooltip(l10n.favoriteChannel), findsOneWidget);
   });
 
-  void stubGuideGroups() {
+  void stubGuideGroups({List<Map<String, dynamic>> programs = const []}) {
     final client = GetIt.instance<MediaServerClient>();
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
+    const channels = [
+      {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+      {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
+      {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
+    ];
     when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup(
         {
@@ -322,13 +327,18 @@ void main() {
           'zdf': {'News'},
           'news24': {'News'},
         },
-        channels: [
-          {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
-          {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
-          {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
-        ],
+        channels: channels,
       ),
     );
+    when(
+      () => api.getChannels(
+        sortBy: any(named: 'sortBy'),
+        sortOrder: any(named: 'sortOrder'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenAnswer((_) async => const {'Items': channels});
     when(
       () => api.getGuide(
         fields: any(named: 'fields'),
@@ -340,7 +350,15 @@ void main() {
         endDate: any(named: 'endDate'),
         userId: any(named: 'userId'),
       ),
-    ).thenAnswer((_) async => const {'Items': []});
+    ).thenAnswer((invocation) async {
+      final ids = invocation.namedArguments[#channelIds] as List<String>?;
+      return {
+        'Items': [
+          for (final program in programs)
+            if (ids == null || ids.contains(program['ChannelId'])) program,
+        ],
+      };
+    });
     when(api.getTimers).thenAnswer((_) async => const {});
   }
 
@@ -399,9 +417,18 @@ void main() {
   }
 
   testWidgets(
-    'native in-player guide and channel strip follow the selected group',
+    'native guide tune keeps metadata and favorites with the requested channel',
     (tester) async {
-      stubGuideGroups();
+      final now = DateTime.now();
+      stubGuideGroups(programs: [
+        {
+          'Id': 'morning-sports',
+          'ChannelId': 'ard',
+          'Name': 'Morning Sports',
+          'StartDate': now.subtract(const Duration(hours: 1)).toIso8601String(),
+          'EndDate': now.add(const Duration(hours: 1)).toIso8601String(),
+        },
+      ]);
       const sports = (GuideFilter.all, 'Sports');
       const news = (GuideFilter.all, 'News');
       const control = MethodChannel('moonfin/native_apple_player_control');
@@ -446,6 +473,9 @@ void main() {
       );
       await tester.pump();
       await sendAction({'event': 'presented'});
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(metadata['topSubtitle'], 'Morning Sports');
       await sendAction({'event': 'openGuide'});
       await tester.pumpAndSettle();
       final guide = find.byType(LiveTvGuideScreen);
@@ -457,9 +487,23 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>(news)));
       await tester.pumpAndSettle();
       expect(manager.playedChannelIds, ['ard']);
+      manager.failedChannel = 'zdf';
       await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
       await tester.pumpAndSettle();
       expect(manager.playedChannelIds, ['ard', 'zdf']);
+      expect(metadata['topTitle'], 'ZDF');
+      expect(metadata['topSubtitle'], isEmpty);
+      await sendAction({'event': 'toggleFavorite'});
+      expect(metadata['isFavorite'], isTrue);
+      await sendAction({'event': 'toggleFavorite'});
+      expect(metadata['isFavorite'], isFalse);
+      verify(() => userLibrary.markFavorite('zdf')).called(1);
+      verify(() => userLibrary.unmarkFavorite('zdf')).called(1);
+
+      manager.failedChannel = null;
+      await sendAction({'event': 'messageAction'});
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf']);
       expect(
         (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
         ['zdf', 'news24'],
@@ -467,7 +511,7 @@ void main() {
       await sendAction({'event': 'selectChannel', 'channelId': 'news24'});
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf', 'news24']);
       await tester.pumpWidget(const SizedBox());
     },
   );

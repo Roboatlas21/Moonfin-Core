@@ -379,6 +379,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       unawaited(
         _vm.load(
           window: profile.guideWindow,
+          currentChannelId: widget.currentChannel?.id,
           windowStart: guideLeftEdge(widget.now()),
           livePosition: true,
         ),
@@ -1194,15 +1195,25 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return minutes * _layoutProfile.pixelsPerMinute;
   }
 
-  // Called from row itemBuilders: as the guide scrolls toward the lazily-loaded
-  // edge, request the next batch of programs (the VM guards against re-entry).
   void _resumePickerRestorePrefetch() {
     if (!_suppressPickerRestorePrefetch) return;
     _suppressPickerRestorePrefetch = false;
     // A real scroll can ask for the next page even if the restored channel
     // is currently the final visible row.
     if (_vm.state == GuideState.ready && _vm.hasMorePrograms) {
-      unawaited(_vm.loadMorePrograms());
+      unawaited(_loadMoreAfterPickerRestore());
+    }
+  }
+
+  Future<void> _loadMoreAfterPickerRestore() async {
+    final choice = _vm.filterChoice;
+    try {
+      await _vm.loadMorePrograms();
+    } catch (error) {
+      if (!mounted || _vm.filterChoice != choice) return;
+      // The next navigation input can retry the failed page from the same row.
+      _suppressPickerRestorePrefetch = true;
+      debugPrint('Live TV listings page failed (${error.runtimeType})');
     }
   }
 
@@ -2318,6 +2329,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final livePosition = _vm.atLivePosition;
     return _vm.load(
       window: _vm.guideWindow,
+      currentChannelId: widget.currentChannel?.id,
       windowStart: livePosition ? guideLeftEdge(widget.now()) : _vm.windowStart,
       livePosition: livePosition,
     );
