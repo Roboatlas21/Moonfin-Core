@@ -3668,17 +3668,6 @@
       }
     }
   },
-  "guideWindowLoadFailed": "Couldn’t load {time} listings.",
-  "@guideWindowLoadFailed": {
-    "description": "Brief notice when the guide stays on its current time after a paging request fails.",
-    "placeholders": {
-      "time": { "type": "String" }
-    }
-  },
-  "retryMissingGuideListings": "Some listings failed to load. Retry",
-  "@retryMissingGuideListings": {
-    "description": "Button in the Live TV guide to retry loading missing listings for the selected program category."
-  },
   "noChannelsFound": "No channels found",
   "@noChannelsFound": {
     "description": "Empty state when no TV channels match the filter"

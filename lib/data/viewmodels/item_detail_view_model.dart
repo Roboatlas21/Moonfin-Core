@@ -3055,11 +3055,7 @@ class ItemDetailViewModel extends ChangeNotifier {
     final newState = !item.isFavorite;
     _applyOptimisticUpdate({'IsFavorite': newState});
     try {
-      await _mutations.setFavorite(
-        _mutationId,
-        isFavorite: newState,
-        isChannel: MediaStreamResolver.isLiveTvItem(item.rawData),
-      );
+      await _mutations.setFavorite(_mutationId, isFavorite: newState);
       await _reload();
     } catch (_) {
       _applyOptimisticUpdate({'IsFavorite': !newState});

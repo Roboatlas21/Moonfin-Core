@@ -15,7 +15,6 @@ export '../../../../data/viewmodels/live_tv_guide_view_model.dart'
 
 typedef _RowId = GuideFilterChoice;
 
-
 class GuideFilterPicker extends StatefulWidget {
   const GuideFilterPicker({
     super.key,
@@ -42,7 +41,6 @@ typedef _Row = ({String label, _RowId? id, IconData? icon, int? count});
 
 class _GuideFilterPickerState extends State<GuideFilterPicker> {
   final _searchFieldKey = GlobalKey();
-  final _selectHold = FocusedKeyHold();
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   final _nodes = <_RowId, FocusNode>{};
@@ -104,8 +102,11 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
 
     void add(GuideFilterChoice choice) {
       final (filter, group) = choice;
-      final label = group ??
-          (filter == GuideFilter.all ? l10n.guideAllChannels : widget.filterLabel(filter));
+      final label =
+          group ??
+          (filter == GuideFilter.all
+              ? l10n.guideAllChannels
+              : widget.filterLabel(filter));
       if (!label.toLowerCase().contains(_query)) return;
       rows.add((
         id: choice,
@@ -172,7 +173,6 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
 
   @override
   void dispose() {
-    _selectHold.dispose();
     _scroll?.dispose();
     _search.dispose();
     _searchFocus.dispose();
@@ -190,13 +190,13 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final heightAboveKeyboard = MediaQuery.sizeOf(context).height - keyboard;
     final compact =
-        !widget.sidePanel &&
-        keyboard > 0 &&
-        heightAboveKeyboard < 240;
+        !widget.sidePanel && keyboard > 0 && heightAboveKeyboard < 240;
     const topPadding = 8.0;
-    final availableHeight = (heightAboveKeyboard -
-            MediaQuery.paddingOf(context).vertical - topPadding)
-        .clamp(0.0, double.infinity);
+    final availableHeight =
+        (heightAboveKeyboard -
+                MediaQuery.paddingOf(context).vertical -
+                topPadding)
+            .clamp(0.0, double.infinity);
     final headerOnly = compact && availableHeight < kMinInteractiveDimension;
     final search = ListenableBuilder(
       listenable: widget.vm,
@@ -208,8 +208,8 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         hint: !widget.includeGroups || widget.vm.availableGroups.isEmpty
             ? l10n.search
             : widget.includeCategories()
-                ? l10n.guideSearchGroupsAndCategories
-                : l10n.guideSearchGroups,
+            ? l10n.guideSearchGroupsAndCategories
+            : l10n.guideSearchGroups,
         onChanged: (value) {
           setState(() => _query = value.trim().toLowerCase());
           if (_scroll?.hasClients == true) {
@@ -244,14 +244,13 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
             id != null &&
             rowFocus != null &&
             rowFocus.hasFocus) {
-          if (isActivateKey(event)) {
-            return _selectHold.start(
-              event,
-              origin: rowFocus,
-              stillFocused: () => rowFocus.hasPrimaryFocus,
-              onPress: () => Navigator.of(context).pop(id),
-              onHold: () {},
-            );
+          final selected = handleOneShotSelect(
+            event,
+            () => Navigator.of(context).pop(id),
+          );
+          if (selected != KeyEventResult.ignored) return selected;
+          if (event is KeyRepeatEvent && event.logicalKey.isSelectKey) {
+            return KeyEventResult.handled;
           }
           if (event.isActionable && event.logicalKey.isUpKey) {
             final previous = _visibleRows
@@ -272,7 +271,10 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
             !(event.logicalKey == LogicalKeyboardKey.backspace &&
                 _searchFocus.hasFocus)) {
           if (event is KeyDownEvent &&
-              !DialogBackSuppressor.handleAppKeyboardBack(event, isAndroid: PlatformDetection.isAndroid)) {
+              !DialogBackSuppressor.handleAppKeyboardBack(
+                event,
+                isAndroid: PlatformDetection.isAndroid,
+              )) {
             closeOnBack();
           }
           return KeyEventResult.handled;
@@ -313,113 +315,118 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                   search,
                   const SizedBox(height: 8),
                 ],
-                if (!headerOnly) Expanded(
-                  child: ListenableBuilder(
-                    listenable: widget.vm,
-                    builder: (context, _) {
-                      final rows = _visibleRows = _rows(l10n);
-                      final rowHeight = _rowHeight;
-                      final indices = {
-                        for (var i = 0; i < rows.length; i++)
-                          if (rows[i].id != null) rows[i].id!: i,
-                      };
-                      final selected = indices[widget.vm.filterChoice] ?? -1;
-                      _scroll ??= ScrollController(
-                        initialScrollOffset: selected > 2
-                            ? (selected - 2) * rowHeight
-                            : 0,
-                        onAttach: (position) {
-                          if (!_resetScrollOnAttach) return;
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted &&
-                                _resetScrollOnAttach &&
-                                _scroll?.positions.contains(position) == true) {
-                              _resetScrollOnAttach = false;
-                              position.jumpTo(0);
-                            }
-                          });
-                        },
-                      );
-                      final list = ListView.builder(
-                        controller: _scroll,
-                        findChildIndexCallback: (key) =>
-                            key is ValueKey<_RowId> ? indices[key.value] : null,
-                        itemCount: rows.length,
-                        itemExtent: rowHeight,
-                        itemBuilder: (context, index) {
-                          final row = rows[index];
-                          final id = row.id;
-                          if (id == null) {
-                            return Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: Text(
-                                row.label,
-                                style: Theme.of(context).textTheme.labelLarge,
-                              ),
-                            );
-                          }
-                          final choice = id;
-                          final active = choice == widget.vm.filterChoice;
-                          return ListTile(
-                            key: ValueKey(id),
-                            focusNode: _nodes.putIfAbsent(id, FocusNode.new),
-                            onFocusChange: (focused) {
-                              if (focused) {
-                                _focusedRow.value = id;
-                              } else if (_focusedRow.value == id) {
-                                _focusedRow.value = null;
+                if (!headerOnly)
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: widget.vm,
+                      builder: (context, _) {
+                        final rows = _visibleRows = _rows(l10n);
+                        final rowHeight = _rowHeight;
+                        final indices = {
+                          for (var i = 0; i < rows.length; i++)
+                            if (rows[i].id != null) rows[i].id!: i,
+                        };
+                        final selected = indices[widget.vm.filterChoice] ?? -1;
+                        _scroll ??= ScrollController(
+                          initialScrollOffset: selected > 2
+                              ? (selected - 2) * rowHeight
+                              : 0,
+                          onAttach: (position) {
+                            if (!_resetScrollOnAttach) return;
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted &&
+                                  _resetScrollOnAttach &&
+                                  _scroll?.positions.contains(position) ==
+                                      true) {
+                                _resetScrollOnAttach = false;
+                                position.jumpTo(0);
                               }
-                            },
-                            autofocus:
-                                widget.sidePanel &&
-                                index == selected &&
-                                _query.isEmpty,
-                            selected: active,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            focusColor: AppColorScheme.accent.withValues(
-                              alpha: 0.32,
-                            ),
-                            selectedColor: widget.sidePanel
-                                ? AppColorScheme.accent
-                                : Colors.black,
-                            selectedTileColor: widget.sidePanel
-                                ? null
-                                : AppColorScheme.accent,
-                            leading: Icon(
-                              row.icon,
-                              color: choice.$1 == GuideFilter.favorites
-                                  ? AppColorScheme.onSurface
-                                  : null,
-                            ),
-                            title: Text(
-                              row.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (row.count != null) Text('${row.count}'),
-                                if (active) const Icon(Icons.check),
-                              ],
-                            ),
-                            onTap: () => Navigator.of(context).pop(choice),
-                          );
-                        },
-                      );
-                      // Keep the list attached so query edits can reset its offset.
-                      return Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          list,
-                          if (rows.isEmpty) Center(child: Text(l10n.noResults)),
-                        ],
-                      );
-                    },
+                            });
+                          },
+                        );
+                        final list = ListView.builder(
+                          controller: _scroll,
+                          findChildIndexCallback: (key) =>
+                              key is ValueKey<_RowId>
+                              ? indices[key.value]
+                              : null,
+                          itemCount: rows.length,
+                          itemExtent: rowHeight,
+                          itemBuilder: (context, index) {
+                            final row = rows[index];
+                            final id = row.id;
+                            if (id == null) {
+                              return Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(
+                                  row.label,
+                                  style: Theme.of(context).textTheme.labelLarge,
+                                ),
+                              );
+                            }
+                            final choice = id;
+                            final active = choice == widget.vm.filterChoice;
+                            return ListTile(
+                              key: ValueKey(id),
+                              focusNode: _nodes.putIfAbsent(id, FocusNode.new),
+                              onFocusChange: (focused) {
+                                if (focused) {
+                                  _focusedRow.value = id;
+                                } else if (_focusedRow.value == id) {
+                                  _focusedRow.value = null;
+                                }
+                              },
+                              autofocus:
+                                  widget.sidePanel &&
+                                  index == selected &&
+                                  _query.isEmpty,
+                              selected: active,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              focusColor: AppColorScheme.accent.withValues(
+                                alpha: 0.32,
+                              ),
+                              selectedColor: widget.sidePanel
+                                  ? AppColorScheme.accent
+                                  : Colors.black,
+                              selectedTileColor: widget.sidePanel
+                                  ? null
+                                  : AppColorScheme.accent,
+                              leading: Icon(
+                                row.icon,
+                                color: choice.$1 == GuideFilter.favorites
+                                    ? AppColorScheme.onSurface
+                                    : null,
+                              ),
+                              title: Text(
+                                row.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (row.count != null) Text('${row.count}'),
+                                  if (active) const Icon(Icons.check),
+                                ],
+                              ),
+                              onTap: () => Navigator.of(context).pop(choice),
+                            );
+                          },
+                        );
+                        // Keep the list attached so query edits can reset its offset.
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            list,
+                            if (rows.isEmpty)
+                              Center(child: Text(l10n.noResults)),
+                          ],
+                        );
+                      },
+                    ),
                   ),
-                ),
                 if (PlatformDetection.isTV)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -427,7 +434,11 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                       spacing: 16,
                       children: [
                         _remoteHint(l10n.ok, l10n.select),
-                        if (widget.sidePanel) _remoteHint(direction == TextDirection.ltr ? '→' : '←', l10n.close),
+                        if (widget.sidePanel)
+                          _remoteHint(
+                            direction == TextDirection.ltr ? '→' : '←',
+                            l10n.close,
+                          ),
                       ],
                     ),
                   ),

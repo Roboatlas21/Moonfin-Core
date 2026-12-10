@@ -3,7 +3,6 @@ import 'package:moonfin_design/moonfin_design.dart';
 
 import '../../../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../../../l10n/app_localizations.dart';
-import '../../../../../util/focus/dpad_keys.dart';
 import '../../../../widgets/adaptive/adaptive_glass.dart';
 import '../../../../widgets/focus/focusable_wrapper.dart';
 import '../../../../widgets/offline_aware_image.dart';
@@ -24,7 +23,6 @@ class EpgNowNextCard extends StatelessWidget {
   final bool isLive;
   final bool apple;
   final VoidCallback onTap;
-  final VoidCallback? onRetry;
   final bool isFavorite;
   final FocusNode? focusNode;
 
@@ -41,7 +39,6 @@ class EpgNowNextCard extends StatelessWidget {
     required this.isLive,
     required this.apple,
     required this.onTap,
-    this.onRetry,
     this.isFavorite = false,
     this.focusNode,
   });
@@ -106,44 +103,6 @@ class EpgNowNextCard extends StatelessWidget {
                     ),
                   ],
                 )
-              else if (loadState == GuideChannelLoadState.failed)
-                Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.error_outline, size: 18, color: AppColorScheme.statusError),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            AppLocalizations.of(context).failedToLoad,
-                            style: textTheme.bodyMedium?.copyWith(color: AppColorScheme.statusError),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (onRetry != null)
-                      Focus(
-                        canRequestFocus: false,
-                        onKeyEvent: (_, event) {
-                          if (!event.logicalKey.isSelectKey) return KeyEventResult.ignored;
-                          if (isActivateKey(event)) {
-                            focusNode?.requestFocus();
-                            onRetry?.call();
-                          }
-                          return KeyEventResult.handled;
-                        },
-                        child: TextButton.icon(
-                          onPressed: onRetry,
-                          onLongPress: onRetry,
-                          icon: const Icon(Icons.refresh, size: 16),
-                          label: Text(AppLocalizations.of(context).retry),
-                        ),
-                      ),
-                  ],
-                )
               else if (nowTitle == null && nextLabel == null)
                 Text(
                   AppLocalizations.of(context).noProgramData,
@@ -152,10 +111,7 @@ class EpgNowNextCard extends StatelessWidget {
               if (loadState == GuideChannelLoadState.loaded && nowTitle != null)
                 Row(
                   children: [
-                    if (isLive) ...[
-                      _liveBadge(),
-                      const SizedBox(width: 6),
-                    ],
+                    if (isLive) ...[_liveBadge(), const SizedBox(width: 6)],
                     Flexible(
                       child: Text(
                         nowTitle!,
@@ -177,8 +133,9 @@ class EpgNowNextCard extends StatelessWidget {
                         child: LinearProgressIndicator(
                           value: nowProgress.clamp(0.0, 1.0),
                           minHeight: 4,
-                          backgroundColor:
-                              AppColorScheme.onSurface.withValues(alpha: 0.18),
+                          backgroundColor: AppColorScheme.onSurface.withValues(
+                            alpha: 0.18,
+                          ),
                           valueColor: AlwaysStoppedAnimation<Color>(
                             AppColorScheme.accent,
                           ),
@@ -267,39 +224,42 @@ class EpgNowNextCard extends StatelessWidget {
   }
 
   Widget _logoFallback() => ColoredBox(
-        color: AppColorScheme.surface.withValues(alpha: 0.6),
-        child: Icon(Icons.tv, color: AppColorScheme.onSurface.withValues(alpha: 0.4)),
-      );
+    color: AppColorScheme.surface.withValues(alpha: 0.6),
+    child: Icon(
+      Icons.tv,
+      color: AppColorScheme.onSurface.withValues(alpha: 0.4),
+    ),
+  );
 
   Widget _numberChip(String number) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: AppColorScheme.accent,
-          borderRadius: AppRadius.circular(8),
-        ),
-        child: Text(
-          number,
-          style: const TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF062430),
-          ),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: AppColorScheme.accent,
+      borderRadius: AppRadius.circular(8),
+    ),
+    child: Text(
+      number,
+      style: const TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w600,
+        color: Color(0xFF062430),
+      ),
+    ),
+  );
 
   Widget _liveBadge() => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-        decoration: BoxDecoration(
-          color: const Color(0xFFE0685C),
-          borderRadius: AppRadius.circular(4),
-        ),
-        child: const Text(
-          'LIVE',
-          style: TextStyle(
-            fontSize: 9,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF3A0E0A),
-          ),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+    decoration: BoxDecoration(
+      color: const Color(0xFFE0685C),
+      borderRadius: AppRadius.circular(4),
+    ),
+    child: const Text(
+      'LIVE',
+      style: TextStyle(
+        fontSize: 9,
+        fontWeight: FontWeight.w600,
+        color: Color(0xFF3A0E0A),
+      ),
+    ),
+  );
 }

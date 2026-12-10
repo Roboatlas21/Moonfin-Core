@@ -414,7 +414,7 @@ class _MoonfinAppState extends State<MoonfinApp> {
                         // the same focus subtree.
                         return GamepadNavigationScope(
                           child: InputModeTracker(
-                            child: GlobalShortcutScope(
+                            child: _GlobalShortcutScope(
                               child: Material(
                                 type: MaterialType.transparency,
                                 child: CupertinoTheme(
@@ -470,16 +470,16 @@ class _MoonfinAppState extends State<MoonfinApp> {
   }
 }
 
-class GlobalShortcutScope extends StatefulWidget {
+class _GlobalShortcutScope extends StatefulWidget {
   final Widget child;
 
-  const GlobalShortcutScope({super.key, required this.child});
+  const _GlobalShortcutScope({required this.child});
 
   @override
-  State<GlobalShortcutScope> createState() => _GlobalShortcutScopeState();
+  State<_GlobalShortcutScope> createState() => _GlobalShortcutScopeState();
 }
 
-class _GlobalShortcutScopeState extends State<GlobalShortcutScope>
+class _GlobalShortcutScopeState extends State<_GlobalShortcutScope>
     with WindowListener, WidgetsBindingObserver {
   static const _maxRouteHistoryEntries = 200;
   static const _mouseThumbNavDebounce = Duration(milliseconds: 180);

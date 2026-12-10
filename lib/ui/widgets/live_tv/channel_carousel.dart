@@ -192,7 +192,6 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   Timer? _pageRepeatTimer;
   Timer? _watchdogTimer;
   int _holdDirection = 0;
-  int _cancelledHoldDirection = 0;
   final ValueNotifier<int> _rawIndexListenable = ValueNotifier(0);
 
   int get _channelCount => widget.channels.length;
@@ -205,7 +204,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     super.initState();
     _focusNode = widget.focusNode ?? FocusNode(debugLabel: 'ChannelCarousel');
     _ownsFocusNode = widget.focusNode == null;
-    _seedFromChannels(widget.initialIndex);
+    _seedFromChannels();
     _reportEmptyIfNeeded();
     _requestInitialFocus();
   }
@@ -219,31 +218,15 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
       _ownsFocusNode = widget.focusNode == null;
       _requestInitialFocus();
     }
-    final previous = oldWidget.channels;
-    final centered = previous.isEmpty ? 0 : channelIndexFor(_rawIndex, previous.length);
-    var target = widget.initialIndex;
-    if (previous.isNotEmpty &&
-        oldWidget.initialIndex == widget.initialIndex &&
-        oldWidget.selectionRevision == widget.selectionRevision) {
-      final id = previous[centered].channelId;
-      final index = widget.channels.elementAtOrNull(centered)?.channelId == id
-          ? centered
-          : widget.channels.indexWhere((channel) => channel.channelId == id);
-      if (index >= 0) target = index;
-    }
-    if (oldWidget.selectionRevision != widget.selectionRevision ||
-        previous.length != _channelCount || target != centered) {
-      if (_holdDirection != 0) _cancelledHoldDirection = _holdDirection;
+    if (oldWidget.channels.length != widget.channels.length) {
       _endHold();
-    }
-    if (previous.length != _channelCount) {
-      _seedFromChannels(target);
-      _alignScrollAfterLayout();
+      _seedFromChannels(preferredChannelIndex: _centredChannelIndex);
       _reportEmptyIfNeeded();
-    } else if (_channelCount > 0 && target != centered) {
-      _rawIndex = _seedIndex + target.clamp(0, _channelCount - 1);
-      _rawIndexListenable.value = _rawIndex;
-      _alignScrollAfterLayout();
+    } else if ((oldWidget.initialIndex != widget.initialIndex ||
+            oldWidget.selectionRevision != widget.selectionRevision) &&
+        widget.initialIndex != _centredChannelIndex) {
+      _endHold();
+      _resetToInitialIndex();
     }
   }
 
@@ -256,7 +239,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     super.dispose();
   }
 
-  void _seedFromChannels(int index) {
+  void _seedFromChannels({int? preferredChannelIndex}) {
     if (_channelCount == 0) {
       _seedIndex = 0;
       _rawIndex = 0;
@@ -264,7 +247,10 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
       _scrollController = null;
       return;
     }
-    final start = index.clamp(0, _channelCount - 1);
+    final start = (preferredChannelIndex ?? widget.initialIndex).clamp(
+      0,
+      _channelCount - 1,
+    );
     _seedIndex = _channelCount * _seedLineups;
     _rawIndex = _seedIndex + start;
     _rawIndexListenable.value = _rawIndex;
@@ -274,7 +260,11 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     );
   }
 
-  void _alignScrollAfterLayout() {
+  void _resetToInitialIndex() {
+    if (_channelCount == 0) return;
+    final start = widget.initialIndex.clamp(0, _channelCount - 1);
+    _rawIndex = _seedIndex + start;
+    _rawIndexListenable.value = _rawIndex;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final controller = _scrollController;
       if (mounted && controller?.hasClients == true) {
@@ -329,19 +319,13 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     final key = event.logicalKey;
     if (!key.isLeftKey && !key.isRightKey) return KeyEventResult.ignored;
 
-    final direction = key.isRightKey ? 1 : -1;
     if (event is KeyUpEvent) {
-      if (direction == _cancelledHoldDirection) _cancelledHoldDirection = 0;
       _endHold();
       return KeyEventResult.handled;
     }
     if (!event.isActionable) return KeyEventResult.ignored;
 
-    // A lineup change stopped this press. Only a fresh press may start it again.
-    if (direction == _cancelledHoldDirection) {
-      if (event is KeyRepeatEvent) return KeyEventResult.handled;
-      _cancelledHoldDirection = 0;
-    }
+    final direction = key.isRightKey ? 1 : -1;
 
     // A physical key event, down or repeat, is the only thing that keeps the
     // hold alive. `_pageFromTimer` deliberately never reaches this line.
@@ -509,7 +493,12 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     if (layout.pitch == _cardExtent) return;
     _cardExtent = layout.pitch;
     _cardWidth = layout.width;
-    _alignScrollAfterLayout();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final controller = _scrollController;
+      if (mounted && controller?.hasClients == true) {
+        controller!.jumpTo(_offsetFor(_rawIndex));
+      }
+    });
   }
 
   /// A lineup that fits the viewport renders its real count, centred, with no

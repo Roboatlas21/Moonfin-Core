@@ -40,7 +40,6 @@ class EpgProgramCell extends StatelessWidget {
   final String? placeholderLabel;
   final bool loading;
   final bool failed;
-  final IconData failureIcon;
   final double textLeftPadding;
   final double textRightPadding;
   final TextDirection timelineDirection;
@@ -65,7 +64,6 @@ class EpgProgramCell extends StatelessWidget {
     this.placeholderLabel,
     this.loading = false,
     this.failed = false,
-    this.failureIcon = Icons.refresh,
     this.textLeftPadding = 0,
     this.textRightPadding = 0,
     this.timelineDirection = TextDirection.ltr,
@@ -124,7 +122,7 @@ class EpgProgramCell extends StatelessWidget {
               focusBorder ??
               Border.all(color: errorColor.withValues(alpha: 0.4)),
         ),
-        child: Center(child: Icon(failureIcon, size: 16, color: errorColor)),
+        child: Center(child: Icon(Icons.refresh, size: 16, color: errorColor)),
       );
     }
 
@@ -191,7 +189,12 @@ class EpgProgramCell extends StatelessWidget {
               // A marker cell this narrow gives up its inset so the continuation
               // glyph still fits.
               final padding = showMarker && cell.maxWidth < 48
-                  ? EdgeInsets.fromLTRB(2 + textLeftPadding, 4, 2 + textRightPadding, 4)
+                  ? EdgeInsets.fromLTRB(
+                      2 + textLeftPadding,
+                      4,
+                      2 + textRightPadding,
+                      4,
+                    )
                   : EdgeInsets.fromLTRB(
                       (apple ? 10 : 12) + textLeftPadding,
                       4,
@@ -406,10 +409,7 @@ class EpgProgramCell extends StatelessWidget {
                     ),
             ),
             if (_showsRecording)
-              SizedBox(
-                width: timer,
-                child: _timerDot(timer),
-              ),
+              SizedBox(width: timer, child: _timerDot(timer)),
           ],
         );
       },

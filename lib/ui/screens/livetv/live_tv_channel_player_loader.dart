@@ -4,7 +4,6 @@ import 'package:playback_core/playback_core.dart';
 import 'package:server_core/server_core.dart';
 
 import '../../../data/models/aggregated_item.dart';
-import '../../../data/services/user_data_sync.dart';
 import '../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../playback/apple_player_ui.dart';
 import '../../../playback/external_player_policy.dart';
@@ -67,11 +66,7 @@ class _LiveTvChannelPlayerLoaderState extends State<LiveTvChannelPlayerLoader> {
           GetIt.instance<UserPreferences>().get(UserPreferences.liveTvChannelSortBy);
       channels = items
           .cast<Map<String, dynamic>>()
-          .map(
-            (item) => GuideChannel.fromRawItem(
-              withServerChannelKey(client, item),
-            ),
-          )
+          .map(GuideChannel.fromRawItem)
           .toList()
         ..sort(LiveTvGuideViewModel.comparatorFor(sortBy));
     } catch (_) {}
@@ -82,11 +77,7 @@ class _LiveTvChannelPlayerLoaderState extends State<LiveTvChannelPlayerLoader> {
       // just this channel without zapping.
       try {
         final raw = await client.userLibraryApi.getItem(widget.channelId);
-        channels = [
-          GuideChannel.fromRawItem(
-            withServerChannelKey(client, raw),
-          ),
-        ];
+        channels = [GuideChannel.fromRawItem(raw)];
         index = 0;
       } catch (_) {
         if (!mounted) return;
