@@ -394,6 +394,38 @@ void main() {
     },
   );
 
+  testWidgets(
+    'DOWN from the filters reveals the offscreen Now/Next row on narrow desktop',
+    (tester) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+      addTearDown(
+        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+      );
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.epgMobileView,
+        EpgMobileView.list,
+      );
+      await pumpGuide(tester);
+      tester.view.physicalSize = const Size(580, 720);
+      await _pumpFrames(tester);
+
+      _nodeLabelled(tester, 'GuideFilter:0').requestFocus();
+      await tester.pump();
+      final cards = find.byWidgetPredicate(
+        (widget) => widget is ListView && widget.scrollDirection == Axis.vertical,
+      );
+      await tester.drag(cards, const Offset(0, -1100));
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideFilter:0');
+      expect(find.text('Channel 0'), findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:0');
+      expect(find.text('Channel 0'), findsOneWidget);
+    },
+  );
+
   testWidgets('six DOWN presses leave the horizontal offset untouched', (
     tester,
   ) async {

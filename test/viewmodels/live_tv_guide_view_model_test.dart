@@ -289,6 +289,38 @@ void main() {
     expect(vm.programsForChannel('c110').single.id, 'p110');
   });
 
+  for (final action in ['changing groups', 'clearing search']) {
+    test('a failed request after $action can be retried', () async {
+      final api = _GroupedLiveTvApi();
+      when(() => client.liveTvApi).thenReturn(api);
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => ChannelGroupLineup(
+          const {'c110': {'Local'}},
+          channels: [for (var i = 0; i < 120; i++) _channel('c$i', number: '$i')],
+        ),
+      );
+      when(() => _guide(api)).thenAnswer((_) async => {'Items': <dynamic>[]});
+      final vm = LiveTvGuideViewModel(client, includeChannelGroups: true);
+      addTearDown(vm.dispose);
+      if (action == 'clearing search') vm.setChannelQuery('Ch c110');
+      await vm.load();
+      when(() => _guide(api)).thenThrow(Exception('offline'));
+
+      if (action == 'changing groups') {
+        vm.setFilter(GuideFilter.all, group: 'Local');
+      } else {
+        vm.setChannelQuery('');
+      }
+      await pumpEventQueue();
+      expect(vm.state, GuideState.error);
+
+      when(() => _guide(api)).thenAnswer((_) async => {'Items': <dynamic>[]});
+      await vm.load();
+      expect(vm.state, GuideState.ready);
+      expect(vm.hasProgramsFor(action == 'changing groups' ? 'c110' : 'c0'), isTrue);
+    });
+  }
+
   test('Plex leaves out the genre filters its programs never carry', () {
     when(() => client.serverType).thenReturn(ServerType.plex);
     expect(

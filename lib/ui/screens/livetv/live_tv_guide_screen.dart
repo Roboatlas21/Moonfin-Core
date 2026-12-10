@@ -993,6 +993,24 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     final index = targetIndex.clamp(0, channels.length - 1);
+    if (_nowNextScrollController.hasClients &&
+        _channelFocusNodes[index]?.context?.mounted != true) {
+      _cancelPendingVerticalMove();
+      final navigation = _navigationRevision;
+      final filter = _vm.filterChoice;
+      final previousFocus = FocusManager.instance.primaryFocus;
+      unawaited(
+        _restoreChannelFocus(
+          channels[index].id,
+          () =>
+              _mayTakeFocus &&
+              _navigationRevision == navigation &&
+              _vm.filterChoice == filter &&
+              FocusManager.instance.primaryFocus == previousFocus,
+        ),
+      );
+      return;
+    }
     if (_gridRowOutsideViewport(index)) _lastFocusedRowIndex = null;
     _focusChannelRow(index);
   }

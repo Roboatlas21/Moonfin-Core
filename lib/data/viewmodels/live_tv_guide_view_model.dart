@@ -457,13 +457,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   ImageApi get imageApi => _client.imageApi;
 
   GuideState _state = GuideState.loading;
-  GuideState get state => _state == GuideState.ready && _searchLoadError != null
+  GuideState get state => _state == GuideState.ready && _listingLoadError != null
       ? GuideState.error
       : _state;
 
   Object? _error;
-  Object? _searchLoadError;
-  Object? get error => _state == GuideState.ready ? _searchLoadError : _error;
+  Object? _listingLoadError;
+  Object? get error => _state == GuideState.ready ? _listingLoadError : _error;
 
   List<GuideChannel> _channels = const [];
 
@@ -533,7 +533,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _channelQuery = query;
     if (_filter.isProgrammeCategory) {
       _listingRevision++;
-      _searchLoadError = null;
+      _listingLoadError = null;
     } else {
       _resetListingCursor();
     }
@@ -542,12 +542,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_filter.isProgrammeCategory) {
       unawaited(_loadCategorySearchMatches());
     } else {
-      unawaited(loadMorePrograms());
+      unawaited(_loadMorePrograms(reportListingError: true));
     }
   }
 
   void _resetListingCursor() {
-    _searchLoadError = null;
+    _listingLoadError = null;
     _listingRevision++;
     _programsHighWater = 0;
   }
@@ -967,7 +967,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       );
     } else if (!_isCategory(value) &&
         (groupChanged || queryChanged || _channelQuery.isNotEmpty)) {
-      unawaited(loadMorePrograms());
+      unawaited(_loadMorePrograms(reportListingError: true));
     }
   }
 
@@ -998,7 +998,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     } catch (error) {
       if (!ownsQuery()) return;
-      _searchLoadError = error;
+      _listingLoadError = error;
       _notifyListeners();
     }
   }
@@ -1323,7 +1323,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   void _resetPrograms() {
-    _searchLoadError = null;
+    _listingLoadError = null;
     _programGeneration++;
     _programsByChannel.clear();
     _programsLoadedIds.clear();
@@ -1341,10 +1341,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Loads the next batch of channels (in list order) as the guide is scrolled
   /// toward the loaded edge. No-op once every channel has been requested.
-  Future<void> loadMorePrograms() async {
+  Future<void> loadMorePrograms() => _loadMorePrograms();
+
+  Future<void> _loadMorePrograms({bool reportListingError = false}) async {
     if (_loadingMore || !hasMorePrograms) return;
     final revision = (_programGeneration, _listingRevision);
-    final searching = _channelQuery.isNotEmpty && !_isCategory(_filter);
+    final showFailure = !_isCategory(_filter) &&
+        (reportListingError || _channelQuery.isNotEmpty);
     _loadingMore = true;
     try {
       if (_isCategory(_filter)) {
@@ -1353,9 +1356,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _loadNextBatch();
       }
     } catch (error) {
-      if (!searching) rethrow;
+      if (!showFailure) rethrow;
       if (revision == (_programGeneration, _listingRevision)) {
-        _searchLoadError = error;
+        _listingLoadError = error;
       }
     } finally {
       _loadingMore = false;
@@ -1364,7 +1367,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           _state == GuideState.ready &&
           revision != (_programGeneration, _listingRevision) &&
           hasMorePrograms) {
-        unawaited(loadMorePrograms());
+        unawaited(_loadMorePrograms(
+          reportListingError: reportListingError || revision.$2 != _listingRevision,
+        ));
       }
     }
     _notifyListeners();
