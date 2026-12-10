@@ -59,11 +59,13 @@ const _kGuideResizeDuration = Duration(milliseconds: 250);
 class LiveTvPlayerScreen extends StatefulWidget {
   final List<GuideChannel> channels;
   final int startIndex;
+  final GuideFilterChoice guideFilter;
 
   const LiveTvPlayerScreen({
     super.key,
     required this.channels,
     required this.startIndex,
+    this.guideFilter = (GuideFilter.all, null),
   });
 
   @override
@@ -73,6 +75,8 @@ class LiveTvPlayerScreen extends StatefulWidget {
 class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     with WidgetsBindingObserver, ImmersiveSystemUi, WindowListener {
   late List<GuideChannel> _syncedChannels;
+  late GuideFilterChoice _guideFilter;
+  GuidePlaybackSelection? _pendingGuideTune;
   final _manager = GetIt.instance<PlaybackManager>();
   // media_kit isn't registered on platforms that run a different backend, so
   // ask the container rather than listing them.
@@ -107,6 +111,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   bool _isStopping = false;
   bool _isSwitching = false;
   bool _isGuidePickerOpen = false;
+  bool _filterPanelOpen = false;
   final _guideBackController = LiveTvGuideBackController();
   bool _isCarouselOpen = false;
   int _carouselSelectionRevision = 0;
@@ -258,6 +263,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       _screensaverController.setPlaybackActive,
     );
     _currentIndex = widget.startIndex;
+    _guideFilter = widget.guideFilter;
     _applyPlayerDisplayMode();
     if (PlatformDetection.useDesktopUi) {
       unawaited(_syncFullscreen());
@@ -838,15 +844,33 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     );
   }
 
-  GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
+  GuideChannel get _currentChannel =>
+      _pendingGuideTune?.channel ?? _syncedChannels[_currentIndex];
+
+  void _adoptGuideSelection(GuidePlaybackSelection selection) {
+    _syncedChannels = [
+      for (final channel in selection.channels) channel.withSyncedUserData(),
+    ];
+    _currentIndex = selection.index;
+    _guideFilter = selection.filter;
+    _pendingGuideTune = null;
+  }
 
   @override
   void didUpdateWidget(covariant LiveTvPlayerScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.channels, widget.channels)) {
-      _syncedChannels = [
-        for (final channel in widget.channels) channel.withSyncedUserData(),
-      ];
+    if (!identical(oldWidget.channels, widget.channels) ||
+        oldWidget.guideFilter != widget.guideFilter) {
+      final index = widget.channels.indexWhere(
+        (channel) => channel.id == _currentChannel.id,
+      );
+      _adoptGuideSelection(
+        GuidePlaybackSelection(
+          channels: widget.channels,
+          index: index < 0 ? widget.startIndex : index,
+          filter: widget.guideFilter,
+        ),
+      );
     }
   }
 
@@ -922,6 +946,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (!succeeded) {
       _showChannelFailedCard(channel.name);
       return false;
+    }
+    if (_pendingGuideTune case final selection?) {
+      setState(() => _adoptGuideSelection(selection));
     }
     _applySubtitleStyle(force: true);
     unawaited(_fetchCurrentProgram());
@@ -1045,12 +1072,16 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     });
   }
 
-  Future<void> _switchChannel(int newIndex) async {
+  Future<void> _switchChannel(
+    int newIndex, {
+    GuidePlaybackSelection? selection,
+  }) async {
     if (_isSwitching) return;
     _isSwitching = true;
     try {
       setState(() {
-        _currentIndex = newIndex;
+        _pendingGuideTune = selection;
+        if (selection == null) _currentIndex = newIndex;
         _currentProgram = null;
         _infoVisible = true;
       });
@@ -1368,7 +1399,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _warmChannelCarousel() {
-    if (!PlatformDetection.isTV || widget.channels.length < 2) return;
+    if (!PlatformDetection.isTV ||
+        (_syncedChannels.length < 2 && _carouselPrewarm == null)) {
+      return;
+    }
     final prewarm = _carouselPrewarm ??= ChannelCarouselPrewarm(_client);
     prewarm.tuned(_syncedChannels, _currentChannel.id);
   }
@@ -1428,12 +1462,12 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   Future<void> _onCarouselChannelSelected(String channelId) async {
-    final selectedIndex = widget.channels.indexWhere(
+    final selectedIndex = _syncedChannels.indexWhere(
       (channel) => channel.id == channelId,
     );
     if (selectedIndex < 0 || !_isCarouselOpen) return;
     if (_isSwitching) return;
-    if (selectedIndex == _currentIndex) {
+    if (_pendingGuideTune == null && selectedIndex == _currentIndex) {
       _dismissChannelCarousel();
       return;
     }
@@ -1443,6 +1477,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _isSwitching = true;
     try {
       setState(() {
+        _pendingGuideTune = null;
         _currentIndex = selectedIndex;
         _currentProgram = null;
         _infoVisible = false;
@@ -1851,7 +1886,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   // the single existing video surface can be shrunk into the mini-player box
   // and shown for BOTH the media_kit and Media3 engines. See [_buildVideoSurface].
   Future<void> _showChannelPicker() async {
-    if (_isGuidePickerOpen) return;
+    if (_isGuidePickerOpen || _isSwitching) return;
     _hideTimer?.cancel();
     _suppressBackNavigation();
     setState(() => _isGuidePickerOpen = true);
@@ -1860,7 +1895,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   void _closeGuideOverlay() {
     if (!_isGuidePickerOpen) return;
-    setState(() => _isGuidePickerOpen = false);
+    setState(() {
+      _isGuidePickerOpen = false;
+      _filterPanelOpen = false;
+    });
     _applyPlayerDisplayMode();
     _suppressBackNavigation();
     if (_infoVisible) {
@@ -1874,15 +1912,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
   }
 
-  Future<void> _onGuideChannelSelected(String channelId) async {
+  Future<void> _onGuideChannelSelected(GuidePlaybackSelection selection) async {
+    if (_isSwitching) return;
     _closeGuideOverlay();
-    if (channelId == _currentChannel.id) return;
-    final selectedIndex = widget.channels.indexWhere(
-      (channel) => channel.id == channelId,
-    );
-    if (selectedIndex >= 0) {
-      await _switchChannel(selectedIndex);
+    if (_channelIsUp && selection.channel.id == _currentChannel.id) {
+      setState(() => _adoptGuideSelection(selection));
+      _warmChannelCarousel();
+      return;
     }
+    await _switchChannel(selection.index, selection: selection);
   }
 
   Future<void> _exitPlayback() async {
@@ -2021,8 +2059,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
               ? 1
               : -1;
           // Follows the guide's order, like the carousel, and wraps around.
-          final next = (_currentIndex + delta) % widget.channels.length;
-          if (next != _currentIndex) unawaited(_switchChannel(next));
+          final next = (_currentIndex + delta) % _syncedChannels.length;
+          if (next != _currentIndex || _pendingGuideTune != null) {
+            unawaited(_switchChannel(next));
+          }
         }
         return KeyEventResult.handled;
       case LogicalKeyboardKey.mediaRecord:
@@ -2219,32 +2259,39 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
                   }
                 }
               },
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _buildVideoSurface(),
-                  _buildBufferingIndicator(),
-                  _buildReconnectingOverlay(),
-                  if (PlatformDetection.isMobile) _buildBrightnessOverlay(),
-                  if (PlatformDetection.isMobile) _buildVolumeOverlay(),
-                  if (_isGuidePickerOpen) _buildGuideOverlay(),
-                  if (_isCarouselOpen) _buildChannelCarouselOverlay(),
-                  if (_infoVisible &&
-                      !_isGuidePickerOpen &&
-                      !_isCarouselOpen) ...[
-                    const Positioned.fill(
-                      child: IgnorePointer(
-                        child: ColoredBox(color: Color(0x4D000000)),
-                      ),
-                    ),
-                    _buildTopOverlay(),
-                    _buildBottomOverlay(),
-                  ],
-                  if (_channelFailed &&
-                      !_isGuidePickerOpen &&
-                      !_isCarouselOpen)
-                    _buildChannelFailedCard(),
-                ],
+              child: ClipRect(
+                child: Transform.translate(
+                  offset: _filterPanelOpen
+                      ? LiveTvGuideScreen.filterPanelOffset(context)
+                      : Offset.zero,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _buildVideoSurface(),
+                      _buildBufferingIndicator(),
+                      _buildReconnectingOverlay(),
+                      if (PlatformDetection.isMobile) _buildBrightnessOverlay(),
+                      if (PlatformDetection.isMobile) _buildVolumeOverlay(),
+                      if (_isGuidePickerOpen) _buildGuideOverlay(),
+                      if (_isCarouselOpen) _buildChannelCarouselOverlay(),
+                      if (_infoVisible &&
+                          !_isGuidePickerOpen &&
+                          !_isCarouselOpen) ...[
+                        const Positioned.fill(
+                          child: IgnorePointer(
+                            child: ColoredBox(color: Color(0x4D000000)),
+                          ),
+                        ),
+                        _buildTopOverlay(),
+                        _buildBottomOverlay(),
+                      ],
+                      if (_channelFailed &&
+                          !_isGuidePickerOpen &&
+                          !_isCarouselOpen)
+                        _buildChannelFailedCard(),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -2331,7 +2378,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         embedded: true,
         miniPlayerMode: true,
         currentChannel: _currentChannel,
+        initialFilter: _guideFilter,
         onChannelSelected: _onGuideChannelSelected,
+        onFilterPanelChanged: (open) => setState(() => _filterPanelOpen = open),
         onClose: _closeGuideOverlay,
         onOpenRecordings: _openRecordings,
         backController: _guideBackController,

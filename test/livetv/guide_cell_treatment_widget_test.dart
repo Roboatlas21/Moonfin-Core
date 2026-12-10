@@ -194,7 +194,8 @@ void main() {
           child: LiveTvGuideScreen(
             miniPlayerMode: true,
             embedded: true,
-            onChannelSelected: onChannelSelected,
+            onChannelSelected: (selection) =>
+                onChannelSelected(selection.channel.id),
             onClose: () {},
           ),
         ),

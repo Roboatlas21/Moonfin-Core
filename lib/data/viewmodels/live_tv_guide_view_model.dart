@@ -239,6 +239,21 @@ enum GuideFilter {
 
 typedef GuideFilterChoice = (GuideFilter, String?);
 
+/// A tune request and the guide lineup it came from.
+class GuidePlaybackSelection {
+  final List<GuideChannel> channels;
+  final int index;
+  final GuideFilterChoice filter;
+
+  const GuidePlaybackSelection({
+    required this.channels,
+    required this.index,
+    required this.filter,
+  });
+
+  GuideChannel get channel => channels[index];
+}
+
 enum GuideState { loading, ready, error }
 
 /// Per-channel program fetch state, distinct from the guide-wide [GuideState].
@@ -340,7 +355,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     ChannelSortBy? initialSortBy,
     DateTime Function()? now,
     this._includeChannelGroups = false,
-  }) : _sortBy = initialSortBy ?? _savedSortBy(),
+    GuideFilterChoice initialFilter = (GuideFilter.all, null),
+  }) : _filter = initialFilter.$1,
+       _selectedGroup = initialFilter.$2,
+       _sortBy = initialSortBy ?? _savedSortBy(),
        _now = now ?? DateTime.now,
        _guideDate = (now ?? DateTime.now)(),
        _windowStart = (now ?? DateTime.now)(),
@@ -516,7 +534,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   final Map<String, List<GuideProgram>> _programsByChannel = {};
 
-  GuideFilter _filter = GuideFilter.all;
+  GuideFilter _filter;
   GuideFilter get filter => _filter;
   GuideFilterChoice get filterChoice => (_filter, _selectedGroup);
 
@@ -862,6 +880,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (_isCategory(_filter)) {
         await _walkCategory();
         await _loadCategorySearchMatches();
+      } else if (_filter == GuideFilter.favorites) {
+        await ensureProgramsForChannels(
+          filteredChannels.map((c) => c.id).toList(),
+        );
       }
       if (_disposed || loadGeneration != _loadGeneration) return;
       _state = GuideState.ready;

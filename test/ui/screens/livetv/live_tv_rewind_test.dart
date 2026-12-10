@@ -19,10 +19,14 @@ import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/platform/pip_service.dart';
+import 'package:moonfin/playback/native_apple_player_backend.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
+import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_player_screen.dart';
+import 'package:moonfin/ui/screens/playback/appletv_livetv_player_host_screen.dart';
 import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
 import 'package:moonfin/util/platform_detection.dart';
@@ -30,6 +34,8 @@ import 'package:moonfin/util/platform_detection.dart';
 class _Client extends Mock implements MediaServerClient {}
 
 class _LiveTvApi extends Mock implements LiveTvApi {}
+
+class _GroupedLiveTvApi extends _LiveTvApi implements ChannelGroupApi {}
 
 class _UserLibraryApi extends Mock implements UserLibraryApi {}
 
@@ -45,6 +51,9 @@ class _Log extends Fake implements LogService {
 class _Screensaver extends Fake implements ScreensaverController {
   @override
   void setPlaybackActive(bool active) {}
+
+  @override
+  void setNativePlayerPresented(bool presented) {}
 }
 
 class _Backend extends Fake implements PlayerBackend {
@@ -87,6 +96,7 @@ class _Manager extends PlaybackManager {
   final playedChannelIds = <String>[];
   final resumes = <bool>[];
   var stops = 0;
+  String? failedChannel;
   final _bringup = StreamController<PlaybackBringupState>.broadcast();
 
   @override
@@ -132,12 +142,14 @@ class _Manager extends PlaybackManager {
       )
       ..add(
         PlaybackBringupState(
-          phase: PlaybackBringupPhase.ready,
+          phase: id == failedChannel
+              ? PlaybackBringupPhase.failed
+              : PlaybackBringupPhase.ready,
           sessionToken: 1,
           itemId: id,
         ),
       );
-    state.setPlaying(true);
+    state.setPlaying(id != failedChannel);
   }
 
   @override
@@ -230,7 +242,14 @@ void main() {
     await GetIt.instance.reset();
   });
 
-  Future<void> pumpPlayer(WidgetTester tester) async {
+  const ard = GuideChannel(id: 'ard', name: 'Das Erste', rawData: {});
+  const zdf = GuideChannel(id: 'zdf', name: 'ZDF', rawData: {});
+
+  Future<void> pumpPlayer(
+    WidgetTester tester, {
+    List<GuideChannel> channels = const [ard, zdf],
+    GuideFilterChoice guideFilter = (GuideFilter.all, null),
+  }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -238,12 +257,10 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: const [Locale('en')],
-        home: const LiveTvPlayerScreen(
-          channels: [
-            GuideChannel(id: 'ard', name: 'Das Erste', rawData: {}),
-            GuideChannel(id: 'zdf', name: 'ZDF', rawData: {}),
-          ],
+        home: LiveTvPlayerScreen(
+          channels: channels,
           startIndex: 0,
+          guideFilter: guideFilter,
         ),
       ),
     );
@@ -292,6 +309,168 @@ void main() {
     verify(() => userLibrary.unmarkFavorite('ard')).called(1);
     expect(find.byTooltip(l10n.favoriteChannel), findsOneWidget);
   });
+
+  void stubGuideGroups() {
+    final client = GetIt.instance<MediaServerClient>();
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => client.serverType).thenReturn(ServerType.jellyfin);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup(
+        {
+          'ard': {'Sports'},
+          'zdf': {'News'},
+          'news24': {'News'},
+        },
+        channels: [
+          {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+          {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
+          {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
+        ],
+      ),
+    );
+    when(
+      () => api.getGuide(
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        channelIds: any(named: 'channelIds'),
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenAnswer((_) async => const {'Items': []});
+    when(api.getTimers).thenAnswer((_) async => const {});
+  }
+
+  for (final attempt in ['success', 'failure', 'retry']) {
+    testWidgets(
+      'in-player group changes the lineup after a successful tune ($attempt)',
+      (tester) async {
+        const sports = (GuideFilter.all, 'Sports');
+        const news = (GuideFilter.all, 'News');
+        stubGuideGroups();
+        await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
+        if (attempt != 'success') manager.failedChannel = zdf.id;
+
+        await tester.tap(find.byTooltip(l10n.guide));
+        await tester.pumpAndSettle();
+        final guide = find.byType(LiveTvGuideScreen);
+        expect(tester.widget<LiveTvGuideScreen>(guide).initialFilter, sports);
+        await tester.tap(
+          find.descendant(of: guide, matching: find.byTooltip(l10n.filters)),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>(news)));
+        await tester.pumpAndSettle();
+        expect(manager.playedChannelIds, ['ard']);
+        final rows = find.byType(EpgChannelCell);
+        expect(tester.widgetList<EpgChannelCell>(rows).map((row) => row.name), [
+          'ZDF',
+          'News 24',
+        ]);
+        await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        if (attempt == 'retry') {
+          manager.failedChannel = null;
+          await tester.tap(find.text(l10n.retry));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await press(tester, LogicalKeyboardKey.channelUp);
+        expect(manager.playedChannelIds, [
+          'ard',
+          'zdf',
+          if (attempt == 'retry') 'zdf',
+          attempt == 'failure' ? 'ard' : 'news24',
+        ]);
+        await tester.tap(find.byTooltip(l10n.guide));
+        await tester.pump();
+        expect(
+          tester.widget<LiveTvGuideScreen>(guide).initialFilter,
+          attempt == 'failure' ? sports : news,
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgets(
+    'native in-player guide and channel strip follow the selected group',
+    (tester) async {
+      stubGuideGroups();
+      const sports = (GuideFilter.all, 'Sports');
+      const news = (GuideFilter.all, 'News');
+      const control = MethodChannel('moonfin/native_apple_player_control');
+      const events = MethodChannel('moonfin/native_apple_player_events');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var metadata = <dynamic, dynamic>{};
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      messenger.setMockMethodCallHandler(control, (call) async {
+        if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
+        return null;
+      });
+      final native = NativeApplePlayerBackend(
+        GetIt.instance<UserPreferences>(),
+      );
+      GetIt.instance.registerSingleton<NativeApplePlayerBackend>(native);
+      addTearDown(() {
+        native.dispose();
+        messenger.setMockMethodCallHandler(events, null);
+        messenger.setMockMethodCallHandler(control, null);
+      });
+      Future<void> sendAction(Map<String, Object> action) async {
+        await messenger.handlePlatformMessage(
+          events.name,
+          const StandardMethodCodec().encodeSuccessEnvelope(action),
+          (_) {},
+        );
+        await tester.pump();
+      }
+
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: const AppleTvLiveTvPlayerHostScreen(
+            channels: [ard],
+            startIndex: 0,
+            guideFilter: sports,
+          ),
+        ),
+      );
+      await tester.pump();
+      await sendAction({'event': 'presented'});
+      await sendAction({'event': 'openGuide'});
+      await tester.pumpAndSettle();
+      final guide = find.byType(LiveTvGuideScreen);
+      expect(tester.widget<LiveTvGuideScreen>(guide).initialFilter, sports);
+      await tester.tap(
+        find.descendant(of: guide, matching: find.byTooltip(l10n.filters)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>(news)));
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard']);
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+      expect(
+        (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
+        ['zdf', 'news24'],
+      );
+      await sendAction({'event': 'selectChannel', 'channelId': 'news24'});
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('Channel Up works off TV too', (tester) async {
     PlatformDetection.setTvMode(false);

@@ -105,6 +105,7 @@ class LiveTvGuideScreen extends StatefulWidget {
   final DateTime Function() now;
   final bool miniPlayerMode;
   final GuideChannel? currentChannel;
+  final GuideFilterChoice initialFilter;
   final ValueListenable<int?>? appleTvTextureId;
 
   /// When true the guide is embedded inside another screen's widget tree (the
@@ -115,7 +116,10 @@ class LiveTvGuideScreen extends StatefulWidget {
   /// of [Navigator] pops.
   final bool embedded;
 
-  final ValueChanged<String>? onChannelSelected;
+  final ValueChanged<GuidePlaybackSelection>? onChannelSelected;
+
+  /// Lets the embedded player move the guide alongside its video surface.
+  final ValueChanged<bool>? onFilterPanelChanged;
 
   /// Called when the user dismisses the embedded guide (activates the
   /// mini-player frame) instead of `Navigator.pop()`.
@@ -135,9 +139,11 @@ class LiveTvGuideScreen extends StatefulWidget {
     this.now = DateTime.now,
     this.miniPlayerMode = false,
     this.currentChannel,
+    this.initialFilter = (GuideFilter.all, null),
     this.appleTvTextureId,
     this.embedded = false,
     this.onChannelSelected,
+    this.onFilterPanelChanged,
     this.onClose,
     this.onOpenRecordings,
     this.backController,
@@ -228,7 +234,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _categoryDisplay != LiveTvCategoryDisplay.programmes;
   bool get _showProgrammeCategories =>
       !_showGroups || _categoryDisplay == LiveTvCategoryDisplay.both;
-  bool get _usesPicker => !widget.miniPlayerMode && _showGroups;
+  bool get _usesPicker => widget.miniPlayerMode || _showGroups;
   TextDirection get _timelineDirection => Directionality.of(context);
   bool get _sidePanel =>
       PlatformDetection.isTV ||
@@ -323,7 +329,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _client,
       now: widget.now,
       initialSortBy: _prefs.get(UserPreferences.liveTvChannelSortBy),
-      includeChannelGroups: !widget.miniPlayerMode,
+      includeChannelGroups: true,
+      initialFilter:
+          _categoryDisplay == LiveTvCategoryDisplay.programmes &&
+              widget.initialFilter.$2 != null
+          ? (GuideFilter.all, null)
+          : widget.initialFilter,
     );
     _prefs.addListener(_onCategoryDisplayChanged);
     _vm.addListener(_onChanged);
@@ -1339,7 +1350,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       },
     );
 
-    final shiftGuide = _pickerOpen && _sidePanel;
+    final shiftGuide =
+        _pickerOpen && _sidePanel && widget.onFilterPanelChanged == null;
     final visibleGuide = ClipRect(
       child: Transform.translate(
         offset: shiftGuide
@@ -1754,6 +1766,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _clearChannelSearch();
     var closedWithArrow = false;
     setState(() => _pickerOpen = true);
+    if (panel) widget.onFilterPanelChanged?.call(true);
     final choice = await showGeneralDialog<GuideFilterChoice>(
       context: context,
       barrierDismissible: true,
@@ -1785,6 +1798,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
     if (!mounted) return;
     setState(() => _pickerOpen = false);
+    if (panel) widget.onFilterPanelChanged?.call(false);
     if (choice == null || !_usesPicker) {
       if (closedWithArrow || previousChannelId != null) {
         final navigation = _navigationRevision;
@@ -2765,6 +2779,69 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   String _filterLabel(GuideFilter filter, [AppLocalizations? labels]) =>
       guideFilterLabel(filter, labels ?? AppLocalizations.of(context));
 
+  Widget _buildPlayerFilter() {
+    final l10n = AppLocalizations.of(context);
+    final label = _activeFilterLabel(l10n);
+    return SizedBox(
+      width: _layoutProfile.channelColumnWidth,
+      height: max(
+        _layoutProfile.timeHeaderHeight,
+        PlatformDetection.useMobileUi ? kMinInteractiveDimension : 30.0,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Tooltip(
+          message: l10n.filters,
+          child: _GuideFocusableSurface(
+            focusNode: _browseFocus,
+            onPressed: _openFilterPicker,
+            onKeyEvent: (_, event) {
+              if (!event.isActionable) return KeyEventResult.ignored;
+              final key = event.logicalKey;
+              if (key.isUpKey) {
+                _onNavigationKey();
+                _focusMiniPlayer();
+              } else if (key.isDownKey) {
+                _onNavigationKey();
+                _focusLastChannelRow();
+              } else if (key.isTowardStart(_timelineDirection)) {
+                unawaited(_openFilterPicker());
+              } else {
+                return KeyEventResult.ignored;
+              }
+              return KeyEventResult.handled;
+            },
+            builder: (focused) {
+              final color = _guidePillInk(focused);
+              return Container(
+                decoration: BoxDecoration(
+                  color: _guidePillFill(focused),
+                  borderRadius: AppRadius.circular(20),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.filter_list, size: 16, color: color),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: color),
+                      ),
+                    ),
+                    Icon(Icons.expand_more, size: 16, color: color),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBody({bool showNowNext = false, bool compactSearch = false}) {
     final channels = _vm.filteredChannels;
     final placeholder = switch (_vm.state) {
@@ -2774,6 +2851,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       GuideState.ready => null,
     };
     if (placeholder != null) {
+      if (widget.miniPlayerMode) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildPlayerFilter(),
+            Expanded(child: placeholder),
+          ],
+        );
+      }
       return compactSearch
           ? SingleChildScrollView(child: placeholder)
           : placeholder;
@@ -2801,10 +2887,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
               _shiftGuideWindow(const Duration(minutes: 30), focusGrid: false),
           showControls: false,
           builder: (_, controller) => SizedBox(
-            height: profile.timeHeaderHeight,
+            height: widget.miniPlayerMode ? null : profile.timeHeaderHeight,
             child: Row(
               children: [
-                SizedBox(width: profile.channelColumnWidth),
+                if (widget.miniPlayerMode)
+                  _buildPlayerFilter()
+                else
+                  SizedBox(width: profile.channelColumnWidth),
                 Expanded(
                   child: SingleChildScrollView(
                     controller: controller,
@@ -3580,19 +3669,24 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Future<void> _watchChannel(String channelId) async {
-    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
-    if (widget.embedded && widget.onChannelSelected != null) {
-      widget.onChannelSelected!(channelId);
-      return;
-    }
-    if (widget.miniPlayerMode) {
-      Navigator.of(context).pop(channelId);
-      return;
-    }
-
     final channels = _vm.surfingChannels;
     final index = channels.indexWhere((channel) => channel.id == channelId);
     if (index < 0) return;
+    final filter = _vm.filterChoice;
+    if (widget.embedded || widget.miniPlayerMode) {
+      final selection = GuidePlaybackSelection(
+        channels: channels,
+        index: index,
+        filter: filter,
+      );
+      if (widget.embedded) {
+        widget.onChannelSelected?.call(selection);
+      } else {
+        Navigator.of(context).pop(selection);
+      }
+      return;
+    }
+    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
     final timerId = _vm.nowNextForChannel(channelId).now?.rawData['TimerId'];
     if (timerId != null) {
       final handled = await offerRecordingFromStart(
@@ -3610,7 +3704,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted) return;
     await context.push(
       external ? Destinations.externalPlayer : Destinations.liveTvPlayer,
-      extra: external ? null : {'channels': channels, 'startIndex': index},
+      extra: external
+          ? null
+          : {'channels': channels, 'startIndex': index, 'guideFilter': filter},
     );
     if (!mounted) return;
     await _vm.reloadIfStale(
