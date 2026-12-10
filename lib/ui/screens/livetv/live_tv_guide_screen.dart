@@ -483,7 +483,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _queueArtworkPrefetch();
     final previousIds = _visibleChannelIds;
     final lineupChanged = !listEquals(channelIds, previousIds);
-    _visibleChannelIds = channelIds;
+    if (lineupChanged) _visibleChannelIds = channelIds;
     setState(() {});
     _initializeMiniPlayerMode();
     if (lineupChanged) {
@@ -1926,6 +1926,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _suppressPickerRestorePrefetch = false;
     _pendingPickerRestore = null;
     _pendingChannelRebindId = null;
+    final previousIds = _visibleChannelIds;
+    final previousSelection = _selection;
+    final previousRow = _lastFocusedRowIndex;
+    final previousProgram = _focusedProgram.value;
+    final previousChannel = _focusedChannel.value;
     // The view model notifies listeners synchronously. Clear the old grid
     // selection first so a retained channel cannot restore its previous row.
     _cancelPendingVerticalMove();
@@ -1934,6 +1939,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedProgram.value = null;
     _focusedChannel.value = null;
     _vm.setChannelQuery(query);
+    if (identical(_visibleChannelIds, previousIds) && _gridHasFocus) {
+      _selection = previousSelection;
+      _lastFocusedRowIndex = previousRow;
+      _focusedProgram.value = previousProgram;
+      _focusedChannel.value = previousChannel;
+      return;
+    }
     _scrollToRow(0, animate: false);
     if (_nowNextScrollController.hasClients) {
       _nowNextScrollController.jumpTo(0);
@@ -3228,7 +3240,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     _pendingVerticalMove = null;
-    rowState.focusCellAt(resolveCellIndexAt(cells, pending.anchorTime));
+    final cellIndex = resolveCellIndexAt(cells, pending.anchorTime);
+    _selection ??= GuideSelection.inCell(
+      pending.channelId,
+      cells[cellIndex],
+      pending.anchorTime,
+    );
+    rowState.focusCellAt(cellIndex);
   }
 
   /// Defers the apply to after the current frame. Rows report themselves while
@@ -3327,7 +3345,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     _cancelPendingVerticalMove();
     _selection = updated;
-    if (!_channelSearchFocus.hasFocus) _focusSelectedCell(updated, cells);
+    if (!_pickerOpen && !_browseFocus.hasFocus && !_channelSearchFocus.hasFocus) {
+      _focusSelectedCell(updated, cells);
+    }
   }
 
   void _focusSelectedCell(GuideSelection selection, List<GuideCell> cells) {

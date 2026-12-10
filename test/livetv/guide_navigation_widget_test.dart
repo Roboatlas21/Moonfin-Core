@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:playback_core/playback_core.dart';
+import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
@@ -849,6 +850,90 @@ void main() {
 
     expect(_windowRangeText(tester), isNot(beforeRefresh));
     expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
+  });
+
+  testWidgets('a live window refresh keeps focus on Browse', (tester) async {
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    var now = DateTime(2026, 1, 10, 10, 29, 30);
+    _fixtureWindowStart = guideLeftEdge(now);
+    await pumpGuide(tester, now: () => now);
+
+    _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
+    await tester.pumpAndSettle();
+    expect(_focusedLabel(), 'GuideProgramRow0:0');
+    _nodeLabelled(tester, 'GuideBrowse').requestFocus();
+    await tester.pump();
+    expect(_focusedLabel(), 'GuideBrowse');
+
+    final beforeRefresh = _windowRangeText(tester);
+    now = now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    await _pumpFrames(tester);
+
+    expect(_windowRangeText(tester), isNot(beforeRefresh));
+    expect(_focusedLabel(), 'GuideBrowse');
+  });
+
+  testWidgets('a search that keeps every row keeps the focused preview', (
+    tester,
+  ) async {
+    await pumpGuide(tester);
+
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    search.controller.text = 'Channel';
+    _nodeLabelled(tester, 'GuideChannel:3').requestFocus();
+    await tester.pump();
+    expect(
+      tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title,
+      'Channel 3',
+    );
+
+    await tester.pump(const Duration(milliseconds: 200));
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:3');
+    expect(
+      tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title,
+      'Channel 3',
+    );
+  });
+
+  testWidgets('deferred timeline entry keeps the past window end as its anchor', (
+    tester,
+  ) async {
+    final now = DateTime(2026, 1, 10, 10, 15);
+    _fixtureWindowStart = guideLeftEdge(now).subtract(const Duration(hours: 4));
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvChannelSortBy,
+      ChannelSortBy.favoritesFirst,
+    );
+    addTearDown(userDataSync.reset);
+    await pumpGuide(tester, now: () => now);
+
+    _nodeLabelled(tester, 'GuideWindowBar:0').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _pumpFrames(tester);
+    _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+    await tester.pump();
+
+    userDataSync.publish('ch1', {'IsFavorite': true});
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await _pumpFrames(tester);
+    expect(_focusedCell()?.row, 1);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await _pumpFrames(tester);
+    expect(_focusedCell()?.row, 2);
+    expect(
+      tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).programTitle,
+      'ch2 show 225',
+    );
   });
 
   testWidgets('holding DOWN steps rows, then pages at a steady pace', (
