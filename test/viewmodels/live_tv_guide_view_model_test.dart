@@ -371,6 +371,30 @@ void main() {
     expect(vm.programsForChannel('c110').single.id, 'p110');
   });
 
+  test('an old scroll failure does not interrupt the active search', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
+    ]);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    final oldPage = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      if (_requestedIds(invocation).contains('c110')) {
+        return {'Items': [_program('p110', 'c110')]};
+      }
+      return oldPage.future;
+    });
+    final scroll = vm.loadMorePrograms();
+    await pumpEventQueue();
+    vm.setChannelQuery('Ch c110');
+    oldPage.completeError(Exception('offline'));
+    await scroll;
+    await pumpEventQueue();
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c110').single.id, 'p110');
+  });
+
   test('Plex leaves out the genre filters its programs never carry', () {
     when(() => client.serverType).thenReturn(ServerType.plex);
     expect(
@@ -1603,6 +1627,73 @@ void main() {
       await pumpEventQueue();
       expect(vm.filteredChannels.single.id, 'c500');
       expect(vm.programsForChannel('c500').single.id, 'p-c500');
+    });
+
+    test('a new category search fetches matches for the new window', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+      ]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(hours: 1));
+      final answer = _serverFiltered((_) => true);
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        (invocation) async {
+          final ids = _requestedIds(invocation);
+          if (invocation.namedArguments[#startDate] == first &&
+              ids.length == 1 && ids.single == 'c200') {
+            return {'Items': <dynamic>[]};
+          }
+          return answer(invocation);
+        },
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+      vm.setChannelQuery('Ch c200');
+      await pumpEventQueue();
+      expect(vm.filteredChannels, isEmpty);
+
+      vm.setChannelQuery('');
+      await vm.setWindowStart(next);
+      vm.setChannelQuery('Ch c200');
+      await pumpEventQueue();
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.single.id, 'c200');
+    });
+
+    test('sorting clears a previous error when the category search succeeds', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 500; i++) _channel('c$i', number: '$i'),
+      ]);
+      var offline = true;
+      final answer = _serverFiltered((_) => true);
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        (invocation) async {
+          final ids = _requestedIds(invocation);
+          if (offline && ids.length == 1 && ids.single == 'c500') {
+            throw Exception('offline');
+          }
+          return answer(invocation);
+        },
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setChannelQuery('Ch c500');
+      await pumpEventQueue();
+      expect(vm.state, GuideState.error);
+
+      offline = false;
+      vm.setSortBy(ChannelSortBy.favoritesFirst);
+      await pumpEventQueue();
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.single.id, 'c500');
     });
 
     test('a category chip walks the lineup in flagged batches', () async {

@@ -325,6 +325,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   GuideFilter? _categoryLoadedFor;
   int _categoryRequest = 0;
   bool _categoryFetchInFlight = false;
+  bool _categorySearchNeedsRefresh = false;
 
   // Bumped by every targeted replacement and by every cache reset, so a reply
   // whose window or channel set has since been superseded can be dropped.
@@ -544,7 +545,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
     if (_state != GuideState.ready) return;
     if (_filter.isProgrammeCategory) {
-      unawaited(_loadCategorySearchMatches());
+      if (_categorySearchNeedsRefresh && query.isNotEmpty) {
+        unawaited(_reloadPrograms());
+      } else {
+        unawaited(_loadCategorySearchMatches());
+      }
     } else {
       unawaited(_loadMorePrograms(reportListingError: true));
     }
@@ -1008,6 +1013,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           searchRevision: searchRevision,
         );
       }
+      if (ownsQuery() && _listingLoadError != null) {
+        _listingLoadError = null;
+        _notifyListeners();
+      }
     } catch (error) {
       if (!ownsQuery()) return;
       _listingLoadError = error;
@@ -1088,6 +1097,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       : _programBatchSize;
 
   void _resetCategory() {
+    _categorySearchNeedsRefresh = false;
     _categoryPrograms.clear();
     _categoryQueriedIds.clear();
     _categoryHighWater = 0;
@@ -1127,10 +1137,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _windowEnd = start.add(_guideWindow);
     _guideDate = start;
     _atLivePosition = livePosition;
-    if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
-      // The search depends on category matches within this window.
-      await _reloadPrograms();
-      return;
+    if (_isCategory(_filter)) {
+      if (_channelQuery.isNotEmpty) {
+        // The search depends on category matches within this window.
+        await _reloadPrograms();
+        return;
+      }
+      _categorySearchNeedsRefresh = true;
     }
 
     final ids = _programsLoadedIds.toList();
@@ -1392,8 +1405,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _loadNextBatch();
       }
     } catch (error) {
-      if (!showFailure) rethrow;
       if (revision == (_programGeneration, _listingRevision)) {
+        if (!showFailure) rethrow;
         _listingLoadError = error;
       }
     } finally {
