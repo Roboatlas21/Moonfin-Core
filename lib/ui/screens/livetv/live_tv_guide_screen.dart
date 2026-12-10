@@ -1225,10 +1225,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   Future<void> _loadMoreAfterPickerRestore() async {
     final choice = _vm.filterChoice;
+    final revision = _vm.listingRevision;
     try {
       await _vm.loadMorePrograms();
     } catch (error) {
-      if (!mounted || _vm.filterChoice != choice) return;
+      if (!mounted ||
+          _vm.filterChoice != choice ||
+          _vm.listingRevision != revision) {
+        return;
+      }
       // The next navigation input can retry the failed page from the same row.
       _suppressPickerRestorePrefetch = true;
       debugPrint('Live TV listings page failed (${error.runtimeType})');
