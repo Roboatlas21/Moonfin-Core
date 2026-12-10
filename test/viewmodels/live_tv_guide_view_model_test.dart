@@ -266,6 +266,29 @@ void main() {
     expect(vm.programsForChannel('c110').single.id, 'p110');
   });
 
+  test('a search entered during loading requests the matching channel', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
+    ]);
+    final firstPage = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      if (_requestedIds(invocation).contains('c110')) {
+        return {'Items': [_program('p110', 'c110')]};
+      }
+      return firstPage.future;
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    final load = vm.load();
+    await pumpEventQueue();
+    vm.setChannelQuery('Ch c110');
+    firstPage.complete({'Items': <dynamic>[]});
+    await load;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c110').single.id, 'p110');
+  });
+
   test('Plex leaves out the genre filters its programs never carry', () {
     when(() => client.serverType).thenReturn(ServerType.plex);
     expect(
@@ -1321,6 +1344,83 @@ void main() {
         expect(vm.programsForChannel('c200').single.id, 'p-c200');
       },
     );
+
+    test(
+      'a category search ignores an old window and repeats on a date change',
+      () async {
+        _stubChannels(liveTv, [
+          for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+        ]);
+        final oldSearch = Completer<Map<String, dynamic>>();
+        final first = DateTime(2026, 9, 11, 10);
+        final next = first.add(const Duration(hours: 1));
+        final date = next.add(const Duration(days: 1));
+        when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+          (invocation) async {
+            final ids = _requestedIds(invocation);
+            final start = invocation.namedArguments[#startDate] as DateTime;
+            if (ids.length == 1 && ids.single == 'c200') {
+              if (start == first) return oldSearch.future;
+              return {
+                'Items': [_program('target-${start.day}', 'c200', start: start, isSports: true)],
+              };
+            }
+            return {
+              'Items': [for (final id in ids) _program('p-$id', id, start: start, isSports: true)],
+            };
+          },
+        );
+        final vm = LiveTvGuideViewModel(
+          client,
+          initialFilter: (GuideFilter.sports, null),
+        );
+        addTearDown(vm.dispose);
+        await vm.load(windowStart: first);
+        vm.setChannelQuery('Ch c200');
+        await pumpEventQueue();
+        await vm.setWindowStart(next);
+        oldSearch.complete({
+          'Items': [_program('old', 'c200', start: first, isSports: true)],
+        });
+        await pumpEventQueue();
+        expect(vm.programsForChannel('c200').single.id, 'target-11');
+
+        await vm.setDate(date);
+        expect(vm.filteredChannels.single.id, 'c200');
+        expect(vm.programsForChannel('c200').single.id, 'target-12');
+      },
+    );
+
+    test('a failed category search keeps the query for Retry', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+      ]);
+      var offline = true;
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        (invocation) async {
+          final ids = _requestedIds(invocation);
+          if (offline && ids.length == 1 && ids.single == 'c200') {
+            throw Exception('offline');
+          }
+          return {'Items': [for (final id in ids) _program('p-$id', id, isSports: true)]};
+        },
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setChannelQuery('Ch c200');
+      await pumpEventQueue();
+      expect(vm.state, GuideState.error);
+
+      offline = false;
+      await vm.load();
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.single.id, 'c200');
+      expect(vm.programsForChannel('c200').single.id, 'p-c200');
+    });
 
     test('a category chip walks the lineup in flagged batches', () async {
       final channels = List.generate(120, (i) => _channel('c$i', number: '$i'));
