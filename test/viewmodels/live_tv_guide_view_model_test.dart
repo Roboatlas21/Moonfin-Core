@@ -155,7 +155,7 @@ void main() {
     },
   );
 
-  test('a timed-out or partial group response uses the native lineup for that load', () async {
+  test('a partial response keeps confirmed groups, and a timeout falls back to All Channels', () async {
     final api = _GroupedLiveTvApi();
     final channels = [_channel('1'), _channel('2')];
     final group = ChannelGroupLineup(const {
@@ -164,14 +164,16 @@ void main() {
     final partial = ChannelGroupLineup(
       const {
         '1': {'Local'},
+        'private': {'Hidden'},
       },
-      channels: [channels.first],
+      channels: [channels.first, _channel('private')],
       partial: true,
+      unresolvedChannelIds: const {'2'},
     );
     final replies = <Object>[
       group,
-      TimeoutException('Moonbase'),
       partial,
+      TimeoutException('Moonbase'),
       group,
     ].iterator;
     when(() => client.liveTvApi).thenReturn(api);
@@ -189,10 +191,18 @@ void main() {
     vm.setFilter(GuideFilter.all, group: 'Local');
     expect(vm.filteredChannels.single.id, '1');
     await vm.load();
-    expect(vm.selectedGroup, isNull);
-    expect(vm.availableGroups, isEmpty);
+    expect(vm.selectedGroup, 'Local');
+    expect(vm.availableGroups, ['Local']);
+    expect(vm.channelCountForGroup('Local'), 1);
+    expect(vm.filteredChannels.single.id, '1');
+
+    vm.setFilter(GuideFilter.all);
     expect(vm.filteredChannels.map((c) => c.id), ['1', '2']);
+    expect(vm.groupsForChannel('2'), isEmpty);
+    vm.setFilter(GuideFilter.all, group: 'Local');
+
     await vm.load();
+    expect(vm.selectedGroup, isNull);
     expect(vm.availableGroups, isEmpty);
     expect(vm.filteredChannels.map((c) => c.id), ['1', '2']);
     await vm.load();

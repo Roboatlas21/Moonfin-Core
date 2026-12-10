@@ -1177,7 +1177,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         session != userDataSync.session) {
       return false;
     }
-    final response = groups?.channels == null
+    // Keep confirmed memberships even if we need the regular channel list.
+    final groupedChannels =
+        api is DirectChannelGroupApi ||
+            (groups?.partial == false && groups?.channelsComplete == true)
+        ? groups?.channels
+        : null;
+    final response = groupedChannels == null
         ? await api.getChannels(
             sortBy: 'SortName',
             sortOrder: 'Ascending',
@@ -1194,7 +1200,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return false;
     }
     final items =
-        groups?.channels ??
+        groupedChannels ??
         (response?['Items'] as List?)?.cast<Map<String, dynamic>>() ??
         const <Map<String, dynamic>>[];
     final fresh = <String, Map<String, dynamic>>{};
@@ -1237,11 +1243,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     try {
       final lineup = await groupApi.getChannelGroups(userId: userId);
-      return lineup.endpointAvailable &&
-              !lineup.partial &&
-              lineup.channelsComplete
-          ? lineup
-          : null;
+      return lineup.endpointAvailable ? lineup : null;
     } catch (error) {
       debugPrint('Live TV channel groups unavailable (${error.runtimeType})');
       return null;
@@ -1250,7 +1252,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void _applyChannelGroups(ChannelGroupLineup? lineup) {
     _channelGroups = lineup?.groupsByChannelId ?? const {};
-    _programmeCategories = lineup?.programmeCategories;
+    _programmeCategories =
+        lineup != null && !lineup.partial && lineup.channelsComplete
+        ? lineup.programmeCategories
+        : null;
     final counts = <String, int>{};
     for (final channel in _channels) {
       for (final label in _channelGroups[channel.id] ?? const <String>{}) {
