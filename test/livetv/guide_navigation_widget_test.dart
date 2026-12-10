@@ -903,6 +903,65 @@ void main() {
     );
   });
 
+  testWidgets('a live window refresh keeps focus on a filter shortcut', (
+    tester,
+  ) async {
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    var now = DateTime(2026, 1, 10, 10, 29, 30);
+    _fixtureWindowStart = guideLeftEdge(now);
+    await pumpGuide(tester, now: () => now);
+
+    _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
+    await tester.pumpAndSettle();
+    _nodeLabelled(tester, 'GuideBrowse').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(_focusedLabel(), 'GuideShortcut:category:favorites');
+
+    final beforeRefresh = _windowRangeText(tester);
+    now = now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    await _pumpFrames(tester);
+
+    expect(_windowRangeText(tester), isNot(beforeRefresh));
+    expect(_focusedLabel(), 'GuideShortcut:category:favorites');
+  });
+
+  testWidgets('the compact TV filter rail and channel search share focus', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    await pumpGuide(tester);
+    tester.view.physicalSize = const Size(960, 540);
+    await _pumpFrames(tester);
+
+    final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
+    rail.focusNodeFor(rail.labels.length - 1).requestFocus();
+    await _pumpFrames(tester);
+    expect(rail.focusNodeFor(rail.labels.length - 1).hasFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideSearch');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideFilter:0');
+  });
+
   testWidgets('deferred timeline entry keeps the past window end as its anchor', (
     tester,
   ) async {

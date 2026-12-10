@@ -95,7 +95,6 @@ void main() {
 
     final l10n = lookupAppLocalizations(const Locale('en'));
     for (final type in serverTypes) {
-      when(() => active.features).thenReturn(type.features);
       when(() => active.serverType).thenReturn(type);
       GetIt.instance.registerSingleton(UserPreferences(prefs));
       await tester.pumpWidget(

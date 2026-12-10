@@ -3345,7 +3345,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     _cancelPendingVerticalMove();
     _selection = updated;
-    if (!_pickerOpen && !_browseFocus.hasFocus && !_channelSearchFocus.hasFocus) {
+    if (!_pickerOpen && _gridHasFocus) {
       _focusSelectedCell(updated, cells);
     }
   }
