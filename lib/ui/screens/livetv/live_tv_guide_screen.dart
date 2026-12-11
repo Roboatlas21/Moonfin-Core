@@ -412,6 +412,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     await _vm.reloadIfStale(
       window: _layoutProfile.guideWindow,
       windowStart: liveStart,
+      currentChannelId: widget.currentChannel?.id,
     );
     if (!mounted) return;
     _vm.scheduleBoundaryRefresh();

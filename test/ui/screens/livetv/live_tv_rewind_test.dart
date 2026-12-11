@@ -1008,6 +1008,33 @@ void main() {
     );
   }
 
+  for (final up in [false, true]) {
+    testWidgetsWithLayout(InterfaceLayout.tv, 'channel stepping starts from a failed guide tune (up: $up)', (
+      tester,
+    ) async {
+      stubGuideGroups();
+      await pumpPlayer(tester, channels: const [ard, zdf, news24]);
+      await tester.tap(find.byTooltip(l10n.guide));
+      await tester.pumpAndSettle();
+      manager.failedChannel = zdf.id;
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pumpAndSettle();
+
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+      expect(find.text(l10n.retry), findsOneWidget);
+      final prefs = GetIt.instance<UserPreferences>();
+      expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
+
+      await press(tester, up ? LogicalKeyboardKey.channelUp : LogicalKeyboardKey.channelDown);
+      await tester.pumpAndSettle();
+
+      final destination = up ? 'news24' : 'ard';
+      expect(manager.playedChannelIds, ['ard', 'zdf', destination]);
+      expect(prefs.get(UserPreferences.liveTvLastChannelId), destination);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   final nativeTune = ValueVariant<String>({'retry', 'late ready', 'recovery'});
   testWidgetsWithLayout(
     InterfaceLayout.tv,

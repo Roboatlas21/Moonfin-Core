@@ -2091,8 +2091,14 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           final delta = event.logicalKey == LogicalKeyboardKey.channelUp
               ? 1
               : -1;
-          // Follows the guide's order, like the carousel, and wraps around.
-          final next = (_currentIndex + delta) % _syncedChannels.length;
+          // Step within the committed lineup, using the failed station if it
+          // was part of that lineup.
+          final pendingId = _pendingGuideTune?.channel.id;
+          final pendingIndex = pendingId == null
+              ? -1
+              : _syncedChannels.indexWhere((channel) => channel.id == pendingId);
+          final from = pendingIndex >= 0 ? pendingIndex : _currentIndex;
+          final next = (from + delta) % _syncedChannels.length;
           if (next != _currentIndex || _pendingGuideTune != null) {
             unawaited(_switchChannel(next));
           }

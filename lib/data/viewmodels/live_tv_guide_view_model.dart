@@ -1626,11 +1626,20 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// Call when the guide becomes visible. A window left open past 30 minutes
   /// stale forces a full reload. This is the one re-entry path where that is
   /// still correct, since background refresh elsewhere avoids it.
-  Future<void> reloadIfStale({Duration? window, DateTime? windowStart}) async {
+  Future<void> reloadIfStale({
+    Duration? window,
+    DateTime? windowStart,
+    String? currentChannelId,
+  }) async {
     if (_reloadOnEntry ||
         _windowStart.add(const Duration(minutes: 30)).isBefore(_now())) {
       _guideDate = _now();
-      await load(window: window, windowStart: windowStart, livePosition: true);
+      await load(
+        window: window,
+        windowStart: windowStart,
+        currentChannelId: currentChannelId,
+        livePosition: true,
+      );
       return;
     }
     // A recording changed elsewhere (in the player, say) only needs the rows

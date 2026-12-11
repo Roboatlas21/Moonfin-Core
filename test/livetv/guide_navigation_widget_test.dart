@@ -1678,6 +1678,57 @@ void main() {
     );
   }
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'a stale in-player Movies resume reloads the playing station', (
+    tester,
+  ) async {
+    channelCount = 250;
+    var now = DateTime(2026, 1, 10, 10);
+    final targetWindows = <DateTime>[];
+    when(() => liveTvApi.getGuide(
+      startDate: any(named: 'startDate'),
+      endDate: any(named: 'endDate'),
+      channelIds: any(named: 'channelIds'),
+      isMovie: true,
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      enableImages: any(named: 'enableImages'),
+      enableUserData: any(named: 'enableUserData'),
+      userId: any(named: 'userId'),
+    )).thenAnswer((invocation) async {
+      final ids = invocation.namedArguments[#channelIds] as List<String>;
+      final start = invocation.namedArguments[#startDate] as DateTime;
+      if (ids.length == 1 && ids.single == 'ch220') targetWindows.add(start);
+      return {
+        'Items': [
+          for (final id in ids)
+            {
+              'Id': 'movie-$id',
+              'ChannelId': id,
+              'Name': 'Movie $id',
+              'StartDate': start.toIso8601String(),
+              'EndDate': start.add(const Duration(hours: 2)).toIso8601String(),
+              'IsMovie': true,
+            },
+        ],
+      };
+    });
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      now: () => now,
+      initialFilter: (GuideFilter.movies, null),
+      currentChannel: const GuideChannel(id: 'ch220', name: 'Channel 220', rawData: {}),
+    );
+    expect(targetWindows, [guideLeftEdge(now)]);
+
+    now = now.add(const Duration(hours: 1));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _pumpFrames(tester);
+
+    expect(targetWindows.last, guideLeftEdge(now));
+  });
+
   testWidgetsWithLayout(InterfaceLayout.desktop, 'a live window refresh keeps focus on Browse', (tester) async {
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),

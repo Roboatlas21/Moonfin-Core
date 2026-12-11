@@ -183,6 +183,7 @@ void main() {
     WidgetTester tester, {
     required ValueChanged<String> onChannelSelected,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
+    DateTime Function() now = DateTime.now,
   }) async {
     sizeSurface(tester);
 
@@ -195,6 +196,7 @@ void main() {
         home: Material(
           color: Colors.black,
           child: LiveTvGuideScreen(
+            now: now,
             initialFilter: initialFilter,
             miniPlayerMode: true,
             embedded: true,
@@ -284,6 +286,8 @@ void main() {
   });
 
   testWidgets('reopening on Movies keeps unknown schedule slots unlabeled', (tester) async {
+    final now = DateTime(2026, 1, 10, 10, 45);
+    _windowStart = guideLeftEdge(now);
     channels = [_channelRaw('c1', 'Channel One')];
     programsByChannel['c1'] = [
       _programRaw(
@@ -305,6 +309,7 @@ void main() {
       tester,
       onChannelSelected: (_) {},
       initialFilter: (GuideFilter.movies, null),
+      now: () => now,
     );
 
     final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
