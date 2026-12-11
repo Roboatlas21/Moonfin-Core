@@ -908,6 +908,40 @@ void main() {
     expect(tester.getTopLeft(channel).dx, greaterThan(restingX + 20));
   });
 
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'the native Android TV keyboard leaves a guide search result visible',
+    (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.keyboardStyle,
+        KeyboardStyle.native,
+      );
+      await pumpGuide(tester);
+      tester.view.physicalSize = const Size(960, 540);
+      await _pumpFrames(tester);
+
+      final searchFinder = find.byType(LocalSearchField);
+      final search = tester.widget<LocalSearchField>(searchFinder);
+      search.focusNode.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await _pumpFrames(tester);
+      final keyboard = tester.state<CustomTVTextFieldState>(
+        find.descendant(of: searchFinder, matching: find.byType(CustomTVTextField)),
+      );
+      expect(keyboard.isKeyboardVisible, isTrue);
+
+      search.controller.text = 'Channel 37';
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await _pumpFrames(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Channel 37').hitTestable(), findsOneWidget);
+      expect(keyboard.isKeyboardVisible, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets('landscape search can scroll to Retry without losing its group', (
     tester,
   ) async {
@@ -1077,6 +1111,53 @@ void main() {
       await _pumpFrames(tester);
       expect(_focusedLabel(), 'GuideChannel:0');
       expect(find.text('Channel 0'), findsOneWidget);
+    },
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.phone,
+    'Now/Next reserves No program data for empty listings on a past date',
+    (tester) async {
+      final now = DateTime(2026, 1, 10, 10, 30);
+      final past = DateTime(2026, 1, 9);
+      _fixtureWindowStart = guideLeftEdge(now);
+      channelCount = 2;
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.epgMobileView,
+        EpgMobileView.list,
+      );
+      when(
+        () => liveTvApi.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((invocation) async {
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        return {'Items': ids.contains('ch0') ? _programsFor('ch0') : []};
+      });
+      await pumpGuide(tester, now: () => now);
+      tester.view.physicalSize = const Size(420, 740);
+      await _pumpFrames(tester);
+
+      await tester.tap(find.byIcon(Icons.calendar_today));
+      await tester.pumpAndSettle();
+      _fixtureWindowStart = DateTime(past.year, past.month, past.day, now.hour);
+      Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(past);
+      await _pumpFrames(tester);
+
+      final withListings = find.widgetWithText(EpgNowNextCard, 'Channel 0');
+      final empty = find.widgetWithText(EpgNowNextCard, 'Channel 1');
+      final missing = find.text('No program data');
+      expect(withListings, findsOneWidget);
+      expect(empty, findsOneWidget);
+      expect(find.descendant(of: withListings, matching: missing), findsNothing);
+      expect(find.descendant(of: empty, matching: missing), findsOneWidget);
     },
   );
 

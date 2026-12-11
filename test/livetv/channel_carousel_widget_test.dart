@@ -1229,6 +1229,86 @@ void main() {
     }
   });
 
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'a release outside the carousel allows the next press to repeat',
+    (tester) async {
+      final carousel = FocusNode();
+      final sibling = FocusNode();
+      addTearDown(carousel.dispose);
+      addTearDown(sibling.dispose);
+      late StateSetter rebuild;
+      final channels = _lineup(3);
+      final centered = <int>[];
+      var revision = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.buildTheme(ThemeRegistry.active),
+        home: Scaffold(body: StatefulBuilder(builder: (_, setState) {
+          rebuild = setState;
+          return Column(children: [
+            Focus(focusNode: sibling, child: const SizedBox()),
+            ChannelCarousel(
+              channels: channels,
+              selectionRevision: revision,
+              focusNode: carousel,
+              onChannelCentered: centered.add,
+            ),
+          ]);
+        })),
+      ));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      rebuild(() => revision++);
+      await tester.pump();
+      expect(centered, [1]);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      expect(centered, [1]);
+
+      sibling.requestFocus();
+      await tester.pump();
+      expect(sibling.hasPrimaryFocus, isTrue);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      try {
+        carousel.requestFocus();
+        await tester.pump();
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+        expect(centered, [1, 1]);
+      } finally {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'a negative updated carousel index returns to the first station',
+    (tester) async {
+      final channels = _lineup(3);
+      var index = 1;
+      late StateSetter rebuild;
+      String? selected;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.buildTheme(ThemeRegistry.active),
+        home: Scaffold(body: StatefulBuilder(builder: (_, setState) {
+          rebuild = setState;
+          return ChannelCarousel(
+            channels: channels,
+            initialIndex: index,
+            onChannelSelected: (channel) => selected = channel.channelId,
+          );
+        })),
+      ));
+      await tester.pumpAndSettle();
+      rebuild(() => index = -1);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      expect(selected, channels.first.channelId);
+    },
+  );
+
   testWidgets('timer-generated moves do not keep the watchdog alive', (
     tester,
   ) async {

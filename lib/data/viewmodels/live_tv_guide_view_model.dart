@@ -1262,6 +1262,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
       }
       await _loadCategorySearchMatches();
+      if (_disposed || request != _categoryRequest) return;
+      if (_isCategory(_filter) &&
+          _channelQuery.isEmpty &&
+          _needsCategoryBrowsePage) {
+        // The query that let activation continue past a failed page is gone.
+        await _walkCategoryDuringLoad();
+        continue;
+      }
       if (revision == _listingRevision) return;
     }
   }

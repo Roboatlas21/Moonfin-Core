@@ -1372,8 +1372,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           textScaleFactor: MediaQuery.textScalerOf(context).scale(1),
         );
         _layoutProfile = profile;
-        final searchWithKeyboard =
-            !_sidePanel && !widget.miniPlayerMode && keyboardOpen;
+        final searchWithKeyboard = !widget.miniPlayerMode && keyboardOpen;
         final compactSearch = landscape && searchWithKeyboard;
         final heroVisible =
             landscape && !widget.miniPlayerMode && !compactSearch;
@@ -2523,7 +2522,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                     next.titleWithEpisode,
                   ),
             loadState: _vm.loadStateFor(channel.id),
-            categoryFiltered: _vm.filter.isProgrammeCategory,
+            showNoProgramData:
+                !_vm.filter.isProgrammeCategory &&
+                _vm.programsForChannel(channel.id).isEmpty,
             isLive: isLive,
             apple: _apple,
             isFavorite: channel.isFavorite,

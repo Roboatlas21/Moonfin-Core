@@ -205,6 +205,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     super.initState();
     _focusNode = widget.focusNode ?? FocusNode(debugLabel: 'ChannelCarousel');
     _ownsFocusNode = widget.focusNode == null;
+    HardwareKeyboard.instance.addHandler(_forgetReleasedKey);
     _seedFromChannels();
     _reportEmptyIfNeeded();
     _requestInitialFocus();
@@ -231,7 +232,9 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     final previousId = previousIndex == null
         ? null
         : previous[previousIndex].channelId;
-    var target = widget.initialIndex;
+    var target = _channelCount == 0
+        ? 0
+        : widget.initialIndex.clamp(0, _channelCount - 1);
     if (!selectionChanged && previousIndex != null) {
       final retained =
           widget.channels.elementAtOrNull(previousIndex)?.channelId == previousId
@@ -260,6 +263,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_forgetReleasedKey);
     _endHold();
     _scrollController?.dispose();
     _rawIndexListenable.dispose();
@@ -325,6 +329,12 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   // Key input. This is the ONLY path that may refresh the watchdog.
   // ---------------------------------------------------------------------
 
+  bool _forgetReleasedKey(KeyEvent event) {
+    // A key can be released while focus is on another control.
+    if (event is KeyUpEvent) _horizontalKeysCanRepeat.remove(event.physicalKey);
+    return false;
+  }
+
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     widget.onKeyInteraction?.call();
 
@@ -351,7 +361,6 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
 
     final direction = key.isRightKey ? 1 : -1;
     if (event is KeyUpEvent) {
-      _horizontalKeysCanRepeat.remove(event.physicalKey);
       if (direction == _holdDirection) _endHold(keepPressedKeys: true);
       return KeyEventResult.handled;
     }
