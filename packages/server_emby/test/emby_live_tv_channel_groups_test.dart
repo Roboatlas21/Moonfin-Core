@@ -16,6 +16,7 @@ void main() {
       {
         'Id': 'two',
         'Name': 'News',
+        'ChannelNumber': '007.2',
         'Tags': ['CA | NEWS'],
         'UserData': {'IsFavorite': true},
         'ImageTags': {'Primary': 'station-logo'},
@@ -28,6 +29,7 @@ void main() {
     expect(fake.last.queryParameters['Fields'], 'ImageTags,UserData,Tags');
     expect(lineup.channels!.map((row) => row['Id']), ['one', 'two', 'three']);
     final favorite = lineup.channels!.singleWhere((row) => row['Id'] == 'two');
+    expect(favorite['ChannelNumber'], '007.2');
     expect(favorite['UserData'], {'IsFavorite': true});
     expect(favorite['ImageTags'], {'Primary': 'station-logo'});
     expect(lineup.groupsByChannelId, {'one': {'US | SPORTS', 'US|SPORTS'}, 'two': {'CA | NEWS'}});
