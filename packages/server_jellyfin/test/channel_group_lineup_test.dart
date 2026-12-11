@@ -23,8 +23,8 @@ Dio fixture(int status, {Object? body}) => Dio()
 void main() {
   test('a partial import keeps visible channels and exact group names for the guide', () async {
     final rows = [
-      {'Id': 'one', 'Name': 'One', 'ChannelNumber': 7, 'groups': ['US| SPORTS', 'US|SPORTS', 'Kids', 'Kids', ' ']},
-      {'Id': 'two', 'Name': 'Two', 'ChannelNumber': '7.1', 'groups': <String>[]},
+      {'Id': 'one', 'Name': 'One', 'Type': 'TvChannel', 'ChannelNumber': 7, 'groups': ['US| SPORTS', 'US|SPORTS', 'Kids', 'Kids', ' ']},
+      {'Id': 'two', 'Name': 'Two', 'Type': 'TvChannel', 'ChannelNumber': '7.1', 'groups': <String>[]},
     ];
     final grouped = await JellyfinLiveTvApi(fixture(200, body: {
       'supported': true, 'partial': true, 'unresolvedChannelIds': ['offline'], 'channels': rows,
