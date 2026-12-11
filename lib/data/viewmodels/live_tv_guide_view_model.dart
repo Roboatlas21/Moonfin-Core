@@ -333,6 +333,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     String? currentChannelId,
     bool refreshCategorySearch,
     bool retryingCategorySearch,
+    int categoryDepth,
   })? _scopedCategoryReload;
   bool _categorySearchNeedsRefresh = false;
   ({Object request, (int, DateTime, DateTime, int) scope})?
@@ -429,6 +430,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _reloadPrograms(
           refreshCategorySearch: reload.refreshCategorySearch,
           retryingCategorySearch: reload.retryingCategorySearch,
+          categoryDepth: reload.categoryDepth,
           currentChannelId: reload.currentChannelId,
         ),
       );
@@ -1078,14 +1080,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           generation: loadGeneration,
           channelId: currentChannelId,
         );
-        await _walkCategoryDuringLoad(
-          allowOrdinaryHandoff: true,
-          allowSearchRecovery: true,
-        );
-        if (!ownsLoad()) return;
-        if (currentChannelId != null) {
-          await _ensurePlayingCategoryChannel(currentChannelId);
-        }
+        await _walkCategoryDuringLoad(allowOrdinaryHandoff: true);
         if (!ownsLoad()) return;
         await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);
       }
@@ -1233,34 +1228,39 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> _ensurePlayingCategoryChannel(
-    String channelId, {
-    bool reportFailure = true,
+  Future<void> _loadLatestCategorySearchMatches({
+    String? currentChannelId,
+    bool reportPlayingFailure = true,
   }) async {
-    if (_channelQuery.isEmpty) {
-      await ensureCategoryChannel(channelId, reportFailure: reportFailure);
-    } else if (!_channelRows(_channelQuery).any((channel) => channel.id == channelId)) {
-      // Keep the playing station eligible for surfing without delaying search.
-      unawaited(ensureCategoryChannel(channelId));
-    }
-  }
-
-  Future<void> _loadLatestCategorySearchMatches({String? currentChannelId}) async {
     final request = _categoryRequest;
+    var lookedUpPlayingStation = false;
     while (!_disposed && request == _categoryRequest) {
       // Search can be entered after a window move during category activation.
       // Rebuild the pages already visited so the player also gets current rows.
       if (_categorySearchNeedsRefresh && _channelQuery.isNotEmpty) {
         final depth = _categoryHighWater;
         _clearCategoryReads();
+        lookedUpPlayingStation = false;
         await _walkCategory(minHighWater: depth);
         if (_disposed || request != _categoryRequest) return;
-        if (currentChannelId != null) {
-          await ensureCategoryChannel(currentChannelId, reportFailure: true);
-          if (_disposed || request != _categoryRequest) return;
-        }
       }
       final revision = _listingRevision;
+      if (currentChannelId != null && !lookedUpPlayingStation) {
+        if (_channelQuery.isEmpty) {
+          lookedUpPlayingStation = true;
+          await ensureCategoryChannel(
+            currentChannelId,
+            reportFailure: reportPlayingFailure,
+          );
+          if (_disposed || request != _categoryRequest) return;
+        } else if (!_channelRows(_channelQuery).any(
+          (channel) => channel.id == currentChannelId,
+        )) {
+          lookedUpPlayingStation = true;
+          // Keep the playing station eligible for surfing without delaying search.
+          unawaited(ensureCategoryChannel(currentChannelId));
+        }
+      }
       await _loadCategorySearchMatches();
       if (revision == _listingRevision) return;
     }
@@ -1363,10 +1363,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _walkCategory();
       }
       if (request != _categoryRequest) return;
-      if (currentChannelId != null) {
-        await ensureCategoryChannel(currentChannelId, reportFailure: true);
-        if (request != _categoryRequest) return;
-      }
       await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);
       if (request != _categoryRequest) return;
       _state = GuideState.ready;
@@ -1413,14 +1409,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _walkCategoryDuringLoad({
     int minHighWater = 0,
     bool allowOrdinaryHandoff = false,
-    bool allowSearchRecovery = false,
   }) async {
     final request = _categoryRequest;
     try {
       await _walkCategory(minHighWater: minHighWater);
     } catch (_) {
       // A failed browse page can still leave the targeted search usable.
-      if (allowSearchRecovery && _isCategory(_filter) && _channelQuery.isNotEmpty) {
+      if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
         return;
       }
       if (request != _categoryRequest &&
@@ -1541,6 +1536,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool refreshCategorySearch = false,
     bool retryingCategorySearch = false,
     String? currentChannelId,
+    int? categoryDepth,
   }) async {
     final loadGeneration = ++_loadGeneration;
     final categoryActivation = _categoryActivation;
@@ -1549,9 +1545,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       currentChannelId: currentChannelId,
       refreshCategorySearch: refreshCategorySearch,
       retryingCategorySearch: retryingCategorySearch,
+      categoryDepth: categoryDepth ?? _categoryHighWater,
     );
     var trackCategoryActivation = refreshCategorySearch ||
-        (currentChannelId != null && _isCategory(_filter));
+        (_isCategory(_filter) &&
+            (currentChannelId != null || _channelQuery.isNotEmpty));
     if (trackCategoryActivation) _scopedCategoryReload = reload;
     final recordingRevision = liveTvRecordingRevision.value;
     bool ownsReload() =>
@@ -1565,23 +1563,21 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // Re-fetch as many channels as were already loaded (at least the first
       // batch) so the user keeps the rows they had scrolled to.
       final target = max(_programsHighWater, _programBatchSize);
-      final categoryTarget = _categoryHighWater;
       _resetPrograms();
       if (_isCategory(_filter)) {
         await _walkCategoryDuringLoad(
-          minHighWater: categoryTarget,
+          minHighWater: reload.categoryDepth,
           allowOrdinaryHandoff: refreshCategorySearch,
-          allowSearchRecovery: refreshCategorySearch,
         );
-        if (!ownsReload()) return;
-        if (currentChannelId != null && _isCategory(_filter)) {
-          await _ensurePlayingCategoryChannel(
-            currentChannelId,
-            reportFailure: !retryingCategorySearch,
-          );
-          if (!ownsReload()) return;
+        if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
+          trackCategoryActivation = true;
         }
-        await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);
+        if (!ownsReload()) return;
+        if (trackCategoryActivation) _scopedCategoryReload = reload;
+        await _loadLatestCategorySearchMatches(
+          currentChannelId: currentChannelId,
+          reportPlayingFailure: !retryingCategorySearch,
+        );
         if (!ownsReload()) return;
         if (!_isCategory(_filter) &&
             (refreshCategorySearch ||

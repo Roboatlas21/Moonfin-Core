@@ -1475,7 +1475,9 @@ void main() {
 
   for (final dateReload in [false, true]) {
     test('sorting a Sports search reload supersedes its failed page (date: $dateReload)', () async {
-      _stubChannels(liveTv, [_channel('c1')]);
+      _stubChannels(liveTv, [
+        for (var i = 0; i < 410; i++) _channel('c$i', number: '$i'),
+      ]);
       final first = DateTime(2026, 9, 11, 10);
       final next = first.add(dateReload ? const Duration(days: 1) : const Duration(minutes: 30));
       final pending = Completer<Map<String, dynamic>>();
@@ -1484,12 +1486,18 @@ void main() {
         final start = call.namedArguments[#startDate] as DateTime;
         if (start == next && ++newWindowReads == 1) return pending.future;
         return {
-          'Items': [_program('sports-$start', 'c1', start: start, isSports: true)],
+          'Items': [
+            for (final id in _requestedIds(call))
+              _program('sports-$id', id, start: start, isSports: true),
+          ],
         };
       });
       final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
       addTearDown(vm.dispose);
       await vm.load(windowStart: first);
+      await vm.loadMorePrograms();
+      final browseDepth = vm.programsHighWater;
+      expect(browseDepth, greaterThan(200));
       vm.setChannelQuery('Ch c1');
       await pumpEventQueue();
 
@@ -1505,9 +1513,109 @@ void main() {
       await oldReload;
 
       expect(vm.state, GuideState.ready);
+      expect(vm.programsHighWater, greaterThanOrEqualTo(browseDepth));
       expect(vm.programsForChannel('c1').single.startDate, next);
     });
   }
+
+  for (final replaceFilter in [false, true]) {
+    test('a search entered during a failed Sports date reload keeps the current filter (replace: $replaceFilter)', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+      ]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(days: 1));
+      final browsePage = Completer<Map<String, dynamic>>();
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        final window = call.namedArguments[#startDate] as DateTime;
+        if (window == next && ids.length > 1) return browsePage.future;
+        return {
+          'Items': [
+            for (final id in ids)
+              _program('sports-$id', id, start: window, isSports: true),
+          ],
+        };
+      });
+      final movieError = TimeoutException('Movies browse page');
+      when(() => _guide(liveTv, category: GuideFilter.movies)).thenAnswer((_) async {
+        throw movieError;
+      });
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+
+      final reload = vm.setDate(next);
+      await pumpEventQueue();
+      vm.setChannelQuery('Ch c200');
+      if (replaceFilter) {
+        vm.setFilter(GuideFilter.movies);
+        await pumpEventQueue();
+        expect(vm.error, same(movieError));
+      }
+      browsePage.completeError(TimeoutException('Sports browse page'));
+      await reload;
+
+      if (replaceFilter) {
+        expect(vm.filter, GuideFilter.movies);
+        expect(vm.state, GuideState.error);
+        expect(vm.error, same(movieError));
+      } else {
+        expect(vm.state, GuideState.ready);
+        expect(vm.filteredChannels.single.id, 'c200');
+        expect(vm.programsForChannel('c200').single.startDate, next);
+      }
+    });
+  }
+
+  test('replacing a Sports search during reload keeps the playing station', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i <= 201; i++) _channel('c$i', number: '$i'),
+    ]);
+    final first = DateTime(2026, 9, 11, 10);
+    final next = first.add(const Duration(days: 1));
+    final oldSearch = Completer<void>();
+    final playing = Completer<void>();
+    var playingReads = 0;
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      final window = call.namedArguments[#startDate] as DateTime;
+      if (window == next && ids.singleOrNull == 'c200') {
+        if (++playingReads == 1) {
+          await oldSearch.future;
+        } else {
+          await playing.future;
+        }
+      }
+      return {
+        'Items': [
+          for (final id in ids)
+            _program('sports-$id', id, start: window, isSports: true),
+        ],
+      };
+    });
+    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: first);
+    vm.setChannelQuery('Ch c200');
+    await pumpEventQueue();
+
+    final reload = vm.setDate(next, currentChannelId: 'c200');
+    await pumpEventQueue();
+    expect(playingReads, 1);
+    vm.setChannelQuery('Ch c201', currentChannelId: 'c200');
+    oldSearch.complete();
+    await pumpEventQueue();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.single.id, 'c201');
+    expect(playingReads, 2);
+    playing.complete();
+    await reload;
+    await pumpEventQueue();
+    expect(vm.surfingChannels.any((channel) => channel.id == 'c200'), isTrue);
+    expect(vm.programsForChannel('c200').single.startDate, next);
+  });
 
   for (final withSearch in [false, true]) {
     test('sorting a category reload keeps the playing station (search: $withSearch)', () async {

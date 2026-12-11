@@ -148,7 +148,9 @@ class _Manager extends PlaybackManager {
     bool carryTrackSelections = false,
     bool stopCurrentAsFinished = false,
   }) async {
-    final id = (items.first as AggregatedItem).id;
+    final channel = items.first as AggregatedItem;
+    expect(MediaStreamResolver.isLiveTvItem(channel), isTrue);
+    final id = channel.id;
     playedChannelIds.add(id);
     final session = ++_latestSession;
     _publishBringup(PlaybackBringupState(
@@ -279,9 +281,9 @@ void main() {
     await GetIt.instance.reset();
   });
 
-  const ard = GuideChannel(id: 'ard', name: 'Das Erste', rawData: {});
-  const zdf = GuideChannel(id: 'zdf', name: 'ZDF', rawData: {});
-  const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
+  const ard = GuideChannel(id: 'ard', name: 'Das Erste', rawData: {'Type': 'TvChannel'});
+  const zdf = GuideChannel(id: 'zdf', name: 'ZDF', rawData: {'Type': 'TvChannel'});
+  const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {'Type': 'TvChannel'});
 
   Future<void> pumpPlayer(
     WidgetTester tester, {
@@ -368,9 +370,9 @@ void main() {
     when(() => client.liveTvApi).thenReturn(api);
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
     final channels = [
-      {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': ardNumber},
-      {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
-      {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
+      {'Id': 'ard', 'Name': 'Das Erste', 'Type': 'TvChannel', 'ChannelNumber': ardNumber},
+      {'Id': 'zdf', 'Name': 'ZDF', 'Type': 'TvChannel', 'ChannelNumber': '2'},
+      {'Id': 'news24', 'Name': 'News 24', 'Type': 'TvChannel', 'ChannelNumber': '3'},
     ];
     when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => ChannelGroupLineup(groups, channels: channels),
@@ -422,9 +424,9 @@ void main() {
     );
     userDataSync.publish('zdf', {'IsFavorite': true});
     const lineup = [
-      GuideChannel(id: 'ard', name: 'Das Erste', number: '1', rawData: {}),
-      GuideChannel(id: 'zdf', name: 'ZDF', number: '2', rawData: {}),
-      GuideChannel(id: 'news24', name: 'News 24', number: '3', rawData: {}),
+      GuideChannel(id: 'ard', name: 'Das Erste', number: '1', rawData: {'Type': 'TvChannel'}),
+      GuideChannel(id: 'zdf', name: 'ZDF', number: '2', rawData: {'Type': 'TvChannel'}),
+      GuideChannel(id: 'news24', name: 'News 24', number: '3', rawData: {'Type': 'TvChannel'}),
     ];
     await pumpPlayer(tester, channels: lineup);
     expect(manager.playedChannelIds, ['ard']);
@@ -578,9 +580,9 @@ void main() {
         tester,
         guideFilter: sports,
         channels: const [
-          GuideChannel(id: 'ard', name: 'Das Erste', number: '1', rawData: {}),
-          GuideChannel(id: 'zdf', name: 'ZDF', number: '2', rawData: {}),
-          GuideChannel(id: 'news24', name: 'News 24', number: '3', rawData: {}),
+          GuideChannel(id: 'ard', name: 'Das Erste', number: '1', rawData: {'Type': 'TvChannel'}),
+          GuideChannel(id: 'zdf', name: 'ZDF', number: '2', rawData: {'Type': 'TvChannel'}),
+          GuideChannel(id: 'news24', name: 'News 24', number: '3', rawData: {'Type': 'TvChannel'}),
         ],
       );
       // The player has already created its number-sorted carousel. The
@@ -888,9 +890,11 @@ void main() {
         find.descendant(of: guide, matching: find.byTooltip(l10n.filters)),
       );
       await tester.pumpAndSettle();
+      final picker = find.byType(GuideFilterPicker);
+      expect(tester.widget<GuideFilterPicker>(picker).sidePanel, isTrue);
       await tester.tap(
         find.descendant(
-          of: find.byType(GuideFilterPicker),
+          of: picker,
           matching: find.byKey(
             const ValueKey<GuideFilterChoice>((GuideFilter.movies, null)),
           ),
@@ -1283,7 +1287,7 @@ void main() {
         GoRoute(
           path: Destinations.liveTvPlayer,
           builder: (_, _) => const LiveTvPlayerScreen(
-            channels: [GuideChannel(id: 'ard', name: 'Das Erste', rawData: {})],
+            channels: [GuideChannel(id: 'ard', name: 'Das Erste', rawData: {'Type': 'TvChannel'})],
             startIndex: 0,
           ),
         ),

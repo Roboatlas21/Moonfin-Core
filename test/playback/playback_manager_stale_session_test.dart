@@ -402,7 +402,7 @@ void main() {
         .where((state) => state.phase == PlaybackBringupPhase.ready)
         .listen(readyEvents.add);
     final items = <dynamic>[
-      <String, dynamic>{'Id': 'zdf', 'Type': 'LiveTvChannel'},
+      <String, dynamic>{'Id': 'zdf', 'Type': 'TvChannel'},
     ];
 
     final firstTune = manager.playItems(items);
