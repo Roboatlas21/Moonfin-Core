@@ -605,8 +605,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _searchingFavorites ||
       (_sortReadsFavorite && _channelQuery.isNotEmpty && !_isCategory(_filter));
 
-  bool get _needsInitialCategoryPage =>
-      _categoryHighWater == 0 && _channels.isNotEmpty;
+  bool get _needsCategoryBrowsePage =>
+      _categoryHighWater < _channels.length &&
+      (_categoryHighWater == 0 || _categoryPrograms.isEmpty);
 
   void setChannelQuery(String text, {String? currentChannelId}) {
     final query = text.trim().toLowerCase();
@@ -622,9 +623,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_state != GuideState.ready) return;
     if (_filter.isProgrammeCategory) {
       if (_categorySearchNeedsRefresh && query.isNotEmpty) {
-        unawaited(_reloadPrograms(currentChannelId: currentChannelId));
-      } else if (query.isEmpty && _needsInitialCategoryPage) {
-        // A targeted Retry may be the only listing read in the new window.
+        unawaited(_reloadPrograms(
+          refreshCategorySearch: true,
+          currentChannelId: currentChannelId,
+        ));
+      } else if (query.isEmpty && _needsCategoryBrowsePage) {
+        // A targeted lookup can succeed while ordinary browsing is incomplete.
         unawaited(_loadCategoryPrograms(keepListings: true));
       } else {
         unawaited(_loadCategorySearchMatches());
@@ -1155,8 +1159,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     _notifyListeners();
     if (_state != GuideState.ready) return;
-    // Browse can clear a search before the first ordinary category page loads.
-    if (queryChanged && _isCategory(value) && _needsInitialCategoryPage) {
+    if (queryChanged && _isCategory(value) && _needsCategoryBrowsePage) {
       unawaited(_loadCategoryPrograms(keepListings: true));
     } else if (value == GuideFilter.favorites &&
         group == null &&
@@ -1333,7 +1336,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
     try {
       if (!keepListings ||
-          _needsInitialCategoryPage ||
+          _needsCategoryBrowsePage ||
           _categoryPrograms.length < _categoryMinRowsPerPage) {
         await _walkCategory();
       }
@@ -1545,7 +1548,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           );
         } catch (_) {
           // The search can still recover when an unrelated category page fails.
-          if (!retryingCategorySearch || _channelQuery.isEmpty) rethrow;
+          if (!refreshCategorySearch ||
+              !_isCategory(_filter) ||
+              _channelQuery.isEmpty) {
+            rethrow;
+          }
         }
         if (!ownsReload()) return;
         if (currentChannelId != null && _isCategory(_filter)) {
@@ -1753,11 +1760,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _resetCategory();
   }
 
-  /// Clears any cached programs and loads the first batch of channels. Used on
-  /// initial guide open and whenever the time window changes.
+  /// Clears cached programs and loads listings for the opening filter.
   Future<void> loadInitialPrograms() async {
     _resetPrograms();
-    await _loadCurrentListings(_loadGeneration, _loadNextBatch);
+    final generation = _loadGeneration;
+    final startedInFavorites = _filter == GuideFilter.favorites;
+    await _loadCurrentListings(generation, _loadOpeningListings);
+    if (startedInFavorites && _filter == GuideFilter.all) {
+      await _loadCurrentListings(generation, _loadOpeningListings);
+    }
   }
 
   Future<void> _loadCurrentListings(

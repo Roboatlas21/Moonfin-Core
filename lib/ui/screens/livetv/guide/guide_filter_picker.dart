@@ -10,6 +10,7 @@ import '../../../../util/focus/key_event_utils.dart';
 import '../../../../util/platform_detection.dart';
 import '../../../widgets/local_search_field.dart';
 import '../../../widgets/overlay_sheet.dart';
+import 'guide_filter_labels.dart';
 
 export '../../../../data/viewmodels/live_tv_guide_view_model.dart'
     show GuideFilterChoice;
@@ -22,7 +23,6 @@ class GuideFilterPicker extends StatefulWidget {
     required this.vm,
     required this.includeGroups,
     required this.includeCategories,
-    required this.filterLabel,
     required this.sidePanel,
     this.onDirectionalClose,
   });
@@ -30,7 +30,6 @@ class GuideFilterPicker extends StatefulWidget {
   final LiveTvGuideViewModel vm;
   final bool includeGroups;
   final bool Function() includeCategories;
-  final String Function(GuideFilter) filterLabel;
   final bool sidePanel;
   final VoidCallback? onDirectionalClose;
 
@@ -108,7 +107,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
           group ??
           (filter == GuideFilter.all
               ? l10n.guideAllChannels
-              : widget.filterLabel(filter));
+              : guideFilterLabel(filter, l10n));
       if (!label.toLowerCase().contains(_query)) return;
       rows.add((
         id: choice,

@@ -1927,6 +1927,76 @@ void main() {
     expect(_focusedLabel(), 'GuideErrorRetry');
   });
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'an open picker translates its filter labels when locale changes', (
+    tester,
+  ) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('en')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    await pumpGuide(tester);
+    await tester.tap(find.byTooltip('Filters'));
+    await tester.pumpAndSettle();
+    final picker = find.byType(GuideFilterPicker);
+    Finder label(String text) => find.descendant(of: picker, matching: find.text(text));
+    expect(label('Favorites'), findsOneWidget);
+
+    tester.platformDispatcher.localesTestValue = const [Locale('fr')];
+    await tester.pumpAndSettle();
+
+    expect(picker, findsOneWidget);
+    expect(label('Favoris'), findsOneWidget);
+  });
+
+  testWidgetsWithLayout(InterfaceLayout.tv, 'an embedded guide takes remote input after Retry', (
+    tester,
+  ) async {
+    await pumpGuide(tester, miniPlayerMode: true);
+    await tester.tap(find.byTooltip('Filters'));
+    await tester.pumpAndSettle();
+    final picker = find.byType(GuideFilterPicker);
+    final vm = tester.widget<GuideFilterPicker>(picker).vm;
+    Navigator.of(tester.element(picker)).pop();
+    await tester.pumpAndSettle();
+    final recovered = Completer<Map<String, dynamic>>();
+    var failed = false;
+    when(
+      () => liveTvApi.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: any(named: 'channelIds'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenAnswer((_) async {
+      if (!failed) {
+        failed = true;
+        throw TimeoutException('guide listings');
+      }
+      return recovered.future;
+    });
+    await vm.setDate(vm.guideDate.add(const Duration(days: 1)));
+    await tester.pumpAndSettle();
+    _nodeLabelled(tester, 'GuideErrorRetry').requestFocus();
+    await tester.pump();
+    expect(_focusedLabel(), 'GuideErrorRetry');
+
+    final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
+    await tester.tap(find.text(l10n.retry));
+    await _pumpFrames(tester);
+    recovered.complete({'Items': <dynamic>[]});
+    await tester.pumpAndSettle();
+    expect(vm.state, GuideState.ready);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), startsWith('GuideChannel:'));
+  });
+
   testWidgets('TV back returns to the tuned channel, then header, then exits', (
     tester,
   ) async {

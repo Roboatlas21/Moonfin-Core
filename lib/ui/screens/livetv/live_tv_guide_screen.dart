@@ -1810,7 +1810,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _pendingPickerRestore = null;
     _suppressPickerRestorePrefetch = false;
     final panel = _sidePanel;
-    final l10n = AppLocalizations.of(context);
     final previousFocus = FocusManager.instance.primaryFocus;
     final previousRow = _channelFocusNodes.entries
         .where((entry) => entry.value.hasFocus)
@@ -1847,7 +1846,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             vm: _vm,
             includeGroups: _categoryDisplay != LiveTvCategoryDisplay.programmes,
             includeCategories: () => _showProgrammeCategories,
-            filterLabel: (filter) => _filterLabel(filter, l10n),
             sidePanel: panel,
             onDirectionalClose: () => closedWithArrow = true,
           ),
