@@ -405,13 +405,14 @@ void main() {
       <String, dynamic>{'Id': 'zdf', 'Type': 'LiveTvChannel'},
     ];
 
+    final firstTune = manager.playItems(items);
+    Future<void>? retryTune;
     try {
-      final firstTune = manager.playItems(items);
       await pumpEventQueue();
       expect(backend.playedUrls, hasLength(1));
       final firstToken = manager.bringupState.sessionToken!;
 
-      final retryTune = manager.playItems(items);
+      retryTune = manager.playItems(items);
       await pumpEventQueue();
       expect(backend.playedUrls, hasLength(2));
       final retryToken = manager.bringupState.sessionToken!;
@@ -431,6 +432,11 @@ void main() {
     } finally {
       if (!firstOpen.isCompleted) firstOpen.complete();
       if (!retryOpen.isCompleted) retryOpen.complete();
+      // The body already reports a tune or assertion failure.
+      await Future.wait<void>([
+        firstTune,
+        ?retryTune,
+      ].map((tune) => tune.catchError((Object _) {})));
       await subscription.cancel();
       manager.dispose();
     }
