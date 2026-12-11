@@ -53,6 +53,7 @@ const _firstDeferredChannelId = 'ch50';
 /// The window's left edge, computed exactly as the screen computes it: the
 /// previous quarter hour less the fifteen-minute back-slice. Captured once per
 /// test so the fixture and the assertions share one origin.
+late DateTime _fixtureNow;
 late DateTime _fixtureWindowStart;
 
 int _durationForRow(int row) => _durations[row % _durations.length];
@@ -170,7 +171,8 @@ void main() {
     GetIt.instance.registerSingleton<UserPreferences>(UserPreferences(store));
 
     channelCount = _channelCount;
-    _fixtureWindowStart = guideLeftEdge(DateTime.now());
+    _fixtureNow = DateTime.now();
+    _fixtureWindowStart = guideLeftEdge(_fixtureNow);
     deferredChannelId = null;
     releaseDeferredGuide = <VoidCallback>[];
 
@@ -240,7 +242,7 @@ void main() {
   Future<void> pumpGuide(
     WidgetTester tester, {
     bool miniPlayerMode = false,
-    DateTime Function() now = DateTime.now,
+    DateTime Function()? now,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
     GuideChannel? currentChannel,
     bool settle = true,
@@ -255,7 +257,7 @@ void main() {
     // Embedded mode drops the guide's own Scaffold because the host supplies it.
     final guide = _hosted(
       LiveTvGuideScreen(
-        now: now,
+        now: now ?? () => _fixtureNow,
         initialFilter: initialFilter,
         currentChannel: currentChannel,
         miniPlayerMode: miniPlayerMode,
@@ -942,8 +944,7 @@ void main() {
       // The remote can move focus as the keyboard is being dismissed.
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await _pumpFrames(tester);
-      search.focusNode.requestFocus();
-      await tester.pump();
+      expect(keyboard.isKeyboardVisible, isFalse);
       expect(search.focusNode.hasPrimaryFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await _pumpFrames(tester);

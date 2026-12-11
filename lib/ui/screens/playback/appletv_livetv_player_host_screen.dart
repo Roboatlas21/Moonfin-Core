@@ -485,6 +485,7 @@ class _AppleTvLiveTvPlayerHostScreenState
           builder: (_) => LiveTvGuideScreen(
             miniPlayerMode: true,
             currentChannel: _currentChannel,
+            currentProgram: _currentProgram,
             initialFilter: _guideFilter,
             appleTvTextureId: _guideTexture,
           ),

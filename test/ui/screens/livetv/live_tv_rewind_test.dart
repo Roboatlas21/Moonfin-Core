@@ -24,6 +24,7 @@ import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_program_cell.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
 import 'package:moonfin/ui/screens/livetv/channel_tune_observer.dart';
@@ -100,6 +101,7 @@ class _Manager extends PlaybackManager {
 
   final _Backend fakeBackend;
   final seeks = <Duration>[];
+  final playedChannels = <AggregatedItem>[];
   final playedChannelIds = <String>[];
   final resumes = <bool>[];
   var stops = 0;
@@ -150,7 +152,7 @@ class _Manager extends PlaybackManager {
     bool stopCurrentAsFinished = false,
   }) async {
     final channel = items.first as AggregatedItem;
-    expect(MediaStreamResolver.isLiveTvItem(channel), isTrue);
+    playedChannels.add(channel);
     final id = channel.id;
     playedChannelIds.add(id);
     final session = ++_latestSession;
@@ -758,6 +760,59 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'Movies guide shows the actual live programme on the mini-player',
+    (tester) async {
+      final now = DateTime.now();
+      final movie = {
+        'Id': 'movie',
+        'ChannelId': 'ard',
+        'Name': 'Later Movie',
+        'IsMovie': true,
+        'StartDate': now.add(const Duration(minutes: 20)).toIso8601String(),
+        'EndDate': now.add(const Duration(hours: 2)).toIso8601String(),
+      };
+      stubGuideGroups(
+        programs: [
+          {
+            'Id': 'news',
+            'ChannelId': 'ard',
+            'Name': 'Live News',
+            'StartDate': now.subtract(const Duration(minutes: 10)).toIso8601String(),
+            'EndDate': now.add(const Duration(minutes: 20)).toIso8601String(),
+          },
+          movie,
+        ],
+      );
+      final api = GetIt.instance<MediaServerClient>().liveTvApi;
+      when(
+        () => api.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isMovie: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((_) async => {'Items': [movie]});
+      const movies = (GuideFilter.movies, null);
+      await pumpPlayer(tester, channels: const [ard], guideFilter: movies);
+      await tester.tap(find.byTooltip(l10n.guide));
+      await tester.pumpAndSettle();
+
+      final guide = tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen));
+      final preview = tester.widget<LiveTvMiniPlayer>(find.byType(LiveTvMiniPlayer));
+      expect(guide.initialFilter, movies);
+      expect(find.widgetWithText(EpgProgramCell, 'Later Movie'), findsWidgets);
+      expect(preview.programTitle, 'Live News');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final direction in TextDirection.values) {
     testWidgetsWithLayout(
       InterfaceLayout.desktop,
@@ -1317,6 +1372,8 @@ void main() {
     unawaited(router.push(Destinations.liveTvPlayer));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
+    expect(manager.playedChannels, hasLength(1));
+    expect(MediaStreamResolver.isLiveTvItem(manager.playedChannels.single), isTrue);
     return router;
   }
 

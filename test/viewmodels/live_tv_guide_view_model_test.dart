@@ -477,6 +477,40 @@ void main() {
     expect(vm.programsForChannel('c51').single.id, 'favorite');
   });
 
+  for (final removeFavorite in [false, true]) {
+    test('Favorites opening reports only a failure still visible (removed: $removeFavorite)', () async {
+      _stubChannels(liveTv, [
+        _channel('favorite')..['UserData'] = {'IsFavorite': true},
+      ]);
+      final pending = Completer<Map<String, dynamic>>();
+      var requested = false;
+      when(() => _guide(liveTv)).thenAnswer((call) {
+        expect(_requestedIds(call), ['favorite']);
+        requested = true;
+        return pending.future;
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.favorites, null),
+      );
+      addTearDown(vm.dispose);
+
+      final load = vm.load();
+      await pumpEventQueue();
+      expect(requested, isTrue);
+      if (removeFavorite) {
+        userDataSync.publish('favorite', {'IsFavorite': false});
+        vm.syncChannelUserData();
+        expect(vm.filteredChannels, isEmpty);
+      }
+      pending.completeError(TimeoutException('favorite listings'));
+      await load;
+
+      expect(vm.state, removeFavorite ? GuideState.ready : GuideState.error);
+      expect(vm.filteredChannels.isEmpty, removeFavorite);
+    });
+  }
+
   test('opening Favorites follows a new query after an earlier one fails', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 60; i++)

@@ -105,6 +105,7 @@ class LiveTvGuideScreen extends StatefulWidget {
   final DateTime Function() now;
   final bool miniPlayerMode;
   final GuideChannel? currentChannel;
+  final GuideProgram? currentProgram;
   final GuideFilterChoice initialFilter;
   final ValueListenable<int?>? appleTvTextureId;
 
@@ -139,6 +140,7 @@ class LiveTvGuideScreen extends StatefulWidget {
     this.now = DateTime.now,
     this.miniPlayerMode = false,
     this.currentChannel,
+    this.currentProgram,
     this.initialFilter = (GuideFilter.all, null),
     this.appleTvTextureId,
     this.embedded = false,
@@ -2702,12 +2704,23 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
+  GuideProgram? _airingMiniPlayerProgram(String channelId) {
+    final now = widget.now();
+    bool isAiring(GuideProgram program) =>
+        !now.isBefore(program.startDate) && now.isBefore(program.endDate);
+    final playing = widget.currentProgram;
+    if (playing != null && playing.channelId == channelId && isAiring(playing)) {
+      return playing;
+    }
+    return _vm.unfilteredProgramsForChannel(channelId).where(isAiring).firstOrNull;
+  }
+
   Widget _buildMiniPlayerCard() {
     final l10n = AppLocalizations.of(context);
     final currentChannel = widget.currentChannel;
     final currentProgram = currentChannel == null
         ? null
-        : _currentProgramForChannel(currentChannel.id);
+        : _airingMiniPlayerProgram(currentChannel.id);
     final imageUrl = currentChannel?.imageTag == null
         ? null
         : _vm.imageApi.getPrimaryImageUrl(
