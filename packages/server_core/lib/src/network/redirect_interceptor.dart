@@ -7,7 +7,8 @@ const sameOriginRedirectsOnly = 'sameOriginRedirectsOnly';
 
 /// Interceptor that follows HTTP redirects (301, 302, 307, 308) for all
 /// request methods including POST/PUT, which Dart's HttpClient does not
-/// follow automatically. Origin-guarded GET and HEAD requests also follow 303.
+/// follow automatically. GET and HEAD requests with [sameOriginRedirectsOnly]
+/// also follow 303.
 ///
 /// The redirected request is sent again with its headers and body. With
 /// [sameOriginOnly] a redirect is only followed when it stays on the same

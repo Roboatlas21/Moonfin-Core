@@ -935,9 +935,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> retry({String? currentChannelId, DateTime? windowStart}) {
     if (_selectedGroup != null &&
         _state == GuideState.ready &&
-        _listingLoadError != null &&
-        (windowStart == null || windowStart == _windowStart)) {
-      return _loadMorePrograms(reportListingError: true);
+        _listingLoadError != null) {
+      if (windowStart == null || windowStart == _windowStart) {
+        return _loadMorePrograms(reportListingError: true);
+      }
+      _windowStart = windowStart;
+      _windowEnd = windowStart.add(_guideWindow);
+      _guideDate = windowStart;
+      return _reloadPrograms();
     }
     return load(
       window: _guideWindow,
@@ -997,7 +1002,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           generation: loadGeneration,
           channelId: currentChannelId,
         );
-        await _walkCategoryDuringLoad(opening: true);
+        await _walkCategoryDuringLoad(allowOrdinaryHandoff: true);
         if (!ownsLoad()) return;
         if (currentChannelId != null) await ensureCategoryChannel(currentChannelId);
         if (!ownsLoad()) return;
@@ -1286,7 +1291,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> _walkCategoryDuringLoad({
     int minHighWater = 0,
-    bool opening = false,
+    bool allowOrdinaryHandoff = false,
   }) async {
     final request = _categoryRequest;
     try {
@@ -1294,7 +1299,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     } catch (_) {
       if (request != _categoryRequest &&
           !_isCategory(_filter) &&
-          (opening || _channelQuery.isNotEmpty)) {
+          (allowOrdinaryHandoff || _channelQuery.isNotEmpty)) {
         return;
       }
       rethrow;
@@ -1350,7 +1355,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_isCategory(_filter)) {
       if (_channelQuery.isNotEmpty) {
         // The search depends on category matches within this window.
-        await _reloadPrograms();
+        await _reloadPrograms(refreshCategorySearch: true);
         return;
       }
       _categorySearchNeedsRefresh = true;
@@ -1389,9 +1394,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     await _reloadPrograms();
   }
 
-  Future<void> _reloadPrograms() async {
+  Future<void> _reloadPrograms({bool refreshCategorySearch = false}) async {
     final loadGeneration = ++_loadGeneration;
+    final categoryActivation = _categoryActivation;
     final recordingRevision = liveTvRecordingRevision.value;
+    bool ownsReload() =>
+        !_disposed &&
+        loadGeneration == _loadGeneration &&
+        (!refreshCategorySearch || categoryActivation == _categoryActivation);
     _state = GuideState.loading;
     _notifyListeners();
 
@@ -1402,11 +1412,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final categoryTarget = _categoryHighWater;
       _resetPrograms();
       if (_isCategory(_filter)) {
-        await _walkCategoryDuringLoad(minHighWater: categoryTarget);
-        if (_disposed || loadGeneration != _loadGeneration) return;
+        await _walkCategoryDuringLoad(
+          minHighWater: categoryTarget,
+          allowOrdinaryHandoff: refreshCategorySearch,
+        );
+        if (!ownsReload()) return;
         await _loadLatestCategorySearchMatches();
-        if (_disposed || loadGeneration != _loadGeneration) return;
-        if (!_isCategory(_filter) && _channelQuery.isNotEmpty) {
+        if (!ownsReload()) return;
+        if (!_isCategory(_filter) &&
+            (refreshCategorySearch || _channelQuery.isNotEmpty)) {
           await _loadCurrentListings(loadGeneration, _loadNextBatch);
         }
       } else {
@@ -1414,14 +1428,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             _programsHighWater < target &&
             hasMorePrograms) {
           await _loadCurrentListings(loadGeneration, _loadNextBatch);
-          if (_disposed || loadGeneration != _loadGeneration) return;
+          if (!ownsReload()) return;
         }
       }
-      if (_disposed || loadGeneration != _loadGeneration) return;
+      if (!ownsReload()) return;
       _state = GuideState.ready;
       _loadedRecordingRevision = recordingRevision;
     } catch (e) {
-      if (_disposed || loadGeneration != _loadGeneration) return;
+      if (!ownsReload()) return;
       _error = e;
       _state = GuideState.error;
     }

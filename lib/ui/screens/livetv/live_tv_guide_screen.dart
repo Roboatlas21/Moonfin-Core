@@ -3403,7 +3403,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       originalFocus?.unfocus(disposition: UnfocusDisposition.scope);
       await _vm.setWindowStart(start, livePosition: true);
       if (originalFocus?.hasPrimaryFocus != true && canRestore()) {
-        await _restoreChannelFocus(channelId, canRestore);
+        final restored = await _restoreChannelFocus(
+          channelId,
+          canRestore,
+          fallbackToFirst: true,
+        );
+        if (restored == null && canRestore() && _vm.filteredChannels.isEmpty) {
+          if (_channelSearchFocus.context?.mounted == true) {
+            _channelSearchFocus.requestFocus();
+          } else if (_browseFocus.context?.mounted == true) {
+            _browseFocus.requestFocus();
+          }
+        }
       }
     } finally {
       manager.removeListener(watchFocus);

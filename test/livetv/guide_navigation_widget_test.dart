@@ -1165,14 +1165,16 @@ void main() {
     expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
   });
 
-  for (final (moveToSearch, reorder) in [
-    (false, false),
-    (true, false),
-    (false, true),
+  for (final (moveToSearch, reorder, newResults) in [
+    (false, false, null),
+    (true, false, null),
+    (false, true, null),
+    (false, false, const ['ch1']),
+    (false, false, const <String>[]),
   ]) {
     testWidgetsWithLayout(
       InterfaceLayout.desktop,
-      'live refresh respects category result focus (search: $moveToSearch, reordered: $reorder)',
+      'live refresh respects category result focus (search: $moveToSearch, reordered: $reorder, new results: $newResults)',
       (tester) async {
         channelCount = 8;
         if (reorder) {
@@ -1201,15 +1203,17 @@ void main() {
           ),
         ).thenAnswer((invocation) async {
           final ids = invocation.namedArguments[#channelIds] as List<String>;
-          if (invocation.namedArguments[#startDate] != previousStart) {
+          final refreshing = invocation.namedArguments[#startDate] != previousStart;
+          if (refreshing) {
             refreshStarted = true;
             await replacement.future;
           }
           return {
             'Items': [
               for (final id in ids)
-                for (final program in _programsFor(id))
-                  {...program, 'IsSports': true},
+                if (!refreshing || (newResults?.contains(id) ?? true))
+                  for (final program in _programsFor(id))
+                    {...program, 'IsSports': true},
             ],
           };
         });
@@ -1221,7 +1225,7 @@ void main() {
         final search = tester.widget<LocalSearchField>(
           find.byType(LocalSearchField),
         );
-        final query = reorder ? 'Channel' : 'Channel 0';
+        final query = reorder || newResults != null ? 'Channel' : 'Channel 0';
         search.controller.text = query;
         await _pumpFrames(tester);
         expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsWidgets);
@@ -1244,9 +1248,20 @@ void main() {
         replacement.complete();
         await _pumpFrames(tester);
         expect(search.controller.text, query);
-        expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsWidgets);
-        if (moveToSearch) {
+        if (newResults == null) {
+          expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsWidgets);
+        } else {
+          expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsNothing);
+        }
+        if (moveToSearch || newResults?.isEmpty == true) {
           expect(search.focusNode.hasPrimaryFocus, isTrue);
+        } else if (newResults != null) {
+          expect(_focusedLabel(), 'GuideChannel:0');
+          expect(
+            tester.widgetList<EpgChannelCell>(find.byType(EpgChannelCell))
+                .where((cell) => cell.focused).map((cell) => cell.name),
+            ['Channel 1'],
+          );
         } else {
           expect(_focusedLabel(), reorder ? 'GuideChannel:1' : 'GuideChannel:0');
         }

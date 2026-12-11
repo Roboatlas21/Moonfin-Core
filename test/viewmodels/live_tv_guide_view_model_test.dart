@@ -1063,12 +1063,15 @@ void main() {
   test('grouped search Retry honors a newer live window', () async {
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
-    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-      (_) async => ChannelGroupLineup(
+    var groupRequests = 0;
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async {
+      if (++groupRequests > 1) throw TimeoutException('group lookup');
+      return ChannelGroupLineup(
         {for (var i = 0; i < 55; i++) 'c$i': {'Local'}},
         channels: [for (var i = 0; i < 55; i++) _channel('c$i', number: '$i')],
-      ),
-    );
+      );
+    });
+    _stubChannels(api, [for (var i = 0; i < 55; i++) _channel('c$i', number: '$i')]);
     final first = DateTime(2026, 9, 11, 10);
     final next = first.add(const Duration(minutes: 30));
     var failSearch = true;
@@ -1099,10 +1102,64 @@ void main() {
     await vm.retry(windowStart: next);
     expect(vm.state, GuideState.ready);
     expect(searchWindows, [first, next]);
+    expect(groupRequests, 1);
     expect(vm.filterChoice, (GuideFilter.all, 'Local'));
     expect(vm.filteredChannels.single.id, 'c54');
     expect(vm.programsForChannel('c54').single.startDate, next);
   });
+
+  for (final oldFails in [false, true]) {
+    test('a superseded live category search reload cannot change the new category (fails: $oldFails)', () async {
+      _stubChannels(liveTv, [_channel('c1')]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(minutes: 30));
+      final sports = Completer<Map<String, dynamic>>();
+      final movies = Completer<Map<String, dynamic>>();
+      var sportsStarted = false;
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
+        if (call.namedArguments[#startDate] == next) {
+          sportsStarted = true;
+          return sports.future;
+        }
+        return _serverFiltered((_) => true)(call);
+      });
+      when(() => _guide(liveTv, category: GuideFilter.movies)).thenAnswer((_) => movies.future);
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+      vm.setChannelQuery('Ch c1');
+      await pumpEventQueue();
+      final liveReload = vm.setWindowStart(next, livePosition: true);
+      await pumpEventQueue();
+      expect(sportsStarted, isTrue);
+      vm.setFilter(GuideFilter.movies, clearSearch: true);
+      await pumpEventQueue();
+
+      final moviePage = {
+        'Items': [{..._program('movie', 'c1', start: next), 'IsMovie': true}],
+      };
+      if (oldFails) {
+        movies.complete(moviePage);
+        await pumpEventQueue();
+        expect(vm.state, GuideState.ready);
+        sports.completeError(TimeoutException('former Sports window'));
+      } else {
+        sports.complete({'Items': <dynamic>[]});
+      }
+      await liveReload;
+      expect(vm.state, oldFails ? GuideState.ready : GuideState.loading);
+      if (!oldFails) {
+        movies.complete(moviePage);
+        await pumpEventQueue();
+      }
+      expect(vm.state, GuideState.ready);
+      expect(vm.filter, GuideFilter.movies);
+      expect(vm.programsForChannel('c1').single.id, 'movie');
+    });
+  }
 
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
@@ -2741,12 +2798,17 @@ void main() {
       final first = DateTime(2026, 9, 11, 10);
       final next = first.add(const Duration(hours: 1));
       final answer = _serverFiltered((_) => true);
+      final targetedWindows = <DateTime>[];
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
         (invocation) async {
           final ids = _requestedIds(invocation);
-          if (invocation.namedArguments[#startDate] == first &&
-              ids.length == 1 && ids.single == 'c200') {
-            return {'Items': <dynamic>[]};
+          if (ids.length == 1 && ids.single == 'c200') {
+            final start = invocation.namedArguments[#startDate] as DateTime;
+            targetedWindows.add(start);
+            if (start == first) return {'Items': <dynamic>[]};
+            return {
+              'Items': [_program('next-window', 'c200', start: next, isSports: true)],
+            };
           }
           return answer(invocation);
         },
@@ -2767,6 +2829,8 @@ void main() {
       await pumpEventQueue();
       expect(vm.state, GuideState.ready);
       expect(vm.filteredChannels.single.id, 'c200');
+      expect(targetedWindows, [first, next]);
+      expect(vm.programsForChannel('c200').single.startDate, next);
     });
 
     test('sorting clears a previous error when the category search succeeds', () async {
