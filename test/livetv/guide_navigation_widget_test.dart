@@ -635,6 +635,40 @@ void main() {
     },
   );
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'the focused selection has an outline in the modal TV picker', (
+    tester,
+  ) async {
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    await pumpGuide(tester, miniPlayerMode: true);
+    tester.view.physicalSize = const Size(600, 450);
+    await _pumpFrames(tester);
+    await tester.tap(find.byTooltip('Filters'));
+    await _pumpFrames(tester);
+    final picker = find.byType(GuideFilterPicker);
+    expect(tester.widget<GuideFilterPicker>(picker).sidePanel, isFalse);
+    final selected = find.descendant(
+      of: picker,
+      matching: find.byWidgetPredicate((widget) => widget is ListTile && widget.selected),
+    );
+    final search = tester.widget<LocalSearchField>(
+      find.descendant(of: picker, matching: find.byType(LocalSearchField)),
+    );
+    search.focusNode.requestFocus();
+    await tester.pump();
+    final selectedRow = tester.widget<ListTile>(selected);
+    expect((selectedRow.shape as RoundedRectangleBorder).side.style, BorderStyle.none);
+
+    selectedRow.focusNode!.requestFocus();
+    await tester.pump();
+
+    expect(selectedRow.focusNode!.hasPrimaryFocus, isTrue);
+    expect(
+      (tester.widget<ListTile>(selected).shape as RoundedRectangleBorder).side.style,
+      BorderStyle.solid,
+    );
+  });
   testWidgetsWithLayout(InterfaceLayout.tv, 'Backspace dismisses a picker whose TV Search is idle', (
     tester,
   ) async {

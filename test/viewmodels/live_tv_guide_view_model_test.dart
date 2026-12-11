@@ -1369,6 +1369,58 @@ void main() {
     });
   }
 
+  for (final withSearch in [false, true]) {
+    test('sorting a category reload keeps the playing station (search: $withSearch)', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i < 200; i++) _channel('c$i', number: '$i'),
+        _channel('late', number: '200'),
+      ]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(days: 1));
+      final originalPage = Completer<Map<String, dynamic>>();
+      final stationReads = <DateTime>[];
+      var held = false;
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        final window = call.namedArguments[#startDate] as DateTime;
+        if (window == next && !held) {
+          held = true;
+          return originalPage.future;
+        }
+        if (ids.contains('late')) stationReads.add(window);
+        return {
+          'Items': [
+            for (final id in ids)
+              _program('sport-$id', id, start: window, isSports: true),
+          ],
+        };
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first, currentChannelId: 'late');
+      if (withSearch) {
+        vm.setChannelQuery('Ch c1');
+        await pumpEventQueue();
+      }
+
+      final reload = vm.setDate(next, currentChannelId: 'late');
+      await pumpEventQueue();
+      expect(held, isTrue);
+      vm.setSortBy(ChannelSortBy.name);
+      await pumpEventQueue();
+      expect(vm.state, GuideState.ready);
+      expect(stationReads, [first, next]);
+
+      originalPage.completeError(TimeoutException('superseded Sports page'));
+      await reload;
+      expect(vm.state, GuideState.ready);
+      expect(vm.surfingChannels.any((channel) => channel.id == 'late'), isTrue);
+      expect(vm.programsForChannel('late').single.startDate, next);
+    });
+  }
   for (final openOnSports in [false, true]) {
     test('search and surfing use the current Sports window (direct: $openOnSports)', () async {
       _stubChannels(liveTv, [_channel('c1'), _channel('c2')]);

@@ -328,7 +328,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _categoryActivation = 0;
   ({int generation, String? channelId})? _openingCategoryLoad;
   bool _categoryFetchInFlight = false;
-  (int, int)? _categorySearchReload;
+  ({
+    (int, int) owner,
+    String? currentChannelId,
+    bool refreshCategorySearch,
+    bool retryingCategorySearch,
+  })? _scopedCategoryReload;
   bool _categorySearchNeedsRefresh = false;
   ({Object request, (int, DateTime, DateTime, int) scope})?
   _pendingCategorySearch;
@@ -415,8 +420,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _categoryHighWater = 0;
     final lookupInProgress = _pendingCategorySearch?.scope.$1 == _categoryRequest;
     _categoryRequest++;
-    if (_categorySearchReload == (_loadGeneration, _categoryActivation)) {
-      unawaited(_reloadPrograms(refreshCategorySearch: true));
+    final reload = _scopedCategoryReload;
+    if (reload != null && reload.owner == (_loadGeneration, _categoryActivation)) {
+      unawaited(
+        _reloadPrograms(
+          refreshCategorySearch: reload.refreshCategorySearch,
+          retryingCategorySearch: reload.retryingCategorySearch,
+          currentChannelId: reload.currentChannelId,
+        ),
+      );
       return;
     }
     final opening = _openingCategoryLoad;
@@ -1492,10 +1504,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }) async {
     final loadGeneration = ++_loadGeneration;
     final categoryActivation = _categoryActivation;
-    final reload = (loadGeneration, categoryActivation);
-    if (refreshCategorySearch) _categorySearchReload = reload;
+    final reload = (
+      owner: (loadGeneration, categoryActivation),
+      currentChannelId: currentChannelId,
+      refreshCategorySearch: refreshCategorySearch,
+      retryingCategorySearch: retryingCategorySearch,
+    );
     var trackCategoryActivation = refreshCategorySearch ||
         (currentChannelId != null && _isCategory(_filter));
+    if (trackCategoryActivation) _scopedCategoryReload = reload;
     final recordingRevision = liveTvRecordingRevision.value;
     bool ownsReload() =>
         !_disposed &&
@@ -1568,7 +1585,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _error = e;
       _state = GuideState.error;
     } finally {
-      if (_categorySearchReload == reload) _categorySearchReload = null;
+      if (_scopedCategoryReload == reload) _scopedCategoryReload = null;
     }
     _notifyListeners();
   }

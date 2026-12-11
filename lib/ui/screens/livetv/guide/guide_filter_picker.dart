@@ -189,6 +189,11 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final direction = Directionality.of(context);
+    final selectedOutlineColor =
+        ThemeData.estimateBrightnessForColor(AppColorScheme.accent) ==
+            Brightness.dark
+        ? Colors.white
+        : Colors.black;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final heightAboveKeyboard = MediaQuery.sizeOf(context).height - keyboard;
     final compact =
@@ -387,15 +392,24 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                             }
                             final choice = id;
                             final active = choice == widget.vm.filterChoice;
+                            final rowFocus = _nodes.putIfAbsent(
+                              id,
+                              FocusNode.new,
+                            );
+                            final outlineOnFocus =
+                                active &&
+                                PlatformDetection.isTV &&
+                                !widget.sidePanel;
                             return ListTile(
                               key: ValueKey(id),
-                              focusNode: _nodes.putIfAbsent(id, FocusNode.new),
+                              focusNode: rowFocus,
                               onFocusChange: (focused) {
                                 if (focused) {
                                   _focusedRow.value = id;
                                 } else if (_focusedRow.value == id) {
                                   _focusedRow.value = null;
                                 }
+                                if (outlineOnFocus && mounted) setState(() {});
                               },
                               autofocus:
                                   widget.sidePanel &&
@@ -404,6 +418,12 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                               selected: active,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
+                                side: outlineOnFocus && rowFocus.hasFocus
+                                    ? BorderSide(
+                                        color: selectedOutlineColor,
+                                        width: 2,
+                                      )
+                                    : BorderSide.none,
                               ),
                               focusColor: AppColorScheme.accent.withValues(
                                 alpha: 0.32,
