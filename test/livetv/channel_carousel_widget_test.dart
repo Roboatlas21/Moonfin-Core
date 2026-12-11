@@ -627,6 +627,7 @@ void main() {
     addTearDown(prewarm.dispose);
     late StateSetter rebuild;
     var channels = const [first];
+    var playing = first.id;
     var usePrewarm = false;
     String? selectedId;
     await tester.pumpWidget(
@@ -638,7 +639,7 @@ void main() {
             return ChannelCarouselOverlay(
               client: client,
               channels: channels,
-              currentChannelId: channels.last.id,
+              currentChannelId: playing,
               onChannelSelected: (id) => selectedId = id,
               onDismiss: () {},
               onShowControls: () {},
@@ -653,6 +654,7 @@ void main() {
     expect(vm.channelForId(added.id), isNull);
     rebuild(() {
       channels = const [first, added];
+      playing = added.id;
       usePrewarm = true;
     });
     await tester.pump();
@@ -678,6 +680,16 @@ void main() {
       tester.widget<ChannelCarouselCard>(centered).channelName,
       renamed.name,
     );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChannelCarouselCard>(centered).channelName, first.name);
+    const third = GuideChannel(id: 'ch2', name: 'Third', rawData: {});
+    rebuild(() => channels = const [first, renamed, third]);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChannelCarouselCard>(centered).channelName, first.name);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(selectedId, first.id);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

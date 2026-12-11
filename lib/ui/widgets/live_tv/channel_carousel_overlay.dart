@@ -481,11 +481,15 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       return;
     }
     final previousCenter = _centeredId;
-    if (_channels.any((channel) => channel.id == widget.currentChannelId)) {
+    final centerRetained = _channels.any(
+      (channel) => channel.id == previousCenter,
+    );
+    if ((tuneChanged || !centerRetained) &&
+        _channels.any((channel) => channel.id == widget.currentChannelId)) {
       _centeredId = widget.currentChannelId;
     } else if (!lineupChanged) {
       return;
-    } else if (!_channels.any((channel) => channel.id == _centeredId)) {
+    } else if (!centerRetained) {
       _centeredId = _channels.first.id;
     }
     if (tuneChanged || _centeredId != previousCenter) _stripSelectionRevision++;

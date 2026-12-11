@@ -951,6 +951,92 @@ void main() {
     },
   );
 
+  test('sorting an opening Sports guide keeps the playing station', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 200; i++) _channel('c$i', number: '$i'),
+      {..._channel('playing', number: '200'), 'Name': 'Zed Sports'},
+    ]);
+    final originalPage = Completer<Map<String, dynamic>>();
+    final playingListings = Completer<Map<String, dynamic>>();
+    var requests = 0;
+    var playingRequests = 0;
+    final listings = _serverFiltered((_) => true);
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
+      if (++requests == 1) return originalPage.future;
+      if (_requestedIds(call).contains('playing')) {
+        playingRequests++;
+        return playingListings.future;
+      }
+      return listings(call);
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.sports, null),
+    );
+    addTearDown(vm.dispose);
+    final opening = vm.load(currentChannelId: 'playing');
+    await pumpEventQueue();
+
+    vm.setSortBy(ChannelSortBy.name);
+    originalPage.completeError(Exception('superseded opening'));
+    await opening;
+    await pumpEventQueue();
+    expect(playingRequests, 1);
+    expect(vm.state, GuideState.loading);
+
+    playingListings.complete({
+      'Items': [_program('live-match', 'playing', isSports: true)],
+    });
+    await pumpEventQueue();
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.last.id, 'playing');
+    expect(vm.programsForChannel('playing').single.id, 'live-match');
+  });
+
+  test('grouped search Retry honors a newer live window', () async {
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(
+        {for (var i = 0; i < 55; i++) 'c$i': {'Local'}},
+        channels: [for (var i = 0; i < 55; i++) _channel('c$i', number: '$i')],
+      ),
+    );
+    final first = DateTime(2026, 9, 11, 10);
+    final next = first.add(const Duration(minutes: 30));
+    var failSearch = true;
+    final searchWindows = <DateTime>[];
+    when(() => _guide(api)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      final window = call.namedArguments[#startDate] as DateTime;
+      if (ids.contains('c54')) {
+        searchWindows.add(window);
+        if (failSearch) throw TimeoutException('group search');
+      }
+      return {
+        'Items': [for (final id in ids) _program('p-$id', id, start: window)],
+      };
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      includeChannelGroups: true,
+      initialFilter: (GuideFilter.all, 'Local'),
+    );
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: first);
+    vm.setChannelQuery('Ch c54');
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+
+    failSearch = false;
+    await vm.retry(windowStart: next);
+    expect(vm.state, GuideState.ready);
+    expect(searchWindows, [first, next]);
+    expect(vm.filterChoice, (GuideFilter.all, 'Local'));
+    expect(vm.filteredChannels.single.id, 'c54');
+    expect(vm.programsForChannel('c54').single.startDate, next);
+  });
+
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),

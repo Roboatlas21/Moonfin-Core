@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -502,16 +503,33 @@ void main() {
     }
     expect(pickerSearch.focusNode.hasFocus, isTrue);
 
-    pickerSearch.controller.text = groups.last;
+    pickerSearch.controller.text = groups.first;
     await _pumpFrames(tester);
     final onlyResult = find.descendant(
       of: picker,
       matching: find.byType(ListTile),
     );
     expect(onlyResult, findsOneWidget);
+    final keyboard = tester.state<CustomTVTextFieldState>(
+      find.descendant(of: picker, matching: find.byType(CustomTVTextField)),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await _pumpFrames(tester);
+    expect(keyboard.isKeyboardVisible, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _pumpFrames(tester);
+    expect(keyboard.isKeyboardVisible, isFalse);
+    expect(pickerSearch.focusNode.hasPrimaryFocus, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await _pumpFrames(tester);
     expect(tester.widget<ListTile>(onlyResult).focusNode?.hasPrimaryFocus, isTrue);
+    expect(
+      find.descendant(of: onlyResult, matching: find.text(groups.first)),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await _pumpFrames(tester);
+    expect(pickerSearch.focusNode.hasPrimaryFocus, isTrue);
   });
 
   testWidgetsWithLayout(InterfaceLayout.desktop, 'an open side picker keeps its guide offset on desktop resize', (

@@ -326,7 +326,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   GuideFilter? _categoryLoadedFor;
   int _categoryRequest = 0;
   int _categoryActivation = 0;
-  int? _openingCategoryLoad;
+  ({int generation, String? channelId})? _openingCategoryLoad;
   bool _categoryFetchInFlight = false;
   bool _categorySearchNeedsRefresh = false;
   ({Object request, (int, DateTime, DateTime, int) scope})?
@@ -413,11 +413,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _programsHighWater = 0;
     _categoryHighWater = 0;
     _categoryRequest++;
+    final opening = _openingCategoryLoad;
     final openingCategory =
-        _openingCategoryLoad == _loadGeneration && _isCategory(_filter);
+        opening?.generation == _loadGeneration && _isCategory(_filter);
     if (openingCategory ||
         (_categoryFetchInFlight && _channelQuery.isNotEmpty)) {
-      unawaited(_loadCategoryPrograms(keepListings: true));
+      unawaited(
+        _loadCategoryPrograms(
+          keepListings: true,
+          currentChannelId: openingCategory ? opening?.channelId : null,
+        ),
+      );
       return;
     }
     _notifyListeners();
@@ -923,7 +929,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> retry({String? currentChannelId, DateTime? windowStart}) {
     if (_selectedGroup != null &&
         _state == GuideState.ready &&
-        _listingLoadError != null) {
+        _listingLoadError != null &&
+        (windowStart == null || windowStart == _windowStart)) {
       return _loadMorePrograms(reportListingError: true);
     }
     return load(
@@ -980,7 +987,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final startedInCategory = _isCategory(_filter);
       if (startedInCategory) {
         categoryActivationAtOpening = _categoryActivation;
-        _openingCategoryLoad = loadGeneration;
+        _openingCategoryLoad = (
+          generation: loadGeneration,
+          channelId: currentChannelId,
+        );
         await _walkCategoryDuringLoad(opening: true);
         if (!ownsLoad()) return;
         if (currentChannelId != null) await ensureCategoryChannel(currentChannelId);
@@ -1000,7 +1010,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _error = e;
       _state = GuideState.error;
     } finally {
-      if (_openingCategoryLoad == loadGeneration && ownsLoad()) {
+      if (_openingCategoryLoad?.generation == loadGeneration && ownsLoad()) {
         _openingCategoryLoad = null;
       }
     }
@@ -1195,7 +1205,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     return changed;
   }
 
-  Future<void> _loadCategoryPrograms({bool keepListings = false}) async {
+  Future<void> _loadCategoryPrograms({
+    bool keepListings = false,
+    String? currentChannelId,
+  }) async {
     final loadGeneration = _loadGeneration;
     _categoryActivation++;
     if (!keepListings) _resetCategory();
@@ -1208,6 +1221,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _walkCategory();
       }
       if (request != _categoryRequest) return;
+      if (currentChannelId != null) {
+        await ensureCategoryChannel(currentChannelId);
+        if (request != _categoryRequest) return;
+      }
       await _loadLatestCategorySearchMatches();
       if (request != _categoryRequest) return;
       _state = GuideState.ready;
@@ -1217,7 +1234,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _state = GuideState.error;
     }
     _categoryFetchInFlight = false;
-    if (_openingCategoryLoad == loadGeneration) _openingCategoryLoad = null;
+    if (_openingCategoryLoad?.generation == loadGeneration) {
+      _openingCategoryLoad = null;
+    }
     _notifyListeners();
   }
 

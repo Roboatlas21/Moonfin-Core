@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 
 /// Opts a request into the same redirect restrictions as a protected client.
+/// Set [Options.followRedirects] to false on the initial request so the
+/// interceptor can evaluate each redirect.
 const sameOriginRedirectsOnly = 'sameOriginRedirectsOnly';
 
 /// Interceptor that follows HTTP redirects (301, 302, 307, 308) for all
