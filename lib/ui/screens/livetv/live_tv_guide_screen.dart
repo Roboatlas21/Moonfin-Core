@@ -3865,7 +3865,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       window: _layoutProfile.guideWindow,
       windowStart: guideLeftEdge(widget.now()),
     );
-    if (!mounted || searchEdit != _channelSearchEditRevision) return;
+    if (!mounted ||
+        searchEdit != _channelSearchEditRevision ||
+        _channelSearchFocus.hasFocus) {
+      return;
+    }
     _vm.scheduleBoundaryRefresh();
     // The player may have switched channels (carousel) while it was up, so
     // the preference it kept current names the channel to restore focus to,
@@ -3892,6 +3896,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             !_pickerOpen &&
             _navigationRevision == navigation &&
             _vm.filterChoice == filter &&
+            !_channelSearchFocus.hasFocus &&
             _channelSearch.text == query,
       );
       return;

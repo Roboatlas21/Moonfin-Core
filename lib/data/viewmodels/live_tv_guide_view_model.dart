@@ -328,7 +328,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _categoryActivation = 0;
   ({int generation, String? channelId})? _openingCategoryLoad;
   bool _categoryFetchInFlight = false;
-  (int, int)? _liveCategorySearchReload;
+  (int, int)? _categorySearchReload;
   bool _categorySearchNeedsRefresh = false;
   ({Object request, (int, DateTime, DateTime, int) scope})?
   _pendingCategorySearch;
@@ -414,7 +414,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _programsHighWater = 0;
     _categoryHighWater = 0;
     _categoryRequest++;
-    if (_liveCategorySearchReload == (_loadGeneration, _categoryActivation)) {
+    if (_categorySearchReload == (_loadGeneration, _categoryActivation)) {
       unawaited(_reloadPrograms(refreshCategorySearch: true));
       return;
     }
@@ -1358,7 +1358,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _windowStart = DateTime(date.year, date.month, date.day, _windowStart.hour);
     _windowEnd = _windowStart.add(_guideWindow);
     _atLivePosition = false;
-    await _reloadPrograms();
+    await _reloadPrograms(
+      refreshCategorySearch: _isCategory(_filter) && _channelQuery.isNotEmpty,
+    );
   }
 
   Future<void> shiftWindow(Duration amount) async {
@@ -1431,7 +1433,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final loadGeneration = ++_loadGeneration;
     final categoryActivation = _categoryActivation;
     final reload = (loadGeneration, categoryActivation);
-    if (refreshCategorySearch) _liveCategorySearchReload = reload;
+    if (refreshCategorySearch) _categorySearchReload = reload;
     final recordingRevision = liveTvRecordingRevision.value;
     bool ownsReload() =>
         !_disposed &&
@@ -1474,7 +1476,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _error = e;
       _state = GuideState.error;
     } finally {
-      if (_liveCategorySearchReload == reload) _liveCategorySearchReload = null;
+      if (_categorySearchReload == reload) _categorySearchReload = null;
     }
     _notifyListeners();
   }

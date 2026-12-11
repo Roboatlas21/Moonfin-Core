@@ -1152,6 +1152,41 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'a passive reorder keeps the held arrow and the centered station',
+    (tester) async {
+      final original = _lineup(3);
+      var channels = original;
+      late StateSetter rebuild;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.buildTheme(ThemeRegistry.active),
+        home: Scaffold(body: StatefulBuilder(builder: (_, setState) {
+          rebuild = setState;
+          return ChannelCarousel(channels: channels);
+        })),
+      ));
+      await tester.pumpAndSettle();
+      final centered = find.byWidgetPredicate(
+        (widget) => widget is ChannelCarouselCard && widget.centered,
+      );
+      String centeredName() => tester.widget<ChannelCarouselCard>(centered).channelName;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(centeredName(), 'Channel 1');
+
+      rebuild(() => channels = [original[1], original[0], original[2]]);
+      await tester.pump();
+      expect(centeredName(), 'Channel 1');
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(centeredName(), 'Channel 0');
+
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgetsWithLayout(InterfaceLayout.tv, 'the still-held key resumes after releasing the other direction', (tester) async {
     final centered = await pumpCarousel(tester, 3);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);

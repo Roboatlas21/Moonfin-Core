@@ -1326,37 +1326,41 @@ void main() {
     });
   }
 
-  test('sorting a live Sports search reload supersedes its failed page', () async {
-    _stubChannels(liveTv, [_channel('c1')]);
-    final first = DateTime(2026, 9, 11, 10);
-    final next = first.add(const Duration(minutes: 30));
-    final pending = Completer<Map<String, dynamic>>();
-    var newWindowReads = 0;
-    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
-      final start = call.namedArguments[#startDate] as DateTime;
-      if (start == next && ++newWindowReads == 1) return pending.future;
-      return {
-        'Items': [_program('sports-$start', 'c1', start: start, isSports: true)],
-      };
+  for (final dateReload in [false, true]) {
+    test('sorting a Sports search reload supersedes its failed page (date: $dateReload)', () async {
+      _stubChannels(liveTv, [_channel('c1')]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(dateReload ? const Duration(days: 1) : const Duration(minutes: 30));
+      final pending = Completer<Map<String, dynamic>>();
+      var newWindowReads = 0;
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final start = call.namedArguments[#startDate] as DateTime;
+        if (start == next && ++newWindowReads == 1) return pending.future;
+        return {
+          'Items': [_program('sports-$start', 'c1', start: start, isSports: true)],
+        };
+      });
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+      vm.setChannelQuery('Ch c1');
+      await pumpEventQueue();
+
+      final oldReload = dateReload
+          ? vm.setDate(next)
+          : vm.setWindowStart(next, livePosition: true);
+      await pumpEventQueue();
+      expect(newWindowReads, 1);
+      vm.setSortBy(ChannelSortBy.name);
+      await pumpEventQueue();
+      expect(newWindowReads, greaterThanOrEqualTo(2));
+      pending.completeError(TimeoutException('superseded Sports page'));
+      await oldReload;
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c1').single.startDate, next);
     });
-    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
-    addTearDown(vm.dispose);
-    await vm.load(windowStart: first);
-    vm.setChannelQuery('Ch c1');
-    await pumpEventQueue();
-
-    final oldReload = vm.setWindowStart(next, livePosition: true);
-    await pumpEventQueue();
-    expect(newWindowReads, 1);
-    vm.setSortBy(ChannelSortBy.name);
-    await pumpEventQueue();
-    expect(newWindowReads, greaterThanOrEqualTo(2));
-    pending.completeError(TimeoutException('superseded Sports page'));
-    await oldReload;
-
-    expect(vm.state, GuideState.ready);
-    expect(vm.programsForChannel('c1').single.startDate, next);
-  });
+  }
 
   for (final openOnSports in [false, true]) {
     test('search and surfing use the current Sports window (direct: $openOnSports)', () async {

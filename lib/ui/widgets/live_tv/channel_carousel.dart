@@ -225,10 +225,14 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
         oldWidget.initialIndex != widget.initialIndex || selectionReset;
     final previous = oldWidget.channels;
     if (!selectionChanged && identical(previous, widget.channels)) return;
+    final previousIndex = previous.isEmpty
+        ? null
+        : channelIndexFor(_rawIndex, previous.length);
+    final previousId = previousIndex == null
+        ? null
+        : previous[previousIndex].channelId;
     var target = widget.initialIndex;
-    if (!selectionChanged && previous.isNotEmpty) {
-      final previousIndex = channelIndexFor(_rawIndex, previous.length);
-      final previousId = previous[previousIndex].channelId;
+    if (!selectionChanged && previousIndex != null) {
       final retained =
           widget.channels.elementAtOrNull(previousIndex)?.channelId == previousId
           ? previousIndex
@@ -237,9 +241,12 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
             );
       if (retained >= 0) target = retained;
     }
+    final retainsCenter =
+        previousId != null &&
+        widget.channels.elementAtOrNull(target)?.channelId == previousId;
     if (selectionReset ||
         previous.length != _channelCount ||
-        (_channelCount > 0 && target != _centredChannelIndex)) {
+        (!retainsCenter && _channelCount > 0 && target != _centredChannelIndex)) {
       _endHold();
     }
     if (previous.length != _channelCount) {
