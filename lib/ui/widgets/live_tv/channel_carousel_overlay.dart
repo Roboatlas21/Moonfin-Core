@@ -361,7 +361,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   int _visibleCards = _defaultVisibleCards;
   bool _scrolling = false;
   bool _ready = false;
-  bool _lineupChangedDuringLoad = false;
   bool _dismissed = false;
   bool _loadingVisible = false;
   bool _loadAgain = false;
@@ -401,9 +400,12 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         !_channels.any((channel) => channel.id == _centeredId)) {
       _centeredId = _channels.first.id;
     }
-    // Warm data is adopted by assignment only. Nothing here builds entries, so
-    // no localised formatting runs before the first build has a context.
-    if (warm?.isWarm == true) _adoptWarmChannels();
+    if (warm?.isWarm == true && _channels.isNotEmpty) {
+      // Keep the playback lineup even when the schedule is only partly warm.
+      _vm.includePlaybackChannels(_channels);
+      _updateHeader();
+      _ready = true;
+    }
     _vm.addListener(_onDataChanged);
     userDataSync.addListener(_onChannelUserDataChanged);
     if (warm?.isWarm == true) unawaited(warm!.ensureReady());
@@ -423,25 +425,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     } else {
       unawaited(_load());
     }
-  }
-
-  /// Takes the lineup straight off the warmed view model so the first frame
-  /// renders real cards. Field assignment only, so it is safe in `initState`.
-  void _adoptWarmChannels() {
-    final playbackIds = widget.channels.map((channel) => channel.id).toSet();
-    final warmed = _vm.filteredChannels
-        .where((channel) => playbackIds.contains(channel.id))
-        .toList();
-    if (warmed.isEmpty) return;
-    _channels = warmed;
-    if (!_channels.any((channel) => channel.id == _centeredId)) {
-      _centeredId = _channels.first.id;
-    }
-    // Both lookups are context-free, so the header is on screen from the
-    // first frame instead of after the debounce.
-    _headerChannel = _vm.channelForId(_centeredId);
-    _headerProgram = _currentProgram(_centeredId);
-    _ready = true;
   }
 
   @override
@@ -475,7 +458,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       ];
     }
     if (channelsUpdated) {
-      if (!_ready) _lineupChangedDuringLoad = true;
       _invalidateEntries();
     }
     final tuneChanged =
@@ -544,19 +526,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       );
     }
     if (!mounted) return;
-    if (_lineupChangedDuringLoad) _vm.includePlaybackChannels(_channels);
-    final playbackIds = widget.channels.map((channel) => channel.id).toSet();
+    _vm.includePlaybackChannels(_channels);
     setState(() {
-      if (!_lineupChangedDuringLoad) {
-        _channels = _vm.filteredChannels
-            .where((channel) => playbackIds.contains(channel.id))
-            .toList();
-      }
       _ready = true;
-      if (_channels.isNotEmpty &&
-          !_channels.any((channel) => channel.id == _centeredId)) {
-        _centeredId = _channels.first.id;
-      }
       _invalidateEntries();
     });
     if (_channels.isEmpty) {

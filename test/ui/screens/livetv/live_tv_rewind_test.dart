@@ -102,7 +102,17 @@ class _Manager extends PlaybackManager {
   var stops = 0;
   String? failedChannel;
   Future<void>? nextTuneReady;
+  bool recoverNextTune = false;
   final _bringup = StreamController<PlaybackBringupState>.broadcast();
+  PlaybackBringupState _testBringupState = const PlaybackBringupState.idle();
+
+  @override
+  PlaybackBringupState get bringupState => _testBringupState;
+
+  void _publishBringup(PlaybackBringupState status) {
+    _testBringupState = status;
+    _bringup.add(status);
+  }
 
   @override
   PlayerBackend? get backend => fakeBackend;
@@ -137,7 +147,7 @@ class _Manager extends PlaybackManager {
   }) async {
     final id = (items.first as AggregatedItem).id;
     playedChannelIds.add(id);
-    _bringup.add(PlaybackBringupState(
+    _publishBringup(PlaybackBringupState(
       phase: PlaybackBringupPhase.opening,
       sessionToken: 1,
       itemId: id,
@@ -148,8 +158,17 @@ class _Manager extends PlaybackManager {
       state.setPlaying(false);
       await waitForReady;
     }
+    if (recoverNextTune) {
+      recoverNextTune = false;
+      _publishBringup(PlaybackBringupState(
+        phase: PlaybackBringupPhase.failed,
+        sessionToken: 1,
+        itemId: id,
+      ));
+      await Future<void>.delayed(Duration.zero);
+    }
     state.setPlaying(id != failedChannel);
-    _bringup.add(PlaybackBringupState(
+    _publishBringup(PlaybackBringupState(
       phase: id == failedChannel
           ? PlaybackBringupPhase.failed
           : PlaybackBringupPhase.ready,
@@ -250,6 +269,7 @@ void main() {
 
   const ard = GuideChannel(id: 'ard', name: 'Das Erste', rawData: {});
   const zdf = GuideChannel(id: 'zdf', name: 'ZDF', rawData: {});
+  const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
 
   Future<void> pumpPlayer(
     WidgetTester tester, {
@@ -555,15 +575,30 @@ void main() {
     },
   );
 
-  for (final attempt in ['success', 'failure', 'retry', 'late', 'carousel']) {
+  for (final attempt in [
+    'success',
+    'failure',
+    'retry',
+    'late',
+    'carousel',
+    'recovery',
+  ]) {
     testWidgetsWithLayout(
       InterfaceLayout.tv,
       'in-player group changes the lineup after a successful tune ($attempt)',
       (tester) async {
         const sports = (GuideFilter.all, 'Sports');
         const news = (GuideFilter.all, 'News');
-        stubGuideGroups();
-        await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
+        stubGuideGroups(
+          regularChannelIds: attempt == 'carousel'
+              ? const {'ard', 'news24'}
+              : null,
+        );
+        await pumpPlayer(
+          tester,
+          channels: attempt == 'carousel' ? const [ard, news24] : const [ard],
+          guideFilter: sports,
+        );
         final ready = attempt == 'late' || attempt == 'carousel'
             ? Completer<void>()
             : null;
@@ -571,6 +606,7 @@ void main() {
         if (attempt == 'failure' || attempt == 'retry') {
           manager.failedChannel = zdf.id;
         }
+        if (attempt == 'recovery') manager.recoverNextTune = true;
 
         await tester.tap(find.byTooltip(l10n.guide));
         await tester.pumpAndSettle();
@@ -594,7 +630,7 @@ void main() {
         final prefs = GetIt.instance<UserPreferences>();
         expect(
           prefs.get(UserPreferences.liveTvLastChannelId),
-          attempt == 'success' ? 'zdf' : 'ard',
+          attempt == 'success' || attempt == 'recovery' ? 'zdf' : 'ard',
         );
 
         if (attempt == 'carousel') {
@@ -605,7 +641,7 @@ void main() {
               .widget<ChannelCarousel>(carousel)
               .channels
               .map((card) => card.channelId);
-          expect(visibleIds(), ['ard']);
+          expect(visibleIds(), ['ard', 'news24']);
           ready!.complete();
           await tester.pumpAndSettle();
           expect(prefs.get(UserPreferences.liveTvLastChannelId), 'zdf');
@@ -650,7 +686,7 @@ void main() {
     );
   }
 
-  final nativeTune = ValueVariant<String>({'retry', 'late ready'});
+  final nativeTune = ValueVariant<String>({'retry', 'late ready', 'recovery'});
   testWidgetsWithLayout(
     InterfaceLayout.tv,
     'native guide tune keeps metadata and favorites with the requested channel',
@@ -737,10 +773,28 @@ void main() {
       final lateReady = nativeTune.currentValue == 'late ready'
           ? Completer<void>()
           : null;
-      if (lateReady == null) manager.failedChannel = 'zdf';
+      final recovering = nativeTune.currentValue == 'recovery';
+      if (recovering) {
+        manager.recoverNextTune = true;
+      } else if (lateReady == null) {
+        manager.failedChannel = 'zdf';
+      }
       manager.nextTuneReady = lateReady?.future;
       await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
       await tester.pumpAndSettle();
+      if (recovering) {
+        expect(retryAlerts, 0);
+        expect(
+          GetIt.instance<UserPreferences>().get(
+            UserPreferences.liveTvLastChannelId,
+          ),
+          'zdf',
+        );
+        final cards = (metadata['channelList'] as List).cast<Map>();
+        expect(cards.map((card) => card['id']), ['zdf', 'news24']);
+        await tester.pumpWidget(const SizedBox());
+        return;
+      }
       if (lateReady != null) await tester.pump(channelTuneTimeout);
       expect(retryAlerts, 1);
       expect(
