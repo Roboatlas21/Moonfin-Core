@@ -2368,15 +2368,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  Future<void> _retryGuideLoad() {
-    final livePosition = _vm.atLivePosition;
-    return _vm.load(
-      window: _vm.guideWindow,
-      currentChannelId: widget.currentChannel?.id,
-      windowStart: livePosition ? guideLeftEdge(widget.now()) : _vm.windowStart,
-      livePosition: livePosition,
-    );
-  }
+  Future<void> _retryGuideLoad() => _vm.retry(
+    currentChannelId: widget.currentChannel?.id,
+    windowStart: _vm.atLivePosition ? guideLeftEdge(widget.now()) : null,
+  );
 
   Widget _buildEmptyGuide() => Center(
     child: Text(

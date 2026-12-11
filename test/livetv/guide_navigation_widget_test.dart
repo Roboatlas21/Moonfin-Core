@@ -233,6 +233,7 @@ void main() {
     WidgetTester tester, {
     bool miniPlayerMode = false,
     DateTime Function() now = DateTime.now,
+    GuideFilterChoice initialFilter = (GuideFilter.all, null),
   }) async {
     // Wide enough for a multi-hour window and tall enough for a dozen rows.
     // The guide sizes its own time density to whatever surface it is given.
@@ -249,6 +250,7 @@ void main() {
         home: _hosted(
           LiveTvGuideScreen(
             now: now,
+            initialFilter: initialFilter,
             miniPlayerMode: miniPlayerMode,
             embedded: miniPlayerMode,
             onChannelSelected: miniPlayerMode ? (_) {} : null,
@@ -535,7 +537,7 @@ void main() {
     expect(tester.getTopLeft(channel).dx, greaterThan(restingX + 20));
   });
 
-  testWidgets('landscape search can scroll to Retry with the keyboard open', (
+  testWidgets('landscape search can scroll to Retry without losing its group', (
     tester,
   ) async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
@@ -543,9 +545,18 @@ void main() {
       () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
     );
     channelCount = _deferredChannelCount;
-    await pumpGuide(tester);
+    var groupRequests = 0;
+    when(() => liveTvApi.getChannelGroups(userId: 'user'))
+        .thenAnswer((_) async {
+          if (++groupRequests > 1) throw TimeoutException('group request');
+          return ChannelGroupLineup({
+            for (var i = 0; i < 55; i++) 'ch$i': {'Local'},
+          });
+        });
+    await pumpGuide(tester, initialFilter: (GuideFilter.all, 'Local'));
     tester.view.physicalSize = const Size(720, 370);
     await _pumpFrames(tester);
+    var failSearch = true;
     when(
       () => liveTvApi.getGuide(
         startDate: any(named: 'startDate'),
@@ -557,17 +568,47 @@ void main() {
         enableUserData: any(named: 'enableUserData'),
         userId: any(named: 'userId'),
       ),
-    ).thenThrow(Exception('The listings service did not return the requested schedule.'));
+    ).thenAnswer((invocation) async {
+      if (failSearch) {
+        throw Exception(
+          'The listings service did not return the requested schedule.',
+        );
+      }
+      final ids = invocation.namedArguments[#channelIds] as List<String>;
+      return {
+        'Items': [for (final id in ids) ..._programsFor(id)],
+      };
+    });
 
     await tester.enterText(find.byType(TextField), 'Channel 54');
-    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 275);
     await _pumpFrames(tester);
 
     expect(tester.takeException(), isNull);
     final retry = find.widgetWithText(OutlinedButton, 'Retry');
-    await tester.ensureVisible(retry);
+    expect(retry.hitTestable(), findsNothing);
+    final scrollView = find
+        .ancestor(of: retry, matching: find.byType(SingleChildScrollView))
+        .first;
+    await tester.drag(scrollView, const Offset(0, -75));
     await _pumpFrames(tester);
     expect(retry.hitTestable(), findsOneWidget);
+
+    failSearch = false;
+    await tester.tap(retry);
+    await _pumpFrames(tester);
+    expect(retry, findsNothing);
+    expect(find.text('Channel 54'), findsWidgets);
+    expect(groupRequests, 1);
+
+    tester.view.resetViewInsets();
+    await _pumpFrames(tester);
+    await tester.tap(find.byTooltip('Filters'));
+    await _pumpFrames(tester);
+    final picker = tester.widget<GuideFilterPicker>(
+      find.byType(GuideFilterPicker),
+    );
+    expect(picker.vm.filterChoice, (GuideFilter.all, 'Local'));
   });
 
   testWidgets(
