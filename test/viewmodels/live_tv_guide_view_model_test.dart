@@ -2267,6 +2267,42 @@ void main() {
       },
     );
 
+    test('an older targeted lookup preserves a newer category page', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 400; i++) _channel('c$i', number: '$i'),
+      ]);
+      final oldSearch = Completer<Map<String, dynamic>>();
+      final answer = _serverFiltered((_) => true);
+      var started = false;
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        (invocation) async {
+          final ids = _requestedIds(invocation);
+          if (ids.length == 1 && ids.single == 'c200') {
+            started = true;
+            return oldSearch.future;
+          }
+          return answer(invocation);
+        },
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setChannelQuery('Ch c200');
+      await pumpEventQueue();
+      expect(started, isTrue);
+
+      await vm.loadMorePrograms();
+      expect(vm.programsForChannel('c200').single.id, 'p-c200');
+      oldSearch.complete({
+        'Items': [_program('older-target', 'c200', isSports: true)],
+      });
+      await pumpEventQueue();
+      expect(vm.programsForChannel('c200').single.id, 'p-c200');
+    });
+
     test('sorting restarts the active category search', () async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 500; i++) _channel('c$i', number: '$i'),

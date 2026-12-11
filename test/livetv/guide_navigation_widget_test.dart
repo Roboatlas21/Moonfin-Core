@@ -509,6 +509,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
     }
     expect(pickerSearch.focusNode.hasFocus, isTrue);
+
+    pickerSearch.controller.text = groups.last;
+    await _pumpFrames(tester);
+    final onlyResult = find.descendant(
+      of: picker,
+      matching: find.byType(ListTile),
+    );
+    expect(onlyResult, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await _pumpFrames(tester);
+    expect(tester.widget<ListTile>(onlyResult).focusNode?.hasPrimaryFocus, isTrue);
   });
 
   testWidgets('an open side picker keeps its guide offset on desktop resize', (
@@ -1245,6 +1256,60 @@ void main() {
     );
   }
 
+  testWidgets('a date reload leaves focus in Search', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    final now = DateTime(2026, 1, 10, 10, 30);
+    final next = DateTime(2026, 1, 11);
+    _fixtureWindowStart = guideLeftEdge(now);
+    final datePage = Completer<void>();
+    var dateLoadStarted = false;
+    when(
+      () => liveTvApi.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: any(named: 'channelIds'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenAnswer((invocation) async {
+      final start = invocation.namedArguments[#startDate] as DateTime;
+      final ids = invocation.namedArguments[#channelIds] as List<String>;
+      if (start.day == next.day) {
+        dateLoadStarted = true;
+        await datePage.future;
+      }
+      return {
+        'Items': [for (final id in ids) ..._programsFor(id)],
+      };
+    });
+    await pumpGuide(tester, now: () => now);
+    _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.calendar_today));
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(next);
+    await _pumpFrames(tester);
+    expect(dateLoadStarted, isTrue);
+    final search = tester.widget<LocalSearchField>(
+      find.byType(LocalSearchField),
+    );
+    search.focusNode.requestFocus();
+    await tester.pump();
+    expect(search.focusNode.hasPrimaryFocus, isTrue);
+
+    _fixtureWindowStart = DateTime(next.year, next.month, next.day, 10);
+    datePage.complete();
+    await _pumpFrames(tester);
+    expect(search.focusNode.hasPrimaryFocus, isTrue);
+  });
+
   testWidgets('a live window refresh keeps focus on Browse', (tester) async {
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
@@ -1827,53 +1892,60 @@ void main() {
     },
   );
 
-  testWidgets(
-    'returning from the player focuses the preference channel, not the '
-    'one launched',
-    (tester) async {
-      tester.view.physicalSize = const Size(900, 700);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+  for (final query in ['', 'Channel 0', 'Channel']) {
+    testWidgets(
+      'returning from the player focuses the last tuned channel (query: "$query")',
+      (tester) async {
+        tester.view.physicalSize = const Size(900, 700);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-      final router = GoRouter(
-        routes: [
-          GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
-          GoRoute(
-            path: Destinations.liveTvPlayer,
-            builder: (_, _) => const Scaffold(body: SizedBox.shrink()),
+        final router = GoRouter(
+          routes: [
+            GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
+            GoRoute(
+              path: Destinations.liveTvPlayer,
+              builder: (_, _) => const Scaffold(body: SizedBox.shrink()),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp.router(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: router,
           ),
-        ],
-      );
-      addTearDown(router.dispose);
+        );
+        await tester.pumpAndSettle();
 
-      await tester.pumpWidget(
-        MaterialApp.router(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          routerConfig: router,
-        ),
-      );
-      await tester.pumpAndSettle();
+        final search = tester.widget<LocalSearchField>(
+          find.byType(LocalSearchField),
+        );
+        search.controller.text = query;
+        await _pumpFrames(tester);
+        // Launch ch0 from the guide.
+        _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
 
-      // Launch ch0 from the guide.
-      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
+        // The player route is up. Simulate it having switched to ch3 while the
+        // guide waited underneath, exactly as the carousel does.
+        await GetIt.instance<UserPreferences>().set(
+          UserPreferences.liveTvLastChannelId,
+          'ch3',
+        );
 
-      // The player route is up. Simulate it having switched to ch3 while the
-      // guide waited underneath, exactly as the carousel does.
-      await GetIt.instance<UserPreferences>().set(
-        UserPreferences.liveTvLastChannelId,
-        'ch3',
-      );
+        router.pop();
+        await tester.pumpAndSettle();
 
-      router.pop();
-      await tester.pumpAndSettle();
-
-      expect(_focusedLabel(), 'GuideChannel:3');
-    },
-  );
+        expect(_focusedLabel(), 'GuideChannel:3');
+        expect(search.controller.text, query == 'Channel 0' ? '' : query);
+      },
+    );
+  }
 
   testWidgets(
     'a back press re-homes to the channel the user has since tuned, not '

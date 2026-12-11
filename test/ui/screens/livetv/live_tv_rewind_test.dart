@@ -473,6 +473,10 @@ void main() {
     testWidgets(
       'in-player group changes the lineup after a successful tune ($attempt)',
       (tester) async {
+        PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+        addTearDown(
+          () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+        );
         const sports = (GuideFilter.all, 'Sports');
         const news = (GuideFilter.all, 'News');
         stubGuideGroups();
@@ -561,6 +565,10 @@ void main() {
   testWidgets(
     'native guide tune keeps metadata and favorites with the requested channel',
     (tester) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      addTearDown(
+        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+      );
       final now = DateTime.now();
       stubGuideGroups(programs: [
         {

@@ -3838,10 +3838,29 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     // The player may have switched channels (carousel) while it was up, so
     // the preference it kept current names the channel to restore focus to,
     // not the one this call originally launched.
+    final homeChannelId = _homeChannelId;
     final restoredChannels = _vm.filteredChannels;
     var restoredIndex = restoredChannels.indexWhere(
-      (channel) => channel.id == _homeChannelId,
+      (channel) => channel.id == homeChannelId,
     );
+    if (restoredIndex < 0 &&
+        _channelSearch.text.trim().isNotEmpty &&
+        _vm.surfingChannels.any((channel) => channel.id == homeChannelId)) {
+      final navigation = _navigationRevision;
+      final filter = _vm.filterChoice;
+      _clearChannelSearch();
+      _vm.setChannelQuery('');
+      await _restoreChannelFocus(
+        homeChannelId,
+        () =>
+            _mayTakeFocus &&
+            !_pickerOpen &&
+            _navigationRevision == navigation &&
+            _vm.filterChoice == filter &&
+            _channelSearch.text.isEmpty,
+      );
+      return;
+    }
     if (restoredIndex < 0) {
       restoredIndex = restoredChannels.indexWhere(
         (channel) => channel.id == channelId,
