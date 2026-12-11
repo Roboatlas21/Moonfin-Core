@@ -559,6 +559,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   bool get _searchingFavorites =>
       _filter == GuideFilter.favorites && _channelQuery.isNotEmpty;
 
+  bool get _favoriteChangeAffectsSearch =>
+      _searchingFavorites ||
+      (_sortReadsFavorite && _channelQuery.isNotEmpty && !_isCategory(_filter));
+
   void setChannelQuery(String text) {
     final query = text.trim().toLowerCase();
     if (_channelQuery == query) return;
@@ -710,7 +714,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (updated == null) return;
     if (_sortReadsFavorite) updated.sort(comparatorFor(_sortBy));
     _channels = updated;
-    if (_searchingFavorites) {
+    if (_favoriteChangeAffectsSearch) {
       _resetListingCursor();
     } else if (_sortReadsFavorite) {
       _programsHighWater = 0;
@@ -780,7 +784,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     channels[at] = updated;
     final resort = _sortReadsFavorite;
     if (resort) channels.sort(comparatorFor(_sortBy));
-    if (_searchingFavorites) {
+    if (_favoriteChangeAffectsSearch) {
       _resetListingCursor();
     } else if (resort) {
       // The lazy-load prefix follows list order, so walk it again from the top.
@@ -1673,11 +1677,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Register stations supplied by an open player so their listings can load
   /// even when the carousel's channel snapshot predates them.
-  void includePlaybackChannels(List<GuideChannel> channels) {
+  bool includePlaybackChannels(List<GuideChannel> channels) {
     final known = _channels.map((channel) => channel.id).toSet();
     final added = channels.where((channel) => known.add(channel.id)).toList();
-    if (added.isEmpty) return;
+    if (added.isEmpty) return false;
     _channels = [..._channels, ...added]..sort(comparatorFor(_sortBy));
+    return true;
   }
 
   /// Ensures the given channels' programs are fetched even if they sit past the

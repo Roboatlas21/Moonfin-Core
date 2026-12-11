@@ -19,7 +19,7 @@ import '../support/interface_layout.dart';
 class _CarouselClient extends Mock implements MediaServerClient {}
 
 class _CarouselGuide extends LiveTvGuideViewModel {
-  final List<GuideChannel> lineup;
+  List<GuideChannel> lineup;
   final List<List<String>> requests = [];
   bool disposed = false;
   int schedules = 0;
@@ -45,6 +45,15 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   @override
   GuideChannel? channelForId(String channelId) =>
       lineup.where((channel) => channel.id == channelId).firstOrNull;
+
+  @override
+  bool includePlaybackChannels(List<GuideChannel> channels) {
+    final known = lineup.map((channel) => channel.id).toSet();
+    final added = channels.where((channel) => known.add(channel.id)).toList();
+    if (added.isEmpty) return false;
+    lineup = [...lineup, ...added];
+    return true;
+  }
 
   @override
   List<GuideProgram> unfilteredProgramsForChannel(String channelId) {

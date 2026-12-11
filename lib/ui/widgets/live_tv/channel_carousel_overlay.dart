@@ -125,10 +125,10 @@ class ChannelCarouselPrewarm {
 
   Future<void> _warm() async {
     if (_disposed || _channels.isEmpty) return;
-    final ids = _channels.map((channel) => channel.id).toSet().toList();
+    final channels = _channels;
     final wasCold = !isWarm;
     await _runExclusive(() async {
-      await _warmPrograms(ids);
+      await _warmPrograms(channels);
       // A recording changed during the first load was ignored, since nothing
       // was warm yet to refresh.
       if (wasCold && isWarm) await viewModel.reloadIfRecordingsChanged();
@@ -138,8 +138,10 @@ class ChannelCarouselPrewarm {
     if (_hourlyDueAt == null) _armHourly();
   }
 
-  Future<void> _warmPrograms(List<String> ids) async {
+  Future<void> _warmPrograms(List<GuideChannel> channels) async {
+    final ids = channels.map((channel) => channel.id).toSet().toList();
     if (isWarm) {
+      viewModel.includePlaybackChannels(channels);
       await viewModel.ensureProgramsForChannels(ids);
       return;
     }
@@ -148,6 +150,9 @@ class ChannelCarouselPrewarm {
       windowStart: guideLeftEdge(_now()),
       livePosition: true,
     );
+    if (isWarm && viewModel.includePlaybackChannels(channels)) {
+      await viewModel.ensureProgramsForChannels(ids);
+    }
   }
 
   Future<void> _runExclusive(Future<void> Function() work) async {

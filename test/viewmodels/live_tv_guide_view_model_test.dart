@@ -2108,6 +2108,65 @@ void main() {
     vm.dispose();
   });
 
+  for (final synced in [false, true]) {
+    test('a favorite reorder does not skip active group search rows (synced: $synced)', () async {
+      final api = _GroupedLiveTvApi();
+      when(() => client.liveTvApi).thenReturn(api);
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => ChannelGroupLineup(
+          {for (var i = 0; i < 120; i++) 'c$i': {'Local'}},
+          channels: [
+            for (var i = 0; i < 120; i++)
+              {
+                ..._channel('c$i', number: '$i'),
+                if (i >= 60) 'Name': 'Late station $i',
+              },
+          ],
+        ),
+      );
+      final library = _MockUserLibraryApi();
+      when(() => client.userLibraryApi).thenReturn(library);
+      when(() => library.markFavorite('c119')).thenAnswer((_) async {});
+      final firstSearch = Completer<Map<String, dynamic>>();
+      var searchStarted = false;
+      when(() => _guide(api)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        if (!searchStarted && ids.contains('c60')) {
+          searchStarted = true;
+          return firstSearch.future;
+        }
+        return {'Items': [for (final id in ids) _program('p-$id', id)]};
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        includeChannelGroups: true,
+        initialFilter: (GuideFilter.all, 'Local'),
+        initialSortBy: ChannelSortBy.favoritesFirst,
+      );
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setChannelQuery('Late station');
+      await pumpEventQueue();
+      expect(searchStarted, isTrue);
+
+      if (synced) {
+        userDataSync.publish('c119', {'IsFavorite': true});
+        vm.syncChannelUserData();
+      } else {
+        await vm.toggleChannelFavorite('c119');
+      }
+      expect(vm.filteredChannels.first.id, 'c119');
+      firstSearch.complete({
+        'Items': [for (var i = 60; i < 110; i++) _program('p-c$i', 'c$i')],
+      });
+      await pumpEventQueue();
+      await vm.loadMorePrograms();
+
+      expect(vm.hasProgramsFor('c119'), isTrue);
+      expect(vm.programsForChannel('c119').single.id, 'p-c119');
+    });
+  }
+
   test('a channel favorited under the favorites filter gets its programs', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),

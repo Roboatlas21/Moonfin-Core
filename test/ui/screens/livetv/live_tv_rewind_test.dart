@@ -522,8 +522,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(
-          const ValueKey<GuideFilterChoice>((GuideFilter.movies, null)),
+        find.descendant(
+          of: find.byType(GuideFilterPicker),
+          matching: find.byKey(
+            const ValueKey<GuideFilterChoice>((GuideFilter.movies, null)),
+          ),
         ),
       );
       await tester.pump();
@@ -653,15 +656,24 @@ void main() {
     'native guide tune keeps metadata and favorites with the requested channel',
     (tester) async {
       final now = DateTime.now();
-      stubGuideGroups(programs: [
-        {
-          'Id': 'morning-sports',
-          'ChannelId': 'ard',
-          'Name': 'Morning Sports',
-          'StartDate': now.subtract(const Duration(hours: 1)).toIso8601String(),
-          'EndDate': now.add(const Duration(hours: 1)).toIso8601String(),
-        },
-      ]);
+      stubGuideGroups(
+        regularChannelIds: nativeTune.currentValue == 'late ready'
+            ? const {'zdf'}
+            : const {'ard', 'zdf'},
+        programs: [
+          for (final (id, channel, title) in [
+            ('morning-sports', 'ard', 'Morning Sports'),
+            ('late-news', 'news24', 'Late News'),
+          ])
+            {
+              'Id': id,
+              'ChannelId': channel,
+              'Name': title,
+              'StartDate': now.subtract(const Duration(hours: 1)).toIso8601String(),
+              'EndDate': now.add(const Duration(hours: 1)).toIso8601String(),
+            },
+        ],
+      );
       const sports = (GuideFilter.all, 'Sports');
       const news = (GuideFilter.all, 'News');
       const control = MethodChannel('moonfin/native_apple_player_control');
@@ -764,6 +776,8 @@ void main() {
         lateReady.complete();
       }
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 500));
       final cards = (metadata['channelList'] as List).cast<Map>();
       expect(
         GetIt.instance<UserPreferences>().get(
@@ -773,6 +787,10 @@ void main() {
       );
       expect(cards.map((card) => card['id']), ['zdf', 'news24']);
       expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'zdf');
+      expect(
+        cards.singleWhere((card) => card['id'] == 'news24')['programName'],
+        'Late News',
+      );
       if (lateReady != null) {
         // A delayed Retry action must not restart a channel already playing.
         await sendAction({'event': 'messageAction'});
