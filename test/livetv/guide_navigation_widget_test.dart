@@ -938,8 +938,89 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Channel 37').hitTestable(), findsOneWidget);
       expect(keyboard.isKeyboardVisible, isTrue);
+
+      // The remote can move focus as the keyboard is being dismissed.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await _pumpFrames(tester);
+      search.focusNode.requestFocus();
+      await tester.pump();
+      expect(search.focusNode.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:0');
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.desktop,
+    'narrow guide keeps Recordings focused when a category page arrives',
+    (tester) async {
+      channelCount = 201;
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.epgMobileView,
+        EpgMobileView.grid,
+      );
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+      );
+      final lastPage = Completer<void>();
+      var lastPageStarted = false;
+      when(
+        () => liveTvApi.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isSports: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((invocation) async {
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        if (ids.contains('ch200')) {
+          lastPageStarted = true;
+          await lastPage.future;
+        }
+        return {
+          'Items': [
+            for (final id in ids.take(24))
+              for (final program in _programsFor(id))
+                {...program, 'IsSports': true},
+          ],
+        };
+      });
+
+      await pumpGuide(tester, initialFilter: (GuideFilter.sports, null));
+      tester.view.physicalSize = const Size(580, 720);
+      await _pumpFrames(tester);
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      final picker = find.byType(GuideFilterPicker);
+      final vm = tester.widget<GuideFilterPicker>(picker).vm;
+      Navigator.of(tester.element(picker)).pop();
+      await _pumpFrames(tester);
+
+      await establishAnchor(tester);
+      final page = vm.loadMorePrograms();
+      expect(lastPageStarted, isTrue);
+      final recordingsIcon = find.descendant(
+        of: find.byTooltip('Recordings'),
+        matching: find.byIcon(Icons.fiber_dvr),
+      );
+      final recordings = Focus.of(tester.element(recordingsIcon));
+      recordings.requestFocus();
+      await tester.pump();
+      expect(recordings.hasPrimaryFocus, isTrue);
+
+      lastPage.complete();
+      await page;
+      await _pumpFrames(tester);
+      expect(vm.filteredChannels.last.id, 'ch200');
+      expect(recordings.hasPrimaryFocus, isTrue);
+    },
   );
 
   testWidgets('landscape search can scroll to Retry without losing its group', (
@@ -1324,21 +1405,21 @@ void main() {
     }
   });
 
-  testWidgets('focus is never null across a long vertical sequence', (
+  testWidgets('programme focus tracks every row in a long vertical sequence', (
     tester,
   ) async {
     await pumpGuide(tester);
     await establishAnchor(tester);
 
-    for (var i = 0; i < 20; i++) {
+    for (var row = 1; row <= 20; row++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
-      expect(_focusedCell(), isNotNull);
+      expect(_focusedCell()?.row, row);
     }
-    for (var i = 0; i < 20; i++) {
+    for (var row = 19; row >= 0; row--) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
-      expect(FocusManager.instance.primaryFocus, isNotNull);
+      expect(_focusedCell()?.row, row);
     }
   });
 

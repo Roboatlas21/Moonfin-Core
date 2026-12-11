@@ -317,8 +317,7 @@ void main() {
     final titles = tester
         .widgetList<EpgProgramCell>(find.byType(EpgProgramCell))
         .map((cell) => cell.title);
-    expect(titles, contains('c1 show movie'));
-    expect(titles, isNot(contains('c1 show news')));
+    expect(titles, ['c1 show movie', '']);
     expect(find.text(l10n.noProgramData), findsNothing);
   });
 

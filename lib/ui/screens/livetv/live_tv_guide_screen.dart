@@ -1021,7 +1021,20 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusBelowToolbar();
   }
 
-  void _focusBelowToolbar() => _focusWindowBar(_lastWindowBarIndex);
+  KeyEventResult _focusBelowToolbar() {
+    if (!_mayTakeFocus) return KeyEventResult.ignored;
+    final windowControl = _windowBarFocusNodes[_lastWindowBarIndex];
+    if (windowControl?.context?.mounted == true) {
+      _focusWindowBar(_lastWindowBarIndex);
+    } else if (_guideErrorRetryFocus.context?.mounted == true) {
+      _guideErrorRetryFocus.requestFocus();
+    } else if (_channelFocusNodes[0]?.context?.mounted == true) {
+      _focusChannelRow(0);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
 
   void _focusLastChannelRow() {
     if (_vm.state == GuideState.error &&
@@ -2059,8 +2072,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     if (event.logicalKey.isDownKey && _sidePanel) {
       _cancelPickerRestore();
-      _focusBelowToolbar();
-      return KeyEventResult.handled;
+      return _focusBelowToolbar();
     }
     return KeyEventResult.ignored;
   }
@@ -2280,10 +2292,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           _focusFilterRail();
           return KeyEventResult.handled;
         }
-        if (event.logicalKey.isDownKey) {
-          _focusBelowToolbar();
-          return KeyEventResult.handled;
-        }
+        if (event.logicalKey.isDownKey) return _focusBelowToolbar();
         return KeyEventResult.ignored;
       },
     ),
@@ -2384,6 +2393,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                   message: l10n.recordings,
                   child: _GuidePillButton(
                     icon: Icons.fiber_dvr,
+                    focusNode: _windowBarFocusNodeFor(_kWindowBarRecordings),
                     onPressed: _openRecordings,
                   ),
                 ),

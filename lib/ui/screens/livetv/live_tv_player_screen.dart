@@ -852,6 +852,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       [for (final channel in selection.channels) channel.withSyncedUserData()],
       selection.channel.id,
     );
+    if (_guideFilter != selection.filter) _carouselSelectionRevision++;
     _guideFilter = selection.filter;
     _pendingGuideTune = null;
   }
@@ -2435,8 +2436,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   Widget _buildChannelCarouselOverlay() {
     return Positioned.fill(
       child: ChannelCarouselOverlay(
-        // A carousel opened mid-tune still holds the previous filter's lineup.
-        key: ValueKey(_guideFilter),
         client: _client,
         channels: _syncedChannels,
         currentChannelId: _syncedChannels[_currentIndex].id,

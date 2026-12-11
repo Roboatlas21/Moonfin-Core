@@ -31,6 +31,7 @@ import 'package:moonfin/ui/screens/livetv/live_tv_player_screen.dart';
 import 'package:moonfin/ui/screens/playback/appletv_livetv_player_host_screen.dart';
 import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
+import 'package:moonfin/ui/widgets/live_tv/channel_carousel_card.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel_overlay.dart';
 import 'package:moonfin/ui/widgets/live_tv/live_tv_mini_player.dart';
 import 'package:moonfin/util/platform_detection.dart';
@@ -993,10 +994,21 @@ void main() {
               .channels
               .map((card) => card.channelId);
           expect(visibleIds(), ['ard', 'news24']);
-          ready!.complete();
-          await tester.pumpAndSettle();
-          expect(prefs.get(UserPreferences.liveTvLastChannelId), 'zdf');
-          expect(visibleIds(), ['zdf', 'news24']);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+          try {
+            ready!.complete();
+            await tester.pumpAndSettle();
+            expect(prefs.get(UserPreferences.liveTvLastChannelId), 'zdf');
+            expect(visibleIds(), ['zdf', 'news24']);
+            await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+            await tester.pump();
+            final centered = find.byWidgetPredicate(
+              (widget) => widget is ChannelCarouselCard && widget.centered,
+            );
+            expect(tester.widget<ChannelCarouselCard>(centered).channelName, 'ZDF');
+          } finally {
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+          }
           await press(tester, LogicalKeyboardKey.arrowRight);
           await tester.pumpAndSettle();
           await press(tester, LogicalKeyboardKey.select);
