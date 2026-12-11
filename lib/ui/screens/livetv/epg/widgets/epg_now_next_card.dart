@@ -232,42 +232,39 @@ class EpgNowNextCard extends StatelessWidget {
   }
 
   Widget _logoFallback() => ColoredBox(
-    color: AppColorScheme.surface.withValues(alpha: 0.6),
-    child: Icon(
-      Icons.tv,
-      color: AppColorScheme.onSurface.withValues(alpha: 0.4),
-    ),
-  );
+        color: AppColorScheme.surface.withValues(alpha: 0.6),
+        child: Icon(Icons.tv, color: AppColorScheme.onSurface.withValues(alpha: 0.4)),
+      );
 
   Widget _numberChip(String number) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(
-      color: AppColorScheme.accent,
-      borderRadius: AppRadius.circular(8),
-    ),
-    child: Text(
-      number,
-      style: const TextStyle(
-        fontSize: 10,
-        fontWeight: FontWeight.w600,
-        color: Color(0xFF062430),
-      ),
-    ),
-  );
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: AppColorScheme.accent,
+          borderRadius: AppRadius.circular(8),
+        ),
+        child: Text(
+          number,
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF062430),
+          ),
+        ),
+      );
 
   Widget _liveBadge() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-    decoration: BoxDecoration(
-      color: const Color(0xFFE0685C),
-      borderRadius: AppRadius.circular(4),
-    ),
-    child: const Text(
-      'LIVE',
-      style: TextStyle(
-        fontSize: 9,
-        fontWeight: FontWeight.w600,
-        color: Color(0xFF3A0E0A),
-      ),
-    ),
-  );
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE0685C),
+          borderRadius: AppRadius.circular(4),
+        ),
+        child: const Text(
+          'LIVE',
+          style: TextStyle(
+            fontSize: 9,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF3A0E0A),
+          ),
+        ),
+      );
 }

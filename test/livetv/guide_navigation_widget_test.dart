@@ -444,6 +444,52 @@ void main() {
     expect(rail.focusNodeFor(rail.selectedIndex).hasFocus, isTrue);
   });
 
+  for (final changePreference in [true, false]) {
+    testWidgetsWithLayout(
+      InterfaceLayout.tv,
+      'focus follows Browse to the filter rail (preference: $changePreference)',
+      (tester) async {
+        final prefs = GetIt.instance<UserPreferences>();
+        await prefs.set(
+          UserPreferences.liveTvCategoryDisplay,
+          LiveTvCategoryDisplay.both,
+        );
+        var now = DateTime(2026, 1, 10, 10);
+        _fixtureWindowStart = guideLeftEdge(now);
+        when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+          (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+        );
+        await pumpGuide(tester, now: () => now);
+        _nodeLabelled(tester, 'GuideBrowse').requestFocus();
+        await tester.pump();
+        expect(_focusedLabel(), 'GuideBrowse');
+
+        if (changePreference) {
+          await prefs.set(
+            UserPreferences.liveTvCategoryDisplay,
+            LiveTvCategoryDisplay.programmes,
+          );
+        } else {
+          when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+            (_) async => const ChannelGroupLineup({}),
+          );
+          now = now.add(const Duration(hours: 1));
+          tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        }
+        await _pumpFrames(tester);
+
+        expect(find.byTooltip('Filters'), findsNothing);
+        final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
+        expect(rail.focusNodeFor(rail.selectedIndex).hasPrimaryFocus, isTrue);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await _pumpFrames(tester);
+        expect(rail.focusNodeFor(rail.selectedIndex + 1).hasPrimaryFocus, isTrue);
+      },
+    );
+  }
+
   testWidgetsWithLayout(InterfaceLayout.tv, 'TV focus reaches every picker group and returns to search', (
     tester,
   ) async {

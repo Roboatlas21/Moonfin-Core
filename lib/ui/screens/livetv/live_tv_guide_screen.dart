@@ -484,11 +484,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     if (_vm.state == GuideState.ready) _vm.scheduleBoundaryRefresh();
-    if (_usesPicker &&
-        _mayTakeFocus &&
-        _filterFocusNodes.containsValue(FocusManager.instance.primaryFocus)) {
-      _browseFocus.requestFocus();
-    }
+    _syncFilterControlFocus();
     final channels = _vm.filteredChannels;
     final channelIds = [for (final channel in channels) channel.id];
     _precacheGuideLogos(channels);
@@ -959,6 +955,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _focusFilterRail();
     }
     return true;
+  }
+
+  void _syncFilterControlFocus() {
+    if (!_mayTakeFocus) return;
+    if (_usesPicker) {
+      if (_filterFocusNodes.containsValue(FocusManager.instance.primaryFocus)) {
+        _browseFocus.requestFocus();
+      }
+    } else if (_browseFocus.hasPrimaryFocus) {
+      _focusFilterRail();
+    }
   }
 
   void _focusFilterRail() {
@@ -1720,6 +1727,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             _vm.filter.isProgrammeCategory)) {
       _vm.setFilter(GuideFilter.all);
     }
+    _syncFilterControlFocus();
   }
 
   void _queuePickerRestore(int row, {String? channelId}) {
