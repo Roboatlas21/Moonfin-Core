@@ -821,6 +821,48 @@ void main() {
     );
   }
 
+  for (final switchToAll in [false, true]) {
+    test(
+      'a Sports opening error belongs to the selected filter (switch to All: $switchToAll)',
+      () async {
+        _stubChannels(liveTv, [
+          for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
+        ]);
+        final sports = Completer<Map<String, dynamic>>();
+        final failure = Exception('Sports listings offline');
+        var pageRequests = 0;
+        when(() => _guide(liveTv)).thenAnswer((_) async {
+          pageRequests++;
+          return {'Items': [_program('ordinary', 'c0')]};
+        });
+        when(() => _guide(liveTv, category: GuideFilter.sports))
+            .thenAnswer((_) => sports.future);
+        final vm = LiveTvGuideViewModel(
+          client,
+          initialFilter: (GuideFilter.sports, null),
+        );
+        addTearDown(vm.dispose);
+        final opening = vm.load(currentChannelId: 'c0');
+        await pumpEventQueue();
+        expect(vm.state, GuideState.loading);
+        expect(vm.unfilteredProgramsForChannel('c0').single.id, 'ordinary');
+
+        if (switchToAll) vm.setFilter(GuideFilter.all);
+        sports.completeError(failure);
+        await opening;
+
+        expect(pageRequests, 1);
+        if (switchToAll) {
+          expect(vm.state, GuideState.ready);
+          expect(vm.programsForChannel('c0').single.id, 'ordinary');
+        } else {
+          expect(vm.state, GuideState.error);
+          expect(vm.error, same(failure));
+        }
+      },
+    );
+  }
+
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),

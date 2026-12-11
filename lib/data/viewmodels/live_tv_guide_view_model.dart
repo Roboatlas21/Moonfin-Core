@@ -958,7 +958,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (_disposed || loadGeneration != _loadGeneration) return;
       final startedInCategory = _isCategory(_filter);
       if (startedInCategory) {
-        await _walkCategoryDuringLoad();
+        await _walkCategoryDuringLoad(opening: true);
         if (_disposed || loadGeneration != _loadGeneration) return;
         if (currentChannelId != null) await ensureCategoryChannel(currentChannelId);
         await _loadLatestCategorySearchMatches();
@@ -980,7 +980,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   Future<void> _loadOpeningListings() async {
-    if (_filter != GuideFilter.favorites) return _loadNextBatch();
+    if (_filter != GuideFilter.favorites) {
+      if (_programsHighWater == 0) await _loadNextBatch();
+      return;
+    }
     final request = _categoryRequest;
     try {
       await ensureProgramsForChannels(
@@ -1182,16 +1185,20 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> _walkCategoryDuringLoad({int minHighWater = 0}) async {
+  Future<void> _walkCategoryDuringLoad({
+    int minHighWater = 0,
+    bool opening = false,
+  }) async {
     final request = _categoryRequest;
     try {
       await _walkCategory(minHighWater: minHighWater);
     } catch (_) {
-      if (request == _categoryRequest ||
-          _isCategory(_filter) ||
-          _channelQuery.isEmpty) {
-        rethrow;
+      if (request != _categoryRequest &&
+          !_isCategory(_filter) &&
+          (opening || _channelQuery.isNotEmpty)) {
+        return;
       }
+      rethrow;
     }
   }
 
