@@ -243,6 +243,7 @@ void main() {
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
     GuideChannel? currentChannel,
     bool settle = true,
+    bool pushAboveHost = false,
   }) async {
     // Wide enough for a multi-hour window and tall enough for a dozen rows.
     // The guide sizes its own time density to whatever surface it is given.
@@ -250,26 +251,33 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
+    // Embedded mode drops the guide's own Scaffold because the host supplies it.
+    final guide = _hosted(
+      LiveTvGuideScreen(
+        now: now,
+        initialFilter: initialFilter,
+        currentChannel: currentChannel,
+        miniPlayerMode: miniPlayerMode,
+        embedded: miniPlayerMode,
+        onChannelSelected: miniPlayerMode ? (_) {} : null,
+        onClose: miniPlayerMode ? () {} : null,
+      ),
+      embedded: miniPlayerMode,
+    );
+    final navigatorKey = pushAboveHost ? GlobalKey<NavigatorState>() : null;
     await tester.pumpWidget(
       MaterialApp(
+        navigatorKey: navigatorKey,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        // Embedded mode drops the guide's own Scaffold because the host
-        // supplies it. Stand in for that host here.
-        home: _hosted(
-          LiveTvGuideScreen(
-            now: now,
-            initialFilter: initialFilter,
-            currentChannel: currentChannel,
-            miniPlayerMode: miniPlayerMode,
-            embedded: miniPlayerMode,
-            onChannelSelected: miniPlayerMode ? (_) {} : null,
-            onClose: miniPlayerMode ? () {} : null,
-          ),
-          embedded: miniPlayerMode,
-        ),
+        home: pushAboveHost ? const Scaffold(body: Text('Guide host')) : guide,
       ),
     );
+    if (navigatorKey != null) {
+      unawaited(navigatorKey.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => guide),
+      ));
+    }
     if (settle) {
       await tester.pumpAndSettle();
     } else {
@@ -828,7 +836,7 @@ void main() {
           await _pumpFrames(tester);
         }
 
-        await pumpGuide(tester);
+        await pumpGuide(tester, pushAboveHost: true);
         await tester.tap(find.byTooltip('Filters'));
         await _pumpFrames(tester);
         final picker = find.byType(GuideFilterPicker);
@@ -866,6 +874,7 @@ void main() {
         expect(guideKeyboard.isKeyboardVisible, isTrue);
         await back();
         expect(guideKeyboard.isKeyboardVisible, isFalse);
+        expect(find.text('Guide host'), findsNothing);
         expect(guide, findsOneWidget);
       },
     );

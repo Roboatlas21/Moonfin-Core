@@ -1360,7 +1360,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (!keepListings ||
           _needsCategoryBrowsePage ||
           _categoryPrograms.length < _categoryMinRowsPerPage) {
-        await _walkCategory();
+        await _walkCategoryDuringLoad();
       }
       if (request != _categoryRequest) return;
       await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);

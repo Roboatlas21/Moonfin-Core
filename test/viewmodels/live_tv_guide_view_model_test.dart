@@ -3162,6 +3162,37 @@ void main() {
       },
     );
 
+    test('search recovers when the selected Sports category page fails', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+      ]);
+      final browse = Completer<Map<String, dynamic>>();
+      final requests = <List<String>>[];
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requests.add(ids);
+        if (ids.length > 1) return browse.future;
+        return {
+          'Items': [_program('target', 'c200', isSports: true)],
+        };
+      });
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setFilter(GuideFilter.sports);
+      await pumpEventQueue();
+      expect(requests.single, isNot(contains('c200')));
+
+      vm.setChannelQuery('Ch c200');
+      browse.completeError(TimeoutException('initial Sports browse page'));
+      await pumpEventQueue();
+
+      expect(vm.state, GuideState.ready);
+      expect(requests.skip(1), [['c200']]);
+      expect(vm.filteredChannels.single.id, 'c200');
+      expect(vm.programsForChannel('c200').single.id, 'target');
+    });
+
     test('a failed category search keeps the query for Retry', () async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
