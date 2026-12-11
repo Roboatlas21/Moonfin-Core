@@ -1119,6 +1119,17 @@ void main() {
     expect(centred.length, movesAtWatchdog);
   });
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'a held direction can resume after the watchdog stops paging', (tester) async {
+    final centered = await pumpCarousel(tester, 3);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 950));
+    final movesBeforeRepeat = centered.length;
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    expect(centered, hasLength(movesBeforeRepeat + 1));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('timer-generated moves do not keep the watchdog alive', (
     tester,
   ) async {

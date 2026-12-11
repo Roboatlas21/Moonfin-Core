@@ -20,6 +20,7 @@ class EpgNowNextCard extends StatelessWidget {
   final String? remainingLabel;
   final String? nextLabel;
   final GuideChannelLoadState loadState;
+  final bool categoryFiltered;
   final bool isLive;
   final bool apple;
   final VoidCallback onTap;
@@ -37,6 +38,7 @@ class EpgNowNextCard extends StatelessWidget {
     required this.remainingLabel,
     required this.nextLabel,
     this.loadState = GuideChannelLoadState.loaded,
+    this.categoryFiltered = false,
     required this.isLive,
     required this.apple,
     required this.onTap,
@@ -105,7 +107,7 @@ class EpgNowNextCard extends StatelessWidget {
                     ),
                   ],
                 )
-              else if (nowTitle == null && nextLabel == null)
+              else if (!categoryFiltered && nowTitle == null && nextLabel == null)
                 Text(
                   AppLocalizations.of(context).noProgramData,
                   style: textTheme.bodyMedium?.copyWith(color: muted),

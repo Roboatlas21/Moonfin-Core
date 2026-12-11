@@ -10,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
+import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
@@ -238,6 +239,41 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Now/Next does not call an empty category result missing program data', (tester) async {
+    final now = DateTime(2026, 1, 10, 10, 45);
+    _windowStart = guideLeftEdge(now);
+    channels = [_channelRaw('c1', 'Channel One')];
+    programsByChannel['c1'] = [
+      _programRaw(
+        id: 'earlier-movie',
+        channelId: 'c1',
+        start: _windowStart,
+        end: now.subtract(const Duration(minutes: 1)),
+        isMovie: true,
+      ),
+      _programRaw(
+        id: 'current-news',
+        channelId: 'c1',
+        start: now.subtract(const Duration(minutes: 1)),
+        end: now.add(const Duration(hours: 1)),
+      ),
+    ];
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgMobileView, EpgMobileView.list);
+    tester.view.physicalSize = const Size(390, 730);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: LiveTvGuideScreen(now: () => now, initialFilter: (GuideFilter.movies, null)),
+    ));
+    await _pumpFrames(tester);
+
+    expect(find.text('Channel One'), findsWidgets);
+    final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
+    expect(find.text(l10n.noProgramData), findsNothing);
+  });
 
   testWidgets(
     'a gap cell shows "No program data" and tunes the channel on press',

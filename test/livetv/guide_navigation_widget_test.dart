@@ -2088,6 +2088,53 @@ void main() {
     },
   );
 
+  testWidgets('a search entered while refreshing on return from playback is preserved', (tester) async {
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    var now = DateTime(2026, 1, 10, 10, 15);
+    _fixtureWindowStart = guideLeftEdge(now);
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(now: () => now)),
+      GoRoute(
+        path: Destinations.liveTvPlayer,
+        builder: (_, _) => const Scaffold(body: Text('Player')),
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      routerConfig: router,
+    ));
+    await tester.pumpAndSettle();
+    _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Player'), findsOneWidget);
+
+    now = now.add(const Duration(hours: 2));
+    _fixtureWindowStart = guideLeftEdge(now);
+    deferredChannelId = 'ch0';
+    router.pop();
+    await _pumpFrames(tester);
+    expect(releaseDeferredGuide, isNotEmpty);
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    search.focusNode.requestFocus();
+    search.controller.text = 'Channel 1';
+    await _pumpFrames(tester);
+    deferredChannelId = null;
+    for (final release in releaseDeferredGuide.toList()) {
+      release();
+    }
+    await _pumpFrames(tester);
+
+    expect(search.controller.text, 'Channel 1');
+    expect(search.focusNode.hasPrimaryFocus, isTrue);
+    expect(find.text('Channel 0'), findsNothing);
+  });
+
   for (final (query, nowNext) in [
     ('', false),
     ('Channel 0', false),

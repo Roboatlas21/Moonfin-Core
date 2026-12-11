@@ -1014,7 +1014,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         );
         await _walkCategoryDuringLoad(allowOrdinaryHandoff: true);
         if (!ownsLoad()) return;
-        if (currentChannelId != null) await ensureCategoryChannel(currentChannelId);
+        if (currentChannelId != null) {
+          await ensureCategoryChannel(currentChannelId, reportFailure: true);
+        }
         if (!ownsLoad()) return;
         await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);
       }
@@ -1138,12 +1140,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   /// Looks up a station beyond the category's currently loaded rows.
-  Future<void> ensureCategoryChannel(String channelId) async {
+  Future<void> ensureCategoryChannel(
+    String channelId, {
+    bool reportFailure = false,
+  }) async {
     final channel = channelForId(channelId);
     if (channel == null) return;
+    final scope = _categorySearchScope;
     try {
       await _loadCategoryChannels([channel]);
     } catch (error) {
+      if (reportFailure && !_disposed && scope == _categorySearchScope) rethrow;
       debugPrint('Live TV category lookup failed (${error.runtimeType})');
     }
   }
@@ -1159,7 +1166,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _walkCategory(minHighWater: depth);
         if (_disposed || request != _categoryRequest) return;
         if (currentChannelId != null) {
-          await ensureCategoryChannel(currentChannelId);
+          await ensureCategoryChannel(currentChannelId, reportFailure: true);
           if (_disposed || request != _categoryRequest) return;
         }
       }
@@ -1265,7 +1272,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (request != _categoryRequest) return;
       if (currentChannelId != null) {
-        await ensureCategoryChannel(currentChannelId);
+        await ensureCategoryChannel(currentChannelId, reportFailure: true);
         if (request != _categoryRequest) return;
       }
       await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);

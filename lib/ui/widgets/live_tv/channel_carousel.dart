@@ -371,7 +371,10 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   /// what stops paging when repeats stop arriving and no key-up ever lands.
   void _refreshWatchdog() {
     _watchdogTimer?.cancel();
-    _watchdogTimer = Timer(kCarouselHoldSafety, _endHold);
+    _watchdogTimer = Timer(
+      kCarouselHoldSafety,
+      () => _endHold(keepPressedKeys: true),
+    );
   }
 
   /// One card per discrete press, then the hold timers take over.

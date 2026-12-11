@@ -44,19 +44,29 @@ Interceptor redirectInterceptor(Dio dio, {bool sameOriginOnly = false}) {
             return handler.next(error);
           }
           try {
+            final request = error.requestOptions;
+            final extra = {...request.extra, '_redirectDepth': depth + 1};
+            if (guardedRequest) {
+              // Location already supplies the complete redirect query.
+              final response = await dio.fetch(
+                request.copyWith(
+                  path: redirectUri.toString(),
+                  queryParameters: <String, dynamic>{},
+                  extra: extra,
+                  followRedirects: false,
+                ),
+              );
+              return handler.resolve(response);
+            }
             final response = await dio.request(
               redirectUri.toString(),
-              data: error.requestOptions.data,
-              queryParameters: error.requestOptions.queryParameters,
+              data: request.data,
+              queryParameters: request.queryParameters,
               options: Options(
                 method: method,
-                headers: error.requestOptions.headers,
-                receiveTimeout: error.requestOptions.receiveTimeout,
-                followRedirects: guardedRequest ? false : null,
-                extra: {
-                  ...error.requestOptions.extra,
-                  '_redirectDepth': depth + 1,
-                },
+                headers: request.headers,
+                receiveTimeout: request.receiveTimeout,
+                extra: extra,
               ),
             );
             return handler.resolve(response);

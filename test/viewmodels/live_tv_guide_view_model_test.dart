@@ -1089,6 +1089,35 @@ void main() {
     expect(vm.programsForChannel('playing').single.id, 'live-match');
   });
 
+  test('a failed opening lookup for the playing station can be retried', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 200; i++) _channel('c$i', number: '$i'),
+      _channel('playing', number: '200'),
+    ]);
+    var playingRequests = 0;
+    final listings = _serverFiltered((_) => true);
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
+      if (_requestedIds(call).contains('playing') && ++playingRequests == 1) {
+        throw TimeoutException('playing station');
+      }
+      return listings(call);
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.sports, null),
+    );
+    addTearDown(vm.dispose);
+    await vm.load(currentChannelId: 'playing');
+    expect(playingRequests, 1);
+    expect(vm.state, GuideState.error);
+
+    await vm.retry(currentChannelId: 'playing');
+    expect(playingRequests, 2);
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.last.id, 'playing');
+    expect(vm.programsForChannel('playing').single.id, 'p-playing');
+  });
+
   test('reopening Sports restarts its canceled opening page', () async {
     _stubChannels(liveTv, [_channel('c1')]);
     final firstPage = Completer<Map<String, dynamic>>();

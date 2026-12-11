@@ -50,6 +50,7 @@ void main() {
       'Id': 'one',
       'Name': 'One',
       'groups': ['Local'],
+      'Type': 'TvChannel',
       'UserData': {'IsFavorite': true},
       'ImageTags': {'Primary': 'station-logo'},
     };
@@ -59,6 +60,7 @@ void main() {
       'channels': [row],
     })).getChannelGroups();
     expect(lineup.channelsComplete, isTrue);
+    expect(lineup.channels?.single['Type'], 'TvChannel');
     expect(lineup.channels?.single['UserData'], {'IsFavorite': true});
     expect(lineup.channels?.single['ImageTags'], {'Primary': 'station-logo'});
   });

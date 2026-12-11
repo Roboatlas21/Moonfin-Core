@@ -217,6 +217,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _channelSearchFocus = FocusNode(debugLabel: 'GuideSearch');
   final _channelSearch = TextEditingController();
   Timer? _channelSearchDebounce;
+  int _channelSearchEditRevision = 0;
   bool? _pickerSidePanel;
   bool get _pickerOpen => _pickerSidePanel != null;
   ({
@@ -1926,6 +1927,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   void _searchChannels(String value) {
+    _channelSearchEditRevision++;
     _usedChannelSearch = true;
     _channelSearchDebounce?.cancel();
     if (value.trim().isEmpty) {
@@ -2475,6 +2477,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                     next.titleWithEpisode,
                   ),
             loadState: _vm.loadStateFor(channel.id),
+            categoryFiltered: _vm.filter.isProgrammeCategory,
             isLive: isLive,
             apple: _apple,
             isFavorite: channel.isFavorite,
@@ -3857,11 +3860,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           : {'channels': channels, 'startIndex': index, 'guideFilter': filter},
     );
     if (!mounted) return;
+    final searchEdit = _channelSearchEditRevision;
     await _vm.reloadIfStale(
       window: _layoutProfile.guideWindow,
       windowStart: guideLeftEdge(widget.now()),
     );
-    if (!mounted) return;
+    if (!mounted || searchEdit != _channelSearchEditRevision) return;
     _vm.scheduleBoundaryRefresh();
     // The player may have switched channels (carousel) while it was up, so
     // the preference it kept current names the channel to restore focus to,
