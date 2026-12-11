@@ -9,7 +9,6 @@ import 'package:playback_core/playback_core.dart';
 import 'package:server_core/server_core.dart';
 
 import '../../../playback/subtitle_style.dart';
-import '../../../data/models/aggregated_item.dart';
 import '../../../data/models/live_tv_recording_state.dart';
 import '../../../data/repositories/item_mutation_repository.dart';
 import '../../../data/services/user_data_sync.dart';
@@ -349,27 +348,11 @@ class _AppleTvLiveTvPlayerHostScreenState
     if (_pendingGuideTune == null) {
       unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
     }
-    final item = AggregatedItem(
-      id: channel.id,
+    final terminalState = await tuneLiveTvChannel(
+      channel: channel,
       serverId: _client.baseUrl,
-      rawData: channel.rawData,
-    );
-    final allowDirect = _prefs.get(UserPreferences.liveTvDirectPlayEnabled);
-    final terminalState = await observeChannelTune(
-      channelId: channel.id,
-      states: _manager.bringupStateStream,
-      timeout: channelTuneTimeout,
-      start: () => _manager.playItems(
-        [item],
-        enableDirectPlay: allowDirect,
-        // Always allowed, the same as the Flutter player. The remux keeps the
-        // original codecs and arrives as HLS, which has the live window a raw
-        // transport stream lacks.
-        enableDirectStream: true,
-        // Keep transcoding available as a fallback so a failed direct-play of
-        // the upstream URL recovers to the server transcode instead of erroring.
-        enableTranscoding: true,
-      ),
+      manager: _manager,
+      enableDirectPlay: _prefs.get(UserPreferences.liveTvDirectPlayEnabled),
     );
     if (!mounted || _exiting || _currentChannel.id != channel.id) return;
     final latestState = _manager.bringupState;

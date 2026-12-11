@@ -20,7 +20,6 @@ import '../../../data/repositories/item_mutation_repository.dart';
 import '../../../playback/subtitle_style.dart';
 import '../../../playback/subtitle_view_config.dart';
 import '../../../playback/system_volume.dart';
-import '../../../data/models/aggregated_item.dart';
 import '../../../data/models/live_tv_recording_state.dart';
 import '../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../l10n/app_localizations.dart';
@@ -935,30 +934,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (_pendingGuideTune == null) {
       unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
     }
-    final item = AggregatedItem(
-      id: channel.id,
+    final terminalState = await tuneLiveTvChannel(
+      channel: channel,
       serverId: _client.baseUrl,
-      rawData: channel.rawData,
-    );
-    final allowDirect = _prefs.get(UserPreferences.liveTvDirectPlayEnabled);
-    final terminalState = await observeChannelTune(
-      channelId: channel.id,
-      states: _manager.bringupStateStream,
-      timeout: channelTuneTimeout,
-      start: () => _manager.playItems(
-        [item],
-        enableDirectPlay: allowDirect,
-        // Never withdrawn with direct play. A viewer who turns direct play off
-        // wants the server to serve the channel, not to re-encode it: the
-        // remux keeps the original codecs and arrives as HLS, which has the
-        // live window a raw transport stream never had. Withdrawing both left
-        // them with a transcode nobody asked for.
-        enableDirectStream: true,
-        // Keep transcoding available as a fallback so a failed direct-play
-        // of the upstream URL recovers to the server transcode instead of
-        // erroring.
-        enableTranscoding: true,
-      ),
+      manager: _manager,
+      enableDirectPlay: _prefs.get(UserPreferences.liveTvDirectPlayEnabled),
     );
     if (!mounted ||
         _isStopping ||
