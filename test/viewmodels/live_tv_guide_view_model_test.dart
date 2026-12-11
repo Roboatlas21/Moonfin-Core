@@ -1294,6 +1294,44 @@ void main() {
     expect(vm.filteredChannels.single.id, 'c1');
   });
 
+  test('sorting an offline group keeps its Retry state', () async {
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    _stubChannels(api, [
+      for (var i = 0; i < 56; i++) _channel('c$i', number: '$i'),
+    ]);
+    when(() => api.getChannelGroups(userId: 'user'))
+        .thenAnswer((_) async => const ChannelGroupLineup({'c55': {'Local'}}));
+    var attempts = 0;
+    var online = false;
+    when(() => _guide(api)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      if (ids.contains('c55')) {
+        attempts++;
+        if (!online) throw TimeoutException('Local listings');
+      }
+      return {'Items': [for (final id in ids) _program('p-$id', id)]};
+    });
+    final vm = LiveTvGuideViewModel(client, includeChannelGroups: true);
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setFilter(GuideFilter.all, group: 'Local');
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+    expect(attempts, 1);
+
+    vm.setSortBy(ChannelSortBy.name);
+    await pumpEventQueue();
+    expect(attempts, 2);
+    expect(vm.state, GuideState.error);
+    expect(vm.filterChoice, (GuideFilter.all, 'Local'));
+
+    online = true;
+    await vm.retry();
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.single.id, 'c55');
+  });
+
   test('grouped search Retry honors a newer live window', () async {
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
@@ -4099,6 +4137,49 @@ void main() {
         }
       });
     }
+
+    test('a window move during Sports opening can recover through Search', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+      ]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(minutes: 30));
+      final opening = Completer<Map<String, dynamic>>();
+      final reads = <List<String>>[];
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final start = call.namedArguments[#startDate] as DateTime;
+        final ids = _requestedIds(call);
+        if (start == first) return opening.future;
+        reads.add(ids);
+        if (ids.length != 1 || ids.single != 'c200') {
+          throw TimeoutException('replacement Sports browse');
+        }
+        return {
+          'Items': [_program('target', 'c200', start: next, isSports: true)],
+        };
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      final load = vm.load(windowStart: first);
+      await pumpEventQueue();
+      await vm.setWindowStart(next);
+      vm.setChannelQuery('Ch c200');
+      opening.complete({
+        'Items': [
+          for (var i = 0; i < 24; i++)
+            _program('old-$i', 'c$i', start: first, isSports: true),
+        ],
+      });
+      await load;
+
+      expect(reads, hasLength(2));
+      expect(reads.last, ['c200']);
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.single.id, 'c200');
+    });
 
     test('a resized Sports search can hand off to plain All Channels', () async {
       _stubChannels(liveTv, [_channel('c0')]);

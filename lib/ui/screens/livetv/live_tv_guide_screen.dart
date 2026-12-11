@@ -1976,7 +1976,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_vm.filterChoice != (filter, group)) {
       _suppressPickerRestorePrefetch = false;
     }
-    _vm.setFilter(filter, group: group, clearSearch: true);
+    _vm.setFilter(
+      filter,
+      group: group,
+      clearSearch: true,
+      currentChannelId: widget.currentChannel?.id,
+    );
     _clearChannelSearch();
   }
 
@@ -3508,17 +3513,21 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           programSelection: programSelection,
         );
         if (restored == null && canRestore() && _vm.filteredChannels.isEmpty) {
-          if (_channelSearchFocus.context?.mounted == true) {
-            _channelSearchFocus.requestFocus();
-          } else if (_browseFocus.context?.mounted == true) {
-            _browseFocus.requestFocus();
-          }
+          _focusSearchOrBrowse();
         }
       }
     } finally {
       if (_liveWindowFocusListeners.remove(watchFocus)) {
         manager.removeListener(watchFocus);
       }
+    }
+  }
+
+  void _focusSearchOrBrowse() {
+    if (_channelSearchFocus.context?.mounted == true) {
+      _channelSearchFocus.requestFocus();
+    } else if (_browseFocus.context?.mounted == true) {
+      _browseFocus.requestFocus();
     }
   }
 
@@ -3605,6 +3614,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     if (!mounted || (restoreSearchedProgramme && !canRestoreProgramme())) return;
+    if (restoreSearchedProgramme && _vm.filteredChannels.isEmpty) {
+      _focusSearchOrBrowse();
+      return;
+    }
     final selection = _selection;
     if (selection == null) return;
     final cells = _cellsForChannel(selection.channelId);

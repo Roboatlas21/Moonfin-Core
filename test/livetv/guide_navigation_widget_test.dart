@@ -2059,6 +2059,72 @@ void main() {
     );
   }
 
+  final playingMatchesCategory = ValueVariant<bool>({false, true});
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'selecting an in-player category checks the off-page playing station',
+    (tester) async {
+      channelCount = 251;
+      final matches = playingMatchesCategory.currentValue!;
+      final playingReads = <List<String>>[];
+      final laterPage = Completer<void>();
+      when(
+        () => liveTvApi.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isSports: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((invocation) async {
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        if (ids.contains('ch250')) {
+          if (ids.length == 1) {
+            playingReads.add(ids);
+          } else {
+            await laterPage.future;
+          }
+        }
+        return {
+          'Items': [
+            for (final id in ids)
+              if (id != 'ch250' || matches)
+                for (final program in _programsFor(id))
+                  {...program, 'IsSports': true},
+          ],
+        };
+      });
+      await pumpGuide(
+        tester,
+        miniPlayerMode: true,
+        currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
+      );
+
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      final picker = find.byType(GuideFilterPicker);
+      final vm = tester.widget<GuideFilterPicker>(picker).vm;
+      const sports = (GuideFilter.sports, null);
+      await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>(sports)));
+      await _pumpFrames(tester);
+
+      try {
+        expect(vm.filterChoice, sports);
+        expect(vm.state, GuideState.ready);
+        expect(playingReads, [['ch250']]);
+        expect(vm.surfingChannels.any((station) => station.id == 'ch250'), matches);
+      } finally {
+        laterPage.complete();
+        await _pumpFrames(tester);
+      }
+    },
+    variant: playingMatchesCategory,
+  );
+
   testWidgetsWithLayout(InterfaceLayout.tv, 'a stale in-player Movies resume reloads the playing station', (
     tester,
   ) async {
@@ -2110,7 +2176,7 @@ void main() {
     expect(targetWindows.last, guideLeftEdge(now));
   });
 
-  final moveDuringPaging = ValueVariant<bool>({false, true});
+  final moveDuringPaging = ValueVariant<String>({'stay', 'move', 'no matches'});
   testWidgetsWithLayout(
     InterfaceLayout.tv,
     'a searched programme page restores focus only when the viewer stays',
@@ -2119,6 +2185,7 @@ void main() {
       _fixtureWindowStart = guideLeftEdge(now);
       channelCount = 1;
       final page = Completer<void>();
+      final scenario = moveDuringPaging.currentValue!;
       var pageStarted = false;
       when(
         () => liveTvApi.getGuide(
@@ -2137,6 +2204,7 @@ void main() {
         if (start.isAfter(_fixtureWindowStart)) {
           pageStarted = true;
           await page.future;
+          if (scenario == 'no matches') return {'Items': []};
         }
         return {
           'Items': [
@@ -2168,7 +2236,7 @@ void main() {
       await _pumpFrames(tester);
       expect(pageStarted, isTrue);
       expect(find.byType(EpgProgramCell), findsNothing);
-      if (moveDuringPaging.currentValue!) {
+      if (scenario == 'move') {
         search.focusNode.requestFocus();
         await tester.pump();
       }
@@ -2178,7 +2246,7 @@ void main() {
       expect(_windowRangeText(tester), isNot(range));
       expect(
         _focusedLabel(),
-        startsWith(moveDuringPaging.currentValue! ? 'GuideSearch' : 'GuideProgramRow0:'),
+        startsWith(scenario == 'stay' ? 'GuideProgramRow0:' : 'GuideSearch'),
       );
     },
     variant: moveDuringPaging,

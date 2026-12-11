@@ -527,7 +527,7 @@ class _EnumPreferenceTileState<T extends Enum>
       oldWidget.preference,
     );
     final savedValue = widget.savedValue;
-    if (savedValue != null && savedValue != oldWidget.savedValue) {
+    if (savedValue != null && savedValue != _binding.value) {
       _binding.updateFromStore(savedValue);
     }
   }

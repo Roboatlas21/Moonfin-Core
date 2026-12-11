@@ -15,6 +15,7 @@ import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/screens/settings/settings_side_panel.dart';
+import 'package:moonfin/ui/widgets/settings/preference_tiles.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +31,52 @@ class _Session extends Mock implements SessionRepository {}
 class _Achievements extends Mock implements AchievementsService {}
 
 void main() {
+  testWidgets('the guide display tile follows a saved value that returns before rebuild', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = PreferenceStore();
+    await store.init();
+    final preferences = UserPreferences(store);
+    GetIt.instance
+      ..registerSingleton(store)
+      ..registerSingleton(preferences);
+    addTearDown(GetIt.instance.reset);
+    final preference = UserPreferences.liveTvCategoryDisplay;
+    await preferences.set(preference, LiveTvCategoryDisplay.both);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: preferences,
+            builder: (_, _) => EnumPreferenceTile<LiveTvCategoryDisplay>(
+              preference: preference,
+              title: 'Guide display',
+              labelOf: (value) => value.name,
+              savedValue: preferences.get(preference),
+              onChangedValue: (value) async {
+                await preferences.set(preference, LiveTvCategoryDisplay.both);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final tile = find.widgetWithText(ListTile, 'Guide display');
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+      of: find.byType(SimpleDialog),
+      matching: find.text('groups'),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(preferences.get(preference), LiveTvCategoryDisplay.both);
+    expect(find.descendant(of: tile, matching: find.text('both')), findsOneWidget);
+  });
+
   testWidgets('guide filter settings follow the active server', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = PreferenceStore();

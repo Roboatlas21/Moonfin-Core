@@ -454,7 +454,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
       unawaited(_loadCategorySearchMatches());
     }
-    unawaited(loadMorePrograms());
+    unawaited(_loadMorePrograms(reportListingError: _selectedGroup != null));
   }
 
   /// Shared with the single-channel player loader so zapping order always
@@ -1125,7 +1125,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  void setFilter(GuideFilter value, {String? group, bool clearSearch = false}) {
+  void setFilter(
+    GuideFilter value, {
+    String? group,
+    bool clearSearch = false,
+    String? currentChannelId,
+  }) {
     if (group != null && !_groupCounts.containsKey(group)) return;
     final queryChanged = clearSearch && _channelQuery.isNotEmpty;
     final wasInCategory = _isCategory(_filter);
@@ -1156,7 +1161,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     if (_isCategory(value) && _categoryLoadedFor != value) {
-      unawaited(_loadCategoryPrograms());
+      unawaited(_loadCategoryPrograms(currentChannelId: currentChannelId));
       return;
     }
     _notifyListeners();
@@ -1241,7 +1246,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         final depth = _categoryHighWater;
         _clearCategoryReads();
         lookedUpPlayingStation = false;
-        await _walkCategory(minHighWater: depth);
+        await _walkCategoryDuringLoad(minHighWater: depth);
         if (_disposed || request != _categoryRequest) return;
       }
       final revision = _listingRevision;
