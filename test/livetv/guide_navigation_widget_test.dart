@@ -635,6 +635,29 @@ void main() {
     },
   );
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'Backspace dismisses a picker whose TV Search is idle', (
+    tester,
+  ) async {
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    await pumpGuide(tester);
+    await tester.tap(find.byTooltip('Filters'));
+    await _pumpFrames(tester);
+    final picker = find.byType(GuideFilterPicker);
+    final search = tester.widget<LocalSearchField>(
+      find.descendant(of: picker, matching: find.byType(LocalSearchField)),
+    );
+    search.focusNode.requestFocus();
+    await tester.pump();
+    expect(search.focusNode.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await _pumpFrames(tester);
+
+    expect(picker, findsNothing);
+    expect(find.byType(LiveTvGuideScreen), findsOneWidget);
+  });
   for (final legacyAndroid in [false, true]) {
     testWidgetsWithLayout(
       InterfaceLayout.tv,
@@ -2223,7 +2246,7 @@ void main() {
     }
     expect(search.controller.text, isEmpty);
     expect(find.text('Channel 250'), findsWidgets);
-    expect(_focusedLabel(), startsWith('GuideChannel:'));
+    expect(_focusedLabel(), 'GuideChannel:250');
   }
 
   testWidgets(

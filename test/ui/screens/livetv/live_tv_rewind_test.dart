@@ -158,14 +158,14 @@ class _Manager extends PlaybackManager {
     ));
     final waitForReady = nextTuneReady;
     nextTuneReady = null;
+    final recovering = recoverNextTune;
+    recoverNextTune = false;
     if (waitForReady != null) {
       state.setPlaying(false);
       await waitForReady;
     }
     if (session != _latestSession) return;
-    final recovering = recoverNextTune;
     if (recovering) {
-      recoverNextTune = false;
       // A subtitle-free resolution retry stays in the same session.
       _publishBringup(PlaybackBringupState(
         phase: PlaybackBringupPhase.failed,

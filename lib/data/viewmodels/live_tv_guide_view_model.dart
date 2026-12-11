@@ -413,6 +413,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // Already-fetched channels are skipped in _loadNextBatch.
     _programsHighWater = 0;
     _categoryHighWater = 0;
+    final lookupInProgress = _pendingCategorySearch?.scope.$1 == _categoryRequest;
     _categoryRequest++;
     if (_categorySearchReload == (_loadGeneration, _categoryActivation)) {
       unawaited(_reloadPrograms(refreshCategorySearch: true));
@@ -422,7 +423,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final openingCategory =
         opening?.generation == _loadGeneration && _isCategory(_filter);
     if (openingCategory ||
-        (_categoryFetchInFlight && _channelQuery.isNotEmpty)) {
+        (_categoryFetchInFlight &&
+            (_channelQuery.isNotEmpty || lookupInProgress))) {
       unawaited(
         _loadCategoryPrograms(
           keepListings: true,
@@ -1378,13 +1380,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _categoryLoadedFor = null;
   }
 
-  Future<void> setDate(DateTime date) async {
+  Future<void> setDate(DateTime date, {String? currentChannelId}) async {
     _guideDate = date;
     _windowStart = DateTime(date.year, date.month, date.day, _windowStart.hour);
     _windowEnd = _windowStart.add(_guideWindow);
     _atLivePosition = false;
     await _reloadPrograms(
       refreshCategorySearch: _isCategory(_filter) && _channelQuery.isNotEmpty,
+      currentChannelId: currentChannelId,
     );
   }
 
@@ -1447,19 +1450,26 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
   }
 
-  Future<void> setWindow(Duration window) async {
+  Future<void> setWindow(Duration window, {String? currentChannelId}) async {
     if (window == _guideWindow) return;
     _guideWindow = window;
     _windowEnd = _windowStart.add(_guideWindow);
-    await _reloadPrograms();
+    await _reloadPrograms(
+      refreshCategorySearch: _isCategory(_filter) && _channelQuery.isNotEmpty,
+      currentChannelId: currentChannelId,
+    );
   }
 
-  Future<void> _reloadPrograms({bool refreshCategorySearch = false}) async {
+  Future<void> _reloadPrograms({
+    bool refreshCategorySearch = false,
+    String? currentChannelId,
+  }) async {
     final loadGeneration = ++_loadGeneration;
     final categoryActivation = _categoryActivation;
     final reload = (loadGeneration, categoryActivation);
     if (refreshCategorySearch) _categorySearchReload = reload;
-    var trackCategoryActivation = refreshCategorySearch;
+    var trackCategoryActivation = refreshCategorySearch ||
+        (currentChannelId != null && _isCategory(_filter));
     final recordingRevision = liveTvRecordingRevision.value;
     bool ownsReload() =>
         !_disposed &&
@@ -1480,7 +1490,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           allowOrdinaryHandoff: refreshCategorySearch,
         );
         if (!ownsReload()) return;
-        await _loadLatestCategorySearchMatches();
+        if (currentChannelId != null && _isCategory(_filter)) {
+          await ensureCategoryChannel(currentChannelId, reportFailure: true);
+          if (!ownsReload()) return;
+        }
+        await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);
         if (!ownsReload()) return;
         if (!_isCategory(_filter) &&
             (refreshCategorySearch ||

@@ -1,3 +1,4 @@
+import 'package:custom_tv_text_field/custom_tv_text_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:moonfin_design/moonfin_design.dart';
@@ -41,6 +42,7 @@ typedef _Row = ({String label, _RowId? id, IconData? icon, int? count});
 
 class _GuideFilterPickerState extends State<GuideFilterPicker> {
   final _searchFieldKey = GlobalKey();
+  final _tvSearchKey = GlobalKey<CustomTVTextFieldState>();
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   final _nodes = <_RowId, FocusNode>{};
@@ -204,6 +206,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         key: _searchFieldKey,
         controller: _search,
         focusNode: _searchFocus,
+        tvFieldKey: _tvSearchKey,
         compact: compact,
         hint: !widget.includeGroups || widget.vm.availableGroups.isEmpty
             ? l10n.search
@@ -269,7 +272,9 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         if (event.isActionable &&
             event.logicalKey.isBackKey &&
             !(event.logicalKey == LogicalKeyboardKey.backspace &&
-                _searchFocus.hasFocus)) {
+                _searchFocus.hasFocus &&
+                (!PlatformDetection.isTV ||
+                    _tvSearchKey.currentState?.isKeyboardVisible == true))) {
           if (event is KeyDownEvent &&
               !DialogBackSuppressor.handleAppKeyboardBack(
                 event,

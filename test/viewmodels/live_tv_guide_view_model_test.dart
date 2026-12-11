@@ -3298,6 +3298,125 @@ void main() {
       },
     );
 
+    test('sorting after clearing a pending category search finishes activation', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+      ]);
+      final firstPage = Completer<Map<String, dynamic>>();
+      final targeted = Completer<Map<String, dynamic>>();
+      var reads = 0;
+      var targetedStarted = false;
+      final answer = _serverFiltered((_) => true);
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
+        if (++reads == 1) return firstPage.future;
+        if (_requestedIds(call).length == 1 &&
+            _requestedIds(call).single == 'c200' &&
+            !targetedStarted) {
+          targetedStarted = true;
+          return targeted.future;
+        }
+        return answer(call);
+      });
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setFilter(GuideFilter.sports);
+      vm.setChannelQuery('Ch c200');
+      firstPage.complete({
+        'Items': [
+          for (var i = 0; i < 24; i++) _program('sports-$i', 'c$i', isSports: true),
+        ],
+      });
+      await pumpEventQueue();
+      expect(targetedStarted, isTrue);
+      expect(vm.state, GuideState.loading);
+
+      vm.setChannelQuery('');
+      vm.setSortBy(ChannelSortBy.name);
+      targeted.completeError(TimeoutException('cleared search'));
+      await pumpEventQueue();
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.length, greaterThanOrEqualTo(24));
+    });
+
+    for (final stillMatches in [false, true]) {
+      test('a Sports date reload checks the playing station (matches: $stillMatches)', () async {
+        _stubChannels(liveTv, [
+          for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+        ]);
+        final first = DateTime(2026, 9, 11, 10);
+        final next = first.add(const Duration(days: 1));
+        final stationReads = <DateTime>[];
+        when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+          final ids = _requestedIds(call);
+          final window = call.namedArguments[#startDate] as DateTime;
+          if (ids.contains('c200')) stationReads.add(window);
+          return {
+            'Items': [
+              for (final id in ids)
+                if (id != 'c200' || window == first || stillMatches)
+                  _program('sports-$id', id, start: window, isSports: true),
+            ],
+          };
+        });
+        final vm = LiveTvGuideViewModel(
+          client,
+          initialFilter: (GuideFilter.sports, null),
+        );
+        addTearDown(vm.dispose);
+        await vm.load(windowStart: first, currentChannelId: 'c200');
+        expect(vm.surfingChannels.last.id, 'c200');
+
+        await vm.setDate(next, currentChannelId: 'c200');
+        expect(vm.state, GuideState.ready);
+        expect(stationReads, [first, next]);
+        if (stillMatches) {
+          expect(vm.programsForChannel('c200').single.startDate, next);
+        } else {
+          expect(vm.programsForChannel('c200'), isEmpty);
+          expect(vm.surfingChannels.any((channel) => channel.id == 'c200'), isFalse);
+        }
+      });
+    }
+
+    test('a resized Sports search can hand off to plain All Channels', () async {
+      _stubChannels(liveTv, [_channel('c0')]);
+      final first = DateTime(2026, 9, 11, 10);
+      final oldPage = Completer<Map<String, dynamic>>();
+      final sports = _serverFiltered((_) => true);
+      var resizing = false;
+      var resizedPageStarted = false;
+      when(() => _guide(liveTv)).thenAnswer((_) async => {
+        'Items': [_program('ordinary', 'c0', start: first)],
+      });
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
+        if (resizing) {
+          resizedPageStarted = true;
+          return oldPage.future;
+        }
+        return sports(call);
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+      vm.setChannelQuery('Ch c0');
+      await pumpEventQueue();
+      resizing = true;
+
+      final reload = vm.setWindow(const Duration(hours: 7));
+      await pumpEventQueue();
+      expect(resizedPageStarted, isTrue);
+      vm.setFilter(GuideFilter.all, clearSearch: true);
+      oldPage.completeError(TimeoutException('obsolete Sports resize'));
+      await reload;
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c0').single.id, 'ordinary');
+    });
     test('a new category search fetches matches for the new window', () async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),

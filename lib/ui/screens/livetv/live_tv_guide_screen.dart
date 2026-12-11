@@ -1065,7 +1065,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         },
       );
       if (picked != null) {
-        await _vm.setDate(picked);
+        await _vm.setDate(picked, currentChannelId: widget.currentChannel?.id);
         if (mounted) _anchorInWindow();
       }
     } finally {
@@ -1451,7 +1451,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || _pendingGuideWindow != window) return;
       try {
-        await _vm.setWindow(window);
+        await _vm.setWindow(window, currentChannelId: widget.currentChannel?.id);
       } finally {
         if (mounted && _pendingGuideWindow == window) {
           _pendingGuideWindow = null;
