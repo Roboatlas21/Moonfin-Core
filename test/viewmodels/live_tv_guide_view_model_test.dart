@@ -1108,6 +1108,84 @@ void main() {
     expect(vm.programsForChannel('c54').single.startDate, next);
   });
 
+  test('Retry reuses a known group after its first listings request fails', () async {
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    var groupRequests = 0;
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async {
+      if (++groupRequests > 1) throw TimeoutException('lineup lookup');
+      return ChannelGroupLineup(
+        const {'c0': {'Other'}, 'c1': {'Local'}},
+        channels: [_channel('c0'), _channel('c1')],
+      );
+    });
+    _stubChannels(api, [_channel('c0'), _channel('c1')]);
+    var unavailable = true;
+    when(() => _guide(api)).thenAnswer((call) async {
+      if (unavailable) throw TimeoutException('initial listing');
+      return {
+        'Items': [for (final id in _requestedIds(call)) _program('p-$id', id)],
+      };
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      includeChannelGroups: true,
+      initialFilter: (GuideFilter.all, 'Local'),
+    );
+    addTearDown(vm.dispose);
+    await vm.load();
+    expect(vm.state, GuideState.error);
+
+    unavailable = false;
+    await vm.retry();
+    expect(vm.state, GuideState.ready);
+    expect(groupRequests, 1);
+    expect(vm.filterChoice, (GuideFilter.all, 'Local'));
+    expect(vm.filteredChannels.single.id, 'c1');
+    expect(vm.programsForChannel('c1').single.id, 'p-c1');
+  });
+
+  test('a group reports a failed shared listing when entered from Favorites', () async {
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(
+        const {'c55': {'Local'}},
+        channels: [
+          for (var i = 0; i < 56; i++)
+            {
+              ..._channel('c$i', number: '$i'),
+              if (i == 55) 'UserData': {'IsFavorite': true},
+            },
+        ],
+      ),
+    );
+    final pending = Completer<Map<String, dynamic>>();
+    var sharedRequests = 0;
+    when(() => _guide(api)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      if (ids.contains('c55') && ++sharedRequests == 1) return pending.future;
+      return {'Items': [for (final id in ids) _program('p-$id', id)]};
+    });
+    final vm = LiveTvGuideViewModel(client, includeChannelGroups: true);
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    expect(sharedRequests, 1);
+    vm.setFilter(GuideFilter.all, group: 'Local');
+    await pumpEventQueue();
+    expect(sharedRequests, 1);
+
+    pending.completeError(TimeoutException('shared listing request'));
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+    await vm.retry();
+    expect(vm.state, GuideState.ready);
+    expect(vm.filterChoice, (GuideFilter.all, 'Local'));
+    expect(vm.programsForChannel('c55').single.id, 'p-c55');
+  });
+
   for (final oldFails in [false, true]) {
     test('a superseded live category search reload cannot change the new category (fails: $oldFails)', () async {
       _stubChannels(liveTv, [_channel('c1')]);

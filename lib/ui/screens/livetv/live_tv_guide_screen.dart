@@ -237,10 +237,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       !_showGroups || _categoryDisplay == LiveTvCategoryDisplay.both;
   bool get _usesPicker => widget.miniPlayerMode || _showGroups;
   TextDirection get _timelineDirection => Directionality.of(context);
-  bool get _sidePanel =>
-      PlatformDetection.isTV ||
-      (PlatformDetection.useDesktopUi &&
-          _isLandscapeSize(MediaQuery.sizeOf(context)));
+  bool get _sidePanel {
+    final size = MediaQuery.sizeOf(context);
+    if (widget.miniPlayerMode &&
+        size.width <
+            LiveTvGuideScreen._filterPanelWidth(context) +
+                LiveTvGuideScreen.miniPlayerVideoLeft +
+                LiveTvGuideScreen.miniPlayerVideoWidth) {
+      return false;
+    }
+    return PlatformDetection.isTV ||
+        (PlatformDetection.useDesktopUi && _isLandscapeSize(size));
+  }
 
   final Map<int, FocusNode> _windowBarFocusNodes = {};
 

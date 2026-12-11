@@ -1503,7 +1503,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
 
     final previousIndex = _currentIndex;
-    final previousProgram = _currentProgram;
+    final previousChannelId = _syncedChannels[previousIndex].id;
+    final previousProgram = _currentProgram?.channelId == previousChannelId
+        ? _currentProgram
+        : null;
     _isSwitching = true;
     try {
       setState(() {
@@ -2430,7 +2433,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         key: ValueKey(_guideFilter),
         client: _client,
         channels: _syncedChannels,
-        currentChannelId: _currentChannel.id,
+        currentChannelId: _syncedChannels[_currentIndex].id,
         selectionRevision: _carouselSelectionRevision,
         onChannelSelected: _onCarouselChannelSelected,
         onDismiss: () => _dismissChannelCarousel(),

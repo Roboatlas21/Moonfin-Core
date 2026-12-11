@@ -495,6 +495,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Object? get error => _state == GuideState.ready ? _listingLoadError : _error;
 
   List<GuideChannel> _channels = const [];
+  bool _lineupLoaded = false;
 
   Map<String, Set<String>> _channelGroups = const {};
   Map<String, int> _groupCounts = const {};
@@ -934,14 +935,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> retry({String? currentChannelId, DateTime? windowStart}) {
     if (_selectedGroup != null &&
-        _state == GuideState.ready &&
-        _listingLoadError != null) {
-      if (windowStart == null || windowStart == _windowStart) {
+        _lineupLoaded &&
+        (_state == GuideState.error ||
+            (_state == GuideState.ready && _listingLoadError != null))) {
+      final start = windowStart ?? _windowStart;
+      if (_state == GuideState.ready && start == _windowStart) {
         return _loadMorePrograms(reportListingError: true);
       }
-      _windowStart = windowStart;
-      _windowEnd = windowStart.add(_guideWindow);
-      _guideDate = windowStart;
+      _windowStart = start;
+      _windowEnd = start.add(_guideWindow);
+      _guideDate = start;
       return _reloadPrograms();
     }
     return load(
@@ -969,11 +972,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             categoryActivationAtOpening == _categoryActivation ||
             !_isCategory(_filter));
     if (window != null) _guideWindow = window;
+    _lineupLoaded = false;
     _state = GuideState.loading;
     _notifyListeners();
 
     try {
       if (!await _fetchChannels(loadGeneration)) return;
+      _lineupLoaded = true;
 
       _windowStart =
           windowStart ??
@@ -1634,7 +1639,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (_isCategory(_filter)) {
         await _walkCategory();
       } else {
-        await _loadNextBatch();
+        await _loadNextBatch(reportListingError: reportListingError);
       }
     } catch (error) {
       if (revision == (_programGeneration, _listingRevision) &&
@@ -1657,7 +1662,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
   }
 
-  Future<void> _loadNextBatch() async {
+  Future<void> _loadNextBatch({bool reportListingError = false}) async {
     final channels = _listingChannels;
     if (_programsHighWater >= channels.length) return;
     final revision = (_programGeneration, _listingRevision);
@@ -1677,8 +1682,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
     if (!batch.every((channel) => _programsLoadedIds.contains(channel.id))) {
-      if (_channelQuery.isNotEmpty && categoryRequest == _categoryRequest) {
-        throw StateError('Search channel listings are unavailable');
+      if ((reportListingError || _channelQuery.isNotEmpty) &&
+          categoryRequest == _categoryRequest) {
+        throw StateError('Channel listings are unavailable');
       }
       return;
     }

@@ -31,6 +31,7 @@ import 'package:moonfin/ui/screens/livetv/live_tv_player_screen.dart';
 import 'package:moonfin/ui/screens/playback/appletv_livetv_player_host_screen.dart';
 import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
+import 'package:moonfin/ui/widgets/live_tv/channel_carousel_overlay.dart';
 import 'package:moonfin/util/platform_detection.dart';
 
 import '../../../support/interface_layout.dart';
@@ -461,6 +462,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(manager.playedChannelIds, ['ard', 'news24']);
       expect(visibleIds(), ['ard', 'news24']);
+      final strip = tester.widget<ChannelCarousel>(carousel);
+      expect(strip.channels[strip.initialIndex].channelId, 'news24');
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
       final added = tester
@@ -517,6 +520,99 @@ void main() {
     expect(shifted.size, initial.size);
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final direction in TextDirection.values) {
+    testWidgetsWithLayout(
+      InterfaceLayout.desktop,
+      'a narrow player opens a modal picker without shifting the video ($direction)',
+      (tester) async {
+        stubGuideGroups();
+        await pumpPlayer(tester, direction: direction);
+        await tester.tap(find.byTooltip(l10n.guide));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = const Size(600, 450);
+        await tester.pumpAndSettle();
+        final guide = find.byType(LiveTvGuideScreen);
+        final video = find.byWidgetPredicate(
+          (widget) => widget is AnimatedPositioned && widget.child is ColoredBox,
+        );
+        final initial = tester.getRect(video);
+        await tester.tap(
+          find.descendant(of: guide, matching: find.byTooltip(l10n.filters)),
+        );
+        await tester.pumpAndSettle();
+
+        final picker = tester.widget<GuideFilterPicker>(find.byType(GuideFilterPicker));
+        expect(picker.sidePanel, isFalse);
+        expect(tester.getRect(video), initial);
+        expect(initial.left, greaterThanOrEqualTo(0));
+        expect(initial.right, lessThanOrEqualTo(600));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'carousel rollback does not reuse a failed guide station program',
+    (tester) async {
+      final now = DateTime.now();
+      stubGuideGroups(programs: [
+        {
+          'Id': 'zdf-bulletin',
+          'ChannelId': 'zdf',
+          'Name': 'ZDF bulletin',
+          'StartDate': now.subtract(const Duration(minutes: 15)).toIso8601String(),
+          'EndDate': now.add(const Duration(hours: 1)).toIso8601String(),
+        },
+      ]);
+      await pumpPlayer(tester, channels: const [ard, news24]);
+      manager.failedChannel = zdf.id;
+      await tester.tap(find.byTooltip(l10n.guide));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.retry), findsOneWidget);
+
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      final api = GetIt.instance<MediaServerClient>().liveTvApi;
+      verify(() => api.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: ['zdf'],
+        fields: 'Overview',
+        enableTotalRecordCount: false,
+        userId: 'user',
+      )).called(1);
+      when(() => api.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: ['ard'],
+        fields: 'Overview',
+        enableTotalRecordCount: false,
+        userId: 'user',
+      )).thenThrow(TimeoutException('rollback schedule'));
+
+      manager.failedChannel = news24.id;
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'news24', 'ard']);
+      final overlay = tester.widget<ChannelCarouselOverlay>(
+        find.byType(ChannelCarouselOverlay),
+      );
+      overlay.onShowControls();
+      await tester.pump();
+      expect(find.byTooltip(l10n.guide), findsOneWidget);
+      expect(find.text('Das Erste'), findsOneWidget);
+      expect(find.text('ZDF bulletin'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgetsWithLayout(
     InterfaceLayout.tv,
