@@ -67,7 +67,8 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   @override
   List<GuideProgram> unfilteredProgramsForChannel(String channelId) {
     programLookups++;
-    if (channelId == showProgramAfterLoad && !hasProgramsFor(channelId)) {
+    if (channelId == showProgramAfterLoad &&
+        (channelForId(channelId) == null || !hasProgramsFor(channelId))) {
       return const [];
     }
     final now = DateTime.now();
@@ -108,7 +109,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   Future<void> ensureProgramsForChannels(List<String> channelIds) async {
     requests.add(channelIds);
     await beforeEnsure?.call();
-    _loadedIds.addAll(channelIds);
+    _loadedIds.addAll(channelIds.where((id) => channelForId(id) != null));
   }
 
   @override
@@ -701,7 +702,8 @@ void main() {
     final client = _CarouselClient();
     const first = GuideChannel(id: 'ch0', name: 'First', rawData: {});
     const added = GuideChannel(id: 'ch1', name: 'Added', rawData: {});
-    final vm = _CarouselGuide(client, const [first]);
+    final vm = _CarouselGuide(client, const [first])
+      ..showProgramAfterLoad = added.id;
     final warmVm = _CarouselGuide(client, const [first, added]);
     final prewarm = ChannelCarouselPrewarm(
       client,

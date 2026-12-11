@@ -313,6 +313,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// One-shot timer to the next half hour. Rescheduled when it fires.
   Timer? _reanchorTimer;
   Timer? _displayClockTimer;
+  final Set<VoidCallback> _liveWindowFocusListeners = {};
 
   /// When the last d-pad event arrived, or null before the first one.
   DateTime? _lastDpadEventAt;
@@ -1153,6 +1154,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _verticalHold?.cancel();
     _artworkLookupDebounce?.cancel();
     _artworkPrefetchScrollDebounce?.cancel();
+    for (final listener in _liveWindowFocusListeners) {
+      FocusManager.instance.removeListener(listener);
+    }
+    _liveWindowFocusListeners.clear();
     WidgetsBinding.instance.removeObserver(this);
     _vm.cancelBoundaryRefresh();
     _vm.removeListener(_onChanged);
@@ -3437,6 +3442,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _channelSearch.text == query &&
         _vm.state == GuideState.ready;
 
+    _liveWindowFocusListeners.add(watchFocus);
     manager.addListener(watchFocus);
     try {
       // Park focus in the scope while the loading state replaces the grid.
@@ -3461,7 +3467,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
       }
     } finally {
-      manager.removeListener(watchFocus);
+      if (_liveWindowFocusListeners.remove(watchFocus)) {
+        manager.removeListener(watchFocus);
+      }
     }
   }
 

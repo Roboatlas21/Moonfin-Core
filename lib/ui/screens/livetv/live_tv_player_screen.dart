@@ -254,15 +254,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   @override
   void initState() {
     super.initState();
-    _syncedChannels = [
-      for (final channel in widget.channels) channel.withSyncedUserData(),
-    ];
+    _setPlaybackLineup(
+      [for (final channel in widget.channels) channel.withSyncedUserData()],
+      widget.channels[widget.startIndex].id,
+    );
     userDataSync.addListener(_onChannelUserDataChanged);
     _screensaverController.setPlaybackActive(true);
     _screensaverPlayingSub = _state.playingStream.listen(
       _screensaverController.setPlaybackActive,
     );
-    _currentIndex = widget.startIndex;
     _guideFilter = widget.guideFilter;
     _applyPlayerDisplayMode();
     if (PlatformDetection.useDesktopUi) {

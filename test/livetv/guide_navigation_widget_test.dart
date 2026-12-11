@@ -1399,7 +1399,7 @@ void main() {
     expect(_focusedLabel(), 'GuideFilter:0');
   });
 
-  testWidgets('the controls row is one horizontal run and descends to the '
+  testWidgetsWithLayout(InterfaceLayout.tv, 'the controls row is one horizontal run and descends to the '
       'channel column', (tester) async {
     await pumpGuide(tester);
 

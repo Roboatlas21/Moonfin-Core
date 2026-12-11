@@ -412,6 +412,31 @@ void main() {
     when(api.getTimers).thenAnswer((_) async => const {});
   }
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'initial Favorites First sorting preserves the starting station', (
+    tester,
+  ) async {
+    stubGuideGroups();
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvChannelSortBy,
+      ChannelSortBy.favoritesFirst,
+    );
+    userDataSync.publish('zdf', {'IsFavorite': true});
+    const lineup = [
+      GuideChannel(id: 'ard', name: 'Das Erste', number: '1', rawData: {}),
+      GuideChannel(id: 'zdf', name: 'ZDF', number: '2', rawData: {}),
+      GuideChannel(id: 'news24', name: 'News 24', number: '3', rawData: {}),
+    ];
+    await pumpPlayer(tester, channels: lineup);
+    expect(manager.playedChannelIds, ['ard']);
+
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+    expect(strip.channels.map((card) => card.channelId), ['zdf', 'ard', 'news24']);
+    expect(strip.channels[strip.initialIndex].channelId, 'ard');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgetsWithLayout(InterfaceLayout.tv, 'an older startup timeout cannot interrupt a new tune to the same station', (
     tester,
   ) async {
@@ -492,7 +517,7 @@ void main() {
         enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
         enableImages: any(named: 'enableImages'),
         enableUserData: any(named: 'enableUserData'),
-        channelIds: any(named: 'channelIds', that: contains('news24')),
+        channelIds: any(named: 'channelIds', that: anyOf(isNull, contains('news24'))),
         startDate: any(named: 'startDate'),
         endDate: any(named: 'endDate'),
         userId: 'user',
@@ -1065,11 +1090,11 @@ void main() {
       const events = MethodChannel('moonfin/native_apple_player_events');
       final messenger = tester.binding.defaultBinaryMessenger;
       var metadata = <dynamic, dynamic>{};
-      var retryAlerts = 0;
+      final retryAlerts = <Map<dynamic, dynamic>>[];
       messenger.setMockMethodCallHandler(events, (_) async => null);
       messenger.setMockMethodCallHandler(control, (call) async {
         if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
-        if (call.method == 'showMessage') retryAlerts++;
+        if (call.method == 'showMessage') retryAlerts.add(call.arguments as Map);
         return null;
       });
       final native = NativeApplePlayerBackend(
@@ -1132,7 +1157,7 @@ void main() {
       await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
       await tester.pumpAndSettle();
       if (recovering) {
-        expect(retryAlerts, 0);
+        expect(retryAlerts, isEmpty);
         expect(
           GetIt.instance<UserPreferences>().get(
             UserPreferences.liveTvLastChannelId,
@@ -1145,7 +1170,7 @@ void main() {
         return;
       }
       if (lateReady != null) await tester.pump(channelTuneTimeout);
-      expect(retryAlerts, 1);
+      expect(retryAlerts.single['actionLabel'], l10n.retry);
       expect(
         GetIt.instance<UserPreferences>().get(
           UserPreferences.liveTvLastChannelId,
@@ -1175,7 +1200,8 @@ void main() {
         await sendAction({'event': 'messageAction'});
         expect(manager.bringupState.sessionToken, greaterThan(previousSession));
         await tester.pump(channelTuneTimeout);
-        expect(retryAlerts, 2);
+        expect(retryAlerts, hasLength(2));
+        expect(retryAlerts.last['actionLabel'], l10n.retry);
         lateReady.complete();
         // Even a ready event for the same station cannot confirm a newer tune.
         manager._bringup.add(
