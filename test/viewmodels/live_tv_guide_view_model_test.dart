@@ -2902,7 +2902,7 @@ void main() {
       expect(vm.programsForChannel('c200').single.id, 'p-c200');
     });
 
-    test('category search Retry loads only the matching station in a new live window', () async {
+    test('category search Retry recovers the matching station after a new page fails', () async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
       ]);
@@ -2952,7 +2952,8 @@ void main() {
       expect(vm.filteredChannels.single.id, 'c200');
       expect(vm.surfingChannels.single.id, 'c200');
       expect(vm.programsForChannel('c200').single.startDate, next);
-      expect(newReads, [
+      expect(newReads.first, contains('c0'));
+      expect(newReads.where((ids) => ids.contains('c200')), [
         ['c200'],
       ]);
 
@@ -2960,6 +2961,44 @@ void main() {
       vm.setChannelQuery('');
       await pumpEventQueue();
       expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c0').single.startDate, next);
+      expect(vm.programsForChannel('c200').single.startDate, next);
+    });
+    test('a search retry uses the new Sports lineup for surfing', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+      ]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(minutes: 30));
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        (call) async {
+          final ids = _requestedIds(call);
+          final window = call.namedArguments[#startDate] as DateTime;
+          if (window == first && ids.contains('c200')) {
+            throw TimeoutException('old search request');
+          }
+          return {
+            'Items': [
+              for (final id in ids)
+                _program('sports-$id', id, start: window, isSports: true),
+            ],
+          };
+        },
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+      vm.setChannelQuery('Ch c200');
+      await pumpEventQueue();
+      expect(vm.state, GuideState.error);
+
+      await vm.retry(windowStart: next);
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.single.id, 'c200');
+      expect(vm.surfingChannels.map((channel) => channel.id), containsAll(['c0', 'c200']));
       expect(vm.programsForChannel('c0').single.startDate, next);
       expect(vm.programsForChannel('c200').single.startDate, next);
     });
@@ -2981,6 +3020,14 @@ void main() {
             oldSearchStarted = true;
             return oldSearch.future;
           }
+          if (ids.length == 1 && ids.single == 'c201') {
+            return {
+              'Items': [
+                if (invocation.namedArguments[#startDate] == next)
+                  _program('new-date', 'c201', start: next, isSports: true),
+              ],
+            };
+          }
           return answer(invocation);
         },
       );
@@ -3001,6 +3048,7 @@ void main() {
       await reload;
       expect(vm.state, GuideState.ready);
       expect(vm.filteredChannels.single.id, 'c201');
+      expect(vm.programsForChannel('c201').single.startDate, next);
     });
 
     test('an earlier category search cannot overwrite the current query', () async {

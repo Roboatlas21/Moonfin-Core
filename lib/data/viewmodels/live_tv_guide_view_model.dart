@@ -559,10 +559,32 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     return identical(rows, _channels) ? _channels : rows.toList();
   }
 
-  List<GuideChannel> get _listingChannels =>
-      _selectedGroup == null && _channelQuery.isEmpty
-      ? _channels
-      : _channelRows(_channelQuery);
+  ({
+    List<GuideChannel> lineup,
+    Map<String, Set<String>> memberships,
+    GuideFilterChoice choice,
+    String query,
+  })? _listingScope;
+  List<GuideChannel> _scopedListingChannels = const [];
+
+  List<GuideChannel> get _listingChannels {
+    if (_selectedGroup == null && _channelQuery.isEmpty) {
+      _listingScope = null;
+      _scopedListingChannels = const [];
+      return _channels;
+    }
+    final scope = (
+      lineup: _channels,
+      memberships: _channelGroups,
+      choice: filterChoice,
+      query: _channelQuery,
+    );
+    if (_listingScope != scope) {
+      _scopedListingChannels = _channelRows(scope.query);
+      _listingScope = scope;
+    }
+    return _scopedListingChannels;
+  }
 
   bool get _searchingFavorites =>
       _filter == GuideFilter.favorites && _channelQuery.isNotEmpty;
@@ -955,8 +977,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _windowStart = start;
         _windowEnd = start.add(_guideWindow);
         _guideDate = start;
-        _resetPrograms();
-        _categoryLoadedFor = _filter;
+        return _reloadPrograms(
+          refreshCategorySearch: true,
+          retryingCategorySearch: true,
+          currentChannelId: currentChannelId,
+        );
       }
       return _loadCategorySearchMatches();
     }
@@ -1462,6 +1487,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> _reloadPrograms({
     bool refreshCategorySearch = false,
+    bool retryingCategorySearch = false,
     String? currentChannelId,
   }) async {
     final loadGeneration = ++_loadGeneration;
@@ -1485,13 +1511,21 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final categoryTarget = _categoryHighWater;
       _resetPrograms();
       if (_isCategory(_filter)) {
-        await _walkCategoryDuringLoad(
-          minHighWater: categoryTarget,
-          allowOrdinaryHandoff: refreshCategorySearch,
-        );
+        try {
+          await _walkCategoryDuringLoad(
+            minHighWater: categoryTarget,
+            allowOrdinaryHandoff: refreshCategorySearch,
+          );
+        } catch (_) {
+          // The search can still recover when an unrelated category page fails.
+          if (!retryingCategorySearch || _channelQuery.isEmpty) rethrow;
+        }
         if (!ownsReload()) return;
         if (currentChannelId != null && _isCategory(_filter)) {
-          await ensureCategoryChannel(currentChannelId, reportFailure: true);
+          await ensureCategoryChannel(
+            currentChannelId,
+            reportFailure: !retryingCategorySearch,
+          );
           if (!ownsReload()) return;
         }
         await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);

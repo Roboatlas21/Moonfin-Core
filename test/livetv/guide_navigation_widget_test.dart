@@ -2164,6 +2164,63 @@ void main() {
     });
   }
 
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'a new group keeps control focus during playback return', (
+    tester,
+  ) async {
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({
+        'ch0': {'Local'},
+        'ch1': {'Local'},
+      }),
+    );
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var now = DateTime(2026, 1, 10, 10, 15);
+    _fixtureWindowStart = guideLeftEdge(now);
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(now: () => now)),
+      GoRoute(
+        path: Destinations.liveTvPlayer,
+        builder: (_, _) => const Scaffold(body: Text('Player')),
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      routerConfig: router,
+    ));
+    await _pumpFrames(tester);
+    _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Player'), findsOneWidget);
+
+    now = now.add(const Duration(hours: 2));
+    _fixtureWindowStart = guideLeftEdge(now);
+    deferredChannelId = 'ch0';
+    router.pop();
+    await _pumpFrames(tester);
+    expect(releaseDeferredGuide, isNotEmpty);
+    await tester.tap(find.byTooltip('Filters'));
+    await _pumpFrames(tester);
+    await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>((GuideFilter.all, 'Local'))));
+    await _pumpFrames(tester);
+    final controls = _nodeLabelled(tester, 'GuideWindowBar:0');
+    controls.requestFocus();
+    await tester.pump();
+    expect(controls.hasPrimaryFocus, isTrue);
+
+    deferredChannelId = null;
+    for (final release in releaseDeferredGuide.toList()) {
+      release();
+    }
+    await _pumpFrames(tester);
+    expect(find.text('Local'), findsOneWidget);
+    expect(controls.hasPrimaryFocus, isTrue);
+  });
   Future<void> checkSearchedReturn(
     WidgetTester tester, {
     required bool moveDuringLookup,

@@ -3874,6 +3874,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted) return;
     final searchEdit = _channelSearchEditRevision;
     final searchedReturn = _channelSearch.text.trim().isNotEmpty;
+    final returnFilter = _vm.filterChoice;
     final returnNavigation = _navigationRevision;
     await _vm.reloadIfStale(
       window: _layoutProfile.guideWindow,
@@ -3882,7 +3883,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     bool canRestoreAfterRefresh() =>
         _mayTakeFocus &&
         searchEdit == _channelSearchEditRevision &&
-        (!searchedReturn || returnNavigation == _navigationRevision) &&
+        _vm.filterChoice == returnFilter &&
+        ((!searchedReturn && returnFilter.$2 == null) ||
+            returnNavigation == _navigationRevision) &&
         !_channelSearchFocus.hasFocus;
     if (!_mayTakeFocus) return;
     _vm.scheduleBoundaryRefresh();
@@ -3895,9 +3898,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _vm.filter.isProgrammeCategory &&
         homeChannelId != null &&
         !_vm.surfingChannels.any((channel) => channel.id == homeChannelId)) {
-      final choice = _vm.filterChoice;
       await _vm.ensureCategoryChannel(homeChannelId);
-      if (!canRestoreAfterRefresh() || _vm.filterChoice != choice) return;
+      if (!canRestoreAfterRefresh()) return;
     }
     final restoredChannels = _vm.filteredChannels;
     var restoredIndex = restoredChannels.indexWhere(
@@ -3907,7 +3909,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         (restoredIndex >= 0 ||
             _vm.surfingChannels.any((channel) => channel.id == homeChannelId))) {
       final navigation = _navigationRevision;
-      final filter = _vm.filterChoice;
       if (restoredIndex < 0) {
         _clearChannelSearch();
         _vm.setChannelQuery('');
@@ -3919,7 +3920,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             _mayTakeFocus &&
             !_pickerOpen &&
             _navigationRevision == navigation &&
-            _vm.filterChoice == filter &&
+            _vm.filterChoice == returnFilter &&
             !_channelSearchFocus.hasFocus &&
             _channelSearch.text == query,
       );
