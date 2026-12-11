@@ -683,6 +683,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     String? channelId,
     bool Function() canRestore, {
     bool fallbackToFirst = false,
+    GuideSelection? programSelection,
   }) async {
     final binding = WidgetsBinding.instance;
     (int, double?)? lastGridJump;
@@ -718,8 +719,24 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         continue;
       }
       if (!mountedRow) return null;
+      final channel = rows[index];
+      if (programSelection != null &&
+          programSelection.channelId == channel.id &&
+          _rowStates[index] != null) {
+        final cells = _cellsForChannel(channel.id);
+        if (cells.isNotEmpty && !_cellsAreLoading(cells)) {
+          final restored = reanchorSelection(
+            current: programSelection,
+            cells: cells,
+            now: widget.now(),
+          );
+          _selection = restored;
+          _focusSelectedCell(restored, cells);
+          return channel;
+        }
+      }
       _focusChannelRow(index, animate: false);
-      return rows[index];
+      return channel;
     }
   }
 
@@ -3413,16 +3430,22 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final originalFocus = manager.primaryFocus;
     final query = _channelSearch.text;
     final choice = _vm.filterChoice;
-    final row = choice.$1.isProgrammeCategory && query.trim().isNotEmpty
+    final searchedCategory = choice.$1.isProgrammeCategory && query.trim().isNotEmpty;
+    final programSelection =
+        searchedCategory && _rowStates.values.any((row) => row.hasPrimaryFocus)
+        ? _selection
+        : null;
+    final row = searchedCategory
         ? _channelFocusNodes.entries
               .where((entry) => entry.value == originalFocus)
               .firstOrNull
               ?.key
         : null;
-    final channelId = row == null
-        ? null
-        : _pendingChannelRebindId ??
-              _vm.filteredChannels.elementAtOrNull(row)?.id;
+    final channelId = programSelection?.channelId ??
+        (row == null
+            ? null
+            : _pendingChannelRebindId ??
+                  _vm.filteredChannels.elementAtOrNull(row)?.id);
     if (channelId == null ||
         start == _vm.windowStart ||
         _pickerOpen ||
@@ -3469,6 +3492,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           channelId,
           canRestore,
           fallbackToFirst: true,
+          programSelection: programSelection,
         );
         if (restored == null && canRestore() && _vm.filteredChannels.isEmpty) {
           if (_channelSearchFocus.context?.mounted == true) {
@@ -4728,6 +4752,8 @@ class _GuideProgramRow extends StatefulWidget {
 
 class _GuideProgramRowState extends State<_GuideProgramRow> {
   final List<FocusNode> _focusNodes = [];
+
+  bool get hasPrimaryFocus => _focusNodes.any((node) => node.hasPrimaryFocus);
 
   @override
   void initState() {

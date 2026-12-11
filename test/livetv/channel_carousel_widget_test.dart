@@ -110,7 +110,9 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   Future<void> ensureProgramsForChannels(List<String> channelIds) async {
     requests.add(channelIds);
     await beforeEnsure?.call();
+    final loadedCount = _loadedIds.length;
     _loadedIds.addAll(channelIds.where((id) => channelForId(id) != null));
+    if (_loadedIds.length != loadedCount) notifyListeners();
   }
 
   @override
@@ -450,47 +452,50 @@ void main() {
     vm.showProgramAfterLoad = added.id;
     String? selectedId;
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
-    prewarm.tuned(lineup, added.id);
+    try {
+      prewarm.tuned(lineup, added.id);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(ThemeRegistry.active),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: ChannelCarouselOverlay(
-          client: client,
-          channels: lineup,
-          currentChannelId: added.id,
-          onChannelSelected: (id) => selectedId = id,
-          onDismiss: () {},
-          onShowControls: () {},
-          prewarm: prewarm,
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(ThemeRegistry.active),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ChannelCarouselOverlay(
+            client: client,
+            channels: lineup,
+            currentChannelId: added.id,
+            onChannelSelected: (id) => selectedId = id,
+            onDismiss: () {},
+            onShowControls: () {},
+            prewarm: prewarm,
+          ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
+      );
+      await tester.pump();
+      await tester.pump();
 
-    expect(vm.requests, isEmpty);
-    initialRead.complete();
-    await tester.pump();
-    await tester.pump();
-    expect(vm.requests, [
-      [first.id, added.id],
-      [added.id],
-    ]);
-    expect(find.byType(ChannelCarousel), findsOneWidget);
-    expect(vm.channelForId(added.id), isNotNull);
-    visibleRead.completeError(StateError('added station schedule is offline'));
-    await tester.pump();
-    final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
-    final addedCard = strip.channels.singleWhere((card) => card.channelId == added.id);
-    expect(addedCard.programTitle, isNull);
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    expect(selectedId, added.id);
+      expect(vm.requests, isEmpty);
+      initialRead.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(vm.requests, [
+        [first.id, added.id],
+        [added.id],
+      ]);
+      expect(find.byType(ChannelCarousel), findsOneWidget);
+      expect(vm.channelForId(added.id), isNotNull);
+      visibleRead.completeError(StateError('added station schedule is offline'));
+      await tester.pump();
+      final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+      final addedCard = strip.channels.singleWhere((card) => card.channelId == added.id);
+      expect(addedCard.programTitle, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      expect(selectedId, added.id);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    prewarm.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+    } finally {
+      prewarm.dispose();
+    }
   });
   testWidgets('prewarm catches up on a recording changed during its first load', (
     tester,
@@ -758,15 +763,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
 
-    expect(find.text('Show ch1 (S6:E19)'), findsOneWidget);
+    expect(find.descendant(of: header, matching: find.text('Show ch1 (S6:E19)')), findsOneWidget);
     expect(vm.requests.last, contains(added.id));
     final centered = find.byWidgetPredicate(
       (widget) => widget is ChannelCarouselCard && widget.centered,
     );
-    expect(
-      tester.widget<ChannelCarouselCard>(centered).channelName,
-      added.name,
-    );
+    final card = tester.widget<ChannelCarouselCard>(centered);
+    expect(card.channelName, added.name);
+    expect(card.programTitle, 'Show ch1');
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     expect(selectedId, added.id);
 

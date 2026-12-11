@@ -19,6 +19,7 @@ import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_program_cell.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/widgets/local_search_field.dart';
 import 'package:moonfin/ui/widgets/overlay_sheet.dart';
@@ -1556,6 +1557,87 @@ void main() {
     expect(_windowRangeText(tester), isNot(beforeRefresh));
     expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
   });
+
+  for (final moveToSearch in [false, true]) {
+    testWidgetsWithLayout(
+      InterfaceLayout.tv,
+      'a live category refresh respects programme focus (move: $moveToSearch)',
+      (tester) async {
+        var now = DateTime(2026, 1, 10, 10, 59, 30);
+        _fixtureWindowStart = guideLeftEdge(now);
+        final previousStart = _fixtureWindowStart;
+        final start = DateTime(2026, 1, 10, 11);
+        final replacement = Completer<void>();
+        var refreshStarted = false;
+        when(
+          () => liveTvApi.getGuide(
+            startDate: any(named: 'startDate'),
+            endDate: any(named: 'endDate'),
+            channelIds: any(named: 'channelIds'),
+            isMovie: true,
+            fields: any(named: 'fields'),
+            enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+            enableImages: any(named: 'enableImages'),
+            enableUserData: any(named: 'enableUserData'),
+            userId: any(named: 'userId'),
+          ),
+        ).thenAnswer((invocation) async {
+          if (invocation.namedArguments[#startDate] != previousStart) {
+            refreshStarted = true;
+            await replacement.future;
+          }
+          return {
+            'Items': [
+              {
+                'Id': 'same-movie',
+                'ChannelId': 'ch0',
+                'Name': 'The same movie',
+                'IsMovie': true,
+                'StartDate': start.toIso8601String(),
+                'EndDate': start.add(const Duration(hours: 1)).toIso8601String(),
+              },
+            ],
+          };
+        });
+        await pumpGuide(
+          tester,
+          now: () => now,
+          initialFilter: (GuideFilter.movies, null),
+        );
+        final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+        search.controller.text = 'Channel 0';
+        await _pumpFrames(tester);
+        final program = find.byWidgetPredicate(
+          (widget) => widget is EpgProgramCell && widget.title == 'The same movie',
+        );
+        FocusNode programNode() => tester
+            .widgetList<Focus>(find.ancestor(of: program, matching: find.byType(Focus)))
+            .map((focus) => focus.focusNode)
+            .whereType<FocusNode>()
+            .singleWhere((node) => node.debugLabel?.startsWith('GuideProgramRow0:') ?? false);
+        programNode().requestFocus();
+        await tester.pump();
+        expect(programNode().hasPrimaryFocus, isTrue);
+
+        now = now.add(const Duration(minutes: 1));
+        await tester.pump(const Duration(minutes: 1));
+        await _pumpFrames(tester);
+        expect(refreshStarted, isTrue);
+        expect(program, findsNothing);
+        if (moveToSearch) {
+          search.focusNode.requestFocus();
+          await tester.pump();
+          expect(search.focusNode.hasPrimaryFocus, isTrue);
+        }
+        replacement.complete();
+        await _pumpFrames(tester);
+
+        expect(program, findsOneWidget);
+        expect(search.focusNode.hasPrimaryFocus, moveToSearch);
+        expect(programNode().hasPrimaryFocus, !moveToSearch);
+      },
+    );
+  }
 
   for (final (moveToSearch, reorder, newResults) in [
     (false, false, null),
