@@ -1003,20 +1003,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         request == (_programGeneration, _listingRevision, _categoryRequest);
     final channelIds = filteredChannels.map((channel) => channel.id).toList();
     try {
+      await ensureProgramsForChannels(channelIds);
+      if (!ownsRequest()) return;
       // A page that started before Favorites can finish without loading the
-      // channels this request shared with it. Retry only the missing rows.
-      for (var attempt = 0; attempt < 2; attempt++) {
-        await ensureProgramsForChannels(channelIds);
-        if (!ownsRequest()) return;
-        if (channelIds.every(_programsLoadedIds.contains)) {
-          if (_listingLoadError != null) {
-            _listingLoadError = null;
-            _notifyListeners();
-          }
-          return;
-        }
+      // channels this request shared with it.
+      if (!channelIds.every(_programsLoadedIds.contains)) {
+        throw StateError('Favorite channel listings are unavailable');
       }
-      throw StateError('Favorite channel listings are unavailable');
+      if (_listingLoadError != null) {
+        _listingLoadError = null;
+        _notifyListeners();
+      }
     } catch (error) {
       if (!ownsRequest()) return;
       _listingLoadError = error;

@@ -560,7 +560,7 @@ void main() {
     expect(vm.hasProgramsFor('c110'), isFalse);
   });
 
-  test('Favorites retries a favorite from a failed shared page', () async {
+  test('a failed shared page in Favorites waits for Retry', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++)
         _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': i == 60},
@@ -570,7 +570,9 @@ void main() {
     when(() => _guide(liveTv)).thenAnswer((invocation) async {
       if (!_requestedIds(invocation).contains('c60')) return {'Items': []};
       if (++requestsForFavorite == 1) return oldPage.future;
-      throw Exception('favorite listings offline');
+      return {
+        'Items': [_program('favorite', 'c60')],
+      };
     });
     final vm = LiveTvGuideViewModel(client);
     addTearDown(vm.dispose);
@@ -585,8 +587,14 @@ void main() {
     await scrolling;
     await pumpEventQueue();
 
-    expect(requestsForFavorite, 2);
+    expect(requestsForFavorite, 1);
     expect(vm.state, GuideState.error);
+
+    await vm.load();
+
+    expect(requestsForFavorite, 2);
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c60').single.id, 'favorite');
   });
 
   test('unrelated pages cannot dismiss Retry for an unloaded favorite', () async {
