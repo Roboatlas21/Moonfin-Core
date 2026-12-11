@@ -1146,11 +1146,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }) async {
     final channel = channelForId(channelId);
     if (channel == null) return;
-    final scope = _categorySearchScope;
+    final scope = (_categoryRequest, _windowStart, _windowEnd);
     try {
       await _loadCategoryChannels([channel]);
     } catch (error) {
-      if (reportFailure && !_disposed && scope == _categorySearchScope) rethrow;
+      if (reportFailure &&
+          !_disposed &&
+          scope == (_categoryRequest, _windowStart, _windowEnd)) {
+        rethrow;
+      }
       debugPrint('Live TV category lookup failed (${error.runtimeType})');
     }
   }

@@ -1546,7 +1546,7 @@ void main() {
     expect(_focusedLabel(), 'GuideBrowse');
   });
 
-  testWidgets('a search that keeps every row keeps the focused preview', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'a search that keeps every row keeps the focused preview', (
     tester,
   ) async {
     await pumpGuide(tester);
@@ -1653,7 +1653,7 @@ void main() {
     expect(_focusedLabel(), 'GuideFilter:0');
   });
 
-  testWidgets('deferred timeline entry keeps the past window end as its anchor', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'deferred timeline entry keeps the past window end as its anchor', (
     tester,
   ) async {
     final now = DateTime(2026, 1, 10, 10, 15);
@@ -2140,6 +2140,66 @@ void main() {
       if (editsSearch) expect(find.text('Channel 0'), findsNothing);
     });
   }
+
+  testWidgets('a searched Movies return can restore a station beyond the first page', (tester) async {
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    channelCount = 260;
+    var now = DateTime(2026, 1, 10, 10, 15);
+    _fixtureWindowStart = guideLeftEdge(now);
+    when(() => liveTvApi.getGuide(
+      startDate: any(named: 'startDate'),
+      endDate: any(named: 'endDate'),
+      channelIds: any(named: 'channelIds'),
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      enableImages: any(named: 'enableImages'),
+      enableUserData: any(named: 'enableUserData'),
+      isMovie: any(named: 'isMovie'),
+      userId: any(named: 'userId'),
+    )).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      return {'Items': [
+        for (final id in ids) ..._programsFor(id).take(1).map((p) => {...p, 'IsMovie': true}),
+      ]};
+    });
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(
+        now: () => now,
+        initialFilter: (GuideFilter.movies, null),
+      )),
+      GoRoute(
+        path: Destinations.liveTvPlayer,
+        builder: (_, _) => const Scaffold(body: Text('Player')),
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      routerConfig: router,
+    ));
+    await _pumpFrames(tester);
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    search.controller.text = 'Channel 0';
+    await _pumpFrames(tester);
+    _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Player'), findsOneWidget);
+
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch250');
+    now = now.add(const Duration(hours: 2));
+    _fixtureWindowStart = guideLeftEdge(now);
+    router.pop();
+    await _pumpFrames(tester);
+
+    expect(search.controller.text, isEmpty);
+    expect(find.text('Channel 250'), findsWidgets);
+    expect(_focusedLabel(), startsWith('GuideChannel:'));
+  });
 
   for (final (query, nowNext) in [
     ('', false),

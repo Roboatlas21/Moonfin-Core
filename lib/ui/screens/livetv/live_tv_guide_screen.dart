@@ -165,6 +165,10 @@ class LiveTvGuideScreen extends StatefulWidget {
     return min(width, (width * 0.34).clamp(300.0, 480.0));
   }
 
+  static bool _miniPlayerFitsSidePanel(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >=
+      _filterPanelWidth(context) + miniPlayerVideoLeft + miniPlayerVideoWidth;
+
   static Offset filterPanelOffset(BuildContext context) {
     final panel = _filterPanelWidth(context);
     return Offset(
@@ -242,10 +246,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   bool get _sidePanel {
     final size = MediaQuery.sizeOf(context);
     if (widget.miniPlayerMode &&
-        size.width <
-            LiveTvGuideScreen._filterPanelWidth(context) +
-                LiveTvGuideScreen.miniPlayerVideoLeft +
-                LiveTvGuideScreen.miniPlayerVideoWidth) {
+        !LiveTvGuideScreen._miniPlayerFitsSidePanel(context)) {
       return false;
     }
     return PlatformDetection.isTV ||
@@ -1829,6 +1830,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.black26,
       pageBuilder: (context, _, _) {
+        if (panel &&
+            widget.miniPlayerMode &&
+            !LiveTvGuideScreen._miniPlayerFitsSidePanel(context)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted &&
+                ModalRoute.isCurrentOf(context) == true &&
+                !LiveTvGuideScreen._miniPlayerFitsSidePanel(context)) {
+              Navigator.of(context).pop();
+            }
+          });
+        }
         final picker = ListenableBuilder(
           listenable: _prefs,
           builder: (context, _) => GuideFilterPicker(
@@ -3865,16 +3877,24 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       window: _layoutProfile.guideWindow,
       windowStart: guideLeftEdge(widget.now()),
     );
-    if (!mounted ||
-        searchEdit != _channelSearchEditRevision ||
-        _channelSearchFocus.hasFocus) {
-      return;
-    }
+    bool canRestoreAfterRefresh() =>
+        _mayTakeFocus &&
+        searchEdit == _channelSearchEditRevision &&
+        !_channelSearchFocus.hasFocus;
+    if (!canRestoreAfterRefresh()) return;
     _vm.scheduleBoundaryRefresh();
     // The player may have switched channels (carousel) while it was up, so
     // the preference it kept current names the channel to restore focus to,
     // not the one this call originally launched.
     final homeChannelId = _homeChannelId;
+    if (_channelSearch.text.trim().isNotEmpty &&
+        _vm.filter.isProgrammeCategory &&
+        homeChannelId != null &&
+        !_vm.surfingChannels.any((channel) => channel.id == homeChannelId)) {
+      final choice = _vm.filterChoice;
+      await _vm.ensureCategoryChannel(homeChannelId);
+      if (!canRestoreAfterRefresh() || _vm.filterChoice != choice) return;
+    }
     final restoredChannels = _vm.filteredChannels;
     var restoredIndex = restoredChannels.indexWhere(
       (channel) => channel.id == homeChannelId,

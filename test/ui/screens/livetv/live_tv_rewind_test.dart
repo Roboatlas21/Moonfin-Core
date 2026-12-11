@@ -680,9 +680,17 @@ void main() {
         await pumpPlayer(tester, direction: direction);
         await tester.tap(find.byTooltip(l10n.guide));
         await tester.pumpAndSettle();
+        final guide = find.byType(LiveTvGuideScreen);
+        final filters = find.descendant(
+          of: guide,
+          matching: find.byTooltip(l10n.filters),
+        );
+        await tester.tap(filters);
+        await tester.pumpAndSettle();
+        expect(tester.widget<GuideFilterPicker>(find.byType(GuideFilterPicker)).sidePanel, isTrue);
         tester.view.physicalSize = const Size(600, 450);
         await tester.pumpAndSettle();
-        final guide = find.byType(LiveTvGuideScreen);
+        expect(find.byType(GuideFilterPicker), findsNothing);
         final video = find.byWidgetPredicate(
           (widget) => widget is AnimatedPositioned && widget.child is ColoredBox,
         );

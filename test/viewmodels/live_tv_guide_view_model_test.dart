@@ -1095,10 +1095,11 @@ void main() {
       _channel('playing', number: '200'),
     ]);
     var playingRequests = 0;
+    final openingLookup = Completer<Map<String, dynamic>>();
     final listings = _serverFiltered((_) => true);
     when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
       if (_requestedIds(call).contains('playing') && ++playingRequests == 1) {
-        throw TimeoutException('playing station');
+        return openingLookup.future;
       }
       return listings(call);
     });
@@ -1107,11 +1108,16 @@ void main() {
       initialFilter: (GuideFilter.sports, null),
     );
     addTearDown(vm.dispose);
-    await vm.load(currentChannelId: 'playing');
+    final opening = vm.load(currentChannelId: 'playing');
+    await pumpEventQueue();
     expect(playingRequests, 1);
+    vm.setChannelQuery('Ch c1');
+    openingLookup.completeError(TimeoutException('playing station'));
+    await opening;
     expect(vm.state, GuideState.error);
 
     await vm.retry(currentChannelId: 'playing');
+    vm.setChannelQuery('');
     expect(playingRequests, 2);
     expect(vm.state, GuideState.ready);
     expect(vm.filteredChannels.last.id, 'playing');

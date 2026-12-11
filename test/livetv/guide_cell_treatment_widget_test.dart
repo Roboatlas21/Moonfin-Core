@@ -13,6 +13,7 @@ import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
 import 'package:server_core/server_core.dart';
@@ -271,6 +272,10 @@ void main() {
     await _pumpFrames(tester);
 
     expect(find.text('Channel One'), findsWidgets);
+    final card = tester.widget<EpgNowNextCard>(find.byType(EpgNowNextCard));
+    expect(card.categoryFiltered, isTrue);
+    expect(card.nowTitle, isNull);
+    expect(card.nextLabel, isNull);
     final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
     expect(find.text(l10n.noProgramData), findsNothing);
   });

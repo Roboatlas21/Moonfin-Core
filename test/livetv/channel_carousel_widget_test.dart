@@ -1154,6 +1154,39 @@ void main() {
 
   testWidgetsWithLayout(
     InterfaceLayout.tv,
+    'removing the centered station ends the hold even at the same index',
+    (tester) async {
+      final all = _lineup(4);
+      var channels = all.take(3).toList();
+      late StateSetter rebuild;
+      final centered = <int>[];
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.buildTheme(ThemeRegistry.active),
+        home: Scaffold(body: StatefulBuilder(builder: (_, setState) {
+          rebuild = setState;
+          return ChannelCarousel(channels: channels, onChannelCentered: centered.add);
+        })),
+      ));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(centered, [1, 2, 0]);
+
+      rebuild(() => channels = [all[3], all[1], all[2]]);
+      await tester.pump();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(centered, [1, 2, 0]);
+
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
     'a passive reorder keeps the held arrow and the centered station',
     (tester) async {
       final original = _lineup(3);

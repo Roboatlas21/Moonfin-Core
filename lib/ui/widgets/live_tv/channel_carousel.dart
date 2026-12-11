@@ -246,7 +246,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
         widget.channels.elementAtOrNull(target)?.channelId == previousId;
     if (selectionReset ||
         previous.length != _channelCount ||
-        (!retainsCenter && _channelCount > 0 && target != _centredChannelIndex)) {
+        (previousId != null && !retainsCenter)) {
       _endHold();
     }
     if (previous.length != _channelCount) {

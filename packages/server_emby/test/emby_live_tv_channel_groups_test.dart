@@ -13,7 +13,13 @@ void main() {
       ]},
       null, {'Name': 'Missing ID'}, {'Id': '', 'Name': 'Empty ID'},
       {'Id': 'bad-name', 'Name': 123, 'Tags': ['Bad group']},
-      {'Id': 'two', 'Name': 'News', 'Tags': ['CA | NEWS']},
+      {
+        'Id': 'two',
+        'Name': 'News',
+        'Tags': ['CA | NEWS'],
+        'UserData': {'IsFavorite': true},
+        'ImageTags': {'Primary': 'station-logo'},
+      },
       {'Id': 'three', 'Name': 'Local'},
     ]}});
     final api = EmbyLiveTvApi(fake.dio);
@@ -21,6 +27,9 @@ void main() {
     expect(fake.requests.single.queryParameters, containsPair('UserId', 'viewer'));
     expect(fake.last.queryParameters['Fields'], 'ImageTags,UserData,Tags');
     expect(lineup.channels!.map((row) => row['Id']), ['one', 'two', 'three']);
+    final favorite = lineup.channels!.singleWhere((row) => row['Id'] == 'two');
+    expect(favorite['UserData'], {'IsFavorite': true});
+    expect(favorite['ImageTags'], {'Primary': 'station-logo'});
     expect(lineup.groupsByChannelId, {'one': {'US | SPORTS', 'US|SPORTS'}, 'two': {'CA | NEWS'}});
     fake.responses[path] = {'Items': []};
     expect((await api.getChannelGroups()).channels, isEmpty);
