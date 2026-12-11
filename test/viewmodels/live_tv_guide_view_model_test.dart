@@ -1491,6 +1491,53 @@ void main() {
     });
   }
 
+  for (final allPageFails in [false, true]) {
+    test('an ordinary date reload hands off to Favorites (fails: $allPageFails)', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i < 90; i++)
+          {
+            ..._channel('c$i', number: '$i'),
+            if (i == 80) 'UserData': {'IsFavorite': true},
+          },
+      ]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(days: 1));
+      final pendingAllPage = Completer<Map<String, dynamic>>();
+      var allPageStarted = false;
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        final window = call.namedArguments[#startDate] as DateTime;
+        if (window == next && ids.contains('c0')) {
+          allPageStarted = true;
+          return pendingAllPage.future;
+        }
+        return {
+          'Items': [
+            if (ids.contains('c80'))
+              _program('favorite', 'c80', start: window),
+          ],
+        };
+      });
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+
+      final reload = vm.setDate(next);
+      await pumpEventQueue();
+      expect(allPageStarted, isTrue);
+      vm.setFilter(GuideFilter.favorites);
+      if (allPageFails) {
+        pendingAllPage.completeError(TimeoutException('old All Channels page'));
+      } else {
+        pendingAllPage.complete({'Items': <dynamic>[]});
+      }
+      await reload;
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.single.id, 'c80');
+      expect(vm.programsForChannel('c80').single.startDate, next);
+    });
+  }
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),

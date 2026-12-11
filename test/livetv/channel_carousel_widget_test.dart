@@ -23,6 +23,7 @@ class _CarouselClient extends Mock implements MediaServerClient {}
 class _CarouselGuide extends LiveTvGuideViewModel {
   List<GuideChannel> lineup;
   final List<List<String>> requests = [];
+  final _loadedIds = <String>{};
   bool disposed = false;
   int schedules = 0;
   int refreshCalls = 0;
@@ -44,6 +45,9 @@ class _CarouselGuide extends LiveTvGuideViewModel {
 
   @override
   GuideState get state => ready ? GuideState.ready : GuideState.loading;
+
+  @override
+  bool hasProgramsFor(String channelId) => _loadedIds.contains(channelId);
 
   @override
   GuideChannel? channelForId(String channelId) =>
@@ -87,6 +91,9 @@ class _CarouselGuide extends LiveTvGuideViewModel {
     duringLoad?.call();
     ready = true;
     requests.add(initialChannelIds!);
+    _loadedIds
+      ..clear()
+      ..addAll(lineup.map((channel) => channel.id).where(initialChannelIds.contains));
     notifyListeners();
   }
 
@@ -94,6 +101,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   Future<void> ensureProgramsForChannels(List<String> channelIds) async {
     requests.add(channelIds);
     await beforeEnsure?.call();
+    _loadedIds.addAll(channelIds);
   }
 
   @override
@@ -429,7 +437,7 @@ void main() {
     final visibleRead = Completer<void>();
     vm.beforeEnsure = () => visibleRead.future;
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
-    prewarm.tuned(lineup, first.id);
+    prewarm.tuned(lineup, added.id);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -437,7 +445,7 @@ void main() {
         home: ChannelCarouselOverlay(
           client: client,
           channels: lineup,
-          currentChannelId: first.id,
+          currentChannelId: added.id,
           onChannelSelected: (_) {},
           onDismiss: () {},
           onShowControls: () {},
@@ -445,12 +453,12 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+    await tester.pump();
 
     expect(vm.requests, hasLength(2));
+    expect(vm.requests.last, [added.id]);
     expect(find.byType(ChannelCarousel), findsOneWidget);
-    expect(find.text('Show ch0 (S6:E19)'), findsOneWidget);
     expect(vm.channelForId(added.id), isNotNull);
     visibleRead.completeError(StateError('added station schedule is offline'));
     await tester.pump();

@@ -149,12 +149,14 @@ class ChannelCarouselPrewarm {
       windowStart: guideLeftEdge(_now()),
       livePosition: true,
     );
-    if (isWarm && viewModel.includePlaybackChannels(channels)) {
-      try {
-        await viewModel.ensureProgramsForChannels(ids);
-      } catch (_) {
-        // Keep the initial listings available if the extra schedule is offline.
-      }
+    if (!isWarm) return;
+    viewModel.includePlaybackChannels(channels);
+    final missingIds = ids.where((id) => !viewModel.hasProgramsFor(id)).toList();
+    if (missingIds.isEmpty) return;
+    try {
+      await viewModel.ensureProgramsForChannels(missingIds);
+    } catch (_) {
+      // Keep the initial listings available if the extra schedule is offline.
     }
   }
 

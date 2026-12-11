@@ -274,6 +274,7 @@ void main() {
     expect(find.text('Channel One'), findsWidgets);
     final card = tester.widget<EpgNowNextCard>(find.byType(EpgNowNextCard));
     expect(card.categoryFiltered, isTrue);
+    expect(card.loadState, GuideChannelLoadState.loaded);
     expect(card.nowTitle, isNull);
     expect(card.nextLabel, isNull);
     final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));

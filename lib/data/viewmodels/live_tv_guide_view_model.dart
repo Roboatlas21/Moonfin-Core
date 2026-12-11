@@ -1492,11 +1492,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           await _loadCurrentListings(loadGeneration, _loadOpeningListings);
         }
       } else {
-        while (!_isCategory(_filter) &&
-            _programsHighWater < target &&
-            hasMorePrograms) {
-          await _loadCurrentListings(loadGeneration, _loadNextBatch);
+        final request = _categoryRequest;
+        bool switchedToFavorites() =>
+            _filter == GuideFilter.favorites && request != _categoryRequest;
+        try {
+          while (!_isCategory(_filter) &&
+              !switchedToFavorites() &&
+              _programsHighWater < target &&
+              hasMorePrograms) {
+            await _loadCurrentListings(loadGeneration, _loadNextBatch);
+            if (!ownsReload()) return;
+          }
+        } catch (_) {
+          if (!switchedToFavorites()) rethrow;
+        }
+        if (switchedToFavorites()) {
+          trackCategoryActivation = true;
           if (!ownsReload()) return;
+          await _loadCurrentListings(loadGeneration, _loadOpeningListings);
         }
       }
       if (!ownsReload()) return;
