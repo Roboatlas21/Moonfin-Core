@@ -1558,11 +1558,12 @@ void main() {
     expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
   });
 
-  for (final moveToSearch in [false, true]) {
+  for (final (moveToSearch, removeProgram) in [(false, false), (true, false), (false, true)]) {
     testWidgetsWithLayout(
       InterfaceLayout.tv,
-      'a live category refresh respects programme focus (move: $moveToSearch)',
+      'a live category refresh respects programme focus (move: $moveToSearch, removed: $removeProgram)',
       (tester) async {
+        if (removeProgram) channelCount = 3;
         var now = DateTime(2026, 1, 10, 10, 59, 30);
         _fixtureWindowStart = guideLeftEdge(now);
         final previousStart = _fixtureWindowStart;
@@ -1588,14 +1589,25 @@ void main() {
           }
           return {
             'Items': [
-              {
-                'Id': 'same-movie',
-                'ChannelId': 'ch0',
-                'Name': 'The same movie',
-                'IsMovie': true,
-                'StartDate': start.toIso8601String(),
-                'EndDate': start.add(const Duration(hours: 1)).toIso8601String(),
-              },
+              if (!removeProgram || !refreshStarted)
+                {
+                  'Id': 'same-movie',
+                  'ChannelId': removeProgram ? 'ch1' : 'ch0',
+                  'Name': 'The same movie',
+                  'IsMovie': true,
+                  'StartDate': start.toIso8601String(),
+                  'EndDate': start.add(const Duration(hours: 1)).toIso8601String(),
+                },
+              if (removeProgram)
+                for (final id in ['ch0', 'ch2'])
+                  {
+                    'Id': 'movie-$id',
+                    'ChannelId': id,
+                    'Name': 'Movie $id',
+                    'IsMovie': true,
+                    'StartDate': start.toIso8601String(),
+                    'EndDate': start.add(const Duration(hours: 1)).toIso8601String(),
+                  },
             ],
           };
         });
@@ -1605,7 +1617,7 @@ void main() {
           initialFilter: (GuideFilter.movies, null),
         );
         final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
-        search.controller.text = 'Channel 0';
+        search.controller.text = removeProgram ? 'Channel' : 'Channel 0';
         await _pumpFrames(tester);
         final program = find.byWidgetPredicate(
           (widget) => widget is EpgProgramCell && widget.title == 'The same movie',
@@ -1614,7 +1626,7 @@ void main() {
             .widgetList<Focus>(find.ancestor(of: program, matching: find.byType(Focus)))
             .map((focus) => focus.focusNode)
             .whereType<FocusNode>()
-            .singleWhere((node) => node.debugLabel?.startsWith('GuideProgramRow0:') ?? false);
+            .singleWhere((node) => node.debugLabel?.startsWith('GuideProgramRow') ?? false);
         programNode().requestFocus();
         await tester.pump();
         expect(programNode().hasPrimaryFocus, isTrue);
@@ -1632,9 +1644,14 @@ void main() {
         replacement.complete();
         await _pumpFrames(tester);
 
-        expect(program, findsOneWidget);
-        expect(search.focusNode.hasPrimaryFocus, moveToSearch);
-        expect(programNode().hasPrimaryFocus, !moveToSearch);
+        if (removeProgram) {
+          expect(program, findsNothing);
+          expect(_nodeLabelled(tester, 'GuideChannel:0').hasPrimaryFocus, isTrue);
+        } else {
+          expect(program, findsOneWidget);
+          expect(search.focusNode.hasPrimaryFocus, moveToSearch);
+          expect(programNode().hasPrimaryFocus, !moveToSearch);
+        }
       },
     );
   }

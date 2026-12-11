@@ -12,6 +12,7 @@ import 'package:moonfin/data/services/achievements_service.dart';
 import 'package:moonfin/data/services/media_server_client_factory.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
+import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/screens/settings/settings_side_panel.dart';
 import 'package:moonfin/util/platform_detection.dart';
@@ -113,6 +114,25 @@ void main() {
       await tester.tap(find.text(l10n.appearance));
       await tester.pumpAndSettle();
       expect(find.text(l10n.liveTvCategoryDisplay), expected);
+
+      if (type == ServerType.jellyfin) {
+        final preferences = GetIt.instance<UserPreferences>();
+        final display = find.widgetWithText(ListTile, l10n.liveTvCategoryDisplay);
+        expect(find.descendant(of: display, matching: find.text(l10n.settingsBoth)), findsOneWidget);
+
+        await preferences.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+        await tester.pumpAndSettle();
+        expect(find.descendant(of: display, matching: find.text(l10n.liveTvChannelGroups)), findsOneWidget);
+
+        tester.widget<ListTile>(display).onTap!();
+        await tester.pumpAndSettle();
+        await tester.tap(find.descendant(
+          of: find.byType(SimpleDialog),
+          matching: find.text(l10n.settingsBoth),
+        ));
+        await tester.pumpAndSettle();
+        expect(preferences.get(UserPreferences.liveTvCategoryDisplay), LiveTvCategoryDisplay.both);
+      }
 
       final search = find.byType(TextField).first;
       const query = 'guide filters';

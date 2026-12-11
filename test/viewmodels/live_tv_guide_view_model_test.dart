@@ -2398,7 +2398,8 @@ void main() {
       () async {
         items = [_span('upcoming', 'c0', at(30), at(60))];
         final vm = LiveTvGuideViewModel(client, now: () => clock);
-        await vm.load(windowStart: at(90), livePosition: false);
+        await vm.load(windowStart: at(0), livePosition: false);
+        expect(requestedFrom, [at(0)]);
 
         vm.scheduleBoundaryRefresh();
         expect(vm.boundaryDueAt, at(30));

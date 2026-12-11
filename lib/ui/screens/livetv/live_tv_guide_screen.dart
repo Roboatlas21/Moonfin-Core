@@ -797,9 +797,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final rebound = _selection!;
     final cells = _cellsForChannel(rebound.channelId);
     if (cells.isEmpty) return;
-    // Keep program selection up to date, but don't scroll or take focus from
-    // a channel column being rebound by ID as category pages arrive.
-    if (_pendingChannelRebindId != null || _channelRailFocused.value) {
+    // The pending channel or live-window restore owns focus while rows rebuild.
+    if (_pendingChannelRebindId != null ||
+        _channelRailFocused.value ||
+        _liveWindowFocusListeners.isNotEmpty) {
       return;
     }
     _scrollToRow(rowIndex);
