@@ -1340,6 +1340,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (request != _categoryRequest &&
           !_isCategory(_filter) &&
           (allowOrdinaryHandoff ||
+              _filter == GuideFilter.favorites ||
               _selectedGroup != null ||
               _channelQuery.isNotEmpty)) {
         return;
@@ -1472,6 +1473,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (!ownsReload()) return;
         if (!_isCategory(_filter) &&
             (refreshCategorySearch ||
+                _filter == GuideFilter.favorites ||
                 _selectedGroup != null ||
                 _channelQuery.isNotEmpty)) {
           trackCategoryActivation = true;

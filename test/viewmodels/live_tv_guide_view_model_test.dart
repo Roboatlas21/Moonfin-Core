@@ -1426,8 +1426,13 @@ void main() {
     });
   }
 
-  for (final oldPageFails in [false, true]) {
-    test('a live Sports search refresh hands off to Favorites (fails: $oldPageFails)', () async {
+  for (final (withSearch, oldPageFails) in [
+    (true, false),
+    (true, true),
+    (false, false),
+    (false, true),
+  ]) {
+    test('a Sports reload hands off to Favorites (search: $withSearch, fails: $oldPageFails)', () async {
       _stubChannels(liveTv, [
         for (var i = 0; i < 90; i++)
           {
@@ -1436,7 +1441,9 @@ void main() {
           },
       ]);
       final first = DateTime(2026, 9, 11, 10);
-      final next = first.add(const Duration(minutes: 30));
+      final next = first.add(
+        withSearch ? const Duration(minutes: 30) : const Duration(days: 1),
+      );
       final pendingSports = Completer<Map<String, dynamic>>();
       var requestedNewWindow = false;
       final sports = _serverFiltered((_) => true);
@@ -1460,10 +1467,14 @@ void main() {
       );
       addTearDown(vm.dispose);
       await vm.load(windowStart: first);
-      vm.setChannelQuery('Ch c10');
-      await pumpEventQueue();
+      if (withSearch) {
+        vm.setChannelQuery('Ch c10');
+        await pumpEventQueue();
+      }
 
-      final refresh = vm.setWindowStart(next, livePosition: true);
+      final refresh = withSearch
+          ? vm.setWindowStart(next, livePosition: true)
+          : vm.setDate(next);
       await pumpEventQueue();
       expect(requestedNewWindow, isTrue);
       vm.setFilter(GuideFilter.favorites, clearSearch: true);
