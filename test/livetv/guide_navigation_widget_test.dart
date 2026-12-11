@@ -400,6 +400,41 @@ void main() {
     },
   );
 
+  testWidgets('an open picker can select Favorites after groups are hidden', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    await pumpGuide(tester);
+    await tester.tap(find.byTooltip('Filters'));
+    await _pumpFrames(tester);
+    expect(find.widgetWithText(ListTile, 'Local'), findsOneWidget);
+
+    await prefs.set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.programmes,
+    );
+    await _pumpFrames(tester);
+    expect(find.widgetWithText(ListTile, 'Local'), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, 'Favorites'));
+    await _pumpFrames(tester);
+
+    expect(find.byType(GuideFilterPicker), findsNothing);
+    final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
+    expect(rail.labels[rail.selectedIndex], 'Favorites');
+    expect(rail.focusNodeFor(rail.selectedIndex).hasFocus, isTrue);
+  });
+
   testWidgets(
     'DOWN from the filters reveals the offscreen Now/Next row on narrow desktop',
     (tester) async {

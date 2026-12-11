@@ -982,12 +982,26 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (value == GuideFilter.favorites &&
         group == null &&
         _channelQuery.isEmpty) {
-      unawaited(
-        ensureProgramsForChannels(filteredChannels.map((c) => c.id).toList()),
-      );
+      unawaited(_loadFavoriteListings());
     } else if (!_isCategory(value) &&
         (groupChanged || queryChanged || _channelQuery.isNotEmpty)) {
       unawaited(_loadMorePrograms(reportListingError: true));
+    }
+  }
+
+  Future<void> _loadFavoriteListings() async {
+    final request = (_programGeneration, _listingRevision, _categoryRequest);
+    try {
+      await ensureProgramsForChannels(
+        filteredChannels.map((channel) => channel.id).toList(),
+      );
+    } catch (error) {
+      if (_disposed ||
+          request != (_programGeneration, _listingRevision, _categoryRequest)) {
+        return;
+      }
+      _listingLoadError = error;
+      _notifyListeners();
     }
   }
 

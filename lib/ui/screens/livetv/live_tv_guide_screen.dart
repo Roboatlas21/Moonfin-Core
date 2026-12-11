@@ -1839,7 +1839,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted) return;
     setState(() => _pickerOpen = false);
     if (panel) widget.onFilterPanelChanged?.call(false);
-    if (choice == null || !_usesPicker) {
+    if (choice == null) {
       if (closedWithArrow || previousChannelId != null) {
         final navigation = _navigationRevision;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1860,6 +1860,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     _applyPickerChoice(choice);
+    if (!_usesPicker) _focusFilterRail();
   }
 
   void _applyPickerChoice(GuideFilterChoice choice) {
@@ -1876,7 +1877,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             _vm.availableProgrammeCategories.contains(filter))) {
       _selectGuideFilter(filter, group: group);
     }
-    final sidePanel = _sidePanel;
+    final sidePanel = _usesPicker && _sidePanel;
     if (!sidePanel && previous == _vm.filterChoice) return;
     _selection = null;
     _lastFocusedRowIndex = null;

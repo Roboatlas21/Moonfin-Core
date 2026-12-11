@@ -476,6 +476,34 @@ void main() {
     expect(vm.hasProgramsFor('c100'), isTrue);
   });
 
+  test('clearing Favorites search offers Retry if an unloaded favorite fails', (
+  ) async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++)
+        _channel('c$i', number: '$i')
+          ..['UserData'] = {'IsFavorite': i == 0 || i == 110},
+    ]);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setChannelQuery('Ch c0');
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    expect(vm.filteredChannels.single.id, 'c0');
+
+    when(() => _guide(liveTv)).thenThrow(Exception('favorite listings offline'));
+    vm.setFilter(GuideFilter.favorites, clearSearch: true);
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+
+    when(() => _guide(liveTv)).thenAnswer((_) async => {
+      'Items': [_program('favorite', 'c110')],
+    });
+    await vm.load();
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c110').single.id, 'favorite');
+  });
+
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
