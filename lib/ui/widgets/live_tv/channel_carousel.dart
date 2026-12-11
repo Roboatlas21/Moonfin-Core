@@ -192,7 +192,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   Timer? _pageRepeatTimer;
   Timer? _watchdogTimer;
   int _holdDirection = 0;
-  final _heldHorizontalKeys = <PhysicalKeyboardKey>{};
+  final _horizontalKeysCanRepeat = <PhysicalKeyboardKey, bool>{};
   final ValueNotifier<int> _rawIndexListenable = ValueNotifier(0);
 
   int get _channelCount => widget.channels.length;
@@ -351,13 +351,14 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
 
     final direction = key.isRightKey ? 1 : -1;
     if (event is KeyUpEvent) {
-      _heldHorizontalKeys.remove(event.physicalKey);
+      _horizontalKeysCanRepeat.remove(event.physicalKey);
       if (direction == _holdDirection) _endHold(keepPressedKeys: true);
       return KeyEventResult.handled;
     }
     if (!event.isActionable) return KeyEventResult.ignored;
-    if (event is KeyDownEvent) _heldHorizontalKeys.add(event.physicalKey);
-    if (!_heldHorizontalKeys.contains(event.physicalKey)) {
+    if (event is KeyDownEvent) _horizontalKeysCanRepeat[event.physicalKey] = true;
+    // A first repeat can arrive when the key-down preceded focus on the strip.
+    if (!_horizontalKeysCanRepeat.putIfAbsent(event.physicalKey, () => true)) {
       return KeyEventResult.handled;
     }
 
@@ -400,7 +401,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   }
 
   void _endHold({bool keepPressedKeys = false}) {
-    if (!keepPressedKeys) _heldHorizontalKeys.clear();
+    if (!keepPressedKeys) _horizontalKeysCanRepeat.updateAll((_, _) => false);
     _pageStartTimer?.cancel();
     _pageStartTimer = null;
     _pageRepeatTimer?.cancel();

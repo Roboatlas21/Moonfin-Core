@@ -3193,6 +3193,38 @@ void main() {
       expect(vm.programsForChannel('c200').single.id, 'target');
     });
 
+    test('category search refreshes retained reads after moving the window in All Channels', () async {
+      _stubChannels(liveTv, [_channel('c0'), _channel('c1')]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(hours: 2));
+      final categoryWindows = <DateTime>[];
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final window = call.namedArguments[#startDate] as DateTime;
+        categoryWindows.add(window);
+        final id = window == first ? 'c0' : 'c1';
+        return {'Items': [_program('sports-$id', id, start: window, isSports: true)]};
+      });
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+      vm.setFilter(GuideFilter.all);
+      vm.setFilter(GuideFilter.sports);
+      vm.setChannelQuery('Ch c0');
+      await pumpEventQueue();
+      expect(categoryWindows, [first]);
+      expect(vm.filteredChannels.single.id, 'c0');
+
+      vm.setFilter(GuideFilter.all, clearSearch: true);
+      await vm.setWindowStart(next);
+      vm.setFilter(GuideFilter.sports);
+      vm.setChannelQuery('Ch c0');
+      await pumpEventQueue();
+
+      expect(categoryWindows, [first, next]);
+      expect(vm.filteredChannels, isEmpty);
+      expect(vm.surfingChannels.single.id, 'c1');
+    });
+
     test('a failed category search keeps the query for Retry', () async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),

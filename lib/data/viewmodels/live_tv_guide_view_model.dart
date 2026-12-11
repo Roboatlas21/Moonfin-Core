@@ -1493,6 +1493,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         );
         return;
       }
+    }
+    if (_isCategory(_filter) || _categoryLoadedFor != null) {
       _categorySearchNeedsRefresh = true;
     }
 

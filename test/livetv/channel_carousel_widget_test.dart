@@ -1215,6 +1215,20 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'a repeat moves the carousel when the press preceded focus', (tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    try {
+      final centered = await pumpCarousel(tester, 3);
+      expect(centered, isEmpty);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      expect(centered, [1]);
+    } finally {
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('timer-generated moves do not keep the watchdog alive', (
     tester,
   ) async {

@@ -163,6 +163,7 @@ class _LocalSearchFieldState extends State<LocalSearchField> {
           final otherSpace = value.text.isEmpty ? 2 * horizontalPadding : iconWidth;
           final hideSearchIcon = widget.compact &&
               constraints.maxWidth < iconWidth + otherSpace + kMinInteractiveDimension;
+          final emptyWithoutIcon = hideSearchIcon && value.text.isEmpty;
           return TextField(
             controller: widget.controller,
             focusNode: widget.focusNode,
@@ -177,7 +178,7 @@ class _LocalSearchFieldState extends State<LocalSearchField> {
                       color: foreground,
                       size: widget.compact ? 18 : null,
                     ),
-              constraints: hideSearchIcon && value.text.isEmpty
+              constraints: emptyWithoutIcon
                   ? BoxConstraints(minHeight: targetSize)
                   : null,
               prefixIconConstraints: compactConstraints,
@@ -197,7 +198,7 @@ class _LocalSearchFieldState extends State<LocalSearchField> {
                     ),
               filled: true,
               fillColor: fillColor,
-              isDense: true,
+              isDense: !(emptyWithoutIcon && PlatformDetection.useMobileUi),
               contentPadding: hideSearchIcon
                   ? const EdgeInsetsDirectional.only(start: 6, top: 5, bottom: 5)
                   : EdgeInsets.symmetric(

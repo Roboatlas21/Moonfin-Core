@@ -116,7 +116,8 @@ void main() {
       await tester.pump();
       expect(controller.text, isEmpty);
       expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(48));
-      expect(tester.getSize(find.byType(TextField)).height, greaterThanOrEqualTo(kMinInteractiveDimension));
+      final container = InputDecorator.containerOf(tester.element(find.byType(EditableText)));
+      expect(container!.size.height, greaterThanOrEqualTo(kMinInteractiveDimension));
     });
   }
 }
