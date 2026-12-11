@@ -3145,6 +3145,54 @@ void main() {
       expect(vm.programsForChannel('c200').single.startDate, next);
     });
 
+    test('Sports search stays usable while the off-page playing station fails', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 220; i++) _channel('c$i', number: '$i'),
+      ]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(minutes: 30));
+      final playingPage = Completer<Map<String, dynamic>>();
+      var lookupStarted = false;
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        (invocation) async {
+          final ids = _requestedIds(invocation);
+          final start = invocation.namedArguments[#startDate] as DateTime;
+          if (start == next && ids.length == 1 && ids.single == 'c220') {
+            lookupStarted = true;
+            return playingPage.future;
+          }
+          return {
+            'Items': [
+              for (final id in ids)
+                _program('sports-$id', id, start: start, isSports: true),
+            ],
+          };
+        },
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first, currentChannelId: 'c220');
+      vm.setChannelQuery('Ch c0');
+      await pumpEventQueue();
+
+      final moving = vm.setWindowStart(next, currentChannelId: 'c220');
+      await pumpEventQueue();
+      final stateDuringLookup = vm.state;
+      final resultsDuringLookup = vm.filteredChannels.map((c) => c.id).toList();
+      playingPage.completeError(TimeoutException('playing station'));
+      await moving;
+      await pumpEventQueue();
+
+      expect(lookupStarted, isTrue);
+      expect(stateDuringLookup, GuideState.ready);
+      expect(resultsDuringLookup, ['c0']);
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c0').single.startDate, next);
+    });
+
     test('clearing a partial category search resumes from the saved cursor', () async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 400; i++) _channel('c$i', number: '$i'),
