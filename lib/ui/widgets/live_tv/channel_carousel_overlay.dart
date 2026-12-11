@@ -11,7 +11,6 @@ import '../../../data/models/live_tv_recording_state.dart';
 import '../../../data/services/user_data_sync.dart';
 import '../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../preference/preference_constants.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../screens/livetv/epg/epg_genre.dart';
 import '../../screens/livetv/guide/guide_window.dart';
@@ -393,8 +392,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     );
     _slide.addStatusListener(_onSlideStatus);
     _slide.forward();
-    _channels = List.of(widget.channels)
-      ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
+    _channels = widget.channels;
     _centeredId = widget.currentChannelId;
     if (_channels.isNotEmpty &&
         !_channels.any((channel) => channel.id == _centeredId)) {
@@ -438,35 +436,19 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     super.didUpdateWidget(oldWidget);
     _restoreCarouselFocus();
     final channelsUpdated = !identical(oldWidget.channels, widget.channels);
-    var lineupChanged =
+    final lineupChanged =
         channelsUpdated &&
         !listEquals(
           [for (final channel in oldWidget.channels) channel.id],
           [for (final channel in widget.channels) channel.id],
         );
+    if (channelsUpdated) {
+      _channels = widget.channels;
+      _invalidateEntries();
+    }
     if (lineupChanged) {
-      _channels = List.of(widget.channels)
-        ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
       if (_ready) _vm.includePlaybackChannels(_channels);
       if (_channels.length <= _visibleCards) _scrolling = false;
-    } else if (channelsUpdated) {
-      final updated = {
-        for (final channel in widget.channels) channel.id: channel,
-      };
-      _channels = [
-        for (final channel in _channels) updated[channel.id] ?? channel,
-      ];
-      final compare = LiveTvGuideViewModel.comparatorFor(_vm.sortBy);
-      for (var i = 1; i < _channels.length; i++) {
-        if (compare(_channels[i - 1], _channels[i]) > 0) {
-          _channels.sort(compare);
-          lineupChanged = true;
-          break;
-        }
-      }
-    }
-    if (channelsUpdated) {
-      _invalidateEntries();
     }
     final tuneChanged =
         oldWidget.currentChannelId != widget.currentChannelId ||
@@ -489,6 +471,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       _centeredId = _channels.first.id;
     }
     if (tuneChanged || _centeredId != previousCenter) _stripSelectionRevision++;
+    if (_centeredId != previousCenter) _clearHeader();
     _scheduleHeader();
     _scheduleVisibleLoad();
   }
@@ -556,9 +539,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     if (_ownsViewModel) _vm.syncChannelUserData();
     final updated = GuideChannel.withSyncedUserDataAll(_channels);
     if (updated == null) return;
-    if (_vm.sortBy == ChannelSortBy.favoritesFirst) {
-      updated.sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
-    }
     setState(() {
       _channels = updated;
       _invalidateEntries();

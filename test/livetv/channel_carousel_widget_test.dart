@@ -661,12 +661,19 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(vm.channelForId(added.id), isNull);
+    final header = find.byKey(const ValueKey('carousel-program-header'));
+    final oldTitle = find.descendant(
+      of: header,
+      matching: find.text('Show ch0 (S6:E19)'),
+    );
+    expect(oldTitle, findsOneWidget);
     rebuild(() {
       channels = const [first, added];
       playing = added.id;
       usePrewarm = true;
     });
     await tester.pump();
+    expect(oldTitle, findsNothing);
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
 

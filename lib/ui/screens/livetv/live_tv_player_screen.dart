@@ -880,7 +880,19 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final pending = _pendingGuideTune?.withSyncedChannelUserData();
     if (updated == null && pending == null) return;
     setState(() {
-      if (updated != null) _syncedChannels = updated;
+      if (updated != null) {
+        if (_prefs.get(UserPreferences.liveTvChannelSortBy) ==
+            ChannelSortBy.favoritesFirst) {
+          final playingId = _syncedChannels[_currentIndex].id;
+          updated.sort(
+            LiveTvGuideViewModel.comparatorFor(ChannelSortBy.favoritesFirst),
+          );
+          _currentIndex = updated.indexWhere(
+            (channel) => channel.id == playingId,
+          );
+        }
+        _syncedChannels = updated;
+      }
       if (pending != null) _pendingGuideTune = pending;
     });
   }
@@ -1525,7 +1537,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       // Keep the carousel open while restoring the previously working stream
       // and its metadata. The overlay owns the visible centered selection.
       setState(() {
-        _currentIndex = previousIndex;
+        _currentIndex = _syncedChannels.indexWhere(
+          (channel) => channel.id == previousChannelId,
+        );
         _currentProgram = previousProgram;
         _infoVisible = false;
         _carouselSelectionRevision++;

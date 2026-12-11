@@ -761,6 +761,64 @@ void main() {
     expect(vm.state, GuideState.ready);
   });
 
+  test('sorting can recover a favorite with an earlier listing error', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 60; i++)
+        _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': i == 55},
+    ]);
+    var unavailable = true;
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      if (!_requestedIds(call).contains('c55')) return {'Items': <dynamic>[]};
+      if (unavailable) throw TimeoutException('favorite listings');
+      return {'Items': [_program('favorite', 'c55')]};
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+
+    unavailable = false;
+    vm.setSortBy(ChannelSortBy.favoritesFirst);
+    await pumpEventQueue();
+
+    expect(vm.programsForChannel('c55').single.id, 'favorite');
+    expect(vm.state, GuideState.ready);
+  });
+
+  test('carousel fallback listings use the requested window after the lineup request fails', () async {
+    when(() => liveTv.getChannels(
+      sortBy: any(named: 'sortBy'),
+      sortOrder: any(named: 'sortOrder'),
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      userId: any(named: 'userId'),
+    )).thenThrow(TimeoutException('channel lineup'));
+    final now = DateTime(2026, 9, 11, 10, 20);
+    final window = DateTime(2026, 9, 11, 10);
+    final vm = LiveTvGuideViewModel(client, now: () => now);
+    addTearDown(vm.dispose);
+    await vm.load(
+      window: const Duration(hours: 2),
+      initialChannelIds: ['c55'],
+      windowStart: window,
+      livePosition: true,
+    );
+    expect(vm.state, GuideState.error);
+
+    vm.includePlaybackChannels(const [
+      GuideChannel(id: 'c55', name: 'Channel 55', rawData: {}),
+    ]);
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      expect(call.namedArguments[#startDate], window);
+      expect(call.namedArguments[#endDate], window.add(const Duration(hours: 2)));
+      return {'Items': [_program('current', 'c55', start: window)]};
+    });
+    await vm.ensureProgramsForChannels(['c55']);
+    expect(vm.programsForChannel('c55').single.id, 'current');
+  });
+
   test('a removed favorite cannot put the empty filter into Error', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++)

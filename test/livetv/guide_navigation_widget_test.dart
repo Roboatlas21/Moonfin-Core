@@ -653,7 +653,24 @@ void main() {
         expect(keyboard.isKeyboardVisible, isFalse);
         await back();
         expect(picker, findsNothing);
-        expect(find.byType(LiveTvGuideScreen), findsOneWidget);
+        final guide = find.byType(LiveTvGuideScreen);
+        expect(guide, findsOneWidget);
+
+        final guideSearch = find.descendant(
+          of: guide,
+          matching: find.byType(LocalSearchField),
+        );
+        tester.widget<LocalSearchField>(guideSearch).focusNode.requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await _pumpFrames(tester);
+        final guideKeyboard = tester.state<CustomTVTextFieldState>(
+          find.descendant(of: guideSearch, matching: find.byType(CustomTVTextField)),
+        );
+        expect(guideKeyboard.isKeyboardVisible, isTrue);
+        await back();
+        expect(guideKeyboard.isKeyboardVisible, isFalse);
+        expect(guide, findsOneWidget);
       },
     );
   }

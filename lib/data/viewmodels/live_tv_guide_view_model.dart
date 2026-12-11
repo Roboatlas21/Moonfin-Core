@@ -977,9 +977,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
 
     try {
-      if (!await _fetchChannels(loadGeneration)) return;
-      _lineupLoaded = true;
-
       _windowStart =
           windowStart ??
           DateTime(
@@ -990,6 +987,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           );
       _windowEnd = _windowStart.add(_guideWindow);
       _atLivePosition = livePosition;
+
+      if (!await _fetchChannels(loadGeneration)) return;
+      _lineupLoaded = true;
 
       if (initialChannelIds == null) {
         await loadInitialPrograms();
@@ -1689,9 +1689,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
     _programsHighWater = end;
-    if (categoryRequest == _categoryRequest &&
-        (_filter != GuideFilter.favorites || _searchingFavorites)) {
-      _listingLoadError = null;
+    if (categoryRequest == _categoryRequest) {
+      if (_filter == GuideFilter.favorites && !_searchingFavorites) {
+        _clearResolvedFavoriteListingError();
+      } else {
+        _listingLoadError = null;
+      }
     }
   }
 

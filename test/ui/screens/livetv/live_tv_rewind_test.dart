@@ -478,7 +478,7 @@ void main() {
 
   testWidgetsWithLayout(
     InterfaceLayout.tv,
-    'an open carousel reorders its stations when a guide tune updates their numbers',
+    'carousel Right and Channel Up both follow the committed guide order',
     (tester) async {
       const sports = (GuideFilter.all, 'Sports');
       stubGuideGroups(
@@ -521,9 +521,60 @@ void main() {
       ready.complete();
       await tester.pumpAndSettle();
       expect(strip().channels.map((entry) => entry.channelId), [
-        'zdf', 'news24', 'ard',
+        'ard', 'news24', 'zdf',
       ]);
       expect(strip().channels[strip().initialIndex].channelId, 'news24');
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds.last, 'zdf');
+
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.channelDown,
+        physicalKey: PhysicalKeyboardKey.f12,
+      );
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds.last, 'news24');
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.channelUp,
+        physicalKey: PhysicalKeyboardKey.f12,
+      );
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'news24', 'zdf', 'news24', 'zdf']);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'Favorites First reorders both controls without changing the playing station',
+    (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvChannelSortBy,
+        ChannelSortBy.favoritesFirst,
+      );
+      await pumpPlayer(tester, channels: const [ard, news24, zdf]);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      userDataSync.publish('zdf', {'IsFavorite': true});
+      await tester.pumpAndSettle();
+
+      final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+      expect(strip.channels.map((entry) => entry.channelId), [
+        'zdf', 'ard', 'news24',
+      ]);
+      expect(strip.channels[strip.initialIndex].channelId, 'ard');
+      expect(manager.playedChannelIds, ['ard']);
+
+      await press(tester, LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.channelDown,
+        physicalKey: PhysicalKeyboardKey.f12,
+      );
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
       await tester.pumpWidget(const SizedBox());
     },
   );
