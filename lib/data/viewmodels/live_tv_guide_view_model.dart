@@ -939,11 +939,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   );
 
   Future<void> retry({String? currentChannelId, DateTime? windowStart}) {
+    final start = windowStart ?? _windowStart;
+    if (_isCategory(_filter) &&
+        _state == GuideState.ready &&
+        _listingLoadError != null &&
+        _channelQuery.isNotEmpty &&
+        start == _windowStart) {
+      return _loadCategorySearchMatches();
+    }
     if (_selectedGroup != null &&
         _lineupLoaded &&
         (_state == GuideState.error ||
             (_state == GuideState.ready && _listingLoadError != null))) {
-      final start = windowStart ?? _windowStart;
       if (_state == GuideState.ready && start == _windowStart) {
         return _loadMorePrograms(reportListingError: true);
       }
@@ -1332,7 +1339,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     } catch (_) {
       if (request != _categoryRequest &&
           !_isCategory(_filter) &&
-          (allowOrdinaryHandoff || _channelQuery.isNotEmpty)) {
+          (allowOrdinaryHandoff ||
+              _selectedGroup != null ||
+              _channelQuery.isNotEmpty)) {
         return;
       }
       rethrow;
@@ -1438,11 +1447,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final categoryActivation = _categoryActivation;
     final reload = (loadGeneration, categoryActivation);
     if (refreshCategorySearch) _categorySearchReload = reload;
+    var trackCategoryActivation = refreshCategorySearch;
     final recordingRevision = liveTvRecordingRevision.value;
     bool ownsReload() =>
         !_disposed &&
         loadGeneration == _loadGeneration &&
-        (!refreshCategorySearch || categoryActivation == _categoryActivation);
+        (!trackCategoryActivation || categoryActivation == _categoryActivation);
     _state = GuideState.loading;
     _notifyListeners();
 
@@ -1461,7 +1471,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _loadLatestCategorySearchMatches();
         if (!ownsReload()) return;
         if (!_isCategory(_filter) &&
-            (refreshCategorySearch || _channelQuery.isNotEmpty)) {
+            (refreshCategorySearch ||
+                _selectedGroup != null ||
+                _channelQuery.isNotEmpty)) {
+          trackCategoryActivation = true;
+          if (!ownsReload()) return;
           await _loadCurrentListings(loadGeneration, _loadOpeningListings);
         }
       } else {
