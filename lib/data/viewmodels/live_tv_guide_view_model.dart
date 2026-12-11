@@ -875,12 +875,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         : _programBatchSize;
     for (var i = 0; i < channels.length; i += size) {
       final batch = channels.sublist(i, min(i + size, channels.length));
+      final readOrder = ++_categoryReadSequence;
       final fetched = await _fetchPrograms(batch, category: filter);
       if (request != _categoryRequest) return;
-      for (final channel in batch) {
-        final programs = fetched[channel.id];
-        if (programs != null) _categoryPrograms[channel.id] = programs;
-      }
+      _mergeCategoryPrograms(
+        batch.where((channel) => fetched.containsKey(channel.id)),
+        fetched,
+        readOrder,
+      );
     }
     _notifyListeners();
   }
@@ -1049,6 +1051,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _resetListingCursor();
     }
     if (filterChanged) {
+      // An opening request may have selected the category without reading a
+      // page. If the viewer leaves now, let a later selection start it again.
+      if (_openingCategoryLoad?.generation == _loadGeneration &&
+          _categoryHighWater == 0) {
+        _categoryLoadedFor = null;
+      }
       _categoryRequest++;
       if (_categoryFetchInFlight) {
         _categoryFetchInFlight = false;
@@ -1149,10 +1157,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (ownsQuery()) _listingLoadError = null;
     } catch (error) {
       if (ownsQuery()) {
-        final missing = matches.any(
-          (channel) => !_categoryReadOrders.containsKey(channel.id),
-        );
-        _listingLoadError = missing ? error : null;
+        _listingLoadError = matches.any(_needsCategoryRead) ? error : null;
       }
     } finally {
       if (_pendingCategorySearch == search) {
@@ -1162,15 +1167,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
+  bool _needsCategoryRead(GuideChannel channel) =>
+      !_categoryReadOrders.containsKey(channel.id);
+
   Future<void> _loadCategoryChannels(
     List<GuideChannel> channels, {
     int? searchRevision,
   }) async {
     final filter = _filter;
     if (!_isCategory(filter) || _categoryLoadedFor != filter) return;
-    final missing = channels
-        .where((channel) => !_categoryReadOrders.containsKey(channel.id))
-        .toList();
+    final missing = channels.where(_needsCategoryRead).toList();
     if (missing.isEmpty) return;
     final scope = (_categoryRequest, _windowStart, _windowEnd);
     final readOrder = ++_categoryReadSequence;
@@ -1184,7 +1190,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   bool _mergeCategoryPrograms(
-    List<GuideChannel> channels,
+    Iterable<GuideChannel> channels,
     Map<String, List<GuideProgram>> fetched,
     int readOrder,
   ) {
@@ -1252,13 +1258,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final end = min(_categoryHighWater + size, _channels.length);
       final batch = _channels
           .sublist(_categoryHighWater, end)
-          .where((channel) => !_categoryReadOrders.containsKey(channel.id))
+          .where(_needsCategoryRead)
           .toList();
       final readOrder = ++_categoryReadSequence;
       final fetched = await _fetchPrograms(batch, category: filter);
       if (request != _categoryRequest) return;
       _categoryHighWater = end;
-      if (_mergeCategoryPrograms(batch, fetched, readOrder)) _notifyListeners();
+      final changed = _mergeCategoryPrograms(batch, fetched, readOrder);
+      final searchRecovered =
+          _listingLoadError != null &&
+          _channelQuery.isNotEmpty &&
+          !_channelRows(_channelQuery).any(_needsCategoryRead);
+      if (searchRecovered) _listingLoadError = null;
+      if (changed || searchRecovered) _notifyListeners();
     }
   }
 

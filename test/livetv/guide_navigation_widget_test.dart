@@ -17,6 +17,7 @@ import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/widgets/local_search_field.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_hero_preview.dart';
@@ -1887,13 +1888,27 @@ void main() {
     },
   );
 
-  for (final query in ['', 'Channel 0', 'Channel']) {
+  for (final (query, nowNext) in [
+    ('', false),
+    ('Channel 0', false),
+    ('Channel', false),
+    ('Channel', true),
+  ]) {
     testWidgets(
-      'returning from the player focuses the last tuned channel (query: "$query")',
+      'returning from the player focuses the last tuned channel (query: "$query", Now/Next: $nowNext)',
       (tester) async {
-        tester.view.physicalSize = const Size(900, 700);
+        tester.view.physicalSize = nowNext
+            ? const Size(390, 730)
+            : const Size(900, 700);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
+        final prefs = GetIt.instance<UserPreferences>();
+        final lastIndex = nowNext ? 25 : 3;
+        final lastChannel = 'ch$lastIndex';
+        if (nowNext) {
+          channelCount = _deferredChannelCount;
+          await prefs.set(UserPreferences.epgMobileView, EpgMobileView.list);
+        }
 
         final router = GoRouter(
           routes: [
@@ -1920,23 +1935,26 @@ void main() {
         );
         search.controller.text = query;
         await _pumpFrames(tester);
+        if (nowNext) {
+          expect(find.byType(EpgNowNextCard), findsWidgets);
+          expect(find.byKey(ValueKey(lastChannel)), findsNothing);
+        }
         // Launch ch0 from the guide.
         _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
         await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
 
-        // The player route is up. Simulate it having switched to ch3 while the
-        // guide waited underneath, exactly as the carousel does.
-        await GetIt.instance<UserPreferences>().set(
+        // Simulate a tune from the carousel while the guide is covered.
+        await prefs.set(
           UserPreferences.liveTvLastChannelId,
-          'ch3',
+          lastChannel,
         );
 
         router.pop();
         await tester.pumpAndSettle();
 
-        expect(_focusedLabel(), 'GuideChannel:3');
+        expect(_focusedLabel(), 'GuideChannel:$lastIndex');
         expect(search.controller.text, query == 'Channel 0' ? '' : query);
       },
     );

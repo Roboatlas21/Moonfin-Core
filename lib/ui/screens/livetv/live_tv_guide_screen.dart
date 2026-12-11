@@ -3844,13 +3844,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     var restoredIndex = restoredChannels.indexWhere(
       (channel) => channel.id == homeChannelId,
     );
-    if (restoredIndex < 0 &&
-        _channelSearch.text.trim().isNotEmpty &&
-        _vm.surfingChannels.any((channel) => channel.id == homeChannelId)) {
+    if (_channelSearch.text.trim().isNotEmpty &&
+        (restoredIndex >= 0 ||
+            _vm.surfingChannels.any((channel) => channel.id == homeChannelId))) {
       final navigation = _navigationRevision;
       final filter = _vm.filterChoice;
-      _clearChannelSearch();
-      _vm.setChannelQuery('');
+      if (restoredIndex < 0) {
+        _clearChannelSearch();
+        _vm.setChannelQuery('');
+      }
+      final query = _channelSearch.text;
       await _restoreChannelFocus(
         homeChannelId,
         () =>
@@ -3858,7 +3861,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             !_pickerOpen &&
             _navigationRevision == navigation &&
             _vm.filterChoice == filter &&
-            _channelSearch.text.isEmpty,
+            _channelSearch.text == query,
       );
       return;
     }
