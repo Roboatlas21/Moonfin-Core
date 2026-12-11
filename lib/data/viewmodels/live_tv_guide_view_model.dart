@@ -454,7 +454,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
       unawaited(_loadCategorySearchMatches());
     }
-    unawaited(_loadMorePrograms(reportListingError: _selectedGroup != null));
+    unawaited(loadMorePrograms());
   }
 
   /// Shared with the single-channel player loader so zapping order always
@@ -1847,14 +1847,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_loadingMore || !hasMorePrograms) return;
     final revision = (_programGeneration, _listingRevision);
     final categoryRequest = _categoryRequest;
+    final reportScopedFailure = reportListingError || _selectedGroup != null;
     final showFailure = !_isCategory(_filter) &&
-        (reportListingError || _channelQuery.isNotEmpty);
+        (reportScopedFailure || _channelQuery.isNotEmpty);
     _loadingMore = true;
     try {
       if (_isCategory(_filter)) {
         await _walkCategory();
       } else {
-        await _loadNextBatch(reportListingError: reportListingError);
+        await _loadNextBatch(reportListingError: reportScopedFailure);
       }
     } catch (error) {
       if (revision == (_programGeneration, _listingRevision) &&

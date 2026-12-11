@@ -43,6 +43,7 @@ void main() {
       ..registerSingleton(preferences);
     addTearDown(GetIt.instance.reset);
     final preference = UserPreferences.liveTvCategoryDisplay;
+    final selections = <LiveTvCategoryDisplay>[];
     await preferences.set(preference, LiveTvCategoryDisplay.both);
     await tester.pumpWidget(
       MaterialApp(
@@ -56,6 +57,7 @@ void main() {
               labelOf: (value) => value.name,
               savedValue: preferences.get(preference),
               onChangedValue: (value) async {
+                selections.add(value);
                 await preferences.set(preference, LiveTvCategoryDisplay.both);
               },
             ),
@@ -73,6 +75,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
+    expect(selections, [LiveTvCategoryDisplay.groups]);
     expect(preferences.get(preference), LiveTvCategoryDisplay.both);
     expect(find.descendant(of: tile, matching: find.text('both')), findsOneWidget);
   });

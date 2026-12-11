@@ -921,7 +921,8 @@ void main() {
         ],
       });
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(EpgChannelCell, 'Das Erste'), findsWidgets);
+      final rows = tester.widgetList<EpgChannelCell>(find.byType(EpgChannelCell));
+      expect(rows.map((row) => row.name), ['Das Erste']);
       expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideChannel:0');
       await tester.pumpWidget(const SizedBox());
     },

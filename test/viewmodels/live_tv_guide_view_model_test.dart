@@ -1294,6 +1294,49 @@ void main() {
     expect(vm.filteredChannels.single.id, 'c1');
   });
 
+  test('a failed later group page can be retried without rereading the first page', () async {
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    final channels = [for (var i = 0; i < 60; i++) _channel('c$i', number: '$i')];
+    _stubChannels(api, channels);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup({
+        for (var i = 0; i < 60; i++) 'c$i': {'Local'},
+      }),
+    );
+    var offline = true;
+    final reads = <List<String>>[];
+    when(() => _guide(api)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      reads.add(ids);
+      if (offline && ids.contains('c50')) throw TimeoutException('Local page');
+      return {'Items': [for (final id in ids) _program('p-$id', id)]};
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      includeChannelGroups: true,
+      initialFilter: (GuideFilter.all, 'Local'),
+    );
+    addTearDown(vm.dispose);
+
+    await vm.load();
+    expect(vm.state, GuideState.ready);
+    await vm.loadMorePrograms();
+    expect(vm.state, GuideState.error);
+    expect(vm.hasMorePrograms, isTrue);
+    expect(reads, hasLength(2));
+    final firstPage = reads.first;
+    final laterPage = reads.last;
+    expect(firstPage, [for (var i = 0; i < 50; i++) 'c$i']);
+    expect(laterPage, [for (var i = 50; i < 60; i++) 'c$i']);
+
+    offline = false;
+    await vm.retry();
+    expect(reads, [firstPage, laterPage, laterPage]);
+    expect(vm.state, GuideState.ready);
+    expect(vm.hasMorePrograms, isFalse);
+  });
+
   test('sorting an offline group keeps its Retry state', () async {
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);

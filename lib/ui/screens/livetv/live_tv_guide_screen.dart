@@ -2546,7 +2546,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             isFavorite: channel.isFavorite,
             onTap: () => _watchChannel(channel.id),
             focusNode: _channelFocusNodeFor(index),
-            onKeyEvent: (_, event) => _selectPendingChannel(event),
+            onKeyEvent: (_, event) {
+              final key = event.logicalKey;
+              if (event.isActionable && (key.isUpKey || key.isDownKey)) {
+                _resumePickerRestorePrefetch();
+              }
+              return _selectPendingChannel(event);
+            },
             onFocusChange: (focused) {
               if (!focused) return;
               _lastFocusedRowIndex = index;
@@ -3587,6 +3593,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         choice.$1.isProgrammeCategory &&
         _channelSearch.text.trim().isNotEmpty;
     final originalFocus = FocusManager.instance.primaryFocus;
+    final originalSelection = _selection;
     if (restoreSearchedProgramme) {
       // Keep traversal from jumping to the toolbar when the grid unmounts.
       originalFocus?.unfocus(disposition: UnfocusDisposition.scope);
@@ -3614,11 +3621,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     if (!mounted || (restoreSearchedProgramme && !canRestoreProgramme())) return;
-    if (restoreSearchedProgramme && _vm.filteredChannels.isEmpty) {
-      _focusSearchOrBrowse();
-      return;
+    final selection = restoreSearchedProgramme ? originalSelection : _selection;
+    if (restoreSearchedProgramme) {
+      final rows = _vm.filteredChannels;
+      if (rows.isEmpty) {
+        _focusSearchOrBrowse();
+        return;
+      }
+      if (!rows.any((channel) => channel.id == selection?.channelId)) {
+        await _restoreChannelFocus(rows.first.id, canRestoreProgramme);
+        return;
+      }
     }
-    final selection = _selection;
     if (selection == null) return;
     final cells = _cellsForChannel(selection.channelId);
     if (cells.isEmpty) return;

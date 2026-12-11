@@ -2252,6 +2252,126 @@ void main() {
     variant: moveDuringPaging,
   );
 
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'a searched timeline keeps the selected station when its page arrives last',
+    (tester) async {
+      final now = DateTime(2026, 1, 10, 10, 15);
+      _fixtureWindowStart = guideLeftEdge(now);
+      channelCount = 251;
+      final page = Completer<void>();
+      var laterPageStarted = false;
+      when(
+        () => liveTvApi.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isMovie: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((invocation) async {
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        final start = invocation.namedArguments[#startDate] as DateTime;
+        final shifted = start.isAfter(_fixtureWindowStart);
+        if (shifted && ids.contains('ch250')) {
+          laterPageStarted = true;
+          await page.future;
+        }
+        return {
+          'Items': [
+            for (final id in ids)
+              if (id == 'ch250' || (shifted && id == 'ch0'))
+                for (final program in _programsFor(id))
+                  {...program, 'IsMovie': true},
+          ],
+        };
+      });
+      await pumpGuide(tester, now: () => now, initialFilter: (GuideFilter.movies, null));
+      final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+      search.controller.text = 'Channel';
+      await _pumpFrames(tester);
+      expect(find.widgetWithText(EpgChannelCell, 'Channel 250'), findsWidgets);
+      final lastProgramme = tester
+          .widgetList<Focus>(find.byType(Focus))
+          .map((focus) => focus.focusNode)
+          .whereType<FocusNode>()
+          .lastWhere((node) => node.debugLabel?.startsWith('GuideProgramRow0:') ?? false);
+      lastProgramme.requestFocus();
+      await _pumpFrames(tester);
+      expect(lastProgramme.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await _pumpFrames(tester);
+      expect(laterPageStarted, isTrue);
+      page.complete();
+      await _pumpFrames(tester);
+
+      expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsWidgets);
+      expect(find.widgetWithText(EpgChannelCell, 'Channel 250'), findsWidgets);
+      expect(_focusedLabel(), startsWith('GuideProgramRow1:'));
+    },
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.desktop,
+    'Down resumes category pages after closing Browse in Now/Next',
+    (tester) async {
+      channelCount = 251;
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.epgMobileView,
+        EpgMobileView.list,
+      );
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+      );
+      var laterPageStarted = false;
+      when(
+        () => liveTvApi.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isMovie: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((invocation) async {
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        if (ids.contains('ch250')) laterPageStarted = true;
+        return {
+          'Items': [
+            for (final id in ids.take(24))
+              for (final program in _programsFor(id)) {...program, 'IsMovie': true},
+          ],
+        };
+      });
+      await pumpGuide(tester, initialFilter: (GuideFilter.movies, null));
+      tester.view.physicalSize = const Size(580, 720);
+      await _pumpFrames(tester);
+      expect(find.byType(EpgNowNextCard), findsWidgets);
+
+      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+      await tester.pump();
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      Navigator.of(tester.element(find.byType(GuideFilterPicker))).pop();
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:0');
+      expect(laterPageStarted, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:1');
+      expect(laterPageStarted, isTrue);
+    },
+  );
+
   testWidgetsWithLayout(InterfaceLayout.desktop, 'a live window refresh keeps focus on Browse', (tester) async {
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
@@ -2593,6 +2713,7 @@ void main() {
 
     _nodeLabelled(tester, 'GuideMiniPlayer').requestFocus();
     await tester.pumpAndSettle();
+    expect(_focusedLabel(), 'GuideMiniPlayer');
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
 
