@@ -2469,6 +2469,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             isFavorite: channel.isFavorite,
             onTap: () => _watchChannel(channel.id),
             focusNode: _channelFocusNodeFor(index),
+            onFocusChange: (focused) {
+              if (!focused) return;
+              _lastFocusedRowIndex = index;
+              _channelRailFocused.value = true;
+              _focusedChannel.value = channel;
+              _focusedProgram.value = null;
+            },
           ),
         );
       },

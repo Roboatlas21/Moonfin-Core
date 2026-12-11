@@ -409,6 +409,73 @@ void main() {
     expect(vm.filteredChannels.map((c) => c.id), ['c0', 'c1']);
   });
 
+  test('opening Favorites follows a new query after an earlier one fails', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 60; i++)
+        _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': true},
+    ]);
+    final oldQuery = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      final ids = _requestedIds(invocation);
+      if (ids.contains('c50')) return oldQuery.future;
+      return {
+        'Items': [for (final id in ids) _program('p-$id', id)],
+      };
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.favorites, null),
+    );
+    addTearDown(vm.dispose);
+    vm.setChannelQuery('Ch');
+    final opening = vm.load();
+    await pumpEventQueue();
+    expect(vm.state, GuideState.loading);
+    expect(vm.hasProgramsFor('c49'), isTrue);
+
+    vm.setChannelQuery('Ch c59');
+    oldQuery.completeError(Exception('old Favorites search offline'));
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.single.id, 'c59');
+    expect(vm.programsForChannel('c59').single.id, 'p-c59');
+  });
+
+  test('removing a searched favorite restarts a pending listing page', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++)
+        _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': true},
+    ]);
+    final library = _MockUserLibraryApi();
+    when(() => client.userLibraryApi).thenReturn(library);
+    when(() => library.unmarkFavorite('c0')).thenAnswer((_) async {});
+    final pendingPage = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      final ids = _requestedIds(invocation);
+      if (ids.contains('c51')) return pendingPage.future;
+      return {'Items': <dynamic>[]};
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setChannelQuery('Ch');
+    await pumpEventQueue();
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    final loading = vm.loadMorePrograms();
+    await pumpEventQueue();
+    expect(vm.hasProgramsFor('c51'), isFalse);
+
+    await vm.toggleChannelFavorite('c0');
+    pendingPage.complete({'Items': <dynamic>[]});
+    await loading;
+    await pumpEventQueue();
+    await vm.loadMorePrograms();
+
+    expect(vm.hasProgramsFor('c100'), isTrue);
+  });
+
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),

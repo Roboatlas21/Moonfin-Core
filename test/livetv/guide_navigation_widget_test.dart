@@ -333,6 +333,7 @@ void main() {
       );
       List<String>? playbackIds;
       String? station;
+      GuideFilterChoice? playerFilter;
       final router = GoRouter(
         routes: [
           GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
@@ -343,6 +344,7 @@ void main() {
               final channels = args['channels'] as List<GuideChannel>;
               playbackIds = channels.map((channel) => channel.id).toList();
               station = channels[args['startIndex'] as int].id;
+              playerFilter = args['guideFilter'] as GuideFilterChoice;
               return const Scaffold(body: Text('Player'));
             },
           ),
@@ -394,6 +396,7 @@ void main() {
       await _pumpFrames(tester);
       expect(station, 'ch1');
       expect(playbackIds, ['ch0', 'ch1']);
+      expect(playerFilter, (GuideFilter.all, 'Local'));
     },
   );
 
@@ -506,6 +509,32 @@ void main() {
       tester.getTopLeft(firstChannel).dy,
       greaterThanOrEqualTo(viewportTop),
     );
+  });
+
+  testWidgets('the filters return to the last focused Now/Next card', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.epgMobileView,
+      EpgMobileView.list,
+    );
+    await pumpGuide(tester);
+    tester.view.physicalSize = const Size(580, 720);
+    await _pumpFrames(tester);
+
+    _nodeLabelled(tester, 'GuideChannel:3').requestFocus();
+    await tester.pump();
+    expect(_focusedLabel(), 'GuideChannel:3');
+    _nodeLabelled(tester, 'GuideFilter:0').requestFocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:3');
   });
 
   testWidgets('forty-five DOWN presses leave the horizontal offset untouched', (
