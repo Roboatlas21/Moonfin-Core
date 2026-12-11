@@ -152,10 +152,11 @@ class LiveTvGuideScreen extends StatefulWidget {
   /// Geometry of the mini-player video box in [embedded] mode, in the host
   /// overlay's coordinate space. Single source of truth shared with the host
   /// player so the real video surface it draws lines up with this frame:
-  /// content padding (top [_contentTopInset]=20 / left [guideContentLeftInset]=24)
-  /// plus the program-info header container padding (top 12 / left 16).
-  static const double miniPlayerVideoLeft = 24 + 16;
-  static const double miniPlayerVideoTop = 20 + 12;
+  /// Include the content and header padding and the header border's inset.
+  static double get miniPlayerVideoLeft =>
+      24 + 16 + ThemeRegistry.active.borders.cardBorder.strokeInset;
+  static double get miniPlayerVideoTop =>
+      20 + 12 + ThemeRegistry.active.borders.cardBorder.strokeInset;
   static const double miniPlayerVideoWidth = _kMiniPlayerWidth;
   static const double miniPlayerVideoHeight = _kMiniPlayerHeight;
 
@@ -814,8 +815,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedChannel.value = channel;
     _focusedProgram.value = _currentProgramForChannel(channel.id);
 
+    final navigation = _navigationRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!_mayTakeFocus ||
+          _pickerOpen ||
+          _browseFocus.hasFocus ||
+          _channelSearchFocus.hasFocus ||
+          navigation != _navigationRevision) {
+        return;
+      }
       _focusChannelRow(initialIndex, animate: false);
     });
   }

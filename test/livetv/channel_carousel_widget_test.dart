@@ -1138,6 +1138,49 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('an explicit selection reset ends a hold after it wraps', (
+    tester,
+  ) async {
+    var revision = 0;
+    late StateSetter rebuild;
+    final channels = _lineup(3);
+    final centered = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(ThemeRegistry.active),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ChannelCarousel(
+                channels: channels,
+                selectionRevision: revision,
+                onChannelCentered: centered.add,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(centered, [1, 2, 0]);
+
+    rebuild(() => revision++);
+    await tester.pump();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(centered, [1, 2, 0]);
+
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(centered, [1, 2, 0, 1]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('a short lineup walks one channel at a time and wraps', (
     tester,
   ) async {

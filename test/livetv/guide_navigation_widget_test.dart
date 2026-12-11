@@ -240,6 +240,8 @@ void main() {
     bool miniPlayerMode = false,
     DateTime Function() now = DateTime.now,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
+    GuideChannel? currentChannel,
+    bool settle = true,
   }) async {
     // Wide enough for a multi-hour window and tall enough for a dozen rows.
     // The guide sizes its own time density to whatever surface it is given.
@@ -257,6 +259,7 @@ void main() {
           LiveTvGuideScreen(
             now: now,
             initialFilter: initialFilter,
+            currentChannel: currentChannel,
             miniPlayerMode: miniPlayerMode,
             embedded: miniPlayerMode,
             onChannelSelected: miniPlayerMode ? (_) {} : null,
@@ -266,7 +269,11 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await _pumpFrames(tester);
+    }
   }
 
   /// Focuses a row-0 cell two hours into the window and then steps right once,
@@ -533,6 +540,39 @@ void main() {
     await _pumpFrames(tester);
     expect(pickerSearch.focusNode.hasPrimaryFocus, isTrue);
   });
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'Browse keeps focus when the in-player lineup finishes loading',
+    (tester) async {
+      deferredChannelId = 'ch0';
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+      );
+      await pumpGuide(
+        tester,
+        miniPlayerMode: true,
+        currentChannel: GuideChannel.fromRawItem(_channelRaw(0)),
+        settle: false,
+      );
+      expect(releaseDeferredGuide, isNotEmpty);
+      _nodeLabelled(tester, 'GuideMiniPlayer').requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideBrowse');
+
+      deferredChannelId = null;
+      for (final release in releaseDeferredGuide.toList()) {
+        release();
+      }
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideBrowse');
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await _pumpFrames(tester);
+      expect(find.byType(GuideFilterPicker), findsOneWidget);
+    },
+  );
 
   testWidgetsWithLayout(
     InterfaceLayout.tv,

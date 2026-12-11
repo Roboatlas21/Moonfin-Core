@@ -32,6 +32,7 @@ import 'package:moonfin/ui/screens/playback/appletv_livetv_player_host_screen.da
 import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel_overlay.dart';
+import 'package:moonfin/ui/widgets/live_tv/live_tv_mini_player.dart';
 import 'package:moonfin/util/platform_detection.dart';
 
 import '../../../support/interface_layout.dart';
@@ -579,6 +580,48 @@ void main() {
     },
   );
 
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'the committed tune keeps a Favorites First reorder made while it was pending',
+    (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvChannelSortBy,
+        ChannelSortBy.favoritesFirst,
+      );
+      const sports = (GuideFilter.all, 'Sports');
+      stubGuideGroups(groups: const {
+        'ard': {'Sports'},
+        'news24': {'Sports'},
+        'zdf': {'Sports'},
+      });
+      await pumpPlayer(tester, channels: const [ard, zdf, news24], guideFilter: sports);
+      final ready = Completer<void>();
+      manager.nextTuneReady = ready.future;
+      await tester.tap(find.byTooltip(l10n.guide));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pump();
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+
+      userDataSync.publish('zdf', {'IsFavorite': true});
+      await tester.pump();
+      ready.complete();
+      await tester.pumpAndSettle();
+      expect(
+        GetIt.instance<UserPreferences>().get(UserPreferences.liveTvLastChannelId),
+        'zdf',
+      );
+
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.channelUp,
+        physicalKey: PhysicalKeyboardKey.f12,
+      );
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgetsWithLayout(InterfaceLayout.tv, 'RTL in-player picker leaves the video on screen', (
     tester,
   ) async {
@@ -598,7 +641,9 @@ void main() {
       (widget) => widget is AnimatedPositioned && widget.child is ColoredBox,
     );
     expect(video, findsOneWidget);
+    final preview = find.byType(LiveTvMiniPlayer);
     final initial = tester.getRect(video);
+    expect(initial, tester.getRect(preview));
     expect(initial.left, greaterThanOrEqualTo(0));
     expect(initial.width, LiveTvGuideScreen.miniPlayerVideoWidth);
     expect(initial.height, LiveTvGuideScreen.miniPlayerVideoHeight);
@@ -612,6 +657,7 @@ void main() {
     );
     final picker = tester.getRect(find.byType(GuideFilterPicker));
     final shifted = tester.getRect(video);
+    expect(shifted, tester.getRect(preview));
     expect(shifted.left, greaterThanOrEqualTo(0));
     expect(
       initial.right,

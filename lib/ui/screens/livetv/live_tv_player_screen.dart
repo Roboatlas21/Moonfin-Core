@@ -848,10 +848,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       _pendingGuideTune?.channel ?? _syncedChannels[_currentIndex];
 
   void _adoptGuideSelection(GuidePlaybackSelection selection) {
-    _syncedChannels = [
-      for (final channel in selection.channels) channel.withSyncedUserData(),
-    ];
-    _currentIndex = selection.index;
+    _setPlaybackLineup(
+      [for (final channel in selection.channels) channel.withSyncedUserData()],
+      selection.channel.id,
+    );
     _guideFilter = selection.filter;
     _pendingGuideTune = null;
   }
@@ -874,6 +874,17 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
   }
 
+  void _setPlaybackLineup(List<GuideChannel> channels, String selectedId) {
+    if (_prefs.get(UserPreferences.liveTvChannelSortBy) ==
+        ChannelSortBy.favoritesFirst) {
+      channels.sort(
+        LiveTvGuideViewModel.comparatorFor(ChannelSortBy.favoritesFirst),
+      );
+    }
+    _syncedChannels = channels;
+    _currentIndex = channels.indexWhere((channel) => channel.id == selectedId);
+  }
+
   void _onChannelUserDataChanged() {
     if (!mounted) return;
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
@@ -881,17 +892,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (updated == null && pending == null) return;
     setState(() {
       if (updated != null) {
-        if (_prefs.get(UserPreferences.liveTvChannelSortBy) ==
-            ChannelSortBy.favoritesFirst) {
-          final playingId = _syncedChannels[_currentIndex].id;
-          updated.sort(
-            LiveTvGuideViewModel.comparatorFor(ChannelSortBy.favoritesFirst),
-          );
-          _currentIndex = updated.indexWhere(
-            (channel) => channel.id == playingId,
-          );
-        }
-        _syncedChannels = updated;
+        _setPlaybackLineup(updated, _syncedChannels[_currentIndex].id);
       }
       if (pending != null) _pendingGuideTune = pending;
     });
@@ -2353,7 +2354,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   // matching intact.
   Rect _videoRect(Size size) {
     if (_isGuidePickerOpen) {
-      const inset = LiveTvGuideScreen.miniPlayerVideoLeft;
+      final inset = LiveTvGuideScreen.miniPlayerVideoLeft;
       const width = LiveTvGuideScreen.miniPlayerVideoWidth;
       final left = Directionality.of(context) == TextDirection.rtl
           ? size.width - inset - width

@@ -45,6 +45,24 @@ void main() {
     expect(ungrouped.programmeCategories, isNull);
   });
 
+  test('a complete group response preserves viewer favorites and logos', () async {
+    final row = {
+      'Id': 'one',
+      'Name': 'One',
+      'groups': ['Local'],
+      'UserData': {'IsFavorite': true},
+      'ImageTags': {'Primary': 'station-logo'},
+    };
+    final lineup = await JellyfinLiveTvApi(fixture(200, body: {
+      'supported': true,
+      'partial': false,
+      'channels': [row],
+    })).getChannelGroups();
+    expect(lineup.channelsComplete, isTrue);
+    expect(lineup.channels?.single['UserData'], {'IsFavorite': true});
+    expect(lineup.channels?.single['ImageTags'], {'Primary': 'station-logo'});
+  });
+
   test('missing plugin falls back but errors propagate', () async {
     for (final code in [307, 404]) {
       final missing = await JellyfinLiveTvApi(fixture(code)).getChannelGroups();

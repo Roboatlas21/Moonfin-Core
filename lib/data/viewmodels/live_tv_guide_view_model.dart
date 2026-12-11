@@ -1163,6 +1163,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _pendingCategorySearch == search &&
         categorySearchPending;
     final matches = _channelRows(query);
+    // A search entered during activation may have skipped the full refresh.
+    if (_categorySearchNeedsRefresh) {
+      for (final channel in matches) {
+        _categoryPrograms.remove(channel.id);
+        _categoryReadOrders.remove(channel.id);
+      }
+    }
     final batchSize = _categoryBatchSizeFor(_filter);
     _notifyListeners();
     try {

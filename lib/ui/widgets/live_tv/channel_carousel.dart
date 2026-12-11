@@ -218,9 +218,10 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
       _ownsFocusNode = widget.focusNode == null;
       _requestInitialFocus();
     }
-    final selectionChanged =
-        oldWidget.initialIndex != widget.initialIndex ||
+    final selectionReset =
         oldWidget.selectionRevision != widget.selectionRevision;
+    final selectionChanged =
+        oldWidget.initialIndex != widget.initialIndex || selectionReset;
     final previous = oldWidget.channels;
     if (!selectionChanged && identical(previous, widget.channels)) return;
     var target = widget.initialIndex;
@@ -235,13 +236,16 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
             );
       if (retained >= 0) target = retained;
     }
-    if (previous.length != _channelCount) {
+    if (selectionReset ||
+        previous.length != _channelCount ||
+        (_channelCount > 0 && target != _centredChannelIndex)) {
       _endHold();
+    }
+    if (previous.length != _channelCount) {
       _seedFromChannels(preferredChannelIndex: target);
       _alignToCenteredAfterLayout();
       _reportEmptyIfNeeded();
     } else if (_channelCount > 0 && target != _centredChannelIndex) {
-      _endHold();
       _setCenteredIndex(target);
     }
   }
@@ -342,6 +346,9 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
       return KeyEventResult.handled;
     }
     if (!event.isActionable) return KeyEventResult.ignored;
+    if (event is KeyRepeatEvent && _holdDirection == 0) {
+      return KeyEventResult.handled;
+    }
 
     final direction = key.isRightKey ? 1 : -1;
 
