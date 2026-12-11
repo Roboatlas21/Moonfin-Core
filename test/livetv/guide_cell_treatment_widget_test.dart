@@ -14,6 +14,7 @@ import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_program_cell.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
 import 'package:server_core/server_core.dart';
@@ -313,7 +314,11 @@ void main() {
     );
 
     final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
-    expect(find.text('c1 show movie'), findsWidgets);
+    final titles = tester
+        .widgetList<EpgProgramCell>(find.byType(EpgProgramCell))
+        .map((cell) => cell.title);
+    expect(titles, contains('c1 show movie'));
+    expect(titles, isNot(contains('c1 show news')));
     expect(find.text(l10n.noProgramData), findsNothing);
   });
 

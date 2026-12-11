@@ -29,6 +29,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   int refreshCalls = 0;
   int programLookups = 0;
   bool ready = false;
+  Future<void> Function()? beforeLoad;
   Future<void> Function()? beforeEnsure;
   String? showProgramAfterLoad;
   bool get listening => hasListeners;
@@ -93,6 +94,8 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   }) async {
     _loadedRevision = liveTvRecordingRevision.value;
     duringLoad?.call();
+    final waitForLoad = beforeLoad;
+    if (waitForLoad != null) await waitForLoad();
     ready = true;
     requests.add(initialChannelIds!);
     _loadedIds
@@ -430,7 +433,7 @@ void main() {
     prewarm.dispose();
   });
 
-  testWidgets('a failed extra schedule request still opens the carousel', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'a failed extra schedule request still opens the carousel', (
     tester,
   ) async {
     final client = _CarouselClient();
@@ -438,7 +441,9 @@ void main() {
     const added = GuideChannel(id: 'ch1', name: 'Added', rawData: {});
     const lineup = [first, added];
     final vm = _CarouselGuide(client, const [first]);
+    final initialRead = Completer<void>();
     final visibleRead = Completer<void>();
+    vm.beforeLoad = () => initialRead.future;
     vm.beforeEnsure = () => visibleRead.future;
     vm.showProgramAfterLoad = added.id;
     String? selectedId;
@@ -462,7 +467,14 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(vm.requests.last, [added.id]);
+    expect(vm.requests, isEmpty);
+    initialRead.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(vm.requests, [
+      [first.id, added.id],
+      [added.id],
+    ]);
     expect(find.byType(ChannelCarousel), findsOneWidget);
     expect(vm.channelForId(added.id), isNotNull);
     visibleRead.completeError(StateError('added station schedule is offline'));
