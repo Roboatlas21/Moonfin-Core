@@ -150,7 +150,11 @@ class ChannelCarouselPrewarm {
       livePosition: true,
     );
     if (isWarm && viewModel.includePlaybackChannels(channels)) {
-      await viewModel.ensureProgramsForChannels(ids);
+      try {
+        await viewModel.ensureProgramsForChannels(ids);
+      } catch (_) {
+        // Keep the initial listings available if the extra schedule is offline.
+      }
     }
   }
 
@@ -516,7 +520,11 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         livePosition: true,
       );
     }
-    if (!mounted) return;
+    _showLoadedCarousel();
+  }
+
+  void _showLoadedCarousel() {
+    if (!mounted || _ready) return;
     _vm.includePlaybackChannels(_channels);
     setState(() {
       _ready = true;
@@ -547,6 +555,11 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   void _onDataChanged() {
     if (!mounted) return;
+    if (!_ready && _prewarm?.isWarm == true) {
+      _showLoadedCarousel();
+      _restoreCarouselFocus();
+      return;
+    }
     setState(() {
       _invalidateEntries();
       if (_ready && !_scrolling) _updateHeader();

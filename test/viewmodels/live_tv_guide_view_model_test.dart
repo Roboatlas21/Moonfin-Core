@@ -2855,6 +2855,67 @@ void main() {
       expect(vm.programsForChannel('c200').single.id, 'p-c200');
     });
 
+    test('category search Retry loads only the matching station in a new live window', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+      ]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(minutes: 30));
+      var pageUnavailable = true;
+      final newReads = <List<String>>[];
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        (invocation) async {
+          final ids = _requestedIds(invocation);
+          final window = invocation.namedArguments[#startDate] as DateTime;
+          final isTarget = ids.length == 1 && ids.single == 'c200';
+          if (window == first && isTarget) {
+            throw TimeoutException('old search');
+          }
+          if (window == next) {
+            newReads.add(ids);
+            if (pageUnavailable && !isTarget) {
+              throw TimeoutException('unrelated page');
+            }
+          }
+          return {
+            'Items': [
+              if (isTarget) _program('target', 'c200', start: window, isSports: true),
+              if (ids.contains('c0'))
+                _program('page', 'c0', start: window, isSports: true),
+              for (final id in ids)
+                if (id != 'c0' && id != 'c200')
+                  _program('p-$id', id, start: window, isSports: true),
+            ],
+          };
+        },
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+      vm.setChannelQuery('Ch c200');
+      await pumpEventQueue();
+      expect(vm.state, GuideState.error);
+
+      await vm.retry(windowStart: next);
+      expect(vm.state, GuideState.ready);
+      expect(vm.windowStart, next);
+      expect(vm.filteredChannels.single.id, 'c200');
+      expect(vm.surfingChannels.single.id, 'c200');
+      expect(vm.programsForChannel('c200').single.startDate, next);
+      expect(newReads, [
+        ['c200'],
+      ]);
+
+      pageUnavailable = false;
+      vm.setChannelQuery('');
+      await pumpEventQueue();
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c0').single.startDate, next);
+      expect(vm.programsForChannel('c200').single.startDate, next);
+    });
     test('a category reload fetches a search typed during its previous lookup', () async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 201; i++) _channel('c$i', number: '$i'),

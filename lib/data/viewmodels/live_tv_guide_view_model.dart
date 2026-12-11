@@ -584,6 +584,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_filter.isProgrammeCategory) {
       if (_categorySearchNeedsRefresh && query.isNotEmpty) {
         unawaited(_reloadPrograms());
+      } else if (query.isEmpty &&
+          _categoryHighWater == 0 &&
+          _channels.isNotEmpty) {
+        // A targeted Retry may be the only listing read in the new window.
+        unawaited(_loadCategoryPrograms(keepListings: true));
       } else {
         unawaited(_loadCategorySearchMatches());
       }
@@ -943,8 +948,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_isCategory(_filter) &&
         _state == GuideState.ready &&
         _listingLoadError != null &&
-        _channelQuery.isNotEmpty &&
-        start == _windowStart) {
+        _channelQuery.isNotEmpty) {
+      if (start != _windowStart) {
+        _windowStart = start;
+        _windowEnd = start.add(_guideWindow);
+        _guideDate = start;
+        _resetPrograms();
+        _categoryLoadedFor = _filter;
+      }
       return _loadCategorySearchMatches();
     }
     if (_selectedGroup != null &&

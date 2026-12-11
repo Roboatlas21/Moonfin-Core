@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +28,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   int refreshCalls = 0;
   int programLookups = 0;
   bool ready = false;
+  Future<void> Function()? beforeEnsure;
   bool get listening => hasListeners;
   String titleSuffix = '';
 
@@ -90,6 +93,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   @override
   Future<void> ensureProgramsForChannels(List<String> channelIds) async {
     requests.add(channelIds);
+    await beforeEnsure?.call();
   }
 
   @override
@@ -414,6 +418,47 @@ void main() {
     prewarm.dispose();
   });
 
+  testWidgets('a failed extra schedule request still opens the carousel', (
+    tester,
+  ) async {
+    final client = _CarouselClient();
+    const first = GuideChannel(id: 'ch0', name: 'First', rawData: {});
+    const added = GuideChannel(id: 'ch1', name: 'Added', rawData: {});
+    const lineup = [first, added];
+    final vm = _CarouselGuide(client, const [first]);
+    final visibleRead = Completer<void>();
+    vm.beforeEnsure = () => visibleRead.future;
+    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
+    prewarm.tuned(lineup, first.id);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(ThemeRegistry.active),
+        home: ChannelCarouselOverlay(
+          client: client,
+          channels: lineup,
+          currentChannelId: first.id,
+          onChannelSelected: (_) {},
+          onDismiss: () {},
+          onShowControls: () {},
+          prewarm: prewarm,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(vm.requests, hasLength(2));
+    expect(find.byType(ChannelCarousel), findsOneWidget);
+    expect(find.text('Show ch0 (S6:E19)'), findsOneWidget);
+    expect(vm.channelForId(added.id), isNotNull);
+    visibleRead.completeError(StateError('added station schedule is offline'));
+    await tester.pump();
+    expect(find.byType(ChannelCarousel), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    prewarm.dispose();
+  });
   testWidgets('prewarm catches up on a recording changed during its first load', (
     tester,
   ) async {

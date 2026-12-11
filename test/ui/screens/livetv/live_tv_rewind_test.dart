@@ -173,6 +173,7 @@ class _Manager extends PlaybackManager {
         itemId: id,
       ));
       await Future<void>.delayed(Duration.zero);
+      if (session != _latestSession) return;
     }
     state.setPlaying(id != failedChannel);
     _publishBringup(PlaybackBringupState(

@@ -1518,7 +1518,7 @@ void main() {
     );
   }
 
-  testWidgets('a live window refresh keeps focus on Browse', (tester) async {
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'a live window refresh keeps focus on Browse', (tester) async {
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
     );
@@ -2141,11 +2141,17 @@ void main() {
     });
   }
 
-  testWidgets('a searched Movies return can restore a station beyond the first page', (tester) async {
+  Future<void> checkSearchedReturn(
+    WidgetTester tester, {
+    required bool moveDuringLookup,
+  }) async {
     tester.view.physicalSize = const Size(900, 700);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     channelCount = 260;
+    final targetPending = Completer<void>();
+    var holdTarget = false;
+    var targetStarted = false;
     var now = DateTime(2026, 1, 10, 10, 15);
     _fixtureWindowStart = guideLeftEdge(now);
     when(() => liveTvApi.getGuide(
@@ -2160,6 +2166,10 @@ void main() {
       userId: any(named: 'userId'),
     )).thenAnswer((call) async {
       final ids = call.namedArguments[#channelIds] as List<String>;
+      if (holdTarget && ids.length == 1 && ids.single == 'ch250') {
+        targetStarted = true;
+        await targetPending.future;
+      }
       return {'Items': [
         for (final id in ids) ..._programsFor(id).take(1).map((p) => {...p, 'IsMovie': true}),
       ]};
@@ -2182,7 +2192,7 @@ void main() {
     ));
     await _pumpFrames(tester);
     final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
-    search.controller.text = 'Channel 0';
+    search.controller.text = moveDuringLookup ? 'Channel 1' : 'Channel 0';
     await _pumpFrames(tester);
     _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
     await tester.pump();
@@ -2193,14 +2203,38 @@ void main() {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch250');
     now = now.add(const Duration(hours: 2));
     _fixtureWindowStart = guideLeftEdge(now);
+    holdTarget = moveDuringLookup;
     router.pop();
     await _pumpFrames(tester);
 
+    if (moveDuringLookup) {
+      expect(targetStarted, isTrue);
+      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      final movedFocus = FocusManager.instance.primaryFocus;
+      expect(movedFocus?.debugLabel, 'GuideChannel:1');
+      targetPending.complete();
+      await _pumpFrames(tester);
+      expect(FocusManager.instance.primaryFocus, same(movedFocus));
+      expect(search.controller.text, 'Channel 1');
+      return;
+    }
     expect(search.controller.text, isEmpty);
     expect(find.text('Channel 250'), findsWidgets);
     expect(_focusedLabel(), startsWith('GuideChannel:'));
-  });
+  }
 
+  testWidgets(
+    'a searched Movies return can restore a station beyond the first page',
+    (tester) => checkSearchedReturn(tester, moveDuringLookup: false),
+  );
+
+  testWidgets(
+    'navigation wins over a pending Movies lookup after playback',
+    (tester) => checkSearchedReturn(tester, moveDuringLookup: true),
+  );
   for (final (query, nowNext) in [
     ('', false),
     ('Channel 0', false),

@@ -3873,6 +3873,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
     if (!mounted) return;
     final searchEdit = _channelSearchEditRevision;
+    final searchedReturn = _channelSearch.text.trim().isNotEmpty;
+    final returnNavigation = _navigationRevision;
     await _vm.reloadIfStale(
       window: _layoutProfile.guideWindow,
       windowStart: guideLeftEdge(widget.now()),
@@ -3880,9 +3882,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     bool canRestoreAfterRefresh() =>
         _mayTakeFocus &&
         searchEdit == _channelSearchEditRevision &&
+        (!searchedReturn || returnNavigation == _navigationRevision) &&
         !_channelSearchFocus.hasFocus;
-    if (!canRestoreAfterRefresh()) return;
+    if (!_mayTakeFocus) return;
     _vm.scheduleBoundaryRefresh();
+    if (!canRestoreAfterRefresh()) return;
     // The player may have switched channels (carousel) while it was up, so
     // the preference it kept current names the channel to restore focus to,
     // not the one this call originally launched.
