@@ -3184,7 +3184,7 @@ void main() {
       },
     );
 
-    test('a recording refresh outlasts an older category search', () async {
+    Future<void> checkRecordingRefresh({required bool stationStillMatches}) async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 400; i++) _channel('c$i', number: '$i'),
       ]);
@@ -3203,10 +3203,11 @@ void main() {
             return {
               'Items': [
                 for (final id in ids)
-                  {
-                    ..._program('p-$id', id, isSports: true),
-                    if (id == 'c200') 'TimerId': 'recording',
-                  },
+                  if (stationStillMatches || id != 'c200')
+                    {
+                      ..._program('p-$id', id, isSports: true),
+                      if (id == 'c200') 'TimerId': 'recording',
+                    },
               ],
             };
           }
@@ -3225,14 +3226,33 @@ void main() {
       expect(searchStarted, isTrue);
       recordingRefreshed = true;
       await vm.recordingChanged();
-      expect(vm.programsForChannel('c200').single.hasTimer, isTrue);
+      if (stationStillMatches) {
+        expect(vm.programsForChannel('c200').single.hasTimer, isTrue);
+      } else {
+        expect(vm.filteredChannels, isEmpty);
+      }
 
       oldSearch.complete({
         'Items': [_program('p-c200', 'c200', isSports: true)],
       });
       await pumpEventQueue();
-      expect(vm.programsForChannel('c200').single.hasTimer, isTrue);
-    });
+      if (stationStillMatches) {
+        expect(vm.programsForChannel('c200').single.hasTimer, isTrue);
+      } else {
+        expect(vm.filteredChannels, isEmpty);
+        expect(vm.surfingChannels.any((channel) => channel.id == 'c200'), isFalse);
+      }
+    }
+
+    test(
+      'a recording refresh outlasts an older category search',
+      () => checkRecordingRefresh(stationStillMatches: true),
+    );
+    test(
+      'a recording refresh removes an earlier category match before a pending search returns',
+      () => checkRecordingRefresh(stationStillMatches: false),
+    );
+
 
     for (final lookupFails in [false, true]) {
       test(

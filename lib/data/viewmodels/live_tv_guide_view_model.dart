@@ -911,9 +911,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  /// A category view keeps its own program lists. A recording change doesn't
-  /// change which programs belong to the category, so the channels already
-  /// shown are fetched again and their lists swapped.
+  /// Reads the category's visible listings again to update their recording state.
   Future<void> _refreshCategoryRows() async {
     final request = _categoryRequest;
     final filter = _filter;
@@ -929,8 +927,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final readOrder = ++_categoryReadSequence;
       final fetched = await _fetchPrograms(batch, category: filter);
       if (request != _categoryRequest) return;
+      // Search results need the latest read order even for a missing match.
       _mergeCategoryPrograms(
-        batch.where((channel) => fetched.containsKey(channel.id)),
+        _channelQuery.isNotEmpty
+            ? batch
+            : batch.where((channel) => fetched.containsKey(channel.id)),
         fetched,
         readOrder,
       );
