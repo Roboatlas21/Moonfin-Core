@@ -1004,13 +1004,13 @@ void main() {
         final opening = vm.load(currentChannelId: 'c0');
         await pumpEventQueue();
         expect(vm.state, GuideState.loading);
-        expect(vm.unfilteredProgramsForChannel('c0').single.id, 'ordinary');
+        expect(pageRequests, 0);
 
         if (switchToAll) vm.setFilter(GuideFilter.all);
         sports.completeError(failure);
         await opening;
 
-        expect(pageRequests, 1);
+        expect(pageRequests, switchToAll ? 1 : 0);
         if (switchToAll) {
           expect(vm.state, GuideState.ready);
           expect(vm.programsForChannel('c0').single.id, 'ordinary');
@@ -1185,6 +1185,34 @@ void main() {
     expect(vm.state, GuideState.ready);
     expect(vm.filteredChannels.last.id, 'playing');
     expect(vm.programsForChannel('playing').single.id, 'p-playing');
+  });
+
+  test('opening Sports reads its own listings before any ordinary page', () async {
+    _stubChannels(liveTv, [_channel('c0', number: '0')]);
+    var ordinaryRequests = 0;
+    when(() => _guide(liveTv)).thenAnswer((_) async {
+      ordinaryRequests++;
+      throw TimeoutException('ordinary listings');
+    });
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+      (_) async => {'Items': [_program('sports', 'c0', isSports: true)]},
+    );
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.sports, null),
+    );
+    addTearDown(vm.dispose);
+
+    await vm.load();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c0').single.id, 'sports');
+    expect(ordinaryRequests, 0);
+
+    vm.setFilter(GuideFilter.all);
+    await pumpEventQueue();
+    expect(ordinaryRequests, 1);
+    expect(vm.state, GuideState.error);
   });
 
   test('reopening Sports restarts its canceled opening page', () async {

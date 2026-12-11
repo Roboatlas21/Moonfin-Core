@@ -1127,6 +1127,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   void setFilter(GuideFilter value, {String? group, bool clearSearch = false}) {
     if (group != null && !_groupCounts.containsKey(group)) return;
     final queryChanged = clearSearch && _channelQuery.isNotEmpty;
+    final wasInCategory = _isCategory(_filter);
     final filterChanged = _filter != value;
     final groupChanged = _selectedGroup != group;
     if (!queryChanged && !filterChanged && !groupChanged) return;
@@ -1166,7 +1167,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _channelQuery.isEmpty) {
       unawaited(_loadFavoriteListings());
     } else if (!_isCategory(value) &&
-        (groupChanged || queryChanged || _channelQuery.isNotEmpty)) {
+        (groupChanged ||
+            queryChanged ||
+            _channelQuery.isNotEmpty ||
+            (wasInCategory && _programsHighWater == 0))) {
       unawaited(_loadMorePrograms(reportListingError: true));
     }
   }
@@ -1763,6 +1767,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// Clears cached programs and loads listings for the opening filter.
   Future<void> loadInitialPrograms() async {
     _resetPrograms();
+    // The opening category walk owns the listings for a category guide.
+    if (_isCategory(_filter)) return;
     final generation = _loadGeneration;
     final openingFilter = _filter;
     await _loadCurrentListings(generation, () async {
