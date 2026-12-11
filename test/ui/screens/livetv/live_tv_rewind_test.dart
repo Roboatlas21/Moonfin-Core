@@ -478,6 +478,25 @@ void main() {
       );
       // The player has its old snapshot. Reopening the guide now gets the updated group.
       await pumpPlayer(tester, channels: const [ard, zdf], guideFilter: sports);
+      await tester.pump(const Duration(seconds: 1));
+      final liveTv = GetIt.instance<MediaServerClient>().liveTvApi;
+      verify(() => liveTv.getChannels(
+        sortBy: any(named: 'sortBy'),
+        sortOrder: any(named: 'sortOrder'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        userId: 'user',
+      )).called(1);
+      verifyNever(() => liveTv.getGuide(
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        channelIds: any(named: 'channelIds', that: contains('news24')),
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        userId: 'user',
+      ));
       final ready = Completer<void>();
       manager.nextTuneReady = ready.future;
       await tester.tap(find.byTooltip(l10n.guide));

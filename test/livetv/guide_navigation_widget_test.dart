@@ -1905,6 +1905,28 @@ void main() {
     expect(_focusedLabel(), 'GuideMiniPlayer');
   });
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'DOWN from the mini player reaches guide Retry', (
+    tester,
+  ) async {
+    when(
+      () => liveTvApi.getChannels(
+        sortBy: any(named: 'sortBy'),
+        sortOrder: any(named: 'sortOrder'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenThrow(TimeoutException('channel lineup'));
+    await pumpGuide(tester, miniPlayerMode: true);
+
+    _nodeLabelled(tester, 'GuideMiniPlayer').requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+
+    expect(_focusedLabel(), 'GuideErrorRetry');
+  });
+
   testWidgets('TV back returns to the tuned channel, then header, then exits', (
     tester,
   ) async {

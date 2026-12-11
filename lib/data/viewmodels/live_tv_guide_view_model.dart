@@ -605,7 +605,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _searchingFavorites ||
       (_sortReadsFavorite && _channelQuery.isNotEmpty && !_isCategory(_filter));
 
-  void setChannelQuery(String text) {
+  bool get _needsInitialCategoryPage =>
+      _categoryHighWater == 0 && _channels.isNotEmpty;
+
+  void setChannelQuery(String text, {String? currentChannelId}) {
     final query = text.trim().toLowerCase();
     if (_channelQuery == query) return;
     _channelQuery = query;
@@ -619,10 +622,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_state != GuideState.ready) return;
     if (_filter.isProgrammeCategory) {
       if (_categorySearchNeedsRefresh && query.isNotEmpty) {
-        unawaited(_reloadPrograms());
-      } else if (query.isEmpty &&
-          _categoryHighWater == 0 &&
-          _channels.isNotEmpty) {
+        unawaited(_reloadPrograms(currentChannelId: currentChannelId));
+      } else if (query.isEmpty && _needsInitialCategoryPage) {
         // A targeted Retry may be the only listing read in the new window.
         unawaited(_loadCategoryPrograms(keepListings: true));
       } else {
@@ -1154,8 +1155,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     _notifyListeners();
     if (_state != GuideState.ready) return;
-    // Favorites can sit anywhere in the lineup, past the lazily-loaded prefix.
-    if (value == GuideFilter.favorites &&
+    // Browse can clear a search before the first ordinary category page loads.
+    if (queryChanged && _isCategory(value) && _needsInitialCategoryPage) {
+      unawaited(_loadCategoryPrograms(keepListings: true));
+    } else if (value == GuideFilter.favorites &&
         group == null &&
         _channelQuery.isEmpty) {
       unawaited(_loadFavoriteListings());
@@ -1329,7 +1332,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _state = GuideState.loading;
     _notifyListeners();
     try {
-      if (!keepListings || _categoryPrograms.length < _categoryMinRowsPerPage) {
+      if (!keepListings ||
+          _needsInitialCategoryPage ||
+          _categoryPrograms.length < _categoryMinRowsPerPage) {
         await _walkCategory();
       }
       if (request != _categoryRequest) return;

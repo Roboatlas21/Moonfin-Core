@@ -1968,7 +1968,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _lastFocusedRowIndex = null;
     _focusedProgram.value = null;
     _focusedChannel.value = null;
-    _vm.setChannelQuery(query);
+    _vm.setChannelQuery(query, currentChannelId: widget.currentChannel?.id);
     if (identical(_visibleChannelIds, previousIds) && _gridHasFocus) {
       _selection = previousSelection;
       _lastFocusedRowIndex = previousRow;
@@ -2679,7 +2679,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
         if (key.isDownKey) {
           _onNavigationKey();
-          if (_vm.filteredChannels.isEmpty) {
+          if (_vm.state != GuideState.error && _vm.filteredChannels.isEmpty) {
             _browseFocus.requestFocus();
           } else {
             _focusLastChannelRow();
