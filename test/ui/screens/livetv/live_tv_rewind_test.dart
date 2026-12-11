@@ -323,6 +323,7 @@ void main() {
 
   void stubGuideGroups({
     List<Map<String, dynamic>> programs = const [],
+    Set<String>? regularChannelIds,
     Map<String, Set<String>> groups = const {
       'ard': {'Sports'},
       'zdf': {'News'},
@@ -349,7 +350,12 @@ void main() {
         enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
         userId: any(named: 'userId'),
       ),
-    ).thenAnswer((_) async => const {'Items': channels});
+    ).thenAnswer((_) async => {
+      'Items': [
+        for (final channel in channels)
+          if (regularChannelIds?.contains(channel['Id']) ?? true) channel,
+      ],
+    });
     when(
       () => api.getGuide(
         fields: any(named: 'fields'),
@@ -378,7 +384,20 @@ void main() {
     'in-player tune updates an open carousel when the same group members changed',
     (tester) async {
       const sports = (GuideFilter.all, 'Sports');
+      final now = DateTime.now();
       stubGuideGroups(
+        regularChannelIds: const {'ard', 'zdf'},
+        programs: [
+          {
+            'Id': 'new-station-program',
+            'ChannelId': 'news24',
+            'Name': 'Live update',
+            'StartDate': now
+                .subtract(const Duration(minutes: 30))
+                .toIso8601String(),
+            'EndDate': now.add(const Duration(hours: 1)).toIso8601String(),
+          },
+        ],
         groups: const {
           'ard': {'Sports'},
           'zdf': {'News'},
@@ -413,6 +432,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(manager.playedChannelIds, ['ard', 'news24']);
       expect(visibleIds(), ['ard', 'news24']);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      final added = tester
+          .widget<ChannelCarousel>(carousel)
+          .channels
+          .singleWhere((card) => card.channelId == 'news24');
+      expect(added.programTitle, 'Live update');
       await tester.pumpWidget(const SizedBox());
     },
   );

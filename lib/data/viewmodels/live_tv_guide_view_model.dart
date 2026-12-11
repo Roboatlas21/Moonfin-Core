@@ -1025,10 +1025,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
     final request = _categoryRequest;
+    final favoriteIds = filteredChannels.map((channel) => channel.id).toSet();
     try {
-      await ensureProgramsForChannels(
-        filteredChannels.map((channel) => channel.id).toList(),
-      );
+      await ensureProgramsForChannels(favoriteIds.toList());
+      if (request == _categoryRequest &&
+          filteredChannels.any(
+            (channel) => favoriteIds.contains(channel.id) &&
+                !_programsLoadedIds.contains(channel.id),
+          )) {
+        throw StateError('Favorite channel listings are unavailable');
+      }
     } catch (_) {
       if (request == _categoryRequest) rethrow;
     }
@@ -1663,6 +1669,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         (_filter != GuideFilter.favorites || _searchingFavorites)) {
       _listingLoadError = null;
     }
+  }
+
+  /// Register stations supplied by an open player so their listings can load
+  /// even when the carousel's channel snapshot predates them.
+  void includePlaybackChannels(List<GuideChannel> channels) {
+    final known = _channels.map((channel) => channel.id).toSet();
+    final added = channels.where((channel) => known.add(channel.id)).toList();
+    if (added.isEmpty) return;
+    _channels = [..._channels, ...added]..sort(comparatorFor(_sortBy));
   }
 
   /// Ensures the given channels' programs are fetched even if they sit past the

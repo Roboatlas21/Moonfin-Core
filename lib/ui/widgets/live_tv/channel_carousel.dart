@@ -221,25 +221,28 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     final selectionChanged =
         oldWidget.initialIndex != widget.initialIndex ||
         oldWidget.selectionRevision != widget.selectionRevision;
-    if (oldWidget.channels.length != widget.channels.length) {
-      var target = widget.initialIndex;
-      final previous = oldWidget.channels;
-      if (!selectionChanged && previous.isNotEmpty) {
-        final previousIndex = channelIndexFor(_rawIndex, previous.length);
-        final previousId = previous[previousIndex].channelId;
-        final retained = widget.channels.indexWhere(
-          (channel) => channel.channelId == previousId,
-        );
-        if (retained >= 0) target = retained;
-      }
+    final previous = oldWidget.channels;
+    if (!selectionChanged && identical(previous, widget.channels)) return;
+    var target = widget.initialIndex;
+    if (!selectionChanged && previous.isNotEmpty) {
+      final previousIndex = channelIndexFor(_rawIndex, previous.length);
+      final previousId = previous[previousIndex].channelId;
+      final retained =
+          widget.channels.elementAtOrNull(previousIndex)?.channelId == previousId
+          ? previousIndex
+          : widget.channels.indexWhere(
+              (channel) => channel.channelId == previousId,
+            );
+      if (retained >= 0) target = retained;
+    }
+    if (previous.length != _channelCount) {
       _endHold();
       _seedFromChannels(preferredChannelIndex: target);
       _alignToCenteredAfterLayout();
       _reportEmptyIfNeeded();
-    } else if (selectionChanged &&
-        widget.initialIndex != _centredChannelIndex) {
+    } else if (_channelCount > 0 && target != _centredChannelIndex) {
       _endHold();
-      _resetToInitialIndex();
+      _setCenteredIndex(target);
     }
   }
 
@@ -273,10 +276,8 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     );
   }
 
-  void _resetToInitialIndex() {
-    if (_channelCount == 0) return;
-    final start = widget.initialIndex.clamp(0, _channelCount - 1);
-    _rawIndex = _seedIndex + start;
+  void _setCenteredIndex(int index) {
+    _rawIndex = _seedIndex + index.clamp(0, _channelCount - 1);
     _rawIndexListenable.value = _rawIndex;
     _alignToCenteredAfterLayout();
   }

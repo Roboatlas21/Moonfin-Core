@@ -459,6 +459,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     if (lineupChanged) {
       _channels = List.of(widget.channels)
         ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
+      if (_ready) _vm.includePlaybackChannels(_channels);
       if (_channels.length <= _visibleCards) _scrolling = false;
     } else if (channelsUpdated) {
       final updated = {
@@ -538,6 +539,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       );
     }
     if (!mounted) return;
+    if (_lineupChangedDuringLoad) _vm.includePlaybackChannels(_channels);
     final playbackIds = widget.channels.map((channel) => channel.id).toSet();
     setState(() {
       if (!_lineupChangedDuringLoad) {

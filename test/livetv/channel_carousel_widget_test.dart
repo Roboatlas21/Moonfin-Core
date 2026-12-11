@@ -898,6 +898,46 @@ void main() {
     expect(tester.widget<ChannelCarouselCard>(centered).channelName, 'Channel 7');
   });
 
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'a same-size replacement preserves the station being browsed',
+    (tester) async {
+      final lineup = _lineup(4);
+      late StateSetter rebuild;
+      var channels = lineup.take(3).toList();
+      String? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(ThemeRegistry.active),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return ChannelCarousel(
+                  channels: channels,
+                  onChannelSelected: (entry) => selected = entry.channelId,
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      final centered = find.byWidgetPredicate(
+        (widget) => widget is ChannelCarouselCard && widget.centered,
+      );
+      expect(tester.widget<ChannelCarouselCard>(centered).channelName, 'Channel 1');
+
+      rebuild(() => channels = lineup.skip(1).toList());
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChannelCarouselCard>(centered).channelName, 'Channel 1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      expect(selected, lineup[1].channelId);
+    },
+  );
+
   testWidgets('changed initial index restores the centered channel', (
     tester,
   ) async {

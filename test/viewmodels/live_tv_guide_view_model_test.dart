@@ -700,6 +700,41 @@ void main() {
     expect(vm.programsForChannel('c0').single.id, 'first');
   });
 
+  test('opening Favorites reports a failed shared listing request', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 60; i++) _channel('c$i', number: '$i'),
+    ]);
+    final firstPage = Completer<Map<String, dynamic>>();
+    final favorite = Completer<Map<String, dynamic>>();
+    var favoriteRequests = 0;
+    when(() => _guide(liveTv)).thenAnswer((call) {
+      if (_requestedIds(call).contains('c51')) {
+        favoriteRequests++;
+        return favorite.future;
+      }
+      return firstPage.future;
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.favorites, null),
+    );
+    addTearDown(vm.dispose);
+    final opening = vm.load();
+    await pumpEventQueue();
+    userDataSync.publish('c51', {'IsFavorite': true});
+    vm.syncChannelUserData();
+    firstPage.complete({'Items': <dynamic>[]});
+    await pumpEventQueue();
+    expect(favoriteRequests, 1);
+    expect(vm.state, GuideState.loading);
+
+    favorite.completeError(TimeoutException('shared favorite page'));
+    await opening;
+    expect(vm.state, GuideState.error);
+    expect(vm.filteredChannels.single.id, 'c51');
+    expect(vm.hasProgramsFor('c51'), isFalse);
+  });
+
   test('removing the failed favorite clears the visible Retry state', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++)
