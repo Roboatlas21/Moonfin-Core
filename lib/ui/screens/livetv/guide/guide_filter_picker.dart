@@ -429,7 +429,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                               ),
                               selectedColor: widget.sidePanel
                                   ? AppColorScheme.accent
-                                  : Colors.black,
+                                  : AppColorScheme.onAccent,
                               selectedTileColor: widget.sidePanel
                                   ? null
                                   : AppColorScheme.accent,

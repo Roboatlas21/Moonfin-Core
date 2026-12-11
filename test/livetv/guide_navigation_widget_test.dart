@@ -8,6 +8,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:moonfin_design/moonfin_design.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
@@ -658,6 +659,8 @@ void main() {
     search.focusNode.requestFocus();
     await tester.pump();
     final selectedRow = tester.widget<ListTile>(selected);
+    expect(selectedRow.selectedTileColor, AppColorScheme.accent);
+    expect(selectedRow.selectedColor, AppColorScheme.onAccent);
     expect((selectedRow.shape as RoundedRectangleBorder).side.style, BorderStyle.none);
 
     selectedRow.focusNode!.requestFocus();
