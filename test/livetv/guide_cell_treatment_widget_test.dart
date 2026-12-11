@@ -182,6 +182,7 @@ void main() {
   Future<void> pumpMiniGuide(
     WidgetTester tester, {
     required ValueChanged<String> onChannelSelected,
+    GuideFilterChoice initialFilter = (GuideFilter.all, null),
   }) async {
     sizeSurface(tester);
 
@@ -194,6 +195,7 @@ void main() {
         home: Material(
           color: Colors.black,
           child: LiveTvGuideScreen(
+            initialFilter: initialFilter,
             miniPlayerMode: true,
             embedded: true,
             onChannelSelected: (selection) =>
@@ -278,6 +280,35 @@ void main() {
     expect(card.nowTitle, isNull);
     expect(card.nextLabel, isNull);
     final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
+    expect(find.text(l10n.noProgramData), findsNothing);
+  });
+
+  testWidgets('reopening on Movies keeps unknown schedule slots unlabeled', (tester) async {
+    channels = [_channelRaw('c1', 'Channel One')];
+    programsByChannel['c1'] = [
+      _programRaw(
+        id: 'movie',
+        channelId: 'c1',
+        start: _windowStart,
+        end: _windowStart.add(const Duration(minutes: 30)),
+        isMovie: true,
+      ),
+      _programRaw(
+        id: 'news',
+        channelId: 'c1',
+        start: _windowStart.add(const Duration(minutes: 30)),
+        end: _windowStart.add(const Duration(hours: 13)),
+      ),
+    ];
+
+    await pumpMiniGuide(
+      tester,
+      onChannelSelected: (_) {},
+      initialFilter: (GuideFilter.movies, null),
+    );
+
+    final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
+    expect(find.text('c1 show movie'), findsWidgets);
     expect(find.text(l10n.noProgramData), findsNothing);
   });
 

@@ -3752,6 +3752,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Widget _buildProgramRow(String channelId, int rowIndex) {
+    final hasCompleteListings = !_vm.filter.isProgrammeCategory ||
+        _vm.hasUnfilteredListingsFor(channelId);
     return _GuideProgramRow(
       now: widget.now,
       timelineDirection: _timelineDirection,
@@ -3779,7 +3781,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       onLeftEdge: () => _onProgramLeftEdge(rowIndex),
       onRightEdge: () =>
           unawaited(_shiftGuideWindow(const Duration(minutes: 30))),
-      noProgramDataLabel: AppLocalizations.of(context).noProgramData,
+      noProgramDataLabel: hasCompleteListings
+          ? AppLocalizations.of(context).noProgramData
+          : null,
       onProgramSelected: (cell) {
         switch (cell.kind) {
           case GuideCellKind.program:
@@ -4667,8 +4671,8 @@ class _GuideProgramRow extends StatefulWidget {
   final void Function(GuideCell cell, double left, double width)?
   onHorizontalMove;
 
-  /// Label for a real schedule gap. A genre-filtered hole never shows it.
-  final String noProgramDataLabel;
+  /// Label for a confirmed schedule gap, when unfiltered listings are known.
+  final String? noProgramDataLabel;
 
   const _GuideProgramRow({
     required this.now,

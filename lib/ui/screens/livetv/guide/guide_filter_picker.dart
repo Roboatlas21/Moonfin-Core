@@ -54,11 +54,14 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   @override
   void initState() {
     super.initState();
-    if (!PlatformDetection.isTV || !widget.sidePanel) return;
-    // The TV route observer can give Search focus before the list lays out.
+    if (!PlatformDetection.isTV) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
-      _focusRow(widget.vm.filterChoice);
+      if (widget.sidePanel) {
+        _focusRow(widget.vm.filterChoice);
+      } else {
+        _searchFocus.requestFocus();
+      }
     });
   }
 

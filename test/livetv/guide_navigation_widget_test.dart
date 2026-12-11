@@ -636,6 +636,56 @@ void main() {
     },
   );
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'the remote opens and navigates the full-screen in-player picker', (
+    tester,
+  ) async {
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    await pumpGuide(tester, miniPlayerMode: true);
+    tester.view.physicalSize = const Size(600, 450);
+    await _pumpFrames(tester);
+
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await _pumpFrames(tester);
+    }
+
+    await press(LogicalKeyboardKey.arrowUp);
+    await press(LogicalKeyboardKey.arrowLeft);
+    expect(_focusedLabel(), 'GuideBrowse');
+    await press(LogicalKeyboardKey.select);
+
+    final picker = find.byType(GuideFilterPicker);
+    expect(tester.widget<GuideFilterPicker>(picker).sidePanel, isFalse);
+    final search = tester.widget<LocalSearchField>(
+      find.descendant(of: picker, matching: find.byType(LocalSearchField)),
+    );
+    final all = tester.widget<ListTile>(
+      find.descendant(
+        of: picker,
+        matching: find.byKey(const ValueKey<GuideFilterChoice>((GuideFilter.all, null))),
+      ),
+    );
+    if (!search.focusNode.hasPrimaryFocus) {
+      await press(LogicalKeyboardKey.arrowDown);
+    }
+    expect(search.focusNode.hasPrimaryFocus, isTrue);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(all.focusNode!.hasPrimaryFocus, isTrue);
+    await press(LogicalKeyboardKey.select);
+    expect(picker, findsNothing);
+
+    await press(LogicalKeyboardKey.arrowUp);
+    await press(LogicalKeyboardKey.arrowLeft);
+    expect(_focusedLabel(), 'GuideBrowse');
+    await press(LogicalKeyboardKey.select);
+    expect(picker, findsOneWidget);
+    await press(LogicalKeyboardKey.escape);
+    expect(picker, findsNothing);
+    expect(_focusedLabel(), 'GuideBrowse');
+  });
+
   testWidgetsWithLayout(InterfaceLayout.tv, 'the focused selection has an outline in the modal TV picker', (
     tester,
   ) async {
@@ -1405,7 +1455,10 @@ void main() {
   testWidgets(
     'a paged-ahead guide does not re-anchor at a half-hour boundary',
     (tester) async {
-      await pumpGuide(tester);
+      var now = DateTime(2026, 1, 10, 10, 29, 30);
+      _fixtureWindowStart = guideLeftEdge(now);
+      await pumpGuide(tester, now: () => now);
+      final originalRange = _windowRangeText(tester);
 
       final next = _nodeLabelled(tester, 'GuideWindowBar:2');
       next.requestFocus();
@@ -1414,13 +1467,12 @@ void main() {
       await tester.pumpAndSettle();
 
       final futureRange = _windowRangeText(tester);
+      expect(futureRange, isNot(originalRange));
       expect(_focusedLabel(), 'GuideWindowBar:2');
 
-      // The fake timer advances far enough for the scheduled half-hour callback
-      // to run. DateTime.now remains fixed in Flutter's test clock, so the
-      // assertion exercises the non-live guard rather than simulating a wall
-      // clock change.
-      await tester.pump(const Duration(minutes: 31));
+      now = now.add(const Duration(minutes: 1));
+      await tester.pump(const Duration(minutes: 1));
+      await _pumpFrames(tester);
 
       expect(_windowRangeText(tester), futureRange);
       expect(_focusedLabel(), 'GuideWindowBar:2');
