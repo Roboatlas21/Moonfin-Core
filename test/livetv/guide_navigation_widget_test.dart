@@ -14,6 +14,7 @@ import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/widgets/local_search_field.dart';
@@ -614,7 +615,7 @@ void main() {
     await tester.tap(retry);
     await _pumpFrames(tester);
     expect(retry, findsNothing);
-    expect(find.text('Channel 54'), findsWidgets);
+    expect(find.widgetWithText(ListTile, 'Channel 54'), findsOneWidget);
     expect(groupRequests, 1);
 
     tester.view.resetViewInsets();
@@ -1227,7 +1228,7 @@ void main() {
         );
         search.controller.text = 'Channel 0';
         await _pumpFrames(tester);
-        expect(find.text('Channel 0'), findsWidgets);
+        expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsWidgets);
         _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
         await tester.pump();
         expect(_focusedLabel(), 'GuideProgramRow0:0');
@@ -1246,7 +1247,7 @@ void main() {
         replacement.complete();
         await _pumpFrames(tester);
         expect(search.controller.text, 'Channel 0');
-        expect(find.text('Channel 0'), findsWidgets);
+        expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsWidgets);
         if (moveToSearch) {
           expect(search.focusNode.hasPrimaryFocus, isTrue);
         } else {
@@ -1256,59 +1257,72 @@ void main() {
     );
   }
 
-  testWidgets('a date reload leaves focus in Search', (tester) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
-    final now = DateTime(2026, 1, 10, 10, 30);
-    final next = DateTime(2026, 1, 11);
-    _fixtureWindowStart = guideLeftEdge(now);
-    final datePage = Completer<void>();
-    var dateLoadStarted = false;
-    when(
-      () => liveTvApi.getGuide(
-        startDate: any(named: 'startDate'),
-        endDate: any(named: 'endDate'),
-        channelIds: any(named: 'channelIds'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        enableImages: any(named: 'enableImages'),
-        enableUserData: any(named: 'enableUserData'),
-        userId: any(named: 'userId'),
-      ),
-    ).thenAnswer((invocation) async {
-      final start = invocation.namedArguments[#startDate] as DateTime;
-      final ids = invocation.namedArguments[#channelIds] as List<String>;
-      if (start.day == next.day) {
-        dateLoadStarted = true;
-        await datePage.future;
-      }
-      return {
-        'Items': [for (final id in ids) ..._programsFor(id)],
-      };
-    });
-    await pumpGuide(tester, now: () => now);
-    _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
-    await tester.pumpAndSettle();
+  for (final changeDate in [false, true]) {
+    testWidgets(
+      'a window reload leaves focus in Search (date picker: $changeDate)',
+      (tester) async {
+        PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+        addTearDown(
+          () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+        );
+        final now = DateTime(2026, 1, 10, 10, 30);
+        final next = DateTime(2026, 1, 11);
+        _fixtureWindowStart = guideLeftEdge(now);
+        final datePage = Completer<void>();
+        var holdReload = false;
+        var dateLoadStarted = false;
+        when(
+          () => liveTvApi.getGuide(
+            startDate: any(named: 'startDate'),
+            endDate: any(named: 'endDate'),
+            channelIds: any(named: 'channelIds'),
+            fields: any(named: 'fields'),
+            enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+            enableImages: any(named: 'enableImages'),
+            enableUserData: any(named: 'enableUserData'),
+            userId: any(named: 'userId'),
+          ),
+        ).thenAnswer((invocation) async {
+          final start = invocation.namedArguments[#startDate] as DateTime;
+          final ids = invocation.namedArguments[#channelIds] as List<String>;
+          if (holdReload && (!changeDate || start.day == next.day)) {
+            dateLoadStarted = true;
+            await datePage.future;
+          }
+          return {
+            'Items': [for (final id in ids) ..._programsFor(id)],
+          };
+        });
+        await pumpGuide(tester, now: () => now);
+        _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
+        await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.calendar_today));
-    await tester.pumpAndSettle();
-    Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(next);
-    await _pumpFrames(tester);
-    expect(dateLoadStarted, isTrue);
-    final search = tester.widget<LocalSearchField>(
-      find.byType(LocalSearchField),
-    );
-    search.focusNode.requestFocus();
-    await tester.pump();
-    expect(search.focusNode.hasPrimaryFocus, isTrue);
+        holdReload = true;
+        if (changeDate) {
+          await tester.tap(find.byIcon(Icons.calendar_today));
+          await tester.pumpAndSettle();
+          Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(next);
+        } else {
+          await tester.tap(find.text('Now'));
+        }
+        await _pumpFrames(tester);
+        expect(dateLoadStarted, isTrue);
+        final search = tester.widget<LocalSearchField>(
+          find.byType(LocalSearchField),
+        );
+        search.focusNode.requestFocus();
+        await tester.pump();
+        expect(search.focusNode.hasPrimaryFocus, isTrue);
 
-    _fixtureWindowStart = DateTime(next.year, next.month, next.day, 10);
-    datePage.complete();
-    await _pumpFrames(tester);
-    expect(search.focusNode.hasPrimaryFocus, isTrue);
-  });
+        if (changeDate) {
+          _fixtureWindowStart = DateTime(next.year, next.month, next.day, 10);
+        }
+        datePage.complete();
+        await _pumpFrames(tester);
+        expect(search.focusNode.hasPrimaryFocus, isTrue);
+      },
+    );
+  }
 
   testWidgets('a live window refresh keeps focus on Browse', (tester) async {
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(

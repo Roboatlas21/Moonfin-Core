@@ -917,7 +917,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _seekCommitTimer?.cancel();
     _seekTarget = null;
     final channel = _currentChannel;
-    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
+    if (_pendingGuideTune == null) {
+      unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
+    }
     final item = AggregatedItem(
       id: channel.id,
       serverId: _client.baseUrl,
@@ -965,6 +967,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _channelIsUp = true;
     if (_pendingGuideTune case final selection?) {
       setState(() => _adoptGuideSelection(selection));
+      unawaited(
+        _prefs.set(UserPreferences.liveTvLastChannelId, selection.channel.id),
+      );
     }
     _clearChannelFailedCard();
     _applySubtitleStyle(force: true);

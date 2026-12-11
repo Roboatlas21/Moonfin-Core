@@ -616,8 +616,16 @@ void main() {
     const first = GuideChannel(id: 'ch0', name: 'First', rawData: {});
     const added = GuideChannel(id: 'ch1', name: 'Added', rawData: {});
     final vm = _CarouselGuide(client, const [first]);
+    final warmVm = _CarouselGuide(client, const [first, added]);
+    final prewarm = ChannelCarouselPrewarm(
+      client,
+      viewModelFactory: (_) => warmVm,
+    );
+    addTearDown(prewarm.dispose);
     late StateSetter rebuild;
     var channels = const [first];
+    var usePrewarm = false;
+    String? selectedId;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.buildTheme(ThemeRegistry.active),
@@ -628,9 +636,10 @@ void main() {
               client: client,
               channels: channels,
               currentChannelId: channels.last.id,
-              onChannelSelected: (_) {},
+              onChannelSelected: (id) => selectedId = id,
               onDismiss: () {},
               onShowControls: () {},
+              prewarm: usePrewarm ? prewarm : null,
               viewModelFactory: (_) => vm,
             );
           },
@@ -639,12 +648,33 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(vm.channelForId(added.id), isNull);
-    rebuild(() => channels = const [first, added]);
+    rebuild(() {
+      channels = const [first, added];
+      usePrewarm = true;
+    });
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
 
     expect(find.text('Show ch1 (S6:E19)'), findsOneWidget);
+    expect(vm.requests.last, contains(added.id));
+    final centered = find.byWidgetPredicate(
+      (widget) => widget is ChannelCarouselCard && widget.centered,
+    );
+    expect(
+      tester.widget<ChannelCarouselCard>(centered).channelName,
+      added.name,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(selectedId, added.id);
+
+    const renamed = GuideChannel(id: 'ch1', name: 'Renamed', rawData: {});
+    rebuild(() => channels = const [first, renamed]);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ChannelCarouselCard>(centered).channelName,
+      renamed.name,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

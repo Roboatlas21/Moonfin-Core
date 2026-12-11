@@ -346,7 +346,9 @@ class _AppleTvLiveTvPlayerHostScreenState
     _channelIsUp = false;
     _guideTuneSession = null;
     final channel = _currentChannel;
-    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
+    if (_pendingGuideTune == null) {
+      unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
+    }
     final item = AggregatedItem(
       id: channel.id,
       serverId: _client.baseUrl,
@@ -393,6 +395,9 @@ class _AppleTvLiveTvPlayerHostScreenState
     _channelIsUp = true;
     if (_pendingGuideTune case final selection?) {
       _adoptGuideSelection(selection);
+      unawaited(
+        _prefs.set(UserPreferences.liveTvLastChannelId, selection.channel.id),
+      );
       _readSchedule();
     }
     _warmSchedule();

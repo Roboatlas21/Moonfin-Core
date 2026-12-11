@@ -335,6 +335,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   /// False when the view model came from a prewarm holder, which owns it.
   late final bool _ownsViewModel;
+  late final ChannelCarouselPrewarm? _prewarm;
   late final AnimationController _slide;
   late final Animation<Offset> _offset;
   late List<GuideChannel> _channels;
@@ -367,6 +368,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   void initState() {
     super.initState();
     final warm = widget.prewarm;
+    _prewarm = warm;
     _ownsViewModel = warm == null;
     _vm =
         warm?.viewModel ??
@@ -446,8 +448,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   void didUpdateWidget(covariant ChannelCarouselOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     _restoreCarouselFocus();
+    final channelsUpdated = !identical(oldWidget.channels, widget.channels);
     final lineupChanged =
-        !identical(oldWidget.channels, widget.channels) &&
+        channelsUpdated &&
         !listEquals(
           [for (final channel in oldWidget.channels) channel.id],
           [for (final channel in widget.channels) channel.id],
@@ -455,14 +458,27 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     if (lineupChanged) {
       _channels = List.of(widget.channels)
         ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
-      if (!_ready) _lineupChangedDuringLoad = true;
       if (_channels.length <= _visibleCards) _scrolling = false;
+    } else if (channelsUpdated) {
+      final updated = {
+        for (final channel in widget.channels) channel.id: channel,
+      };
+      _channels = [
+        for (final channel in _channels) updated[channel.id] ?? channel,
+      ];
+    }
+    if (channelsUpdated) {
+      if (!_ready) _lineupChangedDuringLoad = true;
       _invalidateEntries();
     }
     final tuneChanged =
         oldWidget.currentChannelId != widget.currentChannelId ||
         oldWidget.selectionRevision != widget.selectionRevision;
-    if ((!lineupChanged && !tuneChanged) || _channels.isEmpty) return;
+    if (_channels.isEmpty) return;
+    if (!lineupChanged && !tuneChanged) {
+      if (channelsUpdated) _scheduleHeader();
+      return;
+    }
     if (_channels.any((channel) => channel.id == widget.currentChannelId)) {
       _centeredId = widget.currentChannelId;
     } else if (!lineupChanged) {
@@ -504,7 +520,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   Future<void> _load() async {
-    final prewarm = widget.prewarm;
+    final prewarm = _prewarm;
     if (prewarm != null) {
       await prewarm.ensureReady();
     } else {
@@ -567,8 +583,8 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   void _updateHeader() {
     _headerChannel =
-        _vm.channelForId(_centeredId) ??
-        _channels.where((channel) => channel.id == _centeredId).firstOrNull;
+        _channels.where((channel) => channel.id == _centeredId).firstOrNull ??
+        _vm.channelForId(_centeredId);
     _headerProgram = _currentProgram(_centeredId);
   }
 
@@ -658,7 +674,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     }
     _loadingVisible = true;
     try {
-      final prewarm = widget.prewarm;
+      final prewarm = _prewarm;
       if (prewarm != null) {
         await prewarm.ensureVisibleChannels(_neighborhood());
       } else {

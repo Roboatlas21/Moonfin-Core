@@ -469,6 +469,72 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'the embedded picker restores a channel after a delayed category load',
+    (tester) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      addTearDown(
+        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+      );
+      stubGuideGroups();
+      final api = GetIt.instance<MediaServerClient>().liveTvApi;
+      final movies = Completer<Map<String, dynamic>>();
+      var moviesStarted = false;
+      when(
+        () => api.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isMovie: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((_) {
+        moviesStarted = true;
+        return movies.future;
+      });
+      await pumpPlayer(tester);
+      await tester.tap(find.byTooltip(l10n.guide));
+      await tester.pumpAndSettle();
+      final guide = find.byType(LiveTvGuideScreen);
+      await tester.tap(
+        find.descendant(of: guide, matching: find.byTooltip(l10n.filters)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          const ValueKey<GuideFilterChoice>((GuideFilter.movies, null)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(moviesStarted, isTrue);
+
+      final now = DateTime.now();
+      movies.complete({
+        'Items': [
+          {
+            'Id': 'movie',
+            'ChannelId': 'ard',
+            'Name': 'Movie',
+            'IsMovie': true,
+            'StartDate': now
+                .subtract(const Duration(minutes: 10))
+                .toIso8601String(),
+            'EndDate': now.add(const Duration(hours: 1)).toIso8601String(),
+          },
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(EpgChannelCell, 'Das Erste'), findsWidgets);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideChannel:0');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final attempt in ['success', 'failure', 'retry', 'late', 'carousel']) {
     testWidgets(
       'in-player group changes the lineup after a successful tune ($attempt)',
@@ -508,6 +574,11 @@ void main() {
         await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
+        final prefs = GetIt.instance<UserPreferences>();
+        expect(
+          prefs.get(UserPreferences.liveTvLastChannelId),
+          attempt == 'success' ? 'zdf' : 'ard',
+        );
 
         if (attempt == 'carousel') {
           await press(tester, LogicalKeyboardKey.arrowUp);
@@ -520,6 +591,7 @@ void main() {
           expect(visibleIds(), ['ard']);
           ready!.complete();
           await tester.pumpAndSettle();
+          expect(prefs.get(UserPreferences.liveTvLastChannelId), 'zdf');
           expect(visibleIds(), ['zdf', 'news24']);
           await press(tester, LogicalKeyboardKey.arrowRight);
           await tester.pumpAndSettle();
@@ -648,6 +720,12 @@ void main() {
       await tester.pumpAndSettle();
       if (lateReady != null) await tester.pump(channelTuneTimeout);
       expect(retryAlerts, 1);
+      expect(
+        GetIt.instance<UserPreferences>().get(
+          UserPreferences.liveTvLastChannelId,
+        ),
+        'ard',
+      );
       expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(metadata['topTitle'], 'ZDF');
       expect(metadata['topSubtitle'], isEmpty);
@@ -676,6 +754,12 @@ void main() {
       }
       await tester.pumpAndSettle();
       final cards = (metadata['channelList'] as List).cast<Map>();
+      expect(
+        GetIt.instance<UserPreferences>().get(
+          UserPreferences.liveTvLastChannelId,
+        ),
+        'zdf',
+      );
       expect(cards.map((card) => card['id']), ['zdf', 'news24']);
       expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'zdf');
       if (lateReady != null) {
