@@ -631,6 +631,72 @@ void main() {
     expect(vm.programsForChannel('c110').single.id, 'favorite');
   });
 
+  test(
+    'a favorite sync that supplies the missed listings dismisses Retry',
+    () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i < 120; i++)
+          _channel('c$i', number: '$i')
+            ..['UserData'] = {'IsFavorite': i == 110},
+      ]);
+      var offline = true;
+      when(() => _guide(liveTv)).thenAnswer((invocation) async {
+        final ids = _requestedIds(invocation);
+        if (offline && ids.contains('c110')) {
+          throw Exception('favorite offline');
+        }
+        return {
+          'Items': [for (final id in ids) _program('p-$id', id)],
+        };
+      });
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setFilter(GuideFilter.favorites);
+      await pumpEventQueue();
+      expect(vm.state, GuideState.error);
+
+      offline = false;
+      userDataSync.publish('c111', {'IsFavorite': true});
+      vm.syncChannelUserData();
+      await pumpEventQueue();
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c110').single.id, 'p-c110');
+      expect(vm.programsForChannel('c111').single.id, 'p-c111');
+    },
+  );
+
+  test('an opening Favorites failure cannot interrupt All Channels', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++)
+        _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': i == 110},
+    ]);
+    final favorite = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      if (_requestedIds(invocation).contains('c110')) return favorite.future;
+      return {
+        'Items': [_program('first', 'c0')],
+      };
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.favorites, null),
+    );
+    addTearDown(vm.dispose);
+    final opening = vm.load();
+    await pumpEventQueue();
+    expect(vm.state, GuideState.loading);
+    expect(vm.programsForChannel('c0').single.id, 'first');
+
+    vm.setFilter(GuideFilter.all);
+    favorite.completeError(Exception('superseded Favorites offline'));
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c0').single.id, 'first');
+  });
+
   test('removing the failed favorite clears the visible Retry state', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++)
@@ -2086,6 +2152,57 @@ void main() {
       expect(vm.filteredChannels.single.id, 'c500');
       expect(vm.programsForChannel('c500').single.id, 'p-c500');
     });
+
+    test(
+      'sorting a search during category activation finishes opening it',
+      () async {
+        _stubChannels(liveTv, [
+          for (var i = 0; i <= 500; i++) _channel('c$i', number: '$i'),
+        ]);
+        final firstPage = Completer<Map<String, dynamic>>();
+        final oldSearch = Completer<Map<String, dynamic>>();
+        final answer = _serverFiltered((_) => true);
+        var firstRequest = true;
+        var lookups = 0;
+        when(() => _guide(liveTv, category: GuideFilter.sports))
+            .thenAnswer((invocation) async {
+              if (firstRequest) {
+                firstRequest = false;
+                return firstPage.future;
+              }
+              final ids = _requestedIds(invocation);
+              if (ids.length == 1 && ids.single == 'c500' && lookups++ == 0) {
+                return oldSearch.future;
+              }
+              return answer(invocation);
+            });
+        final vm = LiveTvGuideViewModel(client);
+        addTearDown(vm.dispose);
+        await vm.load();
+        vm.setFilter(GuideFilter.sports);
+        vm.setChannelQuery('Ch c500');
+        firstPage.complete({
+          'Items': [
+            for (var i = 0; i < 60; i++)
+              _program('p-c$i', 'c$i', isSports: true),
+          ],
+        });
+        await pumpEventQueue();
+        expect(vm.state, GuideState.loading);
+        expect(lookups, 1);
+
+        vm.setSortBy(ChannelSortBy.name);
+        await pumpEventQueue();
+        oldSearch.complete({
+          'Items': [_program('stale', 'c500', isSports: true)],
+        });
+        await pumpEventQueue();
+
+        expect(vm.state, GuideState.ready);
+        expect(vm.filteredChannels.single.id, 'c500');
+        expect(vm.programsForChannel('c500').single.id, 'p-c500');
+      },
+    );
 
     test('a new category search fetches matches for the new window', () async {
       _stubChannels(liveTv, [

@@ -402,6 +402,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _programsHighWater = 0;
     _categoryHighWater = 0;
     _categoryRequest++;
+    if (_categoryFetchInFlight && _channelQuery.isNotEmpty) {
+      unawaited(_loadCategoryPrograms(keepListings: true));
+      return;
+    }
     _notifyListeners();
     if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
       unawaited(_loadCategorySearchMatches());
@@ -961,14 +965,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (_filter == GuideFilter.favorites ||
           (startedInCategory && !_isCategory(_filter))) {
-        await _loadCurrentListings(
-          loadGeneration,
-          () => _filter == GuideFilter.favorites
-              ? ensureProgramsForChannels(
-                  filteredChannels.map((c) => c.id).toList(),
-                )
-              : _loadNextBatch(),
-        );
+        await _loadCurrentListings(loadGeneration, _loadOpeningListings);
       }
       if (_disposed || loadGeneration != _loadGeneration) return;
       _state = GuideState.ready;
@@ -980,6 +977,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _state = GuideState.error;
     }
     _notifyListeners();
+  }
+
+  Future<void> _loadOpeningListings() async {
+    if (_filter != GuideFilter.favorites) return _loadNextBatch();
+    final request = _categoryRequest;
+    try {
+      await ensureProgramsForChannels(
+        filteredChannels.map((channel) => channel.id).toList(),
+      );
+    } catch (_) {
+      if (request == _categoryRequest) rethrow;
+    }
   }
 
   void setFilter(GuideFilter value, {String? group, bool clearSearch = false}) {
@@ -1126,14 +1135,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
   }
 
-  Future<void> _loadCategoryPrograms() async {
-    _resetCategory();
+  Future<void> _loadCategoryPrograms({bool keepListings = false}) async {
+    if (!keepListings) _resetCategory();
     final request = _categoryRequest;
     _categoryFetchInFlight = true;
     _state = GuideState.loading;
     _notifyListeners();
     try {
-      await _walkCategory();
+      if (!keepListings || _categoryPrograms.length < _categoryMinRowsPerPage) {
+        await _walkCategory();
+      }
       if (request != _categoryRequest) return;
       await _loadLatestCategorySearchMatches();
       if (request != _categoryRequest) return;
@@ -1576,6 +1587,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           .toList();
       if (!await _loadProgramsBatch(chunk)) return;
     }
+    _clearResolvedFavoriteListingError();
     _notifyListeners();
   }
 

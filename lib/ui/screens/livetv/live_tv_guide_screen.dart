@@ -1864,7 +1864,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!_usesPicker) _focusFilterRail();
   }
 
-  void _applyPickerChoice(GuideFilterChoice choice) {
+  void _applyPickerChoice(GuideFilterChoice choice, {bool restoreFocus = true}) {
     _pendingPickerRestore = null;
     final previous = _vm.filterChoice;
     final (filter, group) = choice;
@@ -1878,11 +1878,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             _vm.availableProgrammeCategories.contains(filter))) {
       _selectGuideFilter(filter, group: group);
     }
-    final sidePanel = _usesPicker && _sidePanel;
-    if (!sidePanel && previous == _vm.filterChoice) return;
+    final restoreSidePanelFocus = restoreFocus && _usesPicker && _sidePanel;
+    if (!restoreSidePanelFocus && previous == _vm.filterChoice) return;
     _selection = null;
     _lastFocusedRowIndex = null;
-    if (!sidePanel) {
+    if (!restoreSidePanelFocus) {
       _scrollToRow(0, animate: false);
       return;
     }
@@ -2050,7 +2050,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                     ),
                   )
                 : style,
-            onPressed: () => _applyPickerChoice(choice),
+            onPressed: () => _applyPickerChoice(choice, restoreFocus: false),
             icon: choice.$1 == GuideFilter.favorites
                 ? const Icon(Icons.favorite_border)
                 : null,

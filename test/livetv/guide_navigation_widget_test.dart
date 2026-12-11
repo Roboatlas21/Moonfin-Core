@@ -1143,6 +1143,36 @@ void main() {
     );
   });
 
+  testWidgets('activating a TV filter shortcut keeps focus in the strip', (
+    tester,
+  ) async {
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    await pumpGuide(tester);
+    _nodeLabelled(tester, 'GuideBrowse').requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(_focusedLabel(), 'GuideShortcut:category:favorites');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideShortcut:category:favorites');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideShortcut:category:movies');
+  });
+
   testWidgets('a live window refresh keeps focus on a filter shortcut', (
     tester,
   ) async {
