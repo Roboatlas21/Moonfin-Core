@@ -926,12 +926,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await ensureProgramsForChannels(initialChannelIds);
       }
       if (_disposed || loadGeneration != _loadGeneration) return;
-      if (_isCategory(_filter)) {
+      final startedInCategory = _isCategory(_filter);
+      if (startedInCategory) {
         await _walkCategory();
         if (_disposed || loadGeneration != _loadGeneration) return;
         if (currentChannelId != null) await ensureCategoryChannel(currentChannelId);
         await _loadLatestCategorySearchMatches();
-      } else if (_filter == GuideFilter.favorites) {
+      }
+      if (_filter == GuideFilter.favorites ||
+          (startedInCategory && !_isCategory(_filter))) {
         await _loadCurrentListings(
           loadGeneration,
           () => _filter == GuideFilter.favorites
@@ -995,15 +998,27 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> _loadFavoriteListings() async {
     final request = (_programGeneration, _listingRevision, _categoryRequest);
+    bool ownsRequest() =>
+        !_disposed &&
+        request == (_programGeneration, _listingRevision, _categoryRequest);
+    final channelIds = filteredChannels.map((channel) => channel.id).toList();
     try {
-      await ensureProgramsForChannels(
-        filteredChannels.map((channel) => channel.id).toList(),
-      );
-    } catch (error) {
-      if (_disposed ||
-          request != (_programGeneration, _listingRevision, _categoryRequest)) {
-        return;
+      // A page that started before Favorites can finish without loading the
+      // channels this request shared with it. Retry only the missing rows.
+      for (var attempt = 0; attempt < 2; attempt++) {
+        await ensureProgramsForChannels(channelIds);
+        if (!ownsRequest()) return;
+        if (channelIds.every(_programsLoadedIds.contains)) {
+          if (_listingLoadError != null) {
+            _listingLoadError = null;
+            _notifyListeners();
+          }
+          return;
+        }
       }
+      throw StateError('Favorite channel listings are unavailable');
+    } catch (error) {
+      if (!ownsRequest()) return;
       _listingLoadError = error;
       _notifyListeners();
     }
@@ -1482,7 +1497,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         revision == (_programGeneration, _listingRevision) &&
         batch.every((c) => _programsLoadedIds.contains(c.id))) {
       _programsHighWater = end;
-      if (categoryRequest == _categoryRequest) _listingLoadError = null;
+      if (categoryRequest == _categoryRequest &&
+          (_filter != GuideFilter.favorites || _searchingFavorites)) {
+        _listingLoadError = null;
+      }
     }
   }
 

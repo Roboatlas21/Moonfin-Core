@@ -216,7 +216,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _channelSearchFocus = FocusNode(debugLabel: 'GuideSearch');
   final _channelSearch = TextEditingController();
   Timer? _channelSearchDebounce;
-  bool _pickerOpen = false;
+  bool? _pickerSidePanel;
+  bool get _pickerOpen => _pickerSidePanel != null;
   ({
     Object request,
     String? channelId,
@@ -1393,7 +1394,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
 
     final shiftGuide =
-        _pickerOpen && _sidePanel && widget.onFilterPanelChanged == null;
+        _pickerSidePanel == true && widget.onFilterPanelChanged == null;
     final visibleGuide = ClipRect(
       child: Transform.translate(
         offset: shiftGuide
@@ -1805,7 +1806,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         : _pendingChannelRebindId ?? channels.elementAtOrNull(previousRow)?.id;
     _pendingChannelRebindId = null;
     var closedWithArrow = false;
-    setState(() => _pickerOpen = true);
+    setState(() => _pickerSidePanel = panel);
     if (panel) widget.onFilterPanelChanged?.call(true);
     final choice = await showGeneralDialog<GuideFilterChoice>(
       context: context,
@@ -1837,7 +1838,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       },
     );
     if (!mounted) return;
-    setState(() => _pickerOpen = false);
+    setState(() => _pickerSidePanel = null);
     if (panel) widget.onFilterPanelChanged?.call(false);
     if (choice == null) {
       if (closedWithArrow || previousChannelId != null) {

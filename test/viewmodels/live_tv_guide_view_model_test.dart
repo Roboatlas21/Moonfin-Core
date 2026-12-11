@@ -560,6 +560,91 @@ void main() {
     expect(vm.hasProgramsFor('c110'), isFalse);
   });
 
+  test('Favorites retries a favorite from a failed shared page', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++)
+        _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': i == 60},
+    ]);
+    final oldPage = Completer<Map<String, dynamic>>();
+    var requestsForFavorite = 0;
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      if (!_requestedIds(invocation).contains('c60')) return {'Items': []};
+      if (++requestsForFavorite == 1) return oldPage.future;
+      throw Exception('favorite listings offline');
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    final scrolling = vm.loadMorePrograms();
+    await pumpEventQueue();
+
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    expect(requestsForFavorite, 1);
+    oldPage.completeError(Exception('All Channels offline'));
+    await scrolling;
+    await pumpEventQueue();
+
+    expect(requestsForFavorite, 2);
+    expect(vm.state, GuideState.error);
+  });
+
+  test('unrelated pages cannot dismiss Retry for an unloaded favorite', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++)
+        _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': i == 110},
+    ]);
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      if (_requestedIds(invocation).contains('c110')) {
+        throw Exception('favorite listings offline');
+      }
+      return {'Items': <dynamic>[]};
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+
+    await vm.loadMorePrograms();
+
+    expect(vm.state, GuideState.error);
+    expect(vm.hasProgramsFor('c110'), isFalse);
+  });
+
+  test('opening a category loads the query that replaces it', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
+    ]);
+    final category = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async => {
+      'Items': [
+        if (_requestedIds(invocation).contains('c110'))
+          _program('search-hit', 'c110'),
+      ],
+    });
+    when(() => _guide(liveTv, category: GuideFilter.sports))
+        .thenAnswer((_) => category.future);
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.sports, null),
+    );
+    addTearDown(vm.dispose);
+    final opening = vm.load();
+    await pumpEventQueue();
+    expect(vm.state, GuideState.loading);
+
+    vm.setFilter(GuideFilter.all);
+    vm.setChannelQuery('Ch c110');
+    category.complete({'Items': <dynamic>[]});
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.single.id, 'c110');
+    expect(vm.programsForChannel('c110').single.id, 'search-hit');
+  });
+
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),

@@ -482,6 +482,72 @@ void main() {
     expect(find.text(groups.last), findsOneWidget);
   });
 
+  testWidgets('an open side picker keeps its guide offset on desktop resize', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.epgMobileView,
+      EpgMobileView.list,
+    );
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    await pumpGuide(tester);
+    tester.view.physicalSize = const Size(590, 700);
+    await _pumpFrames(tester);
+    final channel = find.text('Channel 0');
+    final restingX = tester.getTopLeft(channel).dx;
+
+    tester.view.physicalSize = const Size(900, 700);
+    await _pumpFrames(tester);
+    await tester.tap(find.byTooltip('Filters'));
+    await _pumpFrames(tester);
+    tester.view.physicalSize = const Size(590, 700);
+    await _pumpFrames(tester);
+
+    expect(find.byType(GuideFilterPicker), findsOneWidget);
+    expect(tester.getTopLeft(channel).dx, greaterThan(restingX + 20));
+  });
+
+  testWidgets('landscape search can scroll to Retry with the keyboard open', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    channelCount = _deferredChannelCount;
+    await pumpGuide(tester);
+    tester.view.physicalSize = const Size(720, 370);
+    await _pumpFrames(tester);
+    when(
+      () => liveTvApi.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: any(named: 'channelIds'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenThrow(Exception('The listings service did not return the requested schedule.'));
+
+    await tester.enterText(find.byType(TextField), 'Channel 54');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await _pumpFrames(tester);
+
+    expect(tester.takeException(), isNull);
+    final retry = find.widgetWithText(OutlinedButton, 'Retry');
+    await tester.ensureVisible(retry);
+    await _pumpFrames(tester);
+    expect(retry.hitTestable(), findsOneWidget);
+  });
+
   testWidgets(
     'DOWN from the filters reveals the offscreen Now/Next row on narrow desktop',
     (tester) async {
