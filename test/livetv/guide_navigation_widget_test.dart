@@ -1478,7 +1478,9 @@ void main() {
   ) async {
     final anchorMinutes = await reachLoadedEdge(tester);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    final handled = await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    expect(handled, isTrue);
     await _pumpFrames(tester);
 
     final focused = _focusedCell();
@@ -2107,6 +2109,80 @@ void main() {
 
     expect(targetWindows.last, guideLeftEdge(now));
   });
+
+  final moveDuringPaging = ValueVariant<bool>({false, true});
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'a searched programme page restores focus only when the viewer stays',
+    (tester) async {
+      final now = DateTime(2026, 1, 10, 10, 15);
+      _fixtureWindowStart = guideLeftEdge(now);
+      channelCount = 1;
+      final page = Completer<void>();
+      var pageStarted = false;
+      when(
+        () => liveTvApi.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isMovie: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((invocation) async {
+        final start = invocation.namedArguments[#startDate] as DateTime;
+        if (start.isAfter(_fixtureWindowStart)) {
+          pageStarted = true;
+          await page.future;
+        }
+        return {
+          'Items': [
+            for (final program in _programsFor('ch0'))
+              {...program, 'IsMovie': true},
+          ],
+        };
+      });
+      await pumpGuide(
+        tester,
+        now: () => now,
+        initialFilter: (GuideFilter.movies, null),
+      );
+      final range = _windowRangeText(tester);
+      final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+      search.controller.text = 'Channel 0';
+      await _pumpFrames(tester);
+      final programmeNodes = tester
+          .widgetList<Focus>(find.byType(Focus))
+          .map((focus) => focus.focusNode)
+          .whereType<FocusNode>()
+          .where((node) => node.debugLabel?.startsWith('GuideProgramRow0:') ?? false);
+      final lastProgramme = programmeNodes.last;
+      lastProgramme.requestFocus();
+      await _pumpFrames(tester);
+      expect(lastProgramme.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await _pumpFrames(tester);
+      expect(pageStarted, isTrue);
+      expect(find.byType(EpgProgramCell), findsNothing);
+      if (moveDuringPaging.currentValue!) {
+        search.focusNode.requestFocus();
+        await tester.pump();
+      }
+      page.complete();
+      await _pumpFrames(tester);
+
+      expect(_windowRangeText(tester), isNot(range));
+      expect(
+        _focusedLabel(),
+        startsWith(moveDuringPaging.currentValue! ? 'GuideSearch' : 'GuideProgramRow0:'),
+      );
+    },
+    variant: moveDuringPaging,
+  );
 
   testWidgetsWithLayout(InterfaceLayout.desktop, 'a live window refresh keeps focus on Browse', (tester) async {
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
@@ -2823,9 +2899,12 @@ void main() {
     });
   }
 
-  testWidgetsWithLayout(InterfaceLayout.desktop, 'a new group keeps control focus during playback return', (
+  final groupAtOpen = ValueVariant<bool>({false, true});
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'the window bar keeps focus during playback return', (
     tester,
   ) async {
+    const local = (GuideFilter.all, 'Local');
+    final alreadyGrouped = groupAtOpen.currentValue!;
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup({
         'ch0': {'Local'},
@@ -2838,7 +2917,10 @@ void main() {
     var now = DateTime(2026, 1, 10, 10, 15);
     _fixtureWindowStart = guideLeftEdge(now);
     final router = GoRouter(routes: [
-      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(now: () => now)),
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(
+        now: () => now,
+        initialFilter: alreadyGrouped ? local : (GuideFilter.all, null),
+      )),
       GoRoute(
         path: Destinations.liveTvPlayer,
         builder: (_, _) => const Scaffold(body: Text('Player')),
@@ -2863,14 +2945,17 @@ void main() {
     router.pop();
     await _pumpFrames(tester);
     expect(releaseDeferredGuide, isNotEmpty);
-    await tester.tap(find.byTooltip('Filters'));
-    await _pumpFrames(tester);
-    await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>((GuideFilter.all, 'Local'))));
-    await _pumpFrames(tester);
-    final controls = _nodeLabelled(tester, 'GuideWindowBar:0');
-    controls.requestFocus();
+    if (!alreadyGrouped) {
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>(local)));
+      await _pumpFrames(tester);
+    }
+    _nodeLabelled(tester, 'GuideWindowBar:0').requestFocus();
     await tester.pump();
-    expect(controls.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(_focusedLabel(), 'GuideWindowBar:1');
 
     deferredChannelId = null;
     for (final release in releaseDeferredGuide.toList()) {
@@ -2878,8 +2963,8 @@ void main() {
     }
     await _pumpFrames(tester);
     expect(find.text('Local'), findsOneWidget);
-    expect(controls.hasPrimaryFocus, isTrue);
-  });
+    expect(_focusedLabel(), 'GuideWindowBar:1');
+  }, variant: groupAtOpen);
   Future<void> checkSearchedReturn(
     WidgetTester tester, {
     required bool moveDuringLookup,

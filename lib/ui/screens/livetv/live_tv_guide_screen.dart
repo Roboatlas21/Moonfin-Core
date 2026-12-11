@@ -684,6 +684,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     bool Function() canRestore, {
     bool fallbackToFirst = false,
     GuideSelection? programSelection,
+    DateTime? programFallbackTime,
   }) async {
     final binding = WidgetsBinding.instance;
     (int, double?)? lastGridJump;
@@ -728,7 +729,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           final restored = reanchorSelection(
             current: programSelection,
             cells: cells,
-            now: widget.now(),
+            now: programFallbackTime ?? widget.now(),
           );
           _selection = restored;
           _focusSelectedCell(restored, cells);
@@ -1000,7 +1001,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _focusWindowBar(int index) {
     if (index < _kWindowBarPrevious || index > _maxWindowBarIndex) return;
     if (!_mayTakeFocus) return;
-    _cancelPendingVerticalMove();
+    _onNavigationKey();
     _lastWindowBarIndex = index;
     _windowBarFocusNodeFor(index).requestFocus();
   }
@@ -3570,6 +3571,30 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         : target;
     if (clamped == oldStart) return;
 
+    final choice = _vm.filterChoice;
+    final navigation = _navigationRevision;
+    final searchEdit = _channelSearchEditRevision;
+    final restoreSearchedProgramme = focusGrid &&
+        choice.$1.isProgrammeCategory &&
+        _channelSearch.text.trim().isNotEmpty;
+    final originalFocus = FocusManager.instance.primaryFocus;
+    if (restoreSearchedProgramme) {
+      // Keep traversal from jumping to the toolbar when the grid unmounts.
+      originalFocus?.unfocus(disposition: UnfocusDisposition.scope);
+    }
+
+    bool canRestoreProgramme() {
+      final focus = FocusManager.instance.primaryFocus;
+      return _mayTakeFocus &&
+          !_pickerOpen &&
+          _navigationRevision == navigation &&
+          _channelSearchEditRevision == searchEdit &&
+          _vm.filterChoice == choice &&
+          _vm.windowStart == clamped &&
+          _vm.state == GuideState.ready &&
+          (focus == null || focus == originalFocus || focus is FocusScopeNode);
+    }
+
     try {
       await _vm.setWindowStart(
         clamped,
@@ -3579,7 +3604,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     } catch (_) {
       return;
     }
-    if (!mounted) return;
+    if (!mounted || (restoreSearchedProgramme && !canRestoreProgramme())) return;
     final selection = _selection;
     if (selection == null) return;
     final cells = _cellsForChannel(selection.channelId);
@@ -3595,7 +3620,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       clearProgramId: cell.program == null,
     );
     _selection = updated;
-    if (focusGrid) _focusSelectedCell(updated, cells);
+    if (restoreSearchedProgramme) {
+      await _restoreChannelFocus(
+        updated.channelId,
+        canRestoreProgramme,
+        programSelection: updated,
+        programFallbackTime: updated.anchorTime,
+      );
+    } else if (focusGrid) {
+      _focusSelectedCell(updated, cells);
+    }
   }
 
   /// Whole rows the grid shows at once, so a page key moves exactly one screen.

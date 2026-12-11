@@ -405,38 +405,48 @@ void main() {
       <String, dynamic>{'Id': 'zdf', 'Type': 'TvChannel'},
     ];
 
-    final firstTune = manager.playItems(items);
+    final tuneErrors = <AsyncError>[];
+    Future<void> observeTune() => manager.playItems(items).onError(
+      (Object error, StackTrace stack) => tuneErrors.add(AsyncError(error, stack)),
+    );
+    void checkTuneErrors() {
+      if (tuneErrors.isEmpty) return;
+      final error = tuneErrors.first;
+      Error.throwWithStackTrace(error.error, error.stackTrace);
+    }
+
+    final firstTune = observeTune();
     Future<void>? retryTune;
     try {
       await pumpEventQueue();
+      checkTuneErrors();
       expect(backend.playedUrls, hasLength(1));
       final firstToken = manager.bringupState.sessionToken!;
 
-      retryTune = manager.playItems(items);
+      retryTune = observeTune();
       await pumpEventQueue();
+      checkTuneErrors();
       expect(backend.playedUrls, hasLength(2));
       final retryToken = manager.bringupState.sessionToken!;
       expect(retryToken, greaterThan(firstToken));
 
       firstOpen.complete();
       await firstTune;
+      checkTuneErrors();
       await pumpEventQueue();
       expect(readyEvents, isEmpty);
       expect(manager.bringupState.sessionToken, retryToken);
 
       retryOpen.complete();
       await retryTune;
+      checkTuneErrors();
       await pumpEventQueue();
       expect(readyEvents.single.itemId, 'zdf');
       expect(readyEvents.single.sessionToken, retryToken);
     } finally {
       if (!firstOpen.isCompleted) firstOpen.complete();
       if (!retryOpen.isCompleted) retryOpen.complete();
-      // The body already reports a tune or assertion failure.
-      await Future.wait<void>([
-        firstTune,
-        ?retryTune,
-      ].map((tune) => tune.catchError((Object _) {})));
+      await Future.wait<void>([firstTune, ?retryTune]);
       await subscription.cancel();
       manager.dispose();
     }
