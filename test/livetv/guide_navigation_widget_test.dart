@@ -20,6 +20,7 @@ import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/widgets/local_search_field.dart';
+import 'package:moonfin/ui/widgets/overlay_sheet.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_hero_preview.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
@@ -532,6 +533,65 @@ void main() {
     await _pumpFrames(tester);
     expect(pickerSearch.focusNode.hasPrimaryFocus, isTrue);
   });
+
+  for (final sendsPop in [false, true]) {
+    testWidgetsWithLayout(
+      InterfaceLayout.tv,
+      'Android Back closes the picker keyboard first (with popRoute: $sendsPop)',
+      (tester) async {
+        when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+          (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+        );
+        bool appBackHandler(KeyEvent event) {
+          if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.goBack) {
+            return false;
+          }
+          DialogBackSuppressor.newBackPress();
+          return DialogBackSuppressor.handleAppKeyboardBack(event, isAndroid: true);
+        }
+        HardwareKeyboard.instance.addHandler(appBackHandler);
+        addTearDown(() {
+          HardwareKeyboard.instance.removeHandler(appBackHandler);
+          DialogBackSuppressor.newBackPress();
+        });
+
+        Future<void> back() async {
+          // The Android simulator needs a mapped scan code for logical Back.
+          await tester.sendKeyEvent(
+            LogicalKeyboardKey.goBack,
+            physicalKey: PhysicalKeyboardKey.escape,
+          );
+          if (sendsPop && !DialogBackSuppressor.consume()) {
+            await tester.binding.handlePopRoute();
+          }
+          await _pumpFrames(tester);
+        }
+
+        await pumpGuide(tester);
+        await tester.tap(find.byTooltip('Filters'));
+        await _pumpFrames(tester);
+        final picker = find.byType(GuideFilterPicker);
+        final search = tester.widget<LocalSearchField>(
+          find.descendant(of: picker, matching: find.byType(LocalSearchField)),
+        );
+        search.focusNode.requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await _pumpFrames(tester);
+        final keyboard = tester.state<CustomTVTextFieldState>(
+          find.descendant(of: picker, matching: find.byType(CustomTVTextField)),
+        );
+        expect(keyboard.isKeyboardVisible, isTrue);
+
+        await back();
+        expect(picker, findsOneWidget);
+        expect(keyboard.isKeyboardVisible, isFalse);
+        await back();
+        expect(picker, findsNothing);
+        expect(find.byType(LiveTvGuideScreen), findsOneWidget);
+      },
+    );
+  }
 
   testWidgetsWithLayout(InterfaceLayout.desktop, 'an open side picker keeps its guide offset on desktop resize', (
     tester,

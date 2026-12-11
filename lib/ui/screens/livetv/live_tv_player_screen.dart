@@ -948,8 +948,12 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (!mounted || _isStopping || _currentChannel.id != channel.id) {
       return false;
     }
-    final ready = terminalState?.phase == PlaybackBringupPhase.ready ||
-        (terminalState == null && _isPendingGuideTuneReady(_manager.bringupState));
+    final latestState = _manager.bringupState;
+    final ready =
+        terminalState?.phase == PlaybackBringupPhase.ready ||
+        (_isPendingGuideTuneReady(latestState) &&
+            (terminalState == null ||
+                terminalState.sessionToken == latestState.sessionToken));
     if (!ready) {
       _showChannelFailedCard(channel.name);
       return false;

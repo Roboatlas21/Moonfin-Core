@@ -103,6 +103,7 @@ class _Manager extends PlaybackManager {
   String? failedChannel;
   Future<void>? nextTuneReady;
   bool recoverNextTune = false;
+  int _latestSession = 0;
   final _bringup = StreamController<PlaybackBringupState>.broadcast();
   PlaybackBringupState _testBringupState = const PlaybackBringupState.idle();
 
@@ -147,9 +148,10 @@ class _Manager extends PlaybackManager {
   }) async {
     final id = (items.first as AggregatedItem).id;
     playedChannelIds.add(id);
+    final session = ++_latestSession;
     _publishBringup(PlaybackBringupState(
       phase: PlaybackBringupPhase.opening,
-      sessionToken: 1,
+      sessionToken: session,
       itemId: id,
     ));
     final waitForReady = nextTuneReady;
@@ -158,11 +160,14 @@ class _Manager extends PlaybackManager {
       state.setPlaying(false);
       await waitForReady;
     }
-    if (recoverNextTune) {
+    if (session != _latestSession) return;
+    final recovering = recoverNextTune;
+    if (recovering) {
       recoverNextTune = false;
+      // A subtitle-free resolution retry stays in the same session.
       _publishBringup(PlaybackBringupState(
         phase: PlaybackBringupPhase.failed,
-        sessionToken: 1,
+        sessionToken: session,
         itemId: id,
       ));
       await Future<void>.delayed(Duration.zero);
@@ -172,9 +177,13 @@ class _Manager extends PlaybackManager {
       phase: id == failedChannel
           ? PlaybackBringupPhase.failed
           : PlaybackBringupPhase.ready,
-      sessionToken: 1,
+      sessionToken: session,
       itemId: id,
     ));
+    if (recovering) {
+      // Deliver the recovered state while playItems is still outstanding.
+      await Future<void>.delayed(Duration.zero);
+    }
   }
 
   @override
@@ -817,17 +826,25 @@ void main() {
         manager.failedChannel = null;
         await sendAction({'event': 'messageAction'});
       } else {
-        // A previous session for the same station cannot confirm this tune.
+        final previousSession = manager.bringupState.sessionToken!;
+        final retryReady = Completer<void>();
+        manager.nextTuneReady = retryReady.future;
+        await sendAction({'event': 'messageAction'});
+        expect(manager.bringupState.sessionToken, greaterThan(previousSession));
+        await tester.pump(channelTuneTimeout);
+        expect(retryAlerts, 2);
+        lateReady.complete();
+        // Even a ready event for the same station cannot confirm a newer tune.
         manager._bringup.add(
-          const PlaybackBringupState(
+          PlaybackBringupState(
             phase: PlaybackBringupPhase.ready,
-            sessionToken: 0,
+            sessionToken: previousSession,
             itemId: 'zdf',
           ),
         );
         await tester.pump();
         expect((metadata['channelList'] as List).single['id'], 'ard');
-        lateReady.complete();
+        retryReady.complete();
       }
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 1));
@@ -855,7 +872,7 @@ void main() {
       expect(manager.playedChannelIds, [
         'ard',
         'zdf',
-        if (lateReady == null) 'zdf',
+        'zdf',
         'news24',
       ]);
       await sendAction({'event': 'openGuide'});
