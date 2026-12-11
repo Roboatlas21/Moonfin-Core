@@ -5,7 +5,7 @@ const sameOriginRedirectsOnly = 'sameOriginRedirectsOnly';
 
 /// Interceptor that follows HTTP redirects (301, 302, 307, 308) for all
 /// request methods including POST/PUT, which Dart's HttpClient does not
-/// follow automatically.
+/// follow automatically. Origin-guarded GET and HEAD requests also follow 303.
 ///
 /// The redirected request is sent again with its headers and body. With
 /// [sameOriginOnly] a redirect is only followed when it stays on the same
@@ -17,18 +17,23 @@ Interceptor redirectInterceptor(Dio dio, {bool sameOriginOnly = false}) {
   return InterceptorsWrapper(
     onError: (error, handler) async {
       final statusCode = error.response?.statusCode;
+      final guardedRequest =
+          error.requestOptions.extra[sameOriginRedirectsOnly] == true;
+      final method = error.requestOptions.method;
       if (statusCode != null &&
           (statusCode == 301 ||
               statusCode == 302 ||
               statusCode == 307 ||
-              statusCode == 308)) {
+              statusCode == 308 ||
+              (statusCode == 303 &&
+                  guardedRequest &&
+                  (method == 'GET' || method == 'HEAD')))) {
         final depth =
             (error.requestOptions.extra['_redirectDepth'] as int?) ?? 0;
         if (depth >= 5) return handler.next(error);
         final location = error.response?.headers.value('location');
         if (location != null && location.isNotEmpty) {
           final redirectUri = error.requestOptions.uri.resolve(location);
-          final guardedRequest = error.requestOptions.extra[sameOriginRedirectsOnly] == true;
           if ((sameOriginOnly || guardedRequest) &&
               !isSameOriginRedirect(error.requestOptions.uri, redirectUri)) {
             return handler.next(error);
@@ -39,7 +44,7 @@ Interceptor redirectInterceptor(Dio dio, {bool sameOriginOnly = false}) {
               data: error.requestOptions.data,
               queryParameters: error.requestOptions.queryParameters,
               options: Options(
-                method: error.requestOptions.method,
+                method: method,
                 headers: error.requestOptions.headers,
                 receiveTimeout: error.requestOptions.receiveTimeout,
                 followRedirects: guardedRequest ? false : null,

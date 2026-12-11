@@ -44,7 +44,11 @@ void main() {
     late List<Uri> requested;
     late RequestOptions lastRequest;
 
-    Dio dioFor(String redirectTo, {required bool sameOriginOnly}) {
+    Dio dioFor(
+      String redirectTo, {
+      required bool sameOriginOnly,
+      bool seeOther = false,
+    }) {
       requested = [];
       final dio = Dio(
         BaseOptions(baseUrl: 'https://silo.example', followRedirects: false),
@@ -59,6 +63,13 @@ void main() {
             headers: {
               'location': [redirectTo],
             },
+          );
+        }
+        if (seeOther && options.uri.path == '/elsewhere') {
+          return ResponseBody.fromString(
+            '',
+            303,
+            headers: {'location': ['/final']},
           );
         }
         return ResponseBody.fromString(
@@ -111,6 +122,21 @@ void main() {
         followRedirects: false, extra: {sameOriginRedirectsOnly: true},
       ));
       expect(lastRequest.uri.path, '/elsewhere');
+      expect(lastRequest.followRedirects, isFalse);
+    });
+
+    test('a guarded GET follows a same-origin see-other hop', () async {
+      final dio = dioFor('/elsewhere', sameOriginOnly: false, seeOther: true)
+        ..options.followRedirects = true;
+      final response = await dio.get(
+        '/start',
+        options: Options(
+          followRedirects: false,
+          extra: {sameOriginRedirectsOnly: true},
+        ),
+      );
+      expect(response.statusCode, 200);
+      expect(requested.map((uri) => uri.path), ['/start', '/elsewhere', '/final']);
       expect(lastRequest.followRedirects, isFalse);
     });
 
