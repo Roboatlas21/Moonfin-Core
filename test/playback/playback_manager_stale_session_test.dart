@@ -389,6 +389,53 @@ void main() {
     },
   );
 
+  test('a superseded live TV open cannot publish Ready for the same station', () async {
+    final backend = _TestBackend();
+    final firstOpen = Completer<void>();
+    final retryOpen = Completer<void>();
+    backend.onPlay = (count) {
+      backend.playGate = count == 1 ? firstOpen : retryOpen;
+    };
+    final manager = _manager(backend, _TestResolver(), _TestService());
+    final readyEvents = <PlaybackBringupState>[];
+    final subscription = manager.bringupStateStream
+        .where((state) => state.phase == PlaybackBringupPhase.ready)
+        .listen(readyEvents.add);
+    final items = <dynamic>[
+      <String, dynamic>{'Id': 'zdf', 'Type': 'LiveTvChannel'},
+    ];
+
+    try {
+      final firstTune = manager.playItems(items);
+      await pumpEventQueue();
+      expect(backend.playedUrls, hasLength(1));
+      final firstToken = manager.bringupState.sessionToken!;
+
+      final retryTune = manager.playItems(items);
+      await pumpEventQueue();
+      expect(backend.playedUrls, hasLength(2));
+      final retryToken = manager.bringupState.sessionToken!;
+      expect(retryToken, greaterThan(firstToken));
+
+      firstOpen.complete();
+      await firstTune;
+      await pumpEventQueue();
+      expect(readyEvents, isEmpty);
+      expect(manager.bringupState.sessionToken, retryToken);
+
+      retryOpen.complete();
+      await retryTune;
+      await pumpEventQueue();
+      expect(readyEvents.single.itemId, 'zdf');
+      expect(readyEvents.single.sessionToken, retryToken);
+    } finally {
+      if (!firstOpen.isCompleted) firstOpen.complete();
+      if (!retryOpen.isCompleted) retryOpen.complete();
+      await subscription.cancel();
+      manager.dispose();
+    }
+  });
+
   test('background ownership check cannot stop a replacement item', () async {
     final backend = _TestBackend();
     final resolver = _TestResolver();
