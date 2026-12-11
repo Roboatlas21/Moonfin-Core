@@ -553,6 +553,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       } else {
         unawaited(_loadCategorySearchMatches());
       }
+    } else if (_filter == GuideFilter.favorites &&
+        _selectedGroup == null &&
+        query.isEmpty) {
+      unawaited(_loadFavoriteListings());
     } else {
       unawaited(_loadMorePrograms(reportListingError: true));
     }
@@ -1464,6 +1468,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final channels = _listingChannels;
     if (_programsHighWater >= channels.length) return;
     final revision = (_programGeneration, _listingRevision);
+    final categoryRequest = _categoryRequest;
     final end = min(_programsHighWater + _programBatchSize, channels.length);
     // A re-sort can move already-fetched channels back into the unwalked
     // suffix. Fetching them again would append duplicate programs.
@@ -1477,7 +1482,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         revision == (_programGeneration, _listingRevision) &&
         batch.every((c) => _programsLoadedIds.contains(c.id))) {
       _programsHighWater = end;
-      _listingLoadError = null;
+      if (categoryRequest == _categoryRequest) _listingLoadError = null;
     }
   }
 

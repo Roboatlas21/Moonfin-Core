@@ -435,6 +435,53 @@ void main() {
     expect(rail.focusNodeFor(rail.selectedIndex).hasFocus, isTrue);
   });
 
+  testWidgets('Down from picker search reaches every group on TV', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.groups,
+    );
+    final groups = [
+      for (var i = 1; i <= 60; i++) 'Group ${i.toString().padLeft(2, '0')}',
+    ];
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup({'ch0': groups.toSet()}),
+    );
+    await pumpGuide(tester);
+    await tester.tap(find.byTooltip('Filters'));
+    await _pumpFrames(tester);
+    final picker = find.byType(GuideFilterPicker);
+    final search = tester.widget<LocalSearchField>(
+      find.descendant(of: picker, matching: find.byType(LocalSearchField)),
+    );
+    search.focusNode.requestFocus();
+    await tester.pump();
+    expect(search.focusNode.hasFocus, isTrue);
+
+    final reached = <String>{};
+    for (var press = 0; press < 63; press++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      final focused = tester
+          .widgetList<ListTile>(
+            find.descendant(of: picker, matching: find.byType(ListTile)),
+          )
+          .where((tile) => tile.focusNode?.hasPrimaryFocus == true)
+          .firstOrNull;
+      final label = focused?.title;
+      if (label is Text) reached.add(label.data!);
+      if (label is Text && label.data == groups.last) break;
+    }
+    expect(reached, containsAll(groups));
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await _pumpFrames(tester);
+    expect(picker, findsNothing);
+    expect(find.text(groups.last), findsOneWidget);
+  });
+
   testWidgets(
     'DOWN from the filters reveals the offscreen Now/Next row on narrow desktop',
     (tester) async {

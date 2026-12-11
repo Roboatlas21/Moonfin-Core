@@ -504,6 +504,62 @@ void main() {
     expect(vm.programsForChannel('c110').single.id, 'favorite');
   });
 
+  test('clearing the search field loads newly visible favorites', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++)
+        _channel('c$i', number: '$i')
+          ..['UserData'] = {'IsFavorite': i == 0 || i == 110},
+    ]);
+    when(() => _guide(liveTv)).thenAnswer((invocation) async => {
+      'Items': [
+        if (_requestedIds(invocation).contains('c110'))
+          _program('favorite', 'c110'),
+      ],
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setChannelQuery('Ch c0');
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    expect(vm.hasProgramsFor('c110'), isFalse);
+
+    vm.setChannelQuery('');
+    await pumpEventQueue();
+
+    expect(vm.filteredChannels.map((c) => c.id), ['c0', 'c110']);
+    expect(vm.programsForChannel('c110').single.id, 'favorite');
+  });
+
+  test('a successful old All Channels page leaves Favorites Retry visible', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++)
+        _channel('c$i', number: '$i')
+          ..['UserData'] = {'IsFavorite': i == 0 || i == 110},
+    ]);
+    final oldPage = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      final ids = _requestedIds(invocation);
+      if (ids.contains('c50')) return oldPage.future;
+      if (ids.contains('c110')) throw Exception('favorite listings offline');
+      return {'Items': <dynamic>[]};
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    final scrolling = vm.loadMorePrograms();
+    await pumpEventQueue();
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+
+    oldPage.complete({'Items': <dynamic>[]});
+    await scrolling;
+
+    expect(vm.state, GuideState.error);
+    expect(vm.hasProgramsFor('c110'), isFalse);
+  });
+
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
