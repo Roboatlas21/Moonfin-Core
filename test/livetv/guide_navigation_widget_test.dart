@@ -465,9 +465,13 @@ void main() {
     expect(search.focusNode.hasFocus, isTrue);
 
     final reached = <String>{};
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
     for (var press = 0; press < groups.length + 3; press++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
+      if (press > 0) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
       final focused = tester
           .widgetList<ListTile>(
             find.descendant(of: picker, matching: find.byType(ListTile)),
@@ -478,6 +482,7 @@ void main() {
       if (label is Text) reached.add(label.data!);
       if (label is Text && label.data == groups.last) break;
     }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
     expect(reached, containsAll(groups));
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await _pumpFrames(tester);
@@ -1167,6 +1172,13 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await _pumpFrames(tester);
     expect(_focusedLabel(), 'GuideShortcut:category:favorites');
+    expect(
+      find.descendant(
+        of: find.byTooltip('Filters'),
+        matching: find.text('Favorites'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await _pumpFrames(tester);

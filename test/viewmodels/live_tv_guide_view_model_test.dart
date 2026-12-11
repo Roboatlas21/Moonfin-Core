@@ -1985,12 +1985,16 @@ void main() {
         final first = DateTime(2026, 9, 11, 10);
         final next = first.add(const Duration(hours: 1));
         final date = next.add(const Duration(days: 1));
+        var oldSearchStarted = false;
         when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
           (invocation) async {
             final ids = _requestedIds(invocation);
             final start = invocation.namedArguments[#startDate] as DateTime;
             if (ids.length == 1 && ids.single == 'c200') {
-              if (start == first) return oldSearch.future;
+              if (start == first) {
+                oldSearchStarted = true;
+                return oldSearch.future;
+              }
               return {
                 'Items': [_program('target-${start.day}', 'c200', start: start, isSports: true)],
               };
@@ -2008,6 +2012,7 @@ void main() {
         await vm.load(windowStart: first);
         vm.setChannelQuery('Ch c200');
         await pumpEventQueue();
+        expect(oldSearchStarted, isTrue);
         await vm.setWindowStart(next);
         oldSearch.complete({
           'Items': [_program('old', 'c200', start: first, isSports: true)],
@@ -2058,12 +2063,16 @@ void main() {
       ]);
       final oldSearch = Completer<Map<String, dynamic>>();
       final first = DateTime(2026, 9, 11, 10);
-      var holdOldSearch = false;
+      final next = first.add(const Duration(days: 1));
+      var oldSearchStarted = false;
       final answer = _serverFiltered((_) => true);
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
         (invocation) async {
           final ids = _requestedIds(invocation);
-          if (holdOldSearch && ids.length == 1 && ids.single == 'c200') {
+          if (invocation.namedArguments[#startDate] == next &&
+              ids.length == 1 &&
+              ids.single == 'c200') {
+            oldSearchStarted = true;
             return oldSearch.future;
           }
           return answer(invocation);
@@ -2078,9 +2087,9 @@ void main() {
       vm.setChannelQuery('Ch c200');
       await pumpEventQueue();
 
-      holdOldSearch = true;
-      final reload = vm.setDate(first.add(const Duration(days: 1)));
+      final reload = vm.setDate(next);
       await pumpEventQueue();
+      expect(oldSearchStarted, isTrue);
       vm.setChannelQuery('Ch c201');
       oldSearch.complete({'Items': <dynamic>[]});
       await reload;
@@ -2112,6 +2121,7 @@ void main() {
       await vm.load();
       vm.setChannelQuery('200');
       await pumpEventQueue();
+      expect(lookups, 1);
       vm.setChannelQuery('Ch c200');
       await pumpEventQueue();
       oldSearch.complete({
