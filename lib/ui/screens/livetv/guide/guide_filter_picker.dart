@@ -326,6 +326,22 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                           for (var i = 0; i < rows.length; i++)
                             if (rows[i].id != null) rows[i].id!: i,
                         };
+                        final focused = _focusedRow.value;
+                        if (focused != null && !indices.containsKey(focused)) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!mounted ||
+                                ModalRoute.isCurrentOf(this.context) != true ||
+                                _visibleRows.any((row) => row.id == focused)) {
+                              return;
+                            }
+                            final primary = FocusManager.instance.primaryFocus;
+                            if (primary == null ||
+                                primary is FocusScopeNode ||
+                                primary.context?.mounted != true) {
+                              _searchFocus.requestFocus();
+                            }
+                          });
+                        }
                         final selected = indices[widget.vm.filterChoice] ?? -1;
                         _scroll ??= ScrollController(
                           initialScrollOffset: selected > 2

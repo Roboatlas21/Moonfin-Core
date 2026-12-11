@@ -1426,7 +1426,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (!ownsReload()) return;
         if (!_isCategory(_filter) &&
             (refreshCategorySearch || _channelQuery.isNotEmpty)) {
-          await _loadCurrentListings(loadGeneration, _loadNextBatch);
+          await _loadCurrentListings(loadGeneration, _loadOpeningListings);
         }
       } else {
         while (!_isCategory(_filter) &&

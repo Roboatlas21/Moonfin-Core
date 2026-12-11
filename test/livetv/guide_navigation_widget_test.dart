@@ -534,10 +534,71 @@ void main() {
     expect(pickerSearch.focusNode.hasPrimaryFocus, isTrue);
   });
 
-  for (final sendsPop in [false, true]) {
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'the open picker keeps a D-pad target when the focused group disappears',
+    (tester) async {
+      final prefs = GetIt.instance<UserPreferences>();
+      await prefs.set(
+        UserPreferences.liveTvCategoryDisplay,
+        LiveTvCategoryDisplay.both,
+      );
+      var now = DateTime(2026, 1, 10, 10);
+      _fixtureWindowStart = guideLeftEdge(now);
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({
+          'ch0': {'Local'},
+          'ch1': {'Other'},
+        }),
+      );
+      await pumpGuide(
+        tester,
+        now: () => now,
+        initialFilter: (GuideFilter.all, 'Local'),
+      );
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      final picker = find.byType(GuideFilterPicker);
+      final local = tester.widget<ListTile>(
+        find.widgetWithText(ListTile, 'Local'),
+      );
+      expect(local.focusNode!.hasPrimaryFocus, isTrue);
+
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({'ch1': {'Other'}}),
+      );
+      now = now.add(const Duration(hours: 1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _pumpFrames(tester);
+
+      expect(find.widgetWithText(ListTile, 'Local'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'Other'), findsOneWidget);
+      final search = tester.widget<LocalSearchField>(
+        find.descendant(of: picker, matching: find.byType(LocalSearchField)),
+      );
+      final active = FocusManager.instance.primaryFocus;
+      final rows = tester.widgetList<ListTile>(
+        find.descendant(of: picker, matching: find.byType(ListTile)),
+      );
+      expect(
+        identical(active, search.focusNode) ||
+            rows.any((row) => identical(row.focusNode, active)),
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      expect(FocusManager.instance.primaryFocus, isNot(same(active)));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await _pumpFrames(tester);
+      expect(picker, findsNothing);
+    },
+  );
+
+  for (final legacyAndroid in [false, true]) {
     testWidgetsWithLayout(
       InterfaceLayout.tv,
-      'Android Back closes the picker keyboard first (with popRoute: $sendsPop)',
+      'Android Back closes the picker keyboard first (API 32: $legacyAndroid)',
       (tester) async {
         when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
           (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
@@ -557,11 +618,15 @@ void main() {
 
         Future<void> back() async {
           // The Android simulator needs a mapped scan code for logical Back.
-          await tester.sendKeyEvent(
+          await tester.sendKeyDownEvent(
             LogicalKeyboardKey.goBack,
             physicalKey: PhysicalKeyboardKey.escape,
           );
-          if (sendsPop && !DialogBackSuppressor.consume()) {
+          final handled = await tester.sendKeyUpEvent(
+            LogicalKeyboardKey.goBack,
+            physicalKey: PhysicalKeyboardKey.escape,
+          );
+          if ((!legacyAndroid || !handled) && !DialogBackSuppressor.consume()) {
             await tester.binding.handlePopRoute();
           }
           await _pumpFrames(tester);

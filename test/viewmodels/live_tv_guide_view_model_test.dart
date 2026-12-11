@@ -1239,6 +1239,60 @@ void main() {
     });
   }
 
+  for (final oldPageFails in [false, true]) {
+    test('a live Sports search refresh hands off to Favorites (fails: $oldPageFails)', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i < 90; i++)
+          {
+            ..._channel('c$i', number: '$i'),
+            if (i == 80) 'UserData': {'IsFavorite': true},
+          },
+      ]);
+      final first = DateTime(2026, 9, 11, 10);
+      final next = first.add(const Duration(minutes: 30));
+      final pendingSports = Completer<Map<String, dynamic>>();
+      var requestedNewWindow = false;
+      final sports = _serverFiltered((_) => true);
+      when(() => _guide(liveTv)).thenAnswer((call) async => {
+        'Items': [
+          if (_requestedIds(call).contains('c80') &&
+              call.namedArguments[#startDate] == next)
+            _program('favorite-now', 'c80', start: next),
+        ],
+      });
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
+        if (call.namedArguments[#startDate] == next) {
+          requestedNewWindow = true;
+          return pendingSports.future;
+        }
+        return sports(call);
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: first);
+      vm.setChannelQuery('Ch c10');
+      await pumpEventQueue();
+
+      final refresh = vm.setWindowStart(next, livePosition: true);
+      await pumpEventQueue();
+      expect(requestedNewWindow, isTrue);
+      vm.setFilter(GuideFilter.favorites, clearSearch: true);
+      if (oldPageFails) {
+        pendingSports.completeError(TimeoutException('old Sports page'));
+      } else {
+        pendingSports.complete({'Items': <dynamic>[]});
+      }
+      await refresh;
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.single.id, 'c80');
+      expect(vm.programsForChannel('c80').single.id, 'favorite-now');
+    });
+  }
+
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),
@@ -1247,20 +1301,24 @@ void main() {
     final vm = LiveTvGuideViewModel(client);
     addTearDown(vm.dispose);
     await vm.load(windowStart: first);
+    final next = first.add(const Duration(days: 1));
     final oldPage = Completer<Map<String, dynamic>>();
     when(() => _guide(liveTv)).thenAnswer((invocation) async {
       if (_requestedIds(invocation).contains('c110')) {
-        return {'Items': [_program('p110', 'c110')]};
+        expect(invocation.namedArguments[#startDate], next);
+        return {'Items': [_program('p110', 'c110', start: next)]};
       }
       return oldPage.future;
     });
-    final reload = vm.setDate(first.add(const Duration(days: 1)));
+    final reload = vm.setDate(next);
     await pumpEventQueue();
     vm.setChannelQuery('Ch c110');
     oldPage.completeError(Exception('offline'));
     await reload;
     expect(vm.state, GuideState.ready);
-    expect(vm.programsForChannel('c110').single.id, 'p110');
+    final result = vm.programsForChannel('c110').single;
+    expect(result.id, 'p110');
+    expect(result.startDate, next);
   });
 
   for (final oldCategoryFails in [false, true]) {

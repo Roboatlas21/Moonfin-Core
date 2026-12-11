@@ -438,7 +438,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     super.didUpdateWidget(oldWidget);
     _restoreCarouselFocus();
     final channelsUpdated = !identical(oldWidget.channels, widget.channels);
-    final lineupChanged =
+    var lineupChanged =
         channelsUpdated &&
         !listEquals(
           [for (final channel in oldWidget.channels) channel.id],
@@ -456,6 +456,14 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       _channels = [
         for (final channel in _channels) updated[channel.id] ?? channel,
       ];
+      final compare = LiveTvGuideViewModel.comparatorFor(_vm.sortBy);
+      for (var i = 1; i < _channels.length; i++) {
+        if (compare(_channels[i - 1], _channels[i]) > 0) {
+          _channels.sort(compare);
+          lineupChanged = true;
+          break;
+        }
+      }
     }
     if (channelsUpdated) {
       _invalidateEntries();

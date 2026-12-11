@@ -354,6 +354,7 @@ void main() {
   void stubGuideGroups({
     List<Map<String, dynamic>> programs = const [],
     Set<String>? regularChannelIds,
+    String ardNumber = '1',
     Map<String, Set<String>> groups = const {
       'ard': {'Sports'},
       'zdf': {'News'},
@@ -364,8 +365,8 @@ void main() {
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
-    const channels = [
-      {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+    final channels = [
+      {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': ardNumber},
       {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
       {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
     ];
@@ -471,6 +472,58 @@ void main() {
           .channels
           .singleWhere((card) => card.channelId == 'news24');
       expect(added.programTitle, 'Live update');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'an open carousel reorders its stations when a guide tune updates their numbers',
+    (tester) async {
+      const sports = (GuideFilter.all, 'Sports');
+      stubGuideGroups(
+        ardNumber: '5',
+        groups: const {
+          'ard': {'Sports'},
+          'news24': {'Sports'},
+          'zdf': {'Sports'},
+        },
+      );
+      await pumpPlayer(
+        tester,
+        guideFilter: sports,
+        channels: const [
+          GuideChannel(id: 'ard', name: 'Das Erste', number: '1', rawData: {}),
+          GuideChannel(id: 'news24', name: 'News 24', number: '3', rawData: {}),
+          GuideChannel(id: 'zdf', name: 'ZDF', number: '4', rawData: {}),
+        ],
+      );
+      // The player has already created its number-sorted carousel. The
+      // newly opened guide uses the current preference and the new numbers.
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvChannelSortBy,
+        ChannelSortBy.name,
+      );
+      final ready = Completer<void>();
+      manager.nextTuneReady = ready.future;
+      await tester.tap(find.byTooltip(l10n.guide));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'News 24'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final carousel = find.byType(ChannelCarousel);
+      ChannelCarousel strip() => tester.widget<ChannelCarousel>(carousel);
+      expect(strip().channels.map((entry) => entry.channelId), [
+        'ard', 'news24', 'zdf',
+      ]);
+
+      ready.complete();
+      await tester.pumpAndSettle();
+      expect(strip().channels.map((entry) => entry.channelId), [
+        'zdf', 'news24', 'ard',
+      ]);
+      expect(strip().channels[strip().initialIndex].channelId, 'news24');
       await tester.pumpWidget(const SizedBox());
     },
   );
