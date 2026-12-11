@@ -617,6 +617,75 @@ void main() {
   });
 
   testWidgets(
+    'category search waits for the current lookup before showing empty',
+    (tester) async {
+      channelCount = 202;
+      final oldSearch = Completer<Map<String, dynamic>>();
+      final currentSearch = Completer<Map<String, dynamic>>();
+      final lookups = <String>[];
+      when(
+        () => liveTvApi.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isSports: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((invocation) async {
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        if (ids.length == 1 &&
+            (ids.single == 'ch200' || ids.single == 'ch201')) {
+          lookups.add(ids.single);
+          return ids.single == 'ch200'
+              ? oldSearch.future
+              : currentSearch.future;
+        }
+        return {
+          'Items': [
+            for (final id in ids)
+              for (final program in _programsFor(id))
+                {...program, 'IsSports': true},
+          ],
+        };
+      });
+      await pumpGuide(tester, initialFilter: (GuideFilter.sports, null));
+      final search = tester.widget<LocalSearchField>(
+        find.byType(LocalSearchField),
+      );
+      final spinner = find.byType(CircularProgressIndicator);
+      final empty = find.text('No channels found');
+
+      search.controller.text = 'Channel 200';
+      await _pumpFrames(tester);
+      expect(lookups, ['ch200']);
+      expect(spinner, findsOneWidget);
+      expect(empty, findsNothing);
+
+      search.controller.text = 'Channel 201';
+      await _pumpFrames(tester);
+      expect(lookups, ['ch200', 'ch201']);
+      oldSearch.complete({
+        'Items': [
+          for (final program in _programsFor('ch200'))
+            {...program, 'IsSports': true},
+        ],
+      });
+      await _pumpFrames(tester);
+      expect(spinner, findsOneWidget);
+      expect(empty, findsNothing);
+
+      currentSearch.complete({'Items': <dynamic>[]});
+      await _pumpFrames(tester);
+      expect(spinner, findsNothing);
+      expect(empty, findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'DOWN from the filters reveals the offscreen Now/Next row on narrow desktop',
     (tester) async {
       PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);

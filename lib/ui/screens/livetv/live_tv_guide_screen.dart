@@ -2904,7 +2904,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final placeholder = switch (_vm.state) {
       GuideState.loading => const Center(child: CircularProgressIndicator()),
       GuideState.error => _buildGuideError(),
-      GuideState.ready when channels.isEmpty => _buildEmptyGuide(),
+      GuideState.ready when channels.isEmpty =>
+        _vm.categorySearchPending
+            ? const Center(child: CircularProgressIndicator())
+            : _buildEmptyGuide(),
       GuideState.ready => null,
     };
     if (placeholder != null) {

@@ -326,6 +326,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _categoryRequest = 0;
   bool _categoryFetchInFlight = false;
   bool _categorySearchNeedsRefresh = false;
+  ({Object request, (int, DateTime, DateTime, int) scope})?
+  _pendingCategorySearch;
+
+  (int, DateTime, DateTime, int) get _categorySearchScope =>
+      (_categoryRequest, _windowStart, _windowEnd, _listingRevision);
+
+  bool get categorySearchPending =>
+      _pendingCategorySearch?.scope == _categorySearchScope;
 
   // Bumped by every targeted replacement and by every cache reset, so a reply
   // whose window or channel set has since been superseded can be dropped.
@@ -1090,12 +1098,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final query = _channelQuery;
     if (query.isEmpty) return;
     final searchRevision = _listingRevision;
-    final scope = (_categoryRequest, _windowStart, _windowEnd, searchRevision);
+    final search = (request: Object(), scope: _categorySearchScope);
+    _pendingCategorySearch = search;
     bool ownsQuery() =>
         !_disposed &&
-        scope == (_categoryRequest, _windowStart, _windowEnd, _listingRevision);
+        _pendingCategorySearch == search &&
+        categorySearchPending;
     final matches = _channelRows(query);
     final batchSize = _categoryBatchSizeFor(_filter);
+    _notifyListeners();
     try {
       for (var i = 0; i < matches.length; i += batchSize) {
         if (!ownsQuery()) return;
@@ -1105,14 +1116,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           searchRevision: searchRevision,
         );
       }
-      if (ownsQuery() && _listingLoadError != null) {
-        _listingLoadError = null;
+      if (ownsQuery()) _listingLoadError = null;
+    } catch (error) {
+      if (ownsQuery()) _listingLoadError = error;
+    } finally {
+      if (_pendingCategorySearch == search) {
+        _pendingCategorySearch = null;
         _notifyListeners();
       }
-    } catch (error) {
-      if (!ownsQuery()) return;
-      _listingLoadError = error;
-      _notifyListeners();
     }
   }
 
