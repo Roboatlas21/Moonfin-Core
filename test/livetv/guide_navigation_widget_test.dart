@@ -1166,6 +1166,82 @@ void main() {
     expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
   });
 
+  for (final moveToSearch in [false, true]) {
+    testWidgets(
+      'live refresh respects category result focus (moved to Search: $moveToSearch)',
+      (tester) async {
+        PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+        addTearDown(
+          () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+        );
+        channelCount = 8;
+        var now = DateTime(2026, 1, 10, 10, 29, 30);
+        _fixtureWindowStart = guideLeftEdge(now);
+        final previousStart = _fixtureWindowStart;
+        final replacement = Completer<void>();
+        var refreshStarted = false;
+        when(
+          () => liveTvApi.getGuide(
+            startDate: any(named: 'startDate'),
+            endDate: any(named: 'endDate'),
+            channelIds: any(named: 'channelIds'),
+            isSports: true,
+            fields: any(named: 'fields'),
+            enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+            enableImages: any(named: 'enableImages'),
+            enableUserData: any(named: 'enableUserData'),
+            userId: any(named: 'userId'),
+          ),
+        ).thenAnswer((invocation) async {
+          final ids = invocation.namedArguments[#channelIds] as List<String>;
+          if (invocation.namedArguments[#startDate] != previousStart) {
+            refreshStarted = true;
+            await replacement.future;
+          }
+          return {
+            'Items': [
+              for (final id in ids)
+                for (final program in _programsFor(id))
+                  {...program, 'IsSports': true},
+            ],
+          };
+        });
+        await pumpGuide(
+          tester,
+          now: () => now,
+          initialFilter: (GuideFilter.sports, null),
+        );
+        final search = tester.widget<LocalSearchField>(
+          find.byType(LocalSearchField),
+        );
+        search.controller.text = 'Channel 3';
+        await _pumpFrames(tester);
+        expect(find.text('Channel 3'), findsWidgets);
+        _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+        await tester.pump();
+        expect(_focusedLabel(), 'GuideChannel:0');
+        now = now.add(const Duration(minutes: 1));
+        await tester.pump(const Duration(minutes: 1));
+        await _pumpFrames(tester);
+        expect(refreshStarted, isTrue);
+        if (moveToSearch) {
+          search.focusNode.requestFocus();
+          await tester.pump();
+          expect(search.focusNode.hasPrimaryFocus, isTrue);
+        }
+        replacement.complete();
+        await _pumpFrames(tester);
+        expect(search.controller.text, 'Channel 3');
+        expect(find.text('Channel 3'), findsWidgets);
+        if (moveToSearch) {
+          expect(search.focusNode.hasPrimaryFocus, isTrue);
+        } else {
+          expect(_focusedLabel(), 'GuideChannel:0');
+        }
+      },
+    );
+  }
+
   testWidgets('a live window refresh keeps focus on Browse', (tester) async {
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),

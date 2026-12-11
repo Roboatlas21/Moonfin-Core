@@ -1188,6 +1188,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           .toList();
       final fetched = await _fetchPrograms(batch, category: filter);
       if (request != _categoryRequest) return;
+      // A targeted search can finish while this page is still in flight.
+      fetched.removeWhere((id, _) => _categoryQueriedIds.contains(id));
       _categoryQueriedIds.addAll(batch.map((c) => c.id));
       _categoryHighWater = end;
       if (fetched.isEmpty) continue;

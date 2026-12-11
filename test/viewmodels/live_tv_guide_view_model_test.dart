@@ -2173,6 +2173,53 @@ void main() {
       expect(vm.programsForChannel('c200').single.id, 'p-c200');
     });
 
+    test(
+      'older paging must not replace active category search listings',
+      () async {
+        _stubChannels(liveTv, [
+          for (var i = 0; i <= 400; i++) _channel('c$i', number: '$i'),
+        ]);
+        final olderPage = Completer<Map<String, dynamic>>();
+        final answer = _serverFiltered((_) => true);
+        var olderPageStarted = false;
+        var targetedLookupStarted = false;
+        when(() => _guide(liveTv, category: GuideFilter.sports))
+            .thenAnswer((invocation) async {
+              final ids = _requestedIds(invocation);
+              if (ids.length > 1 && ids.first == 'c200') {
+                olderPageStarted = true;
+                return olderPage.future;
+              }
+              if (ids.length == 1 && ids.single == 'c200') {
+                targetedLookupStarted = true;
+                return {
+                  'Items': [_program('newer-result', 'c200', isSports: true)],
+                };
+              }
+              return answer(invocation);
+            });
+        final vm = LiveTvGuideViewModel(
+          client,
+          initialFilter: (GuideFilter.sports, null),
+        );
+        addTearDown(vm.dispose);
+        await vm.load();
+        final scroll = vm.loadMorePrograms();
+        await pumpEventQueue();
+        expect(olderPageStarted, isTrue);
+        vm.setChannelQuery('Ch c200');
+        await pumpEventQueue();
+        expect(targetedLookupStarted, isTrue);
+        expect(vm.filteredChannels.single.id, 'c200');
+        expect(vm.programsForChannel('c200').single.id, 'newer-result');
+        olderPage.complete({
+          'Items': [_program('older-result', 'c200', isSports: true)],
+        });
+        await scroll;
+        expect(vm.programsForChannel('c200').single.id, 'newer-result');
+      },
+    );
+
     test('sorting restarts the active category search', () async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 500; i++) _channel('c$i', number: '$i'),

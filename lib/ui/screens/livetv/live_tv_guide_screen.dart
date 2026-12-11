@@ -3327,7 +3327,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Future<void> _reanchor(DateTime now) async {
     if (!_vm.atLivePosition) return;
     try {
-      await _vm.setWindowStart(guideLeftEdge(now), livePosition: true);
+      await _moveLiveWindow(guideLeftEdge(now));
     } catch (_) {
       if (mounted) _vm.scheduleBoundaryRefresh();
       return;
@@ -3354,6 +3354,60 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _selection = updated;
     if (!_pickerOpen && _gridHasFocus) {
       _focusSelectedCell(updated, cells);
+    }
+  }
+
+  Future<void> _moveLiveWindow(DateTime start) async {
+    final manager = FocusManager.instance;
+    final originalFocus = manager.primaryFocus;
+    final query = _channelSearch.text;
+    final choice = _vm.filterChoice;
+    final row = choice.$1.isProgrammeCategory && query.trim().isNotEmpty
+        ? _channelFocusNodes.entries
+              .where((entry) => entry.value == originalFocus)
+              .firstOrNull
+              ?.key
+        : null;
+    final channelId = row == null
+        ? null
+        : _vm.filteredChannels.elementAtOrNull(row)?.id;
+    if (channelId == null ||
+        start == _vm.windowStart ||
+        _pickerOpen ||
+        !_mayTakeFocus) {
+      await _vm.setWindowStart(start, livePosition: true);
+      return;
+    }
+
+    final navigation = _navigationRevision;
+    var movedFocus = false;
+    void watchFocus() {
+      final focus = manager.primaryFocus;
+      // Rebuilding the grid can drop focus back to its scope.
+      if (focus != null && focus != originalFocus && focus is! FocusScopeNode) {
+        movedFocus = true;
+      }
+    }
+
+    bool canRestore() =>
+        _mayTakeFocus &&
+        !_pickerOpen &&
+        !movedFocus &&
+        _navigationRevision == navigation &&
+        _vm.filterChoice == choice &&
+        _channelSearch.text == query &&
+        _vm.state == GuideState.ready;
+
+    manager.addListener(watchFocus);
+    try {
+      // Park focus in the scope while the loading state replaces the grid.
+      originalFocus?.unfocus(disposition: UnfocusDisposition.scope);
+      await _vm.setWindowStart(start, livePosition: true);
+      if (originalFocus?.hasPrimaryFocus != true && canRestore()) {
+        await _restoreChannelFocus(channelId, canRestore);
+      }
+    } finally {
+      manager.removeListener(watchFocus);
     }
   }
 

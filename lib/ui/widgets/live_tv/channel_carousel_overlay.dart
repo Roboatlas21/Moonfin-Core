@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:moonfin_design/moonfin_design.dart';
@@ -353,6 +354,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   int _visibleCards = _defaultVisibleCards;
   bool _scrolling = false;
   bool _ready = false;
+  bool _lineupChangedDuringLoad = false;
   bool _dismissed = false;
   bool _loadingVisible = false;
   bool _loadAgain = false;
@@ -444,14 +446,30 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   void didUpdateWidget(covariant ChannelCarouselOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     _restoreCarouselFocus();
-    if (oldWidget.currentChannelId == widget.currentChannelId &&
-        oldWidget.selectionRevision == widget.selectionRevision) {
-      return;
+    final lineupChanged =
+        !identical(oldWidget.channels, widget.channels) &&
+        !listEquals(
+          [for (final channel in oldWidget.channels) channel.id],
+          [for (final channel in widget.channels) channel.id],
+        );
+    if (lineupChanged) {
+      _channels = List.of(widget.channels)
+        ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
+      if (!_ready) _lineupChangedDuringLoad = true;
+      if (_channels.length <= _visibleCards) _scrolling = false;
+      _invalidateEntries();
     }
-    if (!_channels.any((channel) => channel.id == widget.currentChannelId)) {
+    final tuneChanged =
+        oldWidget.currentChannelId != widget.currentChannelId ||
+        oldWidget.selectionRevision != widget.selectionRevision;
+    if ((!lineupChanged && !tuneChanged) || _channels.isEmpty) return;
+    if (_channels.any((channel) => channel.id == widget.currentChannelId)) {
+      _centeredId = widget.currentChannelId;
+    } else if (!lineupChanged) {
       return;
+    } else if (!_channels.any((channel) => channel.id == _centeredId)) {
+      _centeredId = _channels.first.id;
     }
-    _centeredId = widget.currentChannelId;
     _scheduleHeader();
     _scheduleVisibleLoad();
   }
@@ -499,9 +517,11 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     if (!mounted) return;
     final playbackIds = widget.channels.map((channel) => channel.id).toSet();
     setState(() {
-      _channels = _vm.filteredChannels
-          .where((channel) => playbackIds.contains(channel.id))
-          .toList();
+      if (!_lineupChangedDuringLoad) {
+        _channels = _vm.filteredChannels
+            .where((channel) => playbackIds.contains(channel.id))
+            .toList();
+      }
       _ready = true;
       if (_channels.isNotEmpty &&
           !_channels.any((channel) => channel.id == _centeredId)) {
@@ -546,7 +566,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   void _updateHeader() {
-    _headerChannel = _vm.channelForId(_centeredId);
+    _headerChannel =
+        _vm.channelForId(_centeredId) ??
+        _channels.where((channel) => channel.id == _centeredId).firstOrNull;
     _headerProgram = _currentProgram(_centeredId);
   }
 

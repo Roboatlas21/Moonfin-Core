@@ -24,6 +24,7 @@ import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
+import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
 import 'package:moonfin/ui/screens/livetv/channel_tune_observer.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_player_screen.dart';
@@ -252,6 +253,7 @@ void main() {
     WidgetTester tester, {
     List<GuideChannel> channels = const [ard, zdf],
     GuideFilterChoice guideFilter = (GuideFilter.all, null),
+    TextDirection direction = TextDirection.ltr,
   }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
@@ -260,6 +262,10 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: const [Locale('en')],
+        builder: (context, child) => Directionality(
+          textDirection: direction,
+          child: child!,
+        ),
         home: LiveTvPlayerScreen(
           channels: channels,
           startIndex: 0,
@@ -313,7 +319,14 @@ void main() {
     expect(find.byTooltip(l10n.favoriteChannel), findsOneWidget);
   });
 
-  void stubGuideGroups({List<Map<String, dynamic>> programs = const []}) {
+  void stubGuideGroups({
+    List<Map<String, dynamic>> programs = const [],
+    Map<String, Set<String>> groups = const {
+      'ard': {'Sports'},
+      'zdf': {'News'},
+      'news24': {'News'},
+    },
+  }) {
     final client = GetIt.instance<MediaServerClient>();
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
@@ -324,14 +337,7 @@ void main() {
       {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
     ];
     when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-      (_) async => const ChannelGroupLineup(
-        {
-          'ard': {'Sports'},
-          'zdf': {'News'},
-          'news24': {'News'},
-        },
-        channels: channels,
-      ),
+      (_) async => ChannelGroupLineup(groups, channels: channels),
     );
     when(
       () => api.getChannels(
@@ -364,6 +370,96 @@ void main() {
     });
     when(api.getTimers).thenAnswer((_) async => const {});
   }
+
+  testWidgets(
+    'in-player tune updates an open carousel when the same group members changed',
+    (tester) async {
+      const sports = (GuideFilter.all, 'Sports');
+      stubGuideGroups(
+        groups: const {
+          'ard': {'Sports'},
+          'zdf': {'News'},
+          'news24': {'Sports'},
+        },
+      );
+      // The player has its old snapshot. Reopening the guide now gets the updated group.
+      await pumpPlayer(tester, channels: const [ard, zdf], guideFilter: sports);
+      final ready = Completer<void>();
+      manager.nextTuneReady = ready.future;
+      await tester.tap(find.byTooltip(l10n.guide));
+      await tester.pumpAndSettle();
+      final guide = find.byType(LiveTvGuideScreen);
+      expect(tester.widget<LiveTvGuideScreen>(guide).initialFilter, sports);
+      final rows = find.byType(EpgChannelCell);
+      expect(tester.widgetList<EpgChannelCell>(rows).map((row) => row.name), [
+        'Das Erste',
+        'News 24',
+      ]);
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'News 24'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final carousel = find.byType(ChannelCarousel);
+      Iterable<String> visibleIds() => tester
+          .widget<ChannelCarousel>(carousel)
+          .channels
+          .map((card) => card.channelId);
+      expect(visibleIds(), ['ard', 'zdf']);
+      ready.complete();
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'news24']);
+      expect(visibleIds(), ['ard', 'news24']);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('RTL in-player picker leaves the video on screen', (
+    tester,
+  ) async {
+    const sports = (GuideFilter.all, 'Sports');
+    stubGuideGroups();
+    await pumpPlayer(
+      tester,
+      channels: const [ard],
+      guideFilter: sports,
+      direction: TextDirection.rtl,
+    );
+    await tester.tap(find.byTooltip(l10n.guide));
+    await tester.pumpAndSettle();
+    final guide = find.byType(LiveTvGuideScreen);
+    final video = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is AnimatedPositioned &&
+              widget.width == LiveTvGuideScreen.miniPlayerVideoWidth &&
+              widget.height == LiveTvGuideScreen.miniPlayerVideoHeight,
+        )
+        .first;
+    expect(tester.getRect(video).left, greaterThanOrEqualTo(0));
+    final initial = tester.getRect(video);
+    await tester.tap(
+      find.descendant(of: guide, matching: find.byTooltip(l10n.filters)),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<GuideFilterChoice>(sports)),
+      findsOneWidget,
+    );
+    final picker = tester.getRect(find.byType(GuideFilterPicker));
+    final shifted = tester.getRect(video);
+    expect(shifted.left, greaterThanOrEqualTo(0));
+    expect(
+      initial.right,
+      closeTo(1920 - LiveTvGuideScreen.miniPlayerVideoLeft, 0.1),
+    );
+    expect(
+      shifted.right,
+      closeTo(picker.left - LiveTvGuideScreen.miniPlayerVideoLeft, 0.1),
+    );
+    expect(shifted.size, initial.size);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final attempt in ['success', 'failure', 'retry', 'late', 'carousel']) {
     testWidgets(
