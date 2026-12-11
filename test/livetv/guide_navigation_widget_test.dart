@@ -1013,6 +1013,49 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:3');
   });
 
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'Now/Next Select keeps the focused station during a favorite reorder', (
+    tester,
+  ) async {
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.epgMobileView, EpgMobileView.list);
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    tester.view.physicalSize = const Size(580, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    String? tuned;
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
+      GoRoute(
+        path: Destinations.liveTvPlayer,
+        builder: (_, state) {
+          final extras = state.extra as Map;
+          final lineup = extras['channels'] as List<GuideChannel>;
+          tuned = lineup[extras['startIndex'] as int].id;
+          return const Scaffold(body: Text('Player'));
+        },
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      routerConfig: router,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(EpgNowNextCard), findsWidgets);
+    _nodeLabelled(tester, 'GuideChannel:1').requestFocus();
+    await tester.pumpAndSettle();
+    expect(_focusedLabel(), 'GuideChannel:1');
+
+    userDataSync.publish('ch7', {'IsFavorite': true});
+    await tester.pump();
+    expect(tester.widget<EpgNowNextCard>(find.byType(EpgNowNextCard).first).channelName, 'Channel 7');
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+
+    expect(tuned, 'ch1');
+  });
+
   testWidgetsWithLayout(InterfaceLayout.desktop, 'DOWN reveals a still-mounted Now/Next card', (tester) async {
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.epgMobileView,

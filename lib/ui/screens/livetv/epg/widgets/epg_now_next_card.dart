@@ -27,6 +27,7 @@ class EpgNowNextCard extends StatelessWidget {
   final bool isFavorite;
   final FocusNode? focusNode;
   final ValueChanged<bool>? onFocusChange;
+  final FocusOnKeyEventCallback? onKeyEvent;
 
   const EpgNowNextCard({
     super.key,
@@ -45,6 +46,7 @@ class EpgNowNextCard extends StatelessWidget {
     this.isFavorite = false,
     this.focusNode,
     this.onFocusChange,
+    this.onKeyEvent,
   });
 
   @override
@@ -177,6 +179,7 @@ class EpgNowNextCard extends StatelessWidget {
     return FocusableWrapper(
       focusNode: focusNode,
       onFocusChange: onFocusChange,
+      onKeyEvent: onKeyEvent,
       onSelect: onTap,
       borderRadius: radius,
       child: apple

@@ -2493,6 +2493,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             isFavorite: channel.isFavorite,
             onTap: () => _watchChannel(channel.id),
             focusNode: _channelFocusNodeFor(index),
+            onKeyEvent: (_, event) => _selectPendingChannel(event),
             onFocusChange: (focused) {
               if (!focused) return;
               _lastFocusedRowIndex = index;
@@ -3065,6 +3066,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
+  KeyEventResult _selectPendingChannel(KeyEvent event) {
+    final channelId = _pendingChannelRebindId;
+    if (channelId == null || !event.logicalKey.isSelectKey) {
+      return KeyEventResult.ignored;
+    }
+    return handleOneShotSelect(event, () => _watchChannel(channelId));
+  }
+
   Widget _buildChannelCell(GuideChannel channel, int index) {
     final imageUrl = channel.imageTag != null
         ? _vm.imageApi.getPrimaryImageUrl(
@@ -3084,10 +3093,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       onKeyEvent: (_, event) {
         final pendingChannelId = _pendingChannelRebindId;
         if (pendingChannelId != null && event.logicalKey.isSelectKey) {
-          return handleOneShotSelect(
-            event,
-            () => _watchChannel(pendingChannelId),
-          );
+          return _selectPendingChannel(event);
         }
         if (!event.isActionable) return KeyEventResult.ignored;
         final pageDirection = _pageDirectionFor(event);

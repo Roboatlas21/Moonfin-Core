@@ -412,6 +412,44 @@ void main() {
     expect(vm.filteredChannels.map((c) => c.id), ['c0', 'c1']);
   });
 
+  for (final switchToFavorites in [false, true]) {
+    test('an opening All Channels failure follows the current filter (Favorites: $switchToFavorites)', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i < 60; i++)
+          _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': i == 51},
+      ]);
+      final ordinaryPage = Completer<Map<String, dynamic>>();
+      final requests = <List<String>>[];
+      when(() => _guide(liveTv)).thenAnswer((invocation) {
+        final ids = _requestedIds(invocation);
+        requests.add(ids);
+        if (ids.length == 1 && ids.single == 'c51') {
+          return Future.value({'Items': [_program('favorite', 'c51')]});
+        }
+        return ordinaryPage.future;
+      });
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      final opening = vm.load();
+      await pumpEventQueue();
+      expect(requests.single, hasLength(50));
+      if (switchToFavorites) vm.setFilter(GuideFilter.favorites);
+
+      ordinaryPage.completeError(TimeoutException('first All Channels page'));
+      await opening;
+
+      if (switchToFavorites) {
+        expect(vm.state, GuideState.ready);
+        expect(requests, hasLength(2));
+        expect(requests.last, ['c51']);
+        expect(vm.programsForChannel('c51').single.id, 'favorite');
+      } else {
+        expect(vm.state, GuideState.error);
+        expect(requests, hasLength(1));
+      }
+    });
+  }
+
   test('opening Favorites asks for the late favorite without an ordinary page', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 60; i++)

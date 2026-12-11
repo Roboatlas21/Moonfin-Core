@@ -1764,9 +1764,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> loadInitialPrograms() async {
     _resetPrograms();
     final generation = _loadGeneration;
-    final startedInFavorites = _filter == GuideFilter.favorites;
-    await _loadCurrentListings(generation, _loadOpeningListings);
-    if (startedInFavorites && _filter == GuideFilter.all) {
+    final openingFilter = _filter;
+    await _loadCurrentListings(generation, () async {
+      final requestedFilter = _filter;
+      try {
+        await _loadOpeningListings();
+      } catch (_) {
+        // Once All Channels settles the opening load can pick up Favorites.
+        if (requestedFilter != GuideFilter.all || _filter != GuideFilter.favorites) {
+          rethrow;
+        }
+      }
+    });
+    if (openingFilter == GuideFilter.favorites && _filter == GuideFilter.all) {
       await _loadCurrentListings(generation, _loadOpeningListings);
     }
   }
