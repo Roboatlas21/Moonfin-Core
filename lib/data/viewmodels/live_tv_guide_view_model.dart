@@ -1001,9 +1001,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool ownsRequest() =>
         !_disposed &&
         request == (_programGeneration, _listingRevision, _categoryRequest);
-    final channelIds = filteredChannels.map((channel) => channel.id).toList();
+    final channelIds = filteredChannels.map((channel) => channel.id).toSet();
     try {
-      await ensureProgramsForChannels(channelIds);
+      await ensureProgramsForChannels(channelIds.toList());
       if (!ownsRequest()) return;
       // A page that started before Favorites can finish without loading the
       // channels this request shared with it.
@@ -1015,7 +1015,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _notifyListeners();
       }
     } catch (error) {
-      if (!ownsRequest()) return;
+      if (!ownsRequest() ||
+          !filteredChannels.any(
+            (channel) =>
+                channelIds.contains(channel.id) &&
+                !_programsLoadedIds.contains(channel.id),
+          )) {
+        return;
+      }
       _listingLoadError = error;
       _notifyListeners();
     }
@@ -1239,9 +1246,22 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final categoryTarget = _categoryHighWater;
       _resetPrograms();
       if (_isCategory(_filter)) {
-        await _walkCategory(minHighWater: categoryTarget);
+        final categoryRequest = _categoryRequest;
+        bool hasReplacementSearch() =>
+            !_isCategory(_filter) && _channelQuery.isNotEmpty;
+        try {
+          await _walkCategory(minHighWater: categoryTarget);
+          if (_disposed || loadGeneration != _loadGeneration) return;
+          await _loadLatestCategorySearchMatches();
+        } catch (_) {
+          if (categoryRequest == _categoryRequest || !hasReplacementSearch()) {
+            rethrow;
+          }
+        }
         if (_disposed || loadGeneration != _loadGeneration) return;
-        await _loadLatestCategorySearchMatches();
+        if (hasReplacementSearch()) {
+          await _loadCurrentListings(loadGeneration, _loadNextBatch);
+        }
       } else {
         while (!_isCategory(_filter) &&
             _programsHighWater < target &&

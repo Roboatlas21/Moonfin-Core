@@ -435,7 +435,9 @@ void main() {
     expect(rail.focusNodeFor(rail.selectedIndex).hasFocus, isTrue);
   });
 
-  testWidgets('Down from picker search reaches every group on TV', (tester) async {
+  testWidgets('TV focus reaches every picker group and returns to search', (
+    tester,
+  ) async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
     addTearDown(
       () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
@@ -445,11 +447,10 @@ void main() {
       LiveTvCategoryDisplay.groups,
     );
     final groups = [
-      for (var i = 1; i <= 60; i++) 'Group ${i.toString().padLeft(2, '0')}',
+      for (var i = 1; i <= 100; i++) 'Group ${i.toString().padLeft(3, '0')}',
     ];
-    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
-      (_) async => ChannelGroupLineup({'ch0': groups.toSet()}),
-    );
+    when(() => liveTvApi.getChannelGroups(userId: 'user'))
+        .thenAnswer((_) async => ChannelGroupLineup({'ch0': groups.toSet()}));
     await pumpGuide(tester);
     await tester.tap(find.byTooltip('Filters'));
     await _pumpFrames(tester);
@@ -462,7 +463,7 @@ void main() {
     expect(search.focusNode.hasFocus, isTrue);
 
     final reached = <String>{};
-    for (var press = 0; press < 63; press++) {
+    for (var press = 0; press < groups.length + 3; press++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       final focused = tester
@@ -480,6 +481,27 @@ void main() {
     await _pumpFrames(tester);
     expect(picker, findsNothing);
     expect(find.text(groups.last), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Filters'));
+    await _pumpFrames(tester);
+    final lastChoice = find.widgetWithText(ListTile, groups.last);
+    expect(
+      tester.widget<ListTile>(lastChoice).focusNode?.hasPrimaryFocus,
+      isTrue,
+    );
+    final pickerSearch = tester.widget<LocalSearchField>(
+      find.descendant(of: picker, matching: find.byType(LocalSearchField)),
+    );
+    for (
+      var press = 0;
+      press < groups.length + 3 && !pickerSearch.focusNode.hasFocus;
+      press++
+    ) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(pickerSearch.focusNode.hasFocus, isTrue);
   });
 
   testWidgets('an open side picker keeps its guide offset on desktop resize', (
