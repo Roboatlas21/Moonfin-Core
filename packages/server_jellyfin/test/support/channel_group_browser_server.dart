@@ -33,6 +33,7 @@ Future<void> hybridMain(StreamChannel<dynamic> channel) async {
                 {
                   'Id': stationId,
                   'Name': 'Station',
+                  'Type': 'TvChannel',
                   'groups': ['Local'],
                 },
               ],

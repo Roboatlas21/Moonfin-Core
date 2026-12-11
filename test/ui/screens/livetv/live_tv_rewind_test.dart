@@ -412,6 +412,45 @@ void main() {
     when(api.getTimers).thenAnswer((_) async => const {});
   }
 
+  testWidgetsWithLayout(InterfaceLayout.tv, 'an older startup timeout cannot interrupt a new tune to the same station', (
+    tester,
+  ) async {
+    const sports = (GuideFilter.all, 'Sports');
+    stubGuideGroups();
+    final startingTune = Completer<void>();
+    manager.nextTuneReady = startingTune.future;
+    await pumpPlayer(tester);
+    expect(manager.playedChannelIds, ['ard']);
+    await tester.pump(const Duration(seconds: 2));
+
+    await tester.tap(find.byTooltip(l10n.guide));
+    await tester.pumpAndSettle();
+    final guide = find.byType(LiveTvGuideScreen);
+    await tester.tap(find.descendant(of: guide, matching: find.byTooltip(l10n.filters)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>(sports)));
+    await tester.pumpAndSettle();
+    final replacement = Completer<void>();
+    manager.nextTuneReady = replacement.future;
+    await tester.tap(find.descendant(
+      of: guide,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is GestureDetector && widget.key == const ValueKey('ard'),
+      ),
+    ));
+    await tester.pump();
+    expect(manager.playedChannelIds, ['ard', 'ard']);
+
+    await tester.pump(channelTuneTimeout - const Duration(seconds: 1));
+    expect(find.text(l10n.retry), findsNothing);
+    startingTune.complete();
+    replacement.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.retry), findsNothing);
+    expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
+    expect(manager.bringupState.itemId, 'ard');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgetsWithLayout(
     InterfaceLayout.tv,
     'in-player tune updates an open carousel when the same group members changed',

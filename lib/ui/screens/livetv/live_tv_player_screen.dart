@@ -110,6 +110,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   Timer? _hideTimer;
   bool _isStopping = false;
   bool _isSwitching = false;
+  int _tuneRevision = 0;
   bool _isGuidePickerOpen = false;
   bool _filterPanelOpen = false;
   final _guideBackController = LiveTvGuideBackController();
@@ -919,6 +920,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   Future<bool> _playCurrentChannel() async {
+    final tuneRevision = ++_tuneRevision;
     // A channel change starts a new stream, so whatever caption choice is
     // remembered has to be put back once this one reports its own captions.
     _captionTrackApplied = false;
@@ -958,7 +960,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         enableTranscoding: true,
       ),
     );
-    if (!mounted || _isStopping || _currentChannel.id != channel.id) {
+    if (!mounted ||
+        _isStopping ||
+        tuneRevision != _tuneRevision ||
+        _currentChannel.id != channel.id) {
       return false;
     }
     final latestState = _manager.bringupState;

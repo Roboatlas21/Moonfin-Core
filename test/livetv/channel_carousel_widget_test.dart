@@ -30,6 +30,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   int programLookups = 0;
   bool ready = false;
   Future<void> Function()? beforeEnsure;
+  String? showProgramAfterLoad;
   bool get listening => hasListeners;
   String titleSuffix = '';
 
@@ -65,6 +66,9 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   @override
   List<GuideProgram> unfilteredProgramsForChannel(String channelId) {
     programLookups++;
+    if (channelId == showProgramAfterLoad && !hasProgramsFor(channelId)) {
+      return const [];
+    }
     final now = DateTime.now();
     return [
       GuideProgram(
@@ -436,6 +440,8 @@ void main() {
     final vm = _CarouselGuide(client, const [first]);
     final visibleRead = Completer<void>();
     vm.beforeEnsure = () => visibleRead.future;
+    vm.showProgramAfterLoad = added.id;
+    String? selectedId;
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
     prewarm.tuned(lineup, added.id);
 
@@ -446,7 +452,7 @@ void main() {
           client: client,
           channels: lineup,
           currentChannelId: added.id,
-          onChannelSelected: (_) {},
+          onChannelSelected: (id) => selectedId = id,
           onDismiss: () {},
           onShowControls: () {},
           prewarm: prewarm,
@@ -456,13 +462,16 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(vm.requests, hasLength(2));
     expect(vm.requests.last, [added.id]);
     expect(find.byType(ChannelCarousel), findsOneWidget);
     expect(vm.channelForId(added.id), isNotNull);
     visibleRead.completeError(StateError('added station schedule is offline'));
     await tester.pump();
-    expect(find.byType(ChannelCarousel), findsOneWidget);
+    final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+    final addedCard = strip.channels.singleWhere((card) => card.channelId == added.id);
+    expect(addedCard.programTitle, isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(selectedId, added.id);
 
     await tester.pumpWidget(const SizedBox.shrink());
     prewarm.dispose();

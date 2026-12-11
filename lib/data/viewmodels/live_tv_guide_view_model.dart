@@ -1441,6 +1441,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> setWindowStart(
     DateTime start, {
     bool livePosition = false,
+    String? currentChannelId,
   }) async {
     if (_disposed) return;
     if (start == _windowStart) {
@@ -1455,7 +1456,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_isCategory(_filter)) {
       if (_channelQuery.isNotEmpty) {
         // The search depends on category matches within this window.
-        await _reloadPrograms(refreshCategorySearch: true);
+        await _reloadPrograms(
+          refreshCategorySearch: true,
+          currentChannelId: currentChannelId,
+        );
         return;
       }
       _categorySearchNeedsRefresh = true;

@@ -30,6 +30,7 @@ void main() {
         'station': {'Local'},
       });
       expect(lineup.channels?.single['Id'], 'station');
+      expect(lineup.channels?.single['Type'], 'TvChannel');
 
       client.baseUrl = '$origin/redirecting';
       final redirected = await api.getChannelGroups(userId: 'test-viewer');

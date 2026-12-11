@@ -1503,6 +1503,11 @@ void main() {
           );
         } else {
           expect(_focusedLabel(), reorder ? 'GuideChannel:1' : 'GuideChannel:0');
+          expect(
+            tester.widgetList<EpgChannelCell>(find.byType(EpgChannelCell))
+                .where((cell) => cell.focused).map((cell) => cell.name),
+            ['Channel 0'],
+          );
         }
       },
     );

@@ -3405,7 +3405,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         start == _vm.windowStart ||
         _pickerOpen ||
         !_mayTakeFocus) {
-      await _vm.setWindowStart(start, livePosition: true);
+      await _vm.setWindowStart(
+        start,
+        livePosition: true,
+        currentChannelId: widget.currentChannel?.id,
+      );
       return;
     }
 
@@ -3432,7 +3436,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     try {
       // Park focus in the scope while the loading state replaces the grid.
       originalFocus?.unfocus(disposition: UnfocusDisposition.scope);
-      await _vm.setWindowStart(start, livePosition: true);
+      await _vm.setWindowStart(
+        start,
+        livePosition: true,
+        currentChannelId: widget.currentChannel?.id,
+      );
       if (originalFocus?.hasPrimaryFocus != true && canRestore()) {
         final restored = await _restoreChannelFocus(
           channelId,
@@ -3502,7 +3510,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (clamped == oldStart) return;
 
     try {
-      await _vm.setWindowStart(clamped, livePosition: clamped == liveStart);
+      await _vm.setWindowStart(
+        clamped,
+        livePosition: clamped == liveStart,
+        currentChannelId: widget.currentChannel?.id,
+      );
     } catch (_) {
       return;
     }
@@ -3618,7 +3630,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       // Not _goToNow(): its full reload tears the grid down. This keeps the
       // rows up and only refetches programs when the window was paged away.
       _cancelPendingVerticalMove();
-      await _vm.setWindowStart(guideLeftEdge(widget.now()), livePosition: true);
+      await _vm.setWindowStart(
+        guideLeftEdge(widget.now()),
+        livePosition: true,
+        currentChannelId: widget.currentChannel?.id,
+      );
       if (mounted) _anchorInWindow();
     } catch (_) {
       // Fall back to the full reload, which shows its own error state.
