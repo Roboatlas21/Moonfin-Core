@@ -773,9 +773,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (cells.isEmpty) return;
     // Keep program selection up to date, but don't scroll or take focus from
     // a channel column being rebound by ID as category pages arrive.
-    if (_pendingChannelRebindId != null ||
-        (_channelRailFocused.value &&
-            _channelFocusNodes.values.any((node) => node.hasFocus))) {
+    if (_pendingChannelRebindId != null || _channelRailFocused.value) {
       return;
     }
     _scrollToRow(rowIndex);
@@ -3352,7 +3350,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     _cancelPendingVerticalMove();
     _selection = updated;
-    if (!_pickerOpen && _gridHasFocus) {
+    if (!_pickerOpen && _gridHasFocus && !_channelRailFocused.value) {
       _focusSelectedCell(updated, cells);
     }
   }

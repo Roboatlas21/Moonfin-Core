@@ -863,6 +863,53 @@ void main() {
     );
   }
 
+  for (final oldFails in [false, true]) {
+    test(
+      'the category selected during opening owns the guide state (old request fails: $oldFails)',
+      () async {
+        _stubChannels(liveTv, [_channel('c1')]);
+        final oldCategory = Completer<Map<String, dynamic>>();
+        final newCategory = Completer<Map<String, dynamic>>();
+        when(() => _guide(liveTv, category: GuideFilter.sports))
+            .thenAnswer((_) => oldCategory.future);
+        when(() => _guide(liveTv, category: GuideFilter.kids))
+            .thenAnswer((_) => newCategory.future);
+        final vm = LiveTvGuideViewModel(
+          client,
+          initialFilter: (GuideFilter.sports, null),
+        );
+        addTearDown(vm.dispose);
+        final opening = vm.load();
+        await pumpEventQueue();
+        vm.setFilter(GuideFilter.kids);
+        await pumpEventQueue();
+        final kids = {
+          'Items': [_program('kids', 'c1', isKids: true)],
+        };
+
+        if (oldFails) {
+          newCategory.complete(kids);
+          await pumpEventQueue();
+          expect(vm.state, GuideState.ready);
+          oldCategory.completeError(Exception('Superseded Sports offline'));
+          await opening;
+        } else {
+          oldCategory.complete({
+            'Items': [_program('sports', 'c1', isSports: true)],
+          });
+          await opening;
+          expect(vm.state, GuideState.loading);
+          newCategory.complete(kids);
+          await pumpEventQueue();
+        }
+
+        expect(vm.filter, GuideFilter.kids);
+        expect(vm.state, GuideState.ready);
+        expect(vm.programsForChannel('c1').single.id, 'kids');
+      },
+    );
+  }
+
   test('a failed date reload retries the channel search entered during it', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++) _channel('c$i', number: '$i'),

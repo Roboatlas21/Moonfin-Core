@@ -1214,9 +1214,12 @@ void main() {
         final search = tester.widget<LocalSearchField>(
           find.byType(LocalSearchField),
         );
-        search.controller.text = 'Channel 3';
+        search.controller.text = 'Channel 0';
         await _pumpFrames(tester);
-        expect(find.text('Channel 3'), findsWidgets);
+        expect(find.text('Channel 0'), findsWidgets);
+        _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
+        await tester.pump();
+        expect(_focusedLabel(), 'GuideProgramRow0:0');
         _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
         await tester.pump();
         expect(_focusedLabel(), 'GuideChannel:0');
@@ -1231,8 +1234,8 @@ void main() {
         }
         replacement.complete();
         await _pumpFrames(tester);
-        expect(search.controller.text, 'Channel 3');
-        expect(find.text('Channel 3'), findsWidgets);
+        expect(search.controller.text, 'Channel 0');
+        expect(find.text('Channel 0'), findsWidgets);
         if (moveToSearch) {
           expect(search.focusNode.hasPrimaryFocus, isTrue);
         } else {

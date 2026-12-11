@@ -324,6 +324,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   final Set<String> _categoryQueriedIds = <String>{};
   GuideFilter? _categoryLoadedFor;
   int _categoryRequest = 0;
+  int _categoryActivation = 0;
   bool _categoryFetchInFlight = false;
   bool _categorySearchNeedsRefresh = false;
   ({Object request, (int, DateTime, DateTime, int) scope})?
@@ -937,6 +938,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }) async {
     final loadGeneration = ++_loadGeneration;
     final recordingRevision = liveTvRecordingRevision.value;
+    int? categoryActivationAtOpening;
+    bool ownsLoad() =>
+        !_disposed &&
+        loadGeneration == _loadGeneration &&
+        (categoryActivationAtOpening == null ||
+            categoryActivationAtOpening == _categoryActivation ||
+            !_isCategory(_filter));
     if (window != null) _guideWindow = window;
     _state = GuideState.loading;
     _notifyListeners();
@@ -963,24 +971,26 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _resetPrograms();
         await ensureProgramsForChannels(initialChannelIds);
       }
-      if (_disposed || loadGeneration != _loadGeneration) return;
+      if (!ownsLoad()) return;
       final startedInCategory = _isCategory(_filter);
       if (startedInCategory) {
+        categoryActivationAtOpening = _categoryActivation;
         await _walkCategoryDuringLoad(opening: true);
-        if (_disposed || loadGeneration != _loadGeneration) return;
+        if (!ownsLoad()) return;
         if (currentChannelId != null) await ensureCategoryChannel(currentChannelId);
+        if (!ownsLoad()) return;
         await _loadLatestCategorySearchMatches();
       }
       if (_filter == GuideFilter.favorites ||
           (startedInCategory && !_isCategory(_filter))) {
         await _loadCurrentListings(loadGeneration, _loadOpeningListings);
       }
-      if (_disposed || loadGeneration != _loadGeneration) return;
+      if (!ownsLoad()) return;
       _state = GuideState.ready;
       _reloadOnEntry = false;
       _loadedRecordingRevision = recordingRevision;
     } catch (e) {
-      if (_disposed || loadGeneration != _loadGeneration) return;
+      if (!ownsLoad()) return;
       _error = e;
       _state = GuideState.error;
     }
@@ -1150,6 +1160,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   Future<void> _loadCategoryPrograms({bool keepListings = false}) async {
+    _categoryActivation++;
     if (!keepListings) _resetCategory();
     final request = _categoryRequest;
     _categoryFetchInFlight = true;

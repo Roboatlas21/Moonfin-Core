@@ -374,6 +374,10 @@ void main() {
   testWidgets(
     'in-player tune updates an open carousel when the same group members changed',
     (tester) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      addTearDown(
+        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+      );
       const sports = (GuideFilter.all, 'Sports');
       stubGuideGroups(
         groups: const {
@@ -417,6 +421,10 @@ void main() {
   testWidgets('RTL in-player picker leaves the video on screen', (
     tester,
   ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
     const sports = (GuideFilter.all, 'Sports');
     stubGuideGroups();
     await pumpPlayer(

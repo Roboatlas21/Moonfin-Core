@@ -609,6 +609,45 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('the delayed carousel header uses the committed lineup', (
+    tester,
+  ) async {
+    final client = _CarouselClient();
+    const first = GuideChannel(id: 'ch0', name: 'First', rawData: {});
+    const added = GuideChannel(id: 'ch1', name: 'Added', rawData: {});
+    final vm = _CarouselGuide(client, const [first]);
+    late StateSetter rebuild;
+    var channels = const [first];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(ThemeRegistry.active),
+        home: StatefulBuilder(
+          builder: (_, setState) {
+            rebuild = setState;
+            return ChannelCarouselOverlay(
+              client: client,
+              channels: channels,
+              currentChannelId: channels.last.id,
+              onChannelSelected: (_) {},
+              onDismiss: () {},
+              onShowControls: () {},
+              viewModelFactory: (_) => vm,
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(vm.channelForId(added.id), isNull);
+    rebuild(() => channels = const [first, added]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Show ch1 (S6:E19)'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('overlay follows a restored current channel after tune failure', (
     tester,
   ) async {

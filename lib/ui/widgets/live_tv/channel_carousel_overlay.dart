@@ -699,10 +699,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         _scheduleHeader();
         return;
       }
-      setState(() {
-        _headerChannel = _vm.channelForId(_centeredId);
-        _headerProgram = _currentProgram(_centeredId);
-      });
+      setState(_updateHeader);
     });
   }
 
