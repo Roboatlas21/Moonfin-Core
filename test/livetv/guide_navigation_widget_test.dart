@@ -25,6 +25,8 @@ import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/interface_layout.dart';
+
 class _MockMediaServerClient extends Mock implements MediaServerClient {}
 
 class _MockLiveTvApi extends Mock implements LiveTvApi, ChannelGroupApi {}
@@ -314,17 +316,14 @@ void main() {
     );
   }
 
-  testWidgets(
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
     'OK selects a group once and search preserves the player lineup',
     (tester) async {
       final prefs = GetIt.instance<UserPreferences>();
       await prefs.set(
         UserPreferences.liveTvCategoryDisplay,
         LiveTvCategoryDisplay.both,
-      );
-      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-      addTearDown(
-        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
       );
       channelCount = 4;
       when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
@@ -403,13 +402,9 @@ void main() {
     },
   );
 
-  testWidgets('an open picker can select Favorites after groups are hidden', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'an open picker can select Favorites after groups are hidden', (
     tester,
   ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(
       UserPreferences.liveTvCategoryDisplay,
@@ -438,13 +433,9 @@ void main() {
     expect(rail.focusNodeFor(rail.selectedIndex).hasFocus, isTrue);
   });
 
-  testWidgets('TV focus reaches every picker group and returns to search', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'TV focus reaches every picker group and returns to search', (
     tester,
   ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.liveTvCategoryDisplay,
       LiveTvCategoryDisplay.groups,
@@ -523,13 +514,9 @@ void main() {
     expect(tester.widget<ListTile>(onlyResult).focusNode?.hasPrimaryFocus, isTrue);
   });
 
-  testWidgets('an open side picker keeps its guide offset on desktop resize', (
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'an open side picker keeps its guide offset on desktop resize', (
     tester,
   ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.epgMobileView,
       EpgMobileView.list,
@@ -697,13 +684,10 @@ void main() {
     },
   );
 
-  testWidgets(
+  testWidgetsWithLayout(
+    InterfaceLayout.desktop,
     'DOWN from the filters reveals the offscreen Now/Next row on narrow desktop',
     (tester) async {
-      PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
-      addTearDown(
-        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-      );
       await GetIt.instance<UserPreferences>().set(
         UserPreferences.epgMobileView,
         EpgMobileView.list,
@@ -735,13 +719,9 @@ void main() {
     await expectNoDrift(tester, 6);
   });
 
-  testWidgets('restores the last channel after an opening window reload', (
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'restores the last channel after an opening window reload', (
     tester,
   ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.liveTvLastChannelId,
       'ch3',
@@ -772,11 +752,7 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:3');
   });
 
-  testWidgets('DOWN reveals a still-mounted Now/Next card', (tester) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'DOWN reveals a still-mounted Now/Next card', (tester) async {
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.epgMobileView,
       EpgMobileView.list,
@@ -808,13 +784,9 @@ void main() {
     );
   });
 
-  testWidgets('the filters return to the last focused Now/Next card', (
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'the filters return to the last focused Now/Next card', (
     tester,
   ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.epgMobileView,
       EpgMobileView.list,
@@ -1151,13 +1123,9 @@ void main() {
     },
   );
 
-  testWidgets('a live window refresh keeps focus in channel search', (
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'a live window refresh keeps focus in channel search', (
     tester,
   ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
     var now = DateTime(2026, 1, 10, 10, 29, 30);
     _fixtureWindowStart = guideLeftEdge(now);
     await pumpGuide(tester, now: () => now);
@@ -1178,15 +1146,23 @@ void main() {
     expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
   });
 
-  for (final moveToSearch in [false, true]) {
-    testWidgets(
-      'live refresh respects category result focus (moved to Search: $moveToSearch)',
+  for (final (moveToSearch, reorder) in [
+    (false, false),
+    (true, false),
+    (false, true),
+  ]) {
+    testWidgetsWithLayout(
+      InterfaceLayout.desktop,
+      'live refresh respects category result focus (search: $moveToSearch, reordered: $reorder)',
       (tester) async {
-        PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
-        addTearDown(
-          () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-        );
         channelCount = 8;
+        if (reorder) {
+          await GetIt.instance<UserPreferences>().set(
+            UserPreferences.liveTvChannelSortBy,
+            ChannelSortBy.favoritesFirst,
+          );
+          addTearDown(userDataSync.reset);
+        }
         var now = DateTime(2026, 1, 10, 10, 29, 30);
         _fixtureWindowStart = guideLeftEdge(now);
         final previousStart = _fixtureWindowStart;
@@ -1226,7 +1202,8 @@ void main() {
         final search = tester.widget<LocalSearchField>(
           find.byType(LocalSearchField),
         );
-        search.controller.text = 'Channel 0';
+        final query = reorder ? 'Channel' : 'Channel 0';
+        search.controller.text = query;
         await _pumpFrames(tester);
         expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsWidgets);
         _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
@@ -1236,6 +1213,7 @@ void main() {
         await tester.pump();
         expect(_focusedLabel(), 'GuideChannel:0');
         now = now.add(const Duration(minutes: 1));
+        if (reorder) userDataSync.publish('ch1', {'IsFavorite': true});
         await tester.pump(const Duration(minutes: 1));
         await _pumpFrames(tester);
         expect(refreshStarted, isTrue);
@@ -1246,25 +1224,22 @@ void main() {
         }
         replacement.complete();
         await _pumpFrames(tester);
-        expect(search.controller.text, 'Channel 0');
+        expect(search.controller.text, query);
         expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsWidgets);
         if (moveToSearch) {
           expect(search.focusNode.hasPrimaryFocus, isTrue);
         } else {
-          expect(_focusedLabel(), 'GuideChannel:0');
+          expect(_focusedLabel(), reorder ? 'GuideChannel:1' : 'GuideChannel:0');
         }
       },
     );
   }
 
   for (final changeDate in [false, true]) {
-    testWidgets(
+    testWidgetsWithLayout(
+      InterfaceLayout.desktop,
       'a window reload leaves focus in Search (date picker: $changeDate)',
       (tester) async {
-        PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
-        addTearDown(
-          () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-        );
         final now = DateTime(2026, 1, 10, 10, 30);
         final next = DateTime(2026, 1, 11);
         _fixtureWindowStart = guideLeftEdge(now);
@@ -1375,7 +1350,7 @@ void main() {
     );
   });
 
-  testWidgets('activating a TV filter shortcut keeps focus in the strip', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'activating a TV filter shortcut keeps focus in the strip', (
     tester,
   ) async {
     await GetIt.instance<UserPreferences>().set(
@@ -1384,10 +1359,6 @@ void main() {
     );
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
-    );
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
     );
     await pumpGuide(tester);
     _nodeLabelled(tester, 'GuideBrowse').requestFocus();
@@ -1412,7 +1383,7 @@ void main() {
     expect(_focusedLabel(), 'GuideShortcut:category:movies');
   });
 
-  testWidgets('a live window refresh keeps focus on a filter shortcut', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'a live window refresh keeps focus on a filter shortcut', (
     tester,
   ) async {
     await GetIt.instance<UserPreferences>().set(
@@ -1421,10 +1392,6 @@ void main() {
     );
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
-    );
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
     );
     var now = DateTime(2026, 1, 10, 10, 29, 30);
     _fixtureWindowStart = guideLeftEdge(now);
@@ -1447,13 +1414,9 @@ void main() {
     expect(_focusedLabel(), 'GuideShortcut:category:favorites');
   });
 
-  testWidgets('the compact TV filter rail and channel search share focus', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'the compact TV filter rail and channel search share focus', (
     tester,
   ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
     await pumpGuide(tester);
     tester.view.physicalSize = const Size(960, 540);
     await _pumpFrames(tester);

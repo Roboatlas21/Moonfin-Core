@@ -33,6 +33,8 @@ import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
 import 'package:moonfin/util/platform_detection.dart';
 
+import '../../../support/interface_layout.dart';
+
 class _Client extends Mock implements MediaServerClient {}
 
 class _LiveTvApi extends Mock implements LiveTvApi {}
@@ -371,13 +373,10 @@ void main() {
     when(api.getTimers).thenAnswer((_) async => const {});
   }
 
-  testWidgets(
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
     'in-player tune updates an open carousel when the same group members changed',
     (tester) async {
-      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-      addTearDown(
-        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-      );
       const sports = (GuideFilter.all, 'Sports');
       stubGuideGroups(
         groups: const {
@@ -418,13 +417,9 @@ void main() {
     },
   );
 
-  testWidgets('RTL in-player picker leaves the video on screen', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'RTL in-player picker leaves the video on screen', (
     tester,
   ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
     const sports = (GuideFilter.all, 'Sports');
     stubGuideGroups();
     await pumpPlayer(
@@ -436,16 +431,15 @@ void main() {
     await tester.tap(find.byTooltip(l10n.guide));
     await tester.pumpAndSettle();
     final guide = find.byType(LiveTvGuideScreen);
-    final video = find
-        .byWidgetPredicate(
-          (widget) =>
-              widget is AnimatedPositioned &&
-              widget.width == LiveTvGuideScreen.miniPlayerVideoWidth &&
-              widget.height == LiveTvGuideScreen.miniPlayerVideoHeight,
-        )
-        .first;
-    expect(tester.getRect(video).left, greaterThanOrEqualTo(0));
+    // The fake backend renders the video surface as a black placeholder.
+    final video = find.byWidgetPredicate(
+      (widget) => widget is AnimatedPositioned && widget.child is ColoredBox,
+    );
+    expect(video, findsOneWidget);
     final initial = tester.getRect(video);
+    expect(initial.left, greaterThanOrEqualTo(0));
+    expect(initial.width, LiveTvGuideScreen.miniPlayerVideoWidth);
+    expect(initial.height, LiveTvGuideScreen.miniPlayerVideoHeight);
     await tester.tap(
       find.descendant(of: guide, matching: find.byTooltip(l10n.filters)),
     );
@@ -469,13 +463,10 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets(
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
     'the embedded picker restores a channel after a delayed category load',
     (tester) async {
-      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-      addTearDown(
-        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-      );
       stubGuideGroups();
       final api = GetIt.instance<MediaServerClient>().liveTvApi;
       final movies = Completer<Map<String, dynamic>>();
@@ -536,13 +527,10 @@ void main() {
   );
 
   for (final attempt in ['success', 'failure', 'retry', 'late', 'carousel']) {
-    testWidgets(
+    testWidgetsWithLayout(
+      InterfaceLayout.tv,
       'in-player group changes the lineup after a successful tune ($attempt)',
       (tester) async {
-        PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-        addTearDown(
-          () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-        );
         const sports = (GuideFilter.all, 'Sports');
         const news = (GuideFilter.all, 'News');
         stubGuideGroups();
@@ -634,13 +622,10 @@ void main() {
   }
 
   final nativeTune = ValueVariant<String>({'retry', 'late ready'});
-  testWidgets(
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
     'native guide tune keeps metadata and favorites with the requested channel',
     (tester) async {
-      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-      addTearDown(
-        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-      );
       final now = DateTime.now();
       stubGuideGroups(programs: [
         {

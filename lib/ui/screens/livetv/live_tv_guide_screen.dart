@@ -3368,7 +3368,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         : null;
     final channelId = row == null
         ? null
-        : _vm.filteredChannels.elementAtOrNull(row)?.id;
+        : _pendingChannelRebindId ??
+              _vm.filteredChannels.elementAtOrNull(row)?.id;
     if (channelId == null ||
         start == _vm.windowStart ||
         _pickerOpen ||

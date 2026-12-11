@@ -346,6 +346,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   List<ChannelCarouselEntry> _entries = const [];
   bool _entriesDirty = true;
   late String _centeredId;
+  int _stripSelectionRevision = 0;
   Timer? _headerTimer;
   Timer? _loadTimer;
   Timer? _hideTimer;
@@ -479,6 +480,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       if (channelsUpdated) _scheduleHeader();
       return;
     }
+    final previousCenter = _centeredId;
     if (_channels.any((channel) => channel.id == widget.currentChannelId)) {
       _centeredId = widget.currentChannelId;
     } else if (!lineupChanged) {
@@ -486,6 +488,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     } else if (!_channels.any((channel) => channel.id == _centeredId)) {
       _centeredId = _channels.first.id;
     }
+    if (tuneChanged || _centeredId != previousCenter) _stripSelectionRevision++;
     _scheduleHeader();
     _scheduleVisibleLoad();
   }
@@ -984,7 +987,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
                       child: ChannelCarousel(
                         focusNode: _carouselFocus,
                         channels: _currentEntries,
-                        selectionRevision: widget.selectionRevision,
+                        selectionRevision: _stripSelectionRevision,
                         initialIndex: math.max(
                           0,
                           _channels.indexWhere(

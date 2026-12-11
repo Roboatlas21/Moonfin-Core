@@ -9,9 +9,12 @@ import 'package:moonfin/ui/theme/app_theme.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel_card.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel_overlay.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:moonfin/util/tv_ui_scale.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 import 'package:server_core/server_core.dart';
+
+import '../support/interface_layout.dart';
 
 class _CarouselClient extends Mock implements MediaServerClient {}
 
@@ -609,7 +612,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('the delayed carousel header uses the committed lineup', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'the delayed carousel header uses the committed lineup', (
     tester,
   ) async {
     final client = _CarouselClient();
@@ -872,6 +875,16 @@ void main() {
     await tester.pump();
     return centred;
   }
+
+  testWidgetsWithLayout(InterfaceLayout.tv, 'a larger lineup preserves the centered channel', (tester) async {
+    await pumpCarousel(tester, 20, initialIndex: 7);
+    await pumpCarousel(tester, 21, initialIndex: 7);
+
+    final centered = find.byWidgetPredicate(
+      (widget) => widget is ChannelCarouselCard && widget.centered,
+    );
+    expect(tester.widget<ChannelCarouselCard>(centered).channelName, 'Channel 7');
+  });
 
   testWidgets('changed initial index restores the centered channel', (
     tester,

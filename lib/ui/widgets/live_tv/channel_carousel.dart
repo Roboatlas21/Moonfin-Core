@@ -222,12 +222,19 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
         oldWidget.initialIndex != widget.initialIndex ||
         oldWidget.selectionRevision != widget.selectionRevision;
     if (oldWidget.channels.length != widget.channels.length) {
+      var target = widget.initialIndex;
+      final previous = oldWidget.channels;
+      if (!selectionChanged && previous.isNotEmpty) {
+        final previousIndex = channelIndexFor(_rawIndex, previous.length);
+        final previousId = previous[previousIndex].channelId;
+        final retained = widget.channels.indexWhere(
+          (channel) => channel.channelId == previousId,
+        );
+        if (retained >= 0) target = retained;
+      }
       _endHold();
-      _seedFromChannels(
-        preferredChannelIndex: selectionChanged
-            ? widget.initialIndex
-            : _centredChannelIndex,
-      );
+      _seedFromChannels(preferredChannelIndex: target);
+      _alignToCenteredAfterLayout();
       _reportEmptyIfNeeded();
     } else if (selectionChanged &&
         widget.initialIndex != _centredChannelIndex) {
@@ -271,6 +278,10 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     final start = widget.initialIndex.clamp(0, _channelCount - 1);
     _rawIndex = _seedIndex + start;
     _rawIndexListenable.value = _rawIndex;
+    _alignToCenteredAfterLayout();
+  }
+
+  void _alignToCenteredAfterLayout() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final controller = _scrollController;
       if (mounted && controller?.hasClients == true) {
