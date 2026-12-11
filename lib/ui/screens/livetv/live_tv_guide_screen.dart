@@ -1249,12 +1249,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return minutes * _layoutProfile.pixelsPerMinute;
   }
 
+  bool get _canPrefetchListings =>
+      _vm.hasMorePrograms &&
+      (!_vm.filter.isProgrammeCategory || _channelSearch.text.trim().isEmpty);
+
   void _resumePickerRestorePrefetch() {
     if (!_suppressPickerRestorePrefetch) return;
     _suppressPickerRestorePrefetch = false;
     // A real scroll can ask for the next page even if the restored channel
     // is currently the final visible row.
-    if (_vm.state == GuideState.ready && _vm.hasMorePrograms) {
+    if (_vm.state == GuideState.ready && _canPrefetchListings) {
       unawaited(_loadMoreAfterPickerRestore());
     }
   }
@@ -1280,7 +1284,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _maybeLoadMore(int index) {
     if (_suppressPickerRestorePrefetch) return;
-    if (_vm.hasMorePrograms &&
+    if (_canPrefetchListings &&
         index + _kProgramPrefetchRows >= _vm.programsHighWater) {
       unawaited(_vm.loadMorePrograms());
     }

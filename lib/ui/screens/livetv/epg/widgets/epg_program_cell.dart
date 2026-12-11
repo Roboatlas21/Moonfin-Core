@@ -188,7 +188,8 @@ class EpgProgramCell extends StatelessWidget {
             builder: (context, cell) {
               // A marker cell this narrow gives up its inset so the continuation
               // glyph still fits.
-              final padding = showMarker && cell.maxWidth < 48
+              final visibleWidth = cell.maxWidth - textLeftPadding - textRightPadding;
+              final padding = showMarker && visibleWidth < 48
                   ? EdgeInsets.fromLTRB(
                       2 + textLeftPadding,
                       4,
@@ -369,8 +370,8 @@ class EpgProgramCell extends StatelessWidget {
           return got;
         }
 
-        final dot = apple ? take(12) : 0.0;
         final marker = take(inlineIconSize);
+        final dot = apple ? take(12) : 0.0;
         final gap = take(4);
         final timer = _showsRecording ? take(inlineIconSize) : 0.0;
         final titleWidth = remaining.isFinite ? remaining : double.infinity;

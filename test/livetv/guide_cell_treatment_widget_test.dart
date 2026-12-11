@@ -13,6 +13,7 @@ import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
+import 'package:moonfin/ui/screens/livetv/epg/epg_genre.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_program_cell.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
@@ -407,6 +408,45 @@ void main() {
       expect(tunedChannelId, 'cFiltered');
     },
   );
+
+  for (final apple in [false, true]) {
+    testWidgets('the clipped RTL continuation marker fits (Apple style: $apple)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: SizedBox(
+                width: 99,
+                height: 60,
+                child: EpgProgramCell(
+                  title: 'Sports',
+                  genre: const EpgGenre('Sports', Colors.blue),
+                  isLive: false,
+                  progress: 0,
+                  hasTimer: false,
+                  focused: false,
+                  apple: apple,
+                  startsBeforeWindow: true,
+                  timelineDirection: TextDirection.rtl,
+                  textRightPadding: 80,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final marker = find.byIcon(Icons.keyboard_double_arrow_right_rounded);
+      final cell = tester.getRect(find.byType(EpgProgramCell));
+      final arrow = tester.getRect(marker);
+      expect(arrow.width, greaterThan(8));
+      expect(arrow.right, lessThanOrEqualTo(cell.right - 80));
+      expect(arrow.left, greaterThanOrEqualTo(cell.left));
+    });
+  }
 
   testWidgets('a loading cell ignores a press', (tester) async {
     channels = [

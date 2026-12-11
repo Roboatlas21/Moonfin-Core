@@ -1078,10 +1078,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           generation: loadGeneration,
           channelId: currentChannelId,
         );
-        await _walkCategoryDuringLoad(allowOrdinaryHandoff: true);
+        await _walkCategoryDuringLoad(
+          allowOrdinaryHandoff: true,
+          allowSearchRecovery: true,
+        );
         if (!ownsLoad()) return;
         if (currentChannelId != null) {
-          await ensureCategoryChannel(currentChannelId, reportFailure: true);
+          await _ensurePlayingCategoryChannel(currentChannelId);
         }
         if (!ownsLoad()) return;
         await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);
@@ -1227,6 +1230,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         rethrow;
       }
       debugPrint('Live TV category lookup failed (${error.runtimeType})');
+    }
+  }
+
+  Future<void> _ensurePlayingCategoryChannel(
+    String channelId, {
+    bool reportFailure = true,
+  }) async {
+    if (_channelQuery.isEmpty) {
+      await ensureCategoryChannel(channelId, reportFailure: reportFailure);
+    } else if (!_channelRows(_channelQuery).any((channel) => channel.id == channelId)) {
+      // Keep the playing station eligible for surfing without delaying search.
+      unawaited(ensureCategoryChannel(channelId));
     }
   }
 
@@ -1398,11 +1413,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _walkCategoryDuringLoad({
     int minHighWater = 0,
     bool allowOrdinaryHandoff = false,
+    bool allowSearchRecovery = false,
   }) async {
     final request = _categoryRequest;
     try {
       await _walkCategory(minHighWater: minHighWater);
     } catch (_) {
+      // A failed browse page can still leave the targeted search usable.
+      if (allowSearchRecovery && _isCategory(_filter) && _channelQuery.isNotEmpty) {
+        return;
+      }
       if (request != _categoryRequest &&
           !_isCategory(_filter) &&
           (allowOrdinaryHandoff ||
@@ -1548,34 +1568,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final categoryTarget = _categoryHighWater;
       _resetPrograms();
       if (_isCategory(_filter)) {
-        try {
-          await _walkCategoryDuringLoad(
-            minHighWater: categoryTarget,
-            allowOrdinaryHandoff: refreshCategorySearch,
-          );
-        } catch (_) {
-          // The search can still recover when an unrelated category page fails.
-          if (!refreshCategorySearch ||
-              !_isCategory(_filter) ||
-              _channelQuery.isEmpty) {
-            rethrow;
-          }
-        }
+        await _walkCategoryDuringLoad(
+          minHighWater: categoryTarget,
+          allowOrdinaryHandoff: refreshCategorySearch,
+          allowSearchRecovery: refreshCategorySearch,
+        );
         if (!ownsReload()) return;
         if (currentChannelId != null && _isCategory(_filter)) {
-          if (_channelQuery.isEmpty) {
-            await ensureCategoryChannel(
-              currentChannelId,
-              reportFailure: !retryingCategorySearch,
-            );
-            if (!ownsReload()) return;
-          } else if (!_channelRows(_channelQuery).any(
-            (channel) => channel.id == currentChannelId,
-          )) {
-            // Keep the playing station eligible for surfing without waiting
-            // for an unrelated listing before showing the search results.
-            unawaited(ensureCategoryChannel(currentChannelId));
-          }
+          await _ensurePlayingCategoryChannel(
+            currentChannelId,
+            reportFailure: !retryingCategorySearch,
+          );
+          if (!ownsReload()) return;
         }
         await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);
         if (!ownsReload()) return;

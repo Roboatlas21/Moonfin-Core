@@ -1657,6 +1657,69 @@ void main() {
     );
   }
 
+  testWidgetsWithLayout(
+    InterfaceLayout.desktop,
+    'a Sports search result does not restart its failed browse page',
+    (tester) async {
+      channelCount = 202;
+      final now = DateTime(2026, 1, 10, 10, 30);
+      final next = DateTime(2026, 1, 11);
+      _fixtureWindowStart = guideLeftEdge(now);
+      final dateBrowseReads = <List<String>>[];
+      when(
+        () => liveTvApi.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isSports: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((invocation) async {
+        final start = invocation.namedArguments[#startDate] as DateTime;
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        if (start.day == next.day && ids.length > 1) {
+          dateBrowseReads.add(ids);
+          if (dateBrowseReads.length == 1) {
+            throw TimeoutException('Sports browse page');
+          }
+        }
+        return {
+          'Items': [
+            for (final id in ids)
+              for (final program in _programsFor(id))
+                {...program, 'IsSports': true},
+          ],
+        };
+      });
+      await pumpGuide(
+        tester,
+        now: () => now,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+      search.controller.text = 'Channel 200';
+      await _pumpFrames(tester);
+      expect(find.widgetWithText(EpgChannelCell, 'Channel 200'), findsWidgets);
+
+      await tester.tap(find.byIcon(Icons.calendar_today));
+      await tester.pumpAndSettle();
+      _fixtureWindowStart = DateTime(next.year, next.month, next.day, now.hour);
+      Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(next);
+      await _pumpFrames(tester);
+
+      expect(find.widgetWithText(EpgChannelCell, 'Channel 200'), findsWidgets);
+      expect(dateBrowseReads, hasLength(1));
+
+      search.controller.clear();
+      await _pumpFrames(tester);
+      expect(dateBrowseReads.skip(1).expand((ids) => ids), contains('ch0'));
+    },
+  );
+
   for (final changeDate in [false, true]) {
     testWidgetsWithLayout(
       InterfaceLayout.desktop,

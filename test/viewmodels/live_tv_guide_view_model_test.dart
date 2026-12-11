@@ -1215,6 +1215,56 @@ void main() {
     expect(vm.state, GuideState.error);
   });
 
+  for (final withSearch in [false, true]) {
+    test('an opening Sports page failure respects the active search ($withSearch)', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 200; i++) _channel('c$i', number: '$i'),
+      ]);
+      final firstPage = Completer<Map<String, dynamic>>();
+      final playingPage = Completer<Map<String, dynamic>>();
+      final requests = <List<String>>[];
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        (invocation) async {
+          final ids = _requestedIds(invocation);
+          requests.add(ids);
+          if (ids.length > 1 && requests.length == 1) return firstPage.future;
+          if (ids.singleOrNull == 'c199') return playingPage.future;
+          return {
+            'Items': [_program('matching-sports', 'c200', isSports: true)],
+          };
+        },
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      final opening = vm.load(currentChannelId: withSearch ? 'c199' : null);
+      await pumpEventQueue();
+      expect(requests.single, isNot(contains('c200')));
+
+      if (withSearch) vm.setChannelQuery('Ch c200');
+      firstPage.completeError(TimeoutException('opening Sports page'));
+      await pumpEventQueue();
+
+      if (withSearch) {
+        expect(requests.skip(1), [['c199'], ['c200']]);
+        expect(vm.state, GuideState.ready);
+        expect(vm.filteredChannels.single.id, 'c200');
+        expect(vm.programsForChannel('c200').single.id, 'matching-sports');
+
+        playingPage.completeError(TimeoutException('playing station'));
+        await pumpEventQueue();
+        expect(vm.state, GuideState.ready);
+        expect(vm.filteredChannels.single.id, 'c200');
+      } else {
+        expect(vm.state, GuideState.error);
+        expect(requests, hasLength(1));
+      }
+      await opening;
+    });
+  }
+
   test('reopening Sports restarts its canceled opening page', () async {
     _stubChannels(liveTv, [_channel('c1')]);
     final firstPage = Completer<Map<String, dynamic>>();
