@@ -650,7 +650,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   /// localizations are.
   List<Map<String, dynamic>> _channelListPayload() {
     final viewModel = _carouselPrewarm?.viewModel;
-    final currentId = _currentChannel.id;
+    final currentId = _syncedChannels[_currentIndex].id;
     final l10n = AppLocalizations.of(context);
     final now = DateTime.now();
     return [

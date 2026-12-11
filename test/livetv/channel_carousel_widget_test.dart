@@ -906,12 +906,15 @@ void main() {
 
   testWidgetsWithLayout(InterfaceLayout.tv, 'a larger lineup preserves the centered channel', (tester) async {
     await pumpCarousel(tester, 20, initialIndex: 7);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
     await pumpCarousel(tester, 21, initialIndex: 7);
+    await tester.pumpAndSettle();
 
     final centered = find.byWidgetPredicate(
       (widget) => widget is ChannelCarouselCard && widget.centered,
     );
-    expect(tester.widget<ChannelCarouselCard>(centered).channelName, 'Channel 7');
+    expect(tester.widget<ChannelCarouselCard>(centered).channelName, 'Channel 8');
   });
 
   testWidgetsWithLayout(
@@ -1138,7 +1141,18 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('an explicit selection reset ends a hold after it wraps', (
+  testWidgetsWithLayout(InterfaceLayout.tv, 'the still-held key resumes after releasing the other direction', (tester) async {
+    final centered = await pumpCarousel(tester, 3);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    expect(centered, [1, 0, 1]);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgetsWithLayout(InterfaceLayout.tv, 'an explicit selection reset ends a hold after it wraps', (
     tester,
   ) async {
     var revision = 0;

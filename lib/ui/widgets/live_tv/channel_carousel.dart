@@ -192,6 +192,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   Timer? _pageRepeatTimer;
   Timer? _watchdogTimer;
   int _holdDirection = 0;
+  final _heldHorizontalKeys = <PhysicalKeyboardKey>{};
   final ValueNotifier<int> _rawIndexListenable = ValueNotifier(0);
 
   int get _channelCount => widget.channels.length;
@@ -341,16 +342,17 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     final key = event.logicalKey;
     if (!key.isLeftKey && !key.isRightKey) return KeyEventResult.ignored;
 
+    final direction = key.isRightKey ? 1 : -1;
     if (event is KeyUpEvent) {
-      _endHold();
+      _heldHorizontalKeys.remove(event.physicalKey);
+      if (direction == _holdDirection) _endHold(keepPressedKeys: true);
       return KeyEventResult.handled;
     }
     if (!event.isActionable) return KeyEventResult.ignored;
-    if (event is KeyRepeatEvent && _holdDirection == 0) {
+    if (event is KeyDownEvent) _heldHorizontalKeys.add(event.physicalKey);
+    if (!_heldHorizontalKeys.contains(event.physicalKey)) {
       return KeyEventResult.handled;
     }
-
-    final direction = key.isRightKey ? 1 : -1;
 
     // A physical key event, down or repeat, is the only thing that keeps the
     // hold alive. `_pageFromTimer` deliberately never reaches this line.
@@ -387,7 +389,8 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     });
   }
 
-  void _endHold() {
+  void _endHold({bool keepPressedKeys = false}) {
+    if (!keepPressedKeys) _heldHorizontalKeys.clear();
     _pageStartTimer?.cancel();
     _pageStartTimer = null;
     _pageRepeatTimer?.cancel();

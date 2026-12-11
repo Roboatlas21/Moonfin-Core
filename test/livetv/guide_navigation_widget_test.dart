@@ -1485,8 +1485,11 @@ void main() {
           };
         });
         await pumpGuide(tester, now: () => now);
-        _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
+        _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pumpAndSettle();
+        expect(_focusedCell()?.row, 0);
 
         holdReload = true;
         if (changeDate) {

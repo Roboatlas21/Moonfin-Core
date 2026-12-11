@@ -495,8 +495,8 @@ void main() {
         guideFilter: sports,
         channels: const [
           GuideChannel(id: 'ard', name: 'Das Erste', number: '1', rawData: {}),
+          GuideChannel(id: 'zdf', name: 'ZDF', number: '2', rawData: {}),
           GuideChannel(id: 'news24', name: 'News 24', number: '3', rawData: {}),
-          GuideChannel(id: 'zdf', name: 'ZDF', number: '4', rawData: {}),
         ],
       );
       // The player has already created its number-sorted carousel. The
@@ -516,7 +516,7 @@ void main() {
       final carousel = find.byType(ChannelCarousel);
       ChannelCarousel strip() => tester.widget<ChannelCarousel>(carousel);
       expect(strip().channels.map((entry) => entry.channelId), [
-        'ard', 'news24', 'zdf',
+        'ard', 'zdf', 'news24',
       ]);
 
       ready.complete();
@@ -1061,6 +1061,9 @@ void main() {
       expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(metadata['topTitle'], 'ZDF');
       expect(metadata['topSubtitle'], isEmpty);
+      final committed = (metadata['channelList'] as List).cast<Map>();
+      expect(committed.single['id'], 'ard');
+      expect(committed.single['selected'], isTrue);
       await sendAction({'event': 'toggleFavorite'});
       expect(metadata['isFavorite'], isTrue);
       await sendAction({'event': 'toggleFavorite'});

@@ -328,6 +328,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _categoryActivation = 0;
   ({int generation, String? channelId})? _openingCategoryLoad;
   bool _categoryFetchInFlight = false;
+  (int, int)? _liveCategorySearchReload;
   bool _categorySearchNeedsRefresh = false;
   ({Object request, (int, DateTime, DateTime, int) scope})?
   _pendingCategorySearch;
@@ -413,6 +414,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _programsHighWater = 0;
     _categoryHighWater = 0;
     _categoryRequest++;
+    if (_liveCategorySearchReload == (_loadGeneration, _categoryActivation)) {
+      unawaited(_reloadPrograms(refreshCategorySearch: true));
+      return;
+    }
     final opening = _openingCategoryLoad;
     final openingCategory =
         opening?.generation == _loadGeneration && _isCategory(_filter);
@@ -1011,7 +1016,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (!ownsLoad()) return;
         if (currentChannelId != null) await ensureCategoryChannel(currentChannelId);
         if (!ownsLoad()) return;
-        await _loadLatestCategorySearchMatches();
+        await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);
       }
       if (_filter == GuideFilter.favorites ||
           (startedInCategory && !_isCategory(_filter))) {
@@ -1143,9 +1148,21 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadLatestCategorySearchMatches() async {
+  Future<void> _loadLatestCategorySearchMatches({String? currentChannelId}) async {
     final request = _categoryRequest;
     while (!_disposed && request == _categoryRequest) {
+      // Search can be entered after a window move during category activation.
+      // Rebuild the pages already visited so the player also gets current rows.
+      if (_categorySearchNeedsRefresh && _channelQuery.isNotEmpty) {
+        final depth = _categoryHighWater;
+        _clearCategoryReads();
+        await _walkCategory(minHighWater: depth);
+        if (_disposed || request != _categoryRequest) return;
+        if (currentChannelId != null) {
+          await ensureCategoryChannel(currentChannelId);
+          if (_disposed || request != _categoryRequest) return;
+        }
+      }
       final revision = _listingRevision;
       await _loadCategorySearchMatches();
       if (revision == _listingRevision) return;
@@ -1163,13 +1180,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _pendingCategorySearch == search &&
         categorySearchPending;
     final matches = _channelRows(query);
-    // A search entered during activation may have skipped the full refresh.
-    if (_categorySearchNeedsRefresh) {
-      for (final channel in matches) {
-        _categoryPrograms.remove(channel.id);
-        _categoryReadOrders.remove(channel.id);
-      }
-    }
     final batchSize = _categoryBatchSizeFor(_filter);
     _notifyListeners();
     try {
@@ -1258,7 +1268,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await ensureCategoryChannel(currentChannelId);
         if (request != _categoryRequest) return;
       }
-      await _loadLatestCategorySearchMatches();
+      await _loadLatestCategorySearchMatches(currentChannelId: currentChannelId);
       if (request != _categoryRequest) return;
       _state = GuideState.ready;
     } catch (e) {
@@ -1324,12 +1334,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       : _programBatchSize;
 
   void _resetCategory() {
+    _clearCategoryReads();
+    _categoryRequest++;
+  }
+
+  void _clearCategoryReads() {
     _categorySearchNeedsRefresh = false;
     _categoryPrograms.clear();
     _categoryReadOrders.clear();
     _categoryHighWater = 0;
     _categoryLoadedFor = null;
-    _categoryRequest++;
   }
 
   Future<void> setDate(DateTime date) async {
@@ -1409,6 +1423,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _reloadPrograms({bool refreshCategorySearch = false}) async {
     final loadGeneration = ++_loadGeneration;
     final categoryActivation = _categoryActivation;
+    final reload = (loadGeneration, categoryActivation);
+    if (refreshCategorySearch) _liveCategorySearchReload = reload;
     final recordingRevision = liveTvRecordingRevision.value;
     bool ownsReload() =>
         !_disposed &&
@@ -1450,6 +1466,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (!ownsReload()) return;
       _error = e;
       _state = GuideState.error;
+    } finally {
+      if (_liveCategorySearchReload == reload) _liveCategorySearchReload = null;
     }
     _notifyListeners();
   }
