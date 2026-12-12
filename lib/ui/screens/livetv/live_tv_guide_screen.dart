@@ -3763,7 +3763,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   Future<void> _goToNow() async {
     _cancelPendingVerticalMove();
-    await _vm.goToNow(windowStart: guideLeftEdge(widget.now()));
+    await _vm.goToNow(
+      windowStart: guideLeftEdge(widget.now()),
+      currentChannelId: widget.currentChannel?.id,
+    );
     if (!mounted) return;
     _anchorInWindow();
   }

@@ -1655,11 +1655,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
   }
 
-  Future<void> goToNow({DateTime? windowStart}) async {
+  Future<void> goToNow({DateTime? windowStart, String? currentChannelId}) async {
     _guideDate = _now();
     await load(
       window: _guideWindow,
       windowStart: windowStart,
+      currentChannelId: currentChannelId,
       livePosition: true,
     );
   }

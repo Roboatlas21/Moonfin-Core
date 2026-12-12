@@ -249,6 +249,7 @@ void main() {
     GuideProgram? currentProgram,
     bool settle = true,
     bool pushAboveHost = false,
+    LiveTvGuideBackController? backController,
   }) async {
     // Wide enough for a multi-hour window and tall enough for a dozen rows.
     // The guide sizes its own time density to whatever surface it is given.
@@ -267,6 +268,7 @@ void main() {
         embedded: miniPlayerMode,
         onChannelSelected: miniPlayerMode ? (_) {} : null,
         onClose: miniPlayerMode ? () {} : null,
+        backController: backController,
       ),
       embedded: miniPlayerMode,
     );
@@ -1002,6 +1004,12 @@ void main() {
       expect(_focusedLabel(), 'GuideChannel:0');
       expect(firstResult.hitTestable(), findsOneWidget);
 
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:0');
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await _pumpFrames(tester);
       expect(search.focusNode.hasPrimaryFocus, isTrue);
@@ -2538,6 +2546,109 @@ void main() {
       }
     },
     variant: playingMatchesCategory,
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'in-player Movies Back recovery keeps the off-page playing station',
+    (tester) async {
+      channelCount = 250;
+      final now = DateTime(2026, 1, 10, 10, 15);
+      final live = guideLeftEdge(now);
+      final targetWindows = <DateTime>[];
+      var failedLiveRead = false;
+      var failLiveRead = false;
+      when(() => liveTvApi.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: any(named: 'channelIds'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        userId: any(named: 'userId'),
+      )).thenAnswer((invocation) async {
+        if (failLiveRead && invocation.namedArguments[#startDate] == live) {
+          failedLiveRead = true;
+          throw const FormatException('live listings unavailable');
+        }
+        return {'Items': <dynamic>[]};
+      });
+      when(() => liveTvApi.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: any(named: 'channelIds'),
+        isMovie: true,
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        userId: any(named: 'userId'),
+      )).thenAnswer((invocation) async {
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        final start = invocation.namedArguments[#startDate] as DateTime;
+        if (ids.length == 1 && ids.single == 'ch220') targetWindows.add(start);
+        return {
+          'Items': [
+            for (final id in ids)
+              {
+                'Id': 'movie-$id',
+                'ChannelId': id,
+                'Name': 'Movie $id',
+                'StartDate': start.toIso8601String(),
+                'EndDate': start.add(const Duration(hours: 2)).toIso8601String(),
+                'IsMovie': true,
+              },
+          ],
+        };
+      });
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvLastChannelId,
+        'ch220',
+      );
+      final back = LiveTvGuideBackController();
+      await pumpGuide(
+        tester,
+        miniPlayerMode: true,
+        now: () => now,
+        initialFilter: (GuideFilter.movies, null),
+        currentChannel: const GuideChannel(
+          id: 'ch220',
+          name: 'Channel 220',
+          rawData: {},
+        ),
+        backController: back,
+      );
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      final picker = find.byType(GuideFilterPicker);
+      final vm = tester.widget<GuideFilterPicker>(picker).vm;
+      Navigator.of(tester.element(picker)).pop();
+      await _pumpFrames(tester);
+      expect(targetWindows, [live]);
+      vm.setFilter(GuideFilter.all);
+      await _pumpFrames(tester);
+      expect(vm.hasUnfilteredListingsFor('ch0'), isTrue);
+      vm.setFilter(GuideFilter.movies);
+      await vm.setWindowStart(live.add(const Duration(hours: 1)));
+      await _pumpFrames(tester);
+      expect(vm.surfingChannels.any((channel) => channel.id == 'ch220'), isTrue);
+
+      final row = tester.widgetList<Focus>(find.byType(Focus))
+          .map((widget) => widget.focusNode)
+          .whereType<FocusNode>()
+          .firstWhere((node) => node.debugLabel?.startsWith('GuideChannel:') ?? false);
+      row.requestFocus();
+      await tester.pump();
+      expect(row.hasPrimaryFocus, isTrue);
+      failLiveRead = true;
+      expect(back.consumeBackPress(), isTrue);
+      await _pumpFrames(tester);
+
+      expect(failedLiveRead, isTrue);
+      expect(targetWindows, [live, live]);
+      expect(vm.surfingChannels.any((channel) => channel.id == 'ch220'), isTrue);
+    },
   );
 
   testWidgetsWithLayout(InterfaceLayout.tv, 'a stale in-player Movies resume reloads the playing station', (
