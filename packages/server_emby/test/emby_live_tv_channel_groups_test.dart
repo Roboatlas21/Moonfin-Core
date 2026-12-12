@@ -8,7 +8,7 @@ void main() {
   test('a viewer sees valid guide channels even if one row is incomplete', () async {
     const path = '/LiveTv/Channels';
     final fake = AdminFake({path: {'Items': [
-      {'Id': 'one', 'Name': 'Sports', 'TagItems': [
+      {'Id': 'one', 'Name': 'Sports', 'ChannelNumber': 7, 'TagItems': [
         for (final name in ['US | SPORTS', 'US|SPORTS', 'US|SPORTS']) {'Name': name},
       ]},
       null, {'Name': 'Missing ID'}, {'Id': '', 'Name': 'Empty ID'},
@@ -28,6 +28,7 @@ void main() {
     expect(fake.requests.single.queryParameters, containsPair('UserId', 'viewer'));
     expect(fake.last.queryParameters['Fields'], 'ImageTags,UserData,Tags');
     expect(lineup.channels!.map((row) => row['Id']), ['one', 'two', 'three']);
+    expect(lineup.channels!.first.containsKey('ChannelNumber'), isFalse);
     final favorite = lineup.channels!.singleWhere((row) => row['Id'] == 'two');
     expect(favorite['ChannelNumber'], '007.2');
     expect(favorite['UserData'], {'IsFavorite': true});
