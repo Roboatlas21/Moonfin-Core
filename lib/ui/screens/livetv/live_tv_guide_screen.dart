@@ -2714,7 +2714,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (playing != null && playing.channelId == channelId && isAiring(playing)) {
       return playing;
     }
-    return _vm.unfilteredProgramsForChannel(channelId).where(isAiring).firstOrNull;
+    return _vm.unfilteredProgramsForChannel(channelId).where(isAiring).firstOrNull ??
+        _vm.programsForChannel(channelId).where(isAiring).firstOrNull;
   }
 
   Widget _buildMiniPlayerCard() {

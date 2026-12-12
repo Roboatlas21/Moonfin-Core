@@ -21,6 +21,7 @@ import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_program_cell.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
+import 'package:moonfin/ui/widgets/live_tv/live_tv_mini_player.dart';
 import 'package:moonfin/ui/widgets/local_search_field.dart';
 import 'package:moonfin/ui/widgets/overlay_sheet.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_hero_preview.dart';
@@ -245,6 +246,7 @@ void main() {
     DateTime Function()? now,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
     GuideChannel? currentChannel,
+    GuideProgram? currentProgram,
     bool settle = true,
     bool pushAboveHost = false,
   }) async {
@@ -260,6 +262,7 @@ void main() {
         now: now ?? () => _fixtureNow,
         initialFilter: initialFilter,
         currentChannel: currentChannel,
+        currentProgram: currentProgram,
         miniPlayerMode: miniPlayerMode,
         embedded: miniPlayerMode,
         onChannelSelected: miniPlayerMode ? (_) {} : null,
@@ -1655,7 +1658,7 @@ void main() {
     expect(_focusedLabel(), 'GuideFilter:0');
   });
 
-  testWidgets('DOWN from the controls row re-enters the grid after a full '
+  testWidgetsWithLayout(InterfaceLayout.tv, 'DOWN from the controls row re-enters the grid after a full '
       'reload put the rows back at the top', (tester) async {
     await pumpGuide(tester);
     _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
@@ -2256,6 +2259,62 @@ void main() {
 
     expect(targetWindows.last, guideLeftEdge(now));
   });
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'the mini player follows the visible Sports schedule after the host programme ends',
+    (tester) async {
+      var now = DateTime(2026, 1, 10, 10, 21, 45);
+      final switchover = now.add(const Duration(seconds: 15));
+      final previous = GuideProgram(
+        id: 'previous',
+        channelId: 'ch0',
+        name: 'Pre-game show',
+        startDate: now.subtract(const Duration(minutes: 15)),
+        endDate: switchover,
+        rawData: const {},
+      );
+      when(() => liveTvApi.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: any(named: 'channelIds'),
+        isSports: true,
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        userId: any(named: 'userId'),
+      )).thenAnswer((_) async => {
+        'Items': [
+          {
+            'Id': 'match',
+            'ChannelId': 'ch0',
+            'Name': 'Live match',
+            'StartDate': switchover.toIso8601String(),
+            'EndDate': switchover.add(const Duration(hours: 1)).toIso8601String(),
+            'IsSports': true,
+          },
+        ],
+      });
+      await pumpGuide(
+        tester,
+        miniPlayerMode: true,
+        now: () => now,
+        initialFilter: (GuideFilter.sports, null),
+        currentChannel: GuideChannel.fromRawItem(_channelRaw(0)),
+        currentProgram: previous,
+      );
+
+      final preview = find.byType(LiveTvMiniPlayer);
+      expect(find.widgetWithText(EpgProgramCell, 'Live match'), findsWidgets);
+      expect(tester.widget<LiveTvMiniPlayer>(preview).programTitle, 'Pre-game show');
+
+      now = switchover;
+      await tester.pump(const Duration(seconds: 15));
+
+      expect(tester.widget<LiveTvMiniPlayer>(preview).programTitle, 'Live match');
+    },
+  );
 
   final moveDuringPaging = ValueVariant<String>({'stay', 'move', 'no matches'});
   testWidgetsWithLayout(
