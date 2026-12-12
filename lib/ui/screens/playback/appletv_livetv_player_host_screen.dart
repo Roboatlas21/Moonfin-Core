@@ -498,6 +498,7 @@ class _AppleTvLiveTvPlayerHostScreenState
 
     if (!mounted || _exiting) return;
     await backend.resumePlayer();
+    if (!mounted || _exiting) return;
     if (selection != null) {
       await _switchChannel(selection.channel.id, selection: selection);
     }

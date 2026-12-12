@@ -1136,7 +1136,7 @@ void main() {
     });
   }
 
-  final nativeTune = ValueVariant<String>({'retry', 'late ready', 'recovery'});
+  final nativeTune = ValueVariant<String>({'retry', 'late ready', 'recovery', 'dispose during resume'});
   testWidgetsWithLayout(
     InterfaceLayout.tv,
     'native guide tune keeps metadata and favorites with the requested channel',
@@ -1167,8 +1167,15 @@ void main() {
       final messenger = tester.binding.defaultBinaryMessenger;
       var metadata = <dynamic, dynamic>{};
       final retryAlerts = <Map<dynamic, dynamic>>[];
+      final leaveDuringResume = nativeTune.currentValue == 'dispose during resume';
+      final resumeStarted = Completer<void>();
+      final finishResume = Completer<void>();
       messenger.setMockMethodCallHandler(events, (_) async => null);
       messenger.setMockMethodCallHandler(control, (call) async {
+        if (call.method == 'resume' && leaveDuringResume) {
+          resumeStarted.complete();
+          await finishResume.future;
+        }
         if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
         if (call.method == 'showMessage') retryAlerts.add(call.arguments as Map);
         return null;
@@ -1220,6 +1227,19 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>(news)));
       await tester.pumpAndSettle();
       expect(manager.playedChannelIds, ['ard']);
+      if (leaveDuringResume) {
+        await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+        await tester.pumpAndSettle();
+        expect(resumeStarted.isCompleted, isTrue);
+        expect(manager.playedChannelIds, ['ard']);
+
+        await tester.pumpWidget(const SizedBox());
+        finishResume.complete();
+        await tester.pumpAndSettle();
+
+        expect(manager.playedChannelIds, ['ard']);
+        return;
+      }
       final lateReady = nativeTune.currentValue == 'late ready'
           ? Completer<void>()
           : null;
