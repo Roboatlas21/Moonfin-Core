@@ -1966,10 +1966,16 @@ void main() {
     expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
   });
 
-  for (final (moveToSearch, removeProgram) in [(false, false), (true, false), (false, true)]) {
+  for (final (moveToSearch, removeProgram, fails) in [
+    (false, false, false),
+    (true, false, false),
+    (false, true, false),
+    (false, false, true),
+  ]) {
     testWidgetsWithLayout(
       InterfaceLayout.tv,
-      'a live category refresh respects programme focus (move: $moveToSearch, removed: $removeProgram)',
+      'a live category refresh respects programme focus '
+      '(move: $moveToSearch, removed: $removeProgram, fails: $fails)',
       (tester) async {
         if (removeProgram) channelCount = 3;
         var now = DateTime(2026, 1, 10, 10, 59, 30);
@@ -1994,6 +2000,7 @@ void main() {
           if (invocation.namedArguments[#startDate] != previousStart) {
             refreshStarted = true;
             await replacement.future;
+            if (fails) throw StateError('Movies listings unavailable');
           }
           return {
             'Items': [
@@ -2052,7 +2059,10 @@ void main() {
         replacement.complete();
         await _pumpFrames(tester);
 
-        if (removeProgram) {
+        if (fails) {
+          expect(program, findsNothing);
+          expect(_focusedLabel(), 'GuideErrorRetry');
+        } else if (removeProgram) {
           expect(program, findsNothing);
           expect(_nodeLabelled(tester, 'GuideChannel:0').hasPrimaryFocus, isTrue);
         } else {
