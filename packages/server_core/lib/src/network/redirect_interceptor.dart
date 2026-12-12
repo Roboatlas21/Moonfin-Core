@@ -34,8 +34,12 @@ Interceptor redirectInterceptor(Dio dio, {bool sameOriginOnly = false}) {
         final depth =
             (error.requestOptions.extra['_redirectDepth'] as int?) ?? 0;
         if (depth >= 5) return handler.next(error);
-        final location = error.response?.headers.value('location');
-        if (location != null && location.isNotEmpty) {
+        final locations = error.response?.headers['location'];
+        if (locations == null || locations.length != 1) {
+          return handler.next(error);
+        }
+        final location = locations.single;
+        if (location.isNotEmpty) {
           final reference = Uri.tryParse(location);
           if (reference == null) return handler.next(error);
           final redirectUri = error.requestOptions.uri.resolveUri(reference);

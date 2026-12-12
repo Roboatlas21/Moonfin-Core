@@ -937,14 +937,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final readOrder = ++_categoryReadSequence;
       final fetched = await _fetchPrograms(batch, category: filter);
       if (request != _categoryRequest) return;
-      // Search results need the latest read order even for a missing match.
-      _mergeCategoryPrograms(
-        _channelQuery.isNotEmpty
-            ? batch
-            : batch.where((channel) => fetched.containsKey(channel.id)),
-        fetched,
-        readOrder,
-      );
+      _mergeCategoryPrograms(batch, fetched, readOrder);
     }
     _notifyListeners();
   }

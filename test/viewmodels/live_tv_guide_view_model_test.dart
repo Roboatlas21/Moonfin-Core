@@ -2543,11 +2543,11 @@ void main() {
     test('the boundary is the next future end, not the retained minimum', () {
       seedLapsingSchedule();
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       return vm.load().then((_) {
         vm.scheduleBoundaryRefresh();
         // at(-60) is retained by the back-slice and must never be selected.
         expect(vm.boundaryDueAt, at(30));
-        vm.cancelBoundaryRefresh();
       });
     });
 
@@ -2556,6 +2556,7 @@ void main() {
       () async {
         items = [_span('upcoming', 'c0', at(30), at(60))];
         final vm = LiveTvGuideViewModel(client, now: () => clock);
+        addTearDown(vm.dispose);
         await vm.load(windowStart: at(0), livePosition: false);
         expect(requestedFrom, [at(0)]);
 
@@ -2567,13 +2568,13 @@ void main() {
 
         expect(guideCalls, 1);
         expect(vm.boundaryDueAt, at(60));
-        vm.cancelBoundaryRefresh();
       },
     );
 
     test('an elapsed boundary refreshes exactly once, not in a loop', () async {
       seedLapsingSchedule();
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
       vm.scheduleBoundaryRefresh();
       expect(guideCalls, 1);
@@ -2587,12 +2588,12 @@ void main() {
       expect(vm.programsForChannel('c0').map((p) => p.id), ['ended', 'airing']);
       // Both past boundaries are processed, so neither can be selected again.
       expect(vm.nextBoundaryAt, isNull);
-      vm.cancelBoundaryRefresh();
     });
 
     test('no newer coverage arms the retry delay', () async {
       seedLapsingSchedule();
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
       vm.scheduleBoundaryRefresh();
 
@@ -2603,7 +2604,6 @@ void main() {
         vm.boundaryDueAt,
         at(31).add(LiveTvGuideViewModel.noNewCoverageRetry),
       );
-      vm.cancelBoundaryRefresh();
     });
 
     test('a cached next program promotes with no request', () async {
@@ -2613,6 +2613,7 @@ void main() {
         _span('next', 'c0', at(30), at(90)),
       ];
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
       vm.scheduleBoundaryRefresh();
       expect(guideCalls, 1);
@@ -2622,7 +2623,6 @@ void main() {
 
       expect(guideCalls, 1);
       expect(vm.boundaryDueAt, at(90));
-      vm.cancelBoundaryRefresh();
     });
 
     test(
@@ -2630,6 +2630,7 @@ void main() {
       () async {
         seedLapsingSchedule();
         final vm = LiveTvGuideViewModel(client, now: () => clock);
+        addTearDown(vm.dispose);
         await vm.load(windowStart: at(-360));
         vm.scheduleBoundaryRefresh();
 
@@ -2643,7 +2644,6 @@ void main() {
           at(31).add(LiveTvGuideViewModel.rollingRefreshHorizon),
         );
         expect(vm.boundaryDueAt, at(200));
-        vm.cancelBoundaryRefresh();
       },
     );
 
@@ -2668,6 +2668,7 @@ void main() {
           _span('old-1', 'c1', at(-60), at(30)),
         ];
         final vm = LiveTvGuideViewModel(client, now: () => clock);
+        addTearDown(vm.dispose);
         await vm.load();
 
         // The cache ends before the current clock. Staleness is coverage-based.
@@ -2690,13 +2691,13 @@ void main() {
         );
         expect(vm.programsForChannel('c0').single.id, 'new-0');
         expect(vm.programsForChannel('c1').single.id, 'new-1');
-        vm.cancelBoundaryRefresh();
       },
     );
 
     test('overlapping rolling refresh calls share one request', () async {
       seedLapsingSchedule();
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
 
       final reply = Completer<Map<String, dynamic>>();
@@ -2717,12 +2718,12 @@ void main() {
       await Future.wait([first, second]);
 
       expect(vm.programsForChannel('c0').single.id, 'new');
-      vm.cancelBoundaryRefresh();
     });
 
     test('a superseding replacement rejects a stale rolling reply', () async {
       seedLapsingSchedule();
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
 
       final pending = <Completer<Map<String, dynamic>>>[];
@@ -2754,12 +2755,12 @@ void main() {
 
       expect(vm.programsForChannel('c0').single.id, 'current');
       expect(vm.boundaryDueAt, at(90));
-      vm.cancelBoundaryRefresh();
     });
 
     test('a failed rolling refresh preserves the existing cache', () async {
       seedLapsingSchedule();
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
 
       guideThrows = true;
@@ -2767,7 +2768,6 @@ void main() {
 
       expect(vm.programsForChannel('c0').map((p) => p.id), ['ended', 'airing']);
       expect(vm.boundaryDueAt, clock.add(LiveTvGuideViewModel.failureBackoff));
-      vm.cancelBoundaryRefresh();
     });
 
     test('a disposed view model ignores a rolling refresh request', () async {
@@ -2796,6 +2796,7 @@ void main() {
     test('a failed refresh backs off and keeps the data', () async {
       seedLapsingSchedule();
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
       vm.scheduleBoundaryRefresh();
 
@@ -2805,12 +2806,12 @@ void main() {
 
       expect(vm.programsForChannel('c0').map((p) => p.id), ['ended', 'airing']);
       expect(vm.boundaryDueAt, at(31).add(LiveTvGuideViewModel.failureBackoff));
-      vm.cancelBoundaryRefresh();
     });
 
     test('a boundary passed while suspended refreshes on resume', () async {
       seedLapsingSchedule();
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
       vm.scheduleBoundaryRefresh();
 
@@ -2820,12 +2821,12 @@ void main() {
       await pumpEventQueue();
 
       expect(guideCalls, 2);
-      vm.cancelBoundaryRefresh();
     });
 
     test('an empty schedule arms no timer', () async {
       items = <Map<String, dynamic>>[];
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
       vm.scheduleBoundaryRefresh();
 
@@ -2836,6 +2837,7 @@ void main() {
     test('an all-expired schedule refreshes immediately once', () async {
       items = [_span('expired', 'c0', at(-90), at(-30))];
       final vm = LiveTvGuideViewModel(client, now: () => clock);
+      addTearDown(vm.dispose);
       await vm.load();
 
       vm.scheduleBoundaryRefresh();
@@ -2846,7 +2848,6 @@ void main() {
         vm.boundaryDueAt,
         clock.add(LiveTvGuideViewModel.noNewCoverageRetry),
       );
-      vm.cancelBoundaryRefresh();
     });
   });
 
@@ -4043,6 +4044,30 @@ void main() {
         expect(vm.surfingChannels.any((channel) => channel.id == 'c200'), isFalse);
       }
     }
+
+    test('a recording refresh clears a stale match before Search', () async {
+      _stubChannels(liveTv, [_channel('c1'), _channel('c2')]);
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        _serverFiltered((_) => true),
+      );
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load();
+      expect(vm.filteredChannels.map((channel) => channel.id), ['c1', 'c2']);
+
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        _serverFiltered((id) => id == 'c2'),
+      );
+      await vm.recordingChanged();
+      vm.setChannelQuery('Ch c1');
+      await pumpEventQueue();
+
+      expect(vm.filteredChannels, isEmpty);
+      expect(vm.surfingChannels.map((channel) => channel.id), ['c2']);
+    });
 
     test(
       'a recording refresh outlasts an older category search',
