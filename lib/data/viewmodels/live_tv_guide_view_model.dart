@@ -1037,6 +1037,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }) async {
     final loadGeneration = ++_loadGeneration;
     final recordingRevision = liveTvRecordingRevision.value;
+    final previousWindow = (_windowStart, _windowEnd);
     int? categoryActivationAtOpening;
     bool ownsLoad() =>
         !_disposed &&
@@ -1094,6 +1095,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _loadedRecordingRevision = recordingRevision;
     } catch (e) {
       if (!ownsLoad()) return;
+      if (initialChannelIds != null &&
+          !_lineupLoaded &&
+          previousWindow != (_windowStart, _windowEnd)) {
+        // Keep the fallback lineup, but its old listings cannot cover this window.
+        _resetPrograms();
+      }
       _error = e;
       _state = GuideState.error;
     } finally {

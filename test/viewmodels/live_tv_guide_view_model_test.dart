@@ -915,6 +915,41 @@ void main() {
     expect(vm.programsForChannel('c55').single.id, 'current');
   });
 
+  for (final changeWindow in [true, false]) {
+    test('a failed targeted reload keeps coverage only for its original window ($changeWindow)', () async {
+      final first = DateTime(2026, 9, 11, 10);
+      final target = changeWindow ? first.add(const Duration(hours: 2)) : first;
+      const ids = ['c55'];
+      _stubChannels(liveTv, [_channel('c55')]);
+      final requestedWindows = <DateTime>[];
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final start = call.namedArguments[#startDate] as DateTime;
+        requestedWindows.add(start);
+        return {'Items': [_program('programme-${start.hour}', 'c55', start: start)]};
+      });
+      final vm = LiveTvGuideViewModel(client, now: () => first);
+      addTearDown(vm.dispose);
+      await vm.load(initialChannelIds: ids, windowStart: first);
+      expect(requestedWindows, [first]);
+
+      when(() => liveTv.getChannels(
+        sortBy: any(named: 'sortBy'),
+        sortOrder: any(named: 'sortOrder'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        userId: any(named: 'userId'),
+      )).thenThrow(TimeoutException('channel lineup'));
+      await vm.load(initialChannelIds: ids, windowStart: target);
+      expect(vm.state, GuideState.error);
+      expect(vm.channelForId('c55'), isNotNull);
+
+      await vm.ensureProgramsForChannels(ids);
+
+      expect(requestedWindows, changeWindow ? [first, target] : [first]);
+      expect(vm.programsForChannel('c55').single.startDate, target);
+    });
+  }
+
   test('a removed favorite cannot put the empty filter into Error', () async {
     _stubChannels(liveTv, [
       for (var i = 0; i < 120; i++)
