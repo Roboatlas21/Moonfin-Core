@@ -336,6 +336,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     int categoryDepth,
   })? _scopedCategoryReload;
   bool _categorySearchNeedsRefresh = false;
+  bool _categoryBrowseInterruptedBySearch = false;
   ({Object request, (int, DateTime, DateTime, int) scope})?
   _pendingCategorySearch;
 
@@ -612,7 +613,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   bool get _needsCategoryBrowsePage =>
       _categoryHighWater < _channels.length &&
-      (_categoryHighWater == 0 || _categoryPrograms.isEmpty);
+      (_categoryBrowseInterruptedBySearch ||
+          _categoryHighWater == 0 ||
+          _categoryPrograms.isEmpty);
 
   void setChannelQuery(String text, {String? currentChannelId}) {
     final query = text.trim().toLowerCase();
@@ -1435,6 +1438,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final searchRecovered = _clearCompletedCategorySearchError();
       if (changed || searchRecovered) _notifyListeners();
     }
+    if (request == _categoryRequest) _categoryBrowseInterruptedBySearch = false;
   }
 
   Future<void> _walkCategoryDuringLoad({
@@ -1447,6 +1451,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     } catch (_) {
       // A failed browse page can still leave the targeted search usable.
       if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
+        if (request == _categoryRequest) {
+          _categoryBrowseInterruptedBySearch = true;
+        }
         return;
       }
       if (request != _categoryRequest &&
@@ -1473,6 +1480,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void _clearCategoryReads() {
     _categorySearchNeedsRefresh = false;
+    _categoryBrowseInterruptedBySearch = false;
     _categoryPrograms.clear();
     _categoryReadOrders.clear();
     _categoryHighWater = 0;

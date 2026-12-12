@@ -3613,57 +3613,59 @@ void main() {
       expect(vm.programsForChannel('c0').single.startDate, next);
     });
 
-    test('clearing a partial category search resumes from the saved cursor', () async {
-      _stubChannels(liveTv, [
-        for (var i = 0; i <= 400; i++) _channel('c$i', number: '$i'),
-      ]);
-      final first = DateTime(2026, 9, 11, 10);
-      final next = first.add(const Duration(days: 1));
-      var pageUnavailable = true;
-      final ordinaryPages = <String>[];
-      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
-        (invocation) async {
-          final ids = _requestedIds(invocation);
-          final window = invocation.namedArguments[#startDate] as DateTime;
-          if (window == first && ids.length == 1 && ids.single == 'c400') {
-            throw TimeoutException('first search');
-          }
-          if (window == next && ids.length > 1) {
-            ordinaryPages.add(ids.first);
-            if (pageUnavailable && ids.first == 'c200') {
-              throw TimeoutException('second Sports page');
+    for (final firstPageHasMatch in [false, true]) {
+      test('clearing a partial category search resumes from the saved cursor (earlier match: $firstPageHasMatch)', () async {
+        _stubChannels(liveTv, [
+          for (var i = 0; i <= 400; i++) _channel('c$i', number: '$i'),
+        ]);
+        final first = DateTime(2026, 9, 11, 10);
+        final next = first.add(const Duration(days: 1));
+        var pageUnavailable = true;
+        final ordinaryPages = <String>[];
+        when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+          (invocation) async {
+            final ids = _requestedIds(invocation);
+            final window = invocation.namedArguments[#startDate] as DateTime;
+            if (window == first && ids.length == 1 && ids.single == 'c400') {
+              throw TimeoutException('first search');
             }
-          }
-          return {
-            'Items': [
-              for (final id in ids)
-                if ((window == first && id != 'c400') ||
-                    (window == next && id == 'c200'))
-                  _program('sports-$id', id, start: window, isSports: true),
-            ],
-          };
-        },
-      );
-      final vm = LiveTvGuideViewModel(
-        client,
-        initialFilter: (GuideFilter.sports, null),
-      );
-      addTearDown(vm.dispose);
-      await vm.load(windowStart: first);
-      vm.setChannelQuery('Ch c400');
-      await pumpEventQueue();
-      expect(vm.state, GuideState.error);
-      await vm.retry(windowStart: next);
-      expect(vm.filteredChannels, isEmpty);
-      expect(ordinaryPages, ['c0', 'c200']);
+            if (window == next && ids.length > 1) {
+              ordinaryPages.add(ids.first);
+              if (pageUnavailable && ids.first == 'c200') {
+                throw TimeoutException('second Sports page');
+              }
+            }
+            return {
+              'Items': [
+                for (final id in ids)
+                  if ((window == first && id != 'c400') ||
+                      (window == next && (id == 'c200' || (firstPageHasMatch && id == 'c0'))))
+                    _program('sports-$id', id, start: window, isSports: true),
+              ],
+            };
+          },
+        );
+        final vm = LiveTvGuideViewModel(
+          client,
+          initialFilter: (GuideFilter.sports, null),
+        );
+        addTearDown(vm.dispose);
+        await vm.load(windowStart: first);
+        vm.setChannelQuery('Ch c400');
+        await pumpEventQueue();
+        expect(vm.state, GuideState.error);
+        await vm.retry(windowStart: next);
+        expect(vm.filteredChannels, isEmpty);
+        expect(ordinaryPages, ['c0', 'c200']);
 
-      pageUnavailable = false;
-      vm.setChannelQuery('');
-      await pumpEventQueue();
+        pageUnavailable = false;
+        vm.setChannelQuery('');
+        await pumpEventQueue();
 
-      expect(ordinaryPages, ['c0', 'c200', 'c200']);
-      expect(vm.filteredChannels.single.id, 'c200');
-    });
+        expect(ordinaryPages, ['c0', 'c200', 'c200']);
+        expect(vm.filteredChannels.map((channel) => channel.id), [if (firstPageHasMatch) 'c0', 'c200']);
+      });
+    }
 
     test('leaving a stale category search lets All Channels load after an old failure', () async {
       _stubChannels(liveTv, [_channel('c0')]);
