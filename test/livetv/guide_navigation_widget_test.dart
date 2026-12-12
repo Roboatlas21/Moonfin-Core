@@ -3234,9 +3234,17 @@ void main() {
     final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
     await tester.tap(find.text(l10n.retry));
     await _pumpFrames(tester);
-    recovered.complete({'Items': <dynamic>[]});
+    _fixtureWindowStart = vm.windowStart;
+    recovered.complete({'Items': _programsFor('ch0')});
     await tester.pumpAndSettle();
     expect(vm.state, GuideState.ready);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is EpgProgramCell && widget.title == 'ch0 show 0',
+      ),
+      findsOneWidget,
+    );
+    expect(_focusedLabel(), 'GuideBrowse');
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await _pumpFrames(tester);
