@@ -237,7 +237,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   })?
   _pendingPickerRestore;
   bool _checkingPickerRestore = false;
-  ({Object token, String channelId})? _pendingChannelRebind;
+  ({Object token, String channelId, FocusNode? originalRow})?
+  _pendingChannelRebind;
   String? get _pendingChannelRebindId => _pendingChannelRebind?.channelId;
   bool _suppressPickerRestorePrefetch = false;
   bool get _showGroups =>
@@ -653,13 +654,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     String channelId, {
     FocusNode? fromControl,
   }) async {
-    final request = (token: Object(), channelId: channelId);
-    _pendingChannelRebind = request;
-    final navigation = _navigationRevision;
-    final choice = _vm.filterChoice;
     final originalRow = _channelFocusNodes.values
         .where((node) => node.hasFocus)
         .firstOrNull;
+    final request = (
+      token: Object(),
+      channelId: channelId,
+      originalRow: originalRow,
+    );
+    _pendingChannelRebind = request;
+    final navigation = _navigationRevision;
+    final choice = _vm.filterChoice;
     bool canRestore() {
       if (!_mayTakeFocus ||
           _pickerOpen ||
@@ -2576,6 +2581,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             },
             onFocusChange: (focused) {
               if (!focused) return;
+              final rebind = _pendingChannelRebind;
+              if (rebind != null &&
+                  rebind.originalRow != _channelFocusNodes[index]) {
+                _pendingChannelRebind = null;
+              }
               _lastFocusedRowIndex = index;
               _channelRailFocused.value = true;
               _focusedChannel.value = channel;

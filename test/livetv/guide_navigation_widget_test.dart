@@ -1522,6 +1522,8 @@ void main() {
     (tester) async {
       final now = DateTime(2026, 1, 10, 10, 30);
       final past = DateTime(2026, 1, 9);
+      final pastStart = DateTime(past.year, past.month, past.day, now.hour);
+      final requestedStarts = <DateTime>[];
       _fixtureWindowStart = guideLeftEdge(now);
       channelCount = 2;
       await GetIt.instance<UserPreferences>().set(
@@ -1541,25 +1543,36 @@ void main() {
         ),
       ).thenAnswer((invocation) async {
         final ids = invocation.namedArguments[#channelIds] as List<String>;
-        return {'Items': ids.contains('ch0') ? _programsFor('ch0') : []};
+        final start = invocation.namedArguments[#startDate] as DateTime;
+        requestedStarts.add(start);
+        final channelWithListings = start == pastStart ? 'ch0' : 'ch1';
+        return {
+          'Items': ids.contains(channelWithListings)
+              ? _programsFor(channelWithListings)
+              : [],
+        };
       });
       await pumpGuide(tester, now: () => now);
       tester.view.physicalSize = const Size(420, 740);
       await _pumpFrames(tester);
 
+      final channelZero = find.widgetWithText(EpgNowNextCard, 'Channel 0');
+      final channelOne = find.widgetWithText(EpgNowNextCard, 'Channel 1');
+      final missing = find.text('No program data');
+      expect(find.descendant(of: channelZero, matching: missing), findsOneWidget);
+      expect(find.descendant(of: channelOne, matching: missing), findsNothing);
+
       await tester.tap(find.byIcon(Icons.calendar_today));
       await tester.pumpAndSettle();
-      _fixtureWindowStart = DateTime(past.year, past.month, past.day, now.hour);
+      _fixtureWindowStart = pastStart;
       Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(past);
       await _pumpFrames(tester);
 
-      final withListings = find.widgetWithText(EpgNowNextCard, 'Channel 0');
-      final empty = find.widgetWithText(EpgNowNextCard, 'Channel 1');
-      final missing = find.text('No program data');
-      expect(withListings, findsOneWidget);
-      expect(empty, findsOneWidget);
-      expect(find.descendant(of: withListings, matching: missing), findsNothing);
-      expect(find.descendant(of: empty, matching: missing), findsOneWidget);
+      expect(requestedStarts, contains(pastStart));
+      expect(channelZero, findsOneWidget);
+      expect(channelOne, findsOneWidget);
+      expect(find.descendant(of: channelZero, matching: missing), findsNothing);
+      expect(find.descendant(of: channelOne, matching: missing), findsOneWidget);
     },
   );
 
@@ -1602,7 +1615,8 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:3');
   });
 
-  testWidgetsWithLayout(InterfaceLayout.desktop, 'Now/Next Select keeps the focused station during a favorite reorder', (
+  final moveDuringNowNextRebind = ValueVariant<bool>({false, true});
+  testWidgetsWithLayout(InterfaceLayout.desktop, 'Now/Next Select follows channel focus during a favorite reorder', (
     tester,
   ) async {
     final prefs = GetIt.instance<UserPreferences>();
@@ -1639,11 +1653,16 @@ void main() {
     userDataSync.publish('ch7', {'IsFavorite': true});
     await tester.pump();
     expect(tester.widget<EpgNowNextCard>(find.byType(EpgNowNextCard).first).channelName, 'Channel 7');
+    final move = moveDuringNowNextRebind.currentValue!;
+    if (move) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      expect(_nodeLabelled(tester, 'GuideChannel:0').hasPrimaryFocus, isTrue);
+    }
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
 
-    expect(tuned, 'ch1');
-  });
+    expect(tuned, move ? 'ch7' : 'ch1');
+  }, variant: moveDuringNowNextRebind);
 
   testWidgetsWithLayout(InterfaceLayout.desktop, 'DOWN reveals a still-mounted Now/Next card', (tester) async {
     await GetIt.instance<UserPreferences>().set(

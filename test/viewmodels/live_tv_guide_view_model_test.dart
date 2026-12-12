@@ -4169,9 +4169,11 @@ void main() {
       final oldSearch = Completer<Map<String, dynamic>>();
       final answer = _serverFiltered((_) => true);
       var lookups = 0;
+      var browsePages = 0;
       when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
         (invocation) async {
           final ids = _requestedIds(invocation);
+          if (ids.length > 1) browsePages++;
           if (ids.length == 1 && ids.single == 'c500' && lookups++ == 0) {
             return oldSearch.future;
           }
@@ -4184,6 +4186,7 @@ void main() {
       );
       addTearDown(vm.dispose);
       await vm.load();
+      expect(browsePages, 1);
       vm.setChannelQuery('Ch c500');
       await pumpEventQueue();
       vm.setSortBy(ChannelSortBy.favoritesFirst);
@@ -4192,6 +4195,12 @@ void main() {
       await pumpEventQueue();
       expect(vm.filteredChannels.single.id, 'c500');
       expect(vm.programsForChannel('c500').single.id, 'p-c500');
+      expect(lookups, 2);
+      expect(browsePages, 1);
+
+      vm.setChannelQuery('');
+      await pumpEventQueue();
+      expect(browsePages, 2);
     });
 
     test(

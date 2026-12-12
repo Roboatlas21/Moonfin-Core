@@ -454,6 +454,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
     if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
       unawaited(_loadCategorySearchMatches());
+      return;
     }
     unawaited(loadMorePrograms());
   }
