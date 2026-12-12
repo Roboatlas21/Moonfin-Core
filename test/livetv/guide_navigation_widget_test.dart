@@ -172,7 +172,7 @@ void main() {
     GetIt.instance.registerSingleton<UserPreferences>(UserPreferences(store));
 
     channelCount = _channelCount;
-    _fixtureNow = DateTime.now();
+    _fixtureNow = DateTime(2026, 1, 10, 10, 15);
     _fixtureWindowStart = guideLeftEdge(_fixtureNow);
     deferredChannelId = null;
     releaseDeferredGuide = <VoidCallback>[];
@@ -366,7 +366,7 @@ void main() {
       GuideFilterChoice? playerFilter;
       final router = GoRouter(
         routes: [
-          GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
+          GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(now: () => _fixtureNow)),
           GoRoute(
             path: Destinations.liveTvPlayer,
             builder: (_, state) {
@@ -1555,7 +1555,7 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const LiveTvGuideScreen(),
+        home: LiveTvGuideScreen(now: () => _fixtureNow),
       ),
     );
     await _pumpFrames(tester);
@@ -1584,7 +1584,7 @@ void main() {
     addTearDown(tester.view.reset);
     String? tuned;
     final router = GoRouter(routes: [
-      GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(now: () => _fixtureNow)),
       GoRoute(
         path: Destinations.liveTvPlayer,
         builder: (_, state) {
@@ -3197,8 +3197,8 @@ void main() {
               'Id': inv.positionalArguments[0],
               'ChannelId': 'ch0',
               'Name': 'anything',
-              'StartDate': DateTime.now().toUtc().toIso8601String(),
-              'EndDate': DateTime.now()
+              'StartDate': _fixtureNow.toUtc().toIso8601String(),
+              'EndDate': _fixtureNow
                   .toUtc()
                   .add(const Duration(minutes: 30))
                   .toIso8601String(),
@@ -3354,7 +3354,7 @@ void main() {
           builder: (context) => ElevatedButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => const LiveTvGuideScreen(),
+                builder: (_) => LiveTvGuideScreen(now: () => _fixtureNow),
               ),
             ),
             child: const Text('open guide'),
@@ -3448,7 +3448,7 @@ void main() {
             builder: (context) => ElevatedButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const LiveTvGuideScreen(),
+                  builder: (_) => LiveTvGuideScreen(now: () => _fixtureNow),
                 ),
               ),
               child: const Text('open guide'),
@@ -3520,7 +3520,7 @@ void main() {
             builder: (context) => ElevatedButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const LiveTvGuideScreen(),
+                  builder: (_) => LiveTvGuideScreen(now: () => _fixtureNow),
                 ),
               ),
               child: const Text('open guide'),
@@ -3814,7 +3814,7 @@ void main() {
 
         final router = GoRouter(
           routes: [
-            GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
+            GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(now: () => _fixtureNow)),
             GoRoute(
               path: Destinations.liveTvPlayer,
               builder: (_, _) => const Scaffold(body: SizedBox.shrink()),
@@ -3878,7 +3878,7 @@ void main() {
             builder: (context) => ElevatedButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const LiveTvGuideScreen(),
+                  builder: (_) => LiveTvGuideScreen(now: () => _fixtureNow),
                 ),
               ),
               child: const Text('open guide'),
@@ -3934,7 +3934,7 @@ void main() {
             builder: (context) => ElevatedButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const LiveTvGuideScreen(),
+                  builder: (_) => LiveTvGuideScreen(now: () => _fixtureNow),
                 ),
               ),
               child: const Text('open guide'),
