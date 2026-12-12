@@ -3859,6 +3859,48 @@ void main() {
       },
     );
 
+    test('a failed Sports browse page does not restart behind Search', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i <= 400; i++) _channel('c$i', number: '$i'),
+      ]);
+      final pendingPage = Completer<Map<String, dynamic>>();
+      final listings = _serverFiltered((_) => true);
+      final browsePages = <String>[];
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        if (ids.length == 1 && ids.single == 'c200') {
+          return {'Items': [_program('target', 'c200', isSports: true)]};
+        }
+        browsePages.add(ids.first);
+        if (ids.first == 'c200') return pendingPage.future;
+        return listings(call);
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      await vm.load();
+      final page = vm.loadMorePrograms();
+      expect(browsePages, ['c0', 'c200']);
+
+      vm.setChannelQuery('Ch c200');
+      await pumpEventQueue();
+      expect(vm.filteredChannels.single.id, 'c200');
+
+      pendingPage.completeError(TimeoutException('superseded Sports browse page'));
+      await page;
+      await pumpEventQueue();
+      expect(browsePages, ['c0', 'c200']);
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c200').single.id, 'target');
+
+      vm.setChannelQuery('');
+      await vm.loadMorePrograms();
+      expect(browsePages, ['c0', 'c200', 'c201']);
+      expect(vm.filteredChannels.map((channel) => channel.id), contains('c201'));
+    });
+
     Future<void> checkRecordingRefresh({required bool stationStillMatches}) async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 400; i++) _channel('c$i', number: '$i'),

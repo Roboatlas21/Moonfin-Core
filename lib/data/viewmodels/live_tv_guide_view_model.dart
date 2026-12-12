@@ -1868,9 +1868,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     } finally {
       _loadingMore = false;
-      // A reload owns the first batch until the guide is ready.
+      // Targeted category search owns its requests while the query is active.
       if (!_disposed &&
           _state == GuideState.ready &&
+          (!_isCategory(_filter) || _channelQuery.isEmpty) &&
           revision != (_programGeneration, _listingRevision) &&
           hasMorePrograms) {
         unawaited(_loadMorePrograms(
