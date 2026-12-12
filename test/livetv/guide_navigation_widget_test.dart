@@ -4012,6 +4012,7 @@ void main() {
       await _pumpFrames(tester);
 
       final focusedNode = FocusManager.instance.primaryFocus;
+      expect(focusedNode?.debugLabel, startsWith('GuideChannel:'));
       final focused = find.byWidgetPredicate(
         (widget) => widget is Focus && widget.focusNode == focusedNode,
       );
