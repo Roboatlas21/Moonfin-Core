@@ -2850,16 +2850,22 @@ void main() {
     },
   );
 
-  final moveDuringPaging = ValueVariant<String>({'stay', 'move', 'no matches'});
+  final moveDuringPaging = ValueVariant<String>({
+    'stay',
+    'move',
+    'no matches',
+    'selected station removed',
+  });
   testWidgetsWithLayout(
     InterfaceLayout.tv,
     'a searched programme page restores focus only when the viewer stays',
     (tester) async {
       final now = DateTime(2026, 1, 10, 10, 15);
       _fixtureWindowStart = guideLeftEdge(now);
-      channelCount = 1;
-      final page = Completer<void>();
       final scenario = moveDuringPaging.currentValue!;
+      final stationRemoved = scenario == 'selected station removed';
+      channelCount = stationRemoved ? 3 : 1;
+      final page = Completer<void>();
       var pageStarted = false;
       when(
         () => liveTvApi.getGuide(
@@ -2875,15 +2881,19 @@ void main() {
         ),
       ).thenAnswer((invocation) async {
         final start = invocation.namedArguments[#startDate] as DateTime;
-        if (start.isAfter(_fixtureWindowStart)) {
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        final shifted = start.isAfter(_fixtureWindowStart);
+        if (shifted) {
           pageStarted = true;
           await page.future;
           if (scenario == 'no matches') return {'Items': []};
         }
         return {
           'Items': [
-            for (final program in _programsFor('ch0'))
-              {...program, 'IsMovie': true},
+            for (final id in ids)
+              if (!shifted || !stationRemoved || id != 'ch1')
+                for (final program in _programsFor(id))
+                  {...program, 'IsMovie': true},
           ],
         };
       });
@@ -2894,13 +2904,14 @@ void main() {
       );
       final range = _windowRangeText(tester);
       final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
-      search.controller.text = 'Channel 0';
+      search.controller.text = stationRemoved ? 'Channel' : 'Channel 0';
       await _pumpFrames(tester);
+      final startRow = stationRemoved ? 1 : 0;
       final programmeNodes = tester
           .widgetList<Focus>(find.byType(Focus))
           .map((focus) => focus.focusNode)
           .whereType<FocusNode>()
-          .where((node) => node.debugLabel?.startsWith('GuideProgramRow0:') ?? false);
+          .where((node) => node.debugLabel?.startsWith('GuideProgramRow$startRow:') ?? false);
       final lastProgramme = programmeNodes.last;
       lastProgramme.requestFocus();
       await _pumpFrames(tester);
@@ -2918,10 +2929,15 @@ void main() {
       await _pumpFrames(tester);
 
       expect(_windowRangeText(tester), isNot(range));
-      expect(
-        _focusedLabel(),
-        startsWith(scenario == 'stay' ? 'GuideProgramRow0:' : 'GuideSearch'),
-      );
+      if (stationRemoved) {
+        expect(find.widgetWithText(EpgChannelCell, 'Channel 1'), findsNothing);
+        expect(_focusedLabel(), 'GuideChannel:0');
+      } else {
+        expect(
+          _focusedLabel(),
+          startsWith(scenario == 'stay' ? 'GuideProgramRow0:' : 'GuideSearch'),
+        );
+      }
     },
     variant: moveDuringPaging,
   );

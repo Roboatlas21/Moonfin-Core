@@ -3697,6 +3697,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         return;
       }
       if (!rows.any((channel) => channel.id == selection?.channelId)) {
+        // The removed programme must not rebind to another station in this frame.
+        _selection = null;
         await _restoreChannelFocus(rows.first.id, canRestoreProgramme);
         return;
       }
