@@ -993,6 +993,7 @@ void main() {
     'retry',
     'late',
     'carousel',
+    'carousel failure',
     'recovery',
   ]) {
     testWidgetsWithLayout(
@@ -1001,17 +1002,17 @@ void main() {
       (tester) async {
         const sports = (GuideFilter.all, 'Sports');
         const news = (GuideFilter.all, 'News');
+        final openCarousel =
+            attempt == 'carousel' || attempt == 'carousel failure';
         stubGuideGroups(
-          regularChannelIds: attempt == 'carousel'
-              ? const {'ard', 'news24'}
-              : null,
+          regularChannelIds: openCarousel ? const {'ard', 'news24'} : null,
         );
         await pumpPlayer(
           tester,
-          channels: attempt == 'carousel' ? const [ard, news24] : const [ard],
+          channels: openCarousel ? const [ard, news24] : const [ard],
           guideFilter: sports,
         );
-        final ready = attempt == 'late' || attempt == 'carousel'
+        final ready = attempt == 'late' || openCarousel
             ? Completer<void>()
             : null;
         manager.nextTuneReady = ready?.future;
@@ -1045,7 +1046,7 @@ void main() {
           attempt == 'success' || attempt == 'recovery' ? 'zdf' : 'ard',
         );
 
-        if (attempt == 'carousel') {
+        if (openCarousel) {
           await press(tester, LogicalKeyboardKey.arrowUp);
           await tester.pumpAndSettle();
           final carousel = find.byType(ChannelCarousel);
@@ -1054,6 +1055,24 @@ void main() {
               .channels
               .map((card) => card.channelId);
           expect(visibleIds(), ['ard', 'news24']);
+          if (attempt == 'carousel failure') {
+            ready!.completeError(StateError('held guide tune failed'));
+            await tester.pumpAndSettle();
+            expect(find.text(l10n.retry), findsNothing);
+
+            await press(tester, LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+            expect(carousel, findsNothing);
+            expect(find.text(l10n.retry), findsOneWidget);
+            expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvRetry');
+            await press(tester, LogicalKeyboardKey.select);
+            await tester.pumpAndSettle();
+            expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf']);
+            expect(find.text(l10n.retry), findsNothing);
+            expect(prefs.get(UserPreferences.liveTvLastChannelId), 'zdf');
+            await tester.pumpWidget(const SizedBox());
+            return;
+          }
           await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
           try {
             ready!.complete();
