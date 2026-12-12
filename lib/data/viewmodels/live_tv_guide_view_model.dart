@@ -1254,16 +1254,23 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       final revision = _listingRevision;
       if (currentChannelId != null && !lookedUpPlayingStation) {
+        bool queryIncludesPlayingStation() => _channelRows(_channelQuery).any(
+          (channel) => channel.id == currentChannelId,
+        );
         if (_channelQuery.isEmpty) {
           lookedUpPlayingStation = true;
-          await ensureCategoryChannel(
-            currentChannelId,
-            reportFailure: reportPlayingFailure,
-          );
+          try {
+            await ensureCategoryChannel(
+              currentChannelId,
+              reportFailure: reportPlayingFailure,
+            );
+          } catch (_) {
+            if (_channelQuery.isEmpty || queryIncludesPlayingStation()) {
+              rethrow;
+            }
+          }
           if (_disposed || request != _categoryRequest) return;
-        } else if (!_channelRows(_channelQuery).any(
-          (channel) => channel.id == currentChannelId,
-        )) {
+        } else if (!queryIncludesPlayingStation()) {
           lookedUpPlayingStation = true;
           // Keep the playing station eligible for surfing without delaying search.
           unawaited(ensureCategoryChannel(currentChannelId));

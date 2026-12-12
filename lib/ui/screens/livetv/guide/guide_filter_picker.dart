@@ -286,7 +286,12 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                 event,
                 isAndroid: PlatformDetection.isAndroid,
               )) {
-            closeOnBack();
+            if (PlatformDetection.isAndroid &&
+                event.logicalKey == LogicalKeyboardKey.goBack) {
+              closeOnBack();
+            } else if (ModalRoute.isCurrentOf(context) == true) {
+              Navigator.of(context).pop();
+            }
           }
           return KeyEventResult.handled;
         }

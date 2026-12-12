@@ -918,6 +918,30 @@ void main() {
 
   testWidgetsWithLayout(
     InterfaceLayout.tv,
+    'Android Escape closes only the picker without consuming the next system Back',
+    (tester) async {
+      DialogBackSuppressor.newBackPress();
+      addTearDown(DialogBackSuppressor.newBackPress);
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+      );
+      await pumpGuide(tester, pushAboveHost: true);
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      expect(find.byType(GuideFilterPicker), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await _pumpFrames(tester);
+
+      expect(find.byType(GuideFilterPicker), findsNothing);
+      expect(find.byType(LiveTvGuideScreen), findsOneWidget);
+      expect(DialogBackSuppressor.consume(), isFalse);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
     'the native Android TV keyboard leaves a guide search result visible',
     (tester) async {
       await GetIt.instance<UserPreferences>().set(

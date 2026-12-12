@@ -1186,40 +1186,48 @@ void main() {
     expect(vm.programsForChannel('playing').single.id, 'live-match');
   });
 
-  test('a failed opening lookup for the playing station can be retried', () async {
-    _stubChannels(liveTv, [
-      for (var i = 0; i < 200; i++) _channel('c$i', number: '$i'),
-      _channel('playing', number: '200'),
-    ]);
-    var playingRequests = 0;
-    final openingLookup = Completer<Map<String, dynamic>>();
-    final listings = _serverFiltered((_) => true);
-    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
-      if (_requestedIds(call).contains('playing') && ++playingRequests == 1) {
-        return openingLookup.future;
-      }
-      return listings(call);
-    });
-    final vm = LiveTvGuideViewModel(
-      client,
-      initialFilter: (GuideFilter.sports, null),
-    );
-    addTearDown(vm.dispose);
-    final opening = vm.load(currentChannelId: 'playing');
-    await pumpEventQueue();
-    expect(playingRequests, 1);
-    vm.setChannelQuery('Ch c1');
-    openingLookup.completeError(TimeoutException('playing station'));
-    await opening;
-    expect(vm.state, GuideState.error);
+  for (final searchWhileOpening in [true, false]) {
+    test('a failed playing lookup respects Search during opening ($searchWhileOpening)', () async {
+      _stubChannels(liveTv, [
+        for (var i = 0; i < 200; i++) _channel('c$i', number: '$i'),
+        _channel('playing', number: '200'),
+        _channel('wanted', number: '201'),
+      ]);
+      var playingRequests = 0;
+      final openingLookup = Completer<Map<String, dynamic>>();
+      final listings = _serverFiltered((_) => true);
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
+        if (_requestedIds(call).contains('playing') && ++playingRequests == 1) {
+          return openingLookup.future;
+        }
+        return listings(call);
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      final opening = vm.load(currentChannelId: 'playing');
+      await pumpEventQueue();
+      expect(playingRequests, 1);
 
-    await vm.retry(currentChannelId: 'playing');
-    vm.setChannelQuery('');
-    expect(playingRequests, 2);
-    expect(vm.state, GuideState.ready);
-    expect(vm.filteredChannels.last.id, 'playing');
-    expect(vm.programsForChannel('playing').single.id, 'p-playing');
-  });
+      if (searchWhileOpening) vm.setChannelQuery('Ch wanted');
+      openingLookup.completeError(TimeoutException('playing station'));
+      await opening;
+
+      if (searchWhileOpening) {
+        expect(vm.state, GuideState.ready);
+        expect(playingRequests, 1);
+        expect(vm.filteredChannels.single.id, 'wanted');
+      } else {
+        expect(vm.state, GuideState.error);
+        await vm.retry(currentChannelId: 'playing');
+        expect(playingRequests, 2);
+        expect(vm.state, GuideState.ready);
+        expect(vm.filteredChannels.last.id, 'playing');
+      }
+    });
+  }
 
   test('opening Sports reads its own listings before any ordinary page', () async {
     _stubChannels(liveTv, [_channel('c0', number: '0')]);
