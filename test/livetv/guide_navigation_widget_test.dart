@@ -291,11 +291,14 @@ void main() {
     }
   }
 
-  /// Focuses a row-0 cell two hours into the window and then steps right once,
+  /// Focuses a row-0 cell at the seed time and then steps right once,
   /// which is the only move permitted to rewrite the anchor. Returns the
   /// anchor's offset in minutes from the window start.
-  Future<int> establishAnchor(WidgetTester tester) async {
-    final seedIndex = _cellIndexForRow(0, 120);
+  Future<int> establishAnchor(
+    WidgetTester tester, {
+    int seedMinutes = 120,
+  }) async {
+    final seedIndex = _cellIndexForRow(0, seedMinutes);
     _nodeLabelled(tester, 'GuideProgramRow0:$seedIndex').requestFocus();
     await tester.pumpAndSettle();
 
@@ -1629,8 +1632,18 @@ void main() {
   testWidgets('landing on a clipped cell and on an oversized cell does not '
       'scroll', (tester) async {
     await pumpGuide(tester);
-    final anchorMinutes = await establishAnchor(tester);
+    final anchorMinutes = await establishAnchor(tester, seedMinutes: 100);
     final before = _horizontalOffsets(tester);
+    final grid = find.ancestor(
+      of: find.byType(EpgProgramCell).first,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.right,
+      ),
+    ).first;
+    final position = tester.state<ScrollableState>(grid).position;
+    expect(position.pixels, lessThan(position.maxScrollExtent));
+    final viewport = tester.getRect(grid);
 
     // Row 3's hour-long cell around the anchor extends past the viewport's
     // right edge. Row 4 is a single cell wider than the viewport.
@@ -1638,6 +1651,25 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(_horizontalOffsets(tester), before, reason: 'row $step scrolled');
+      if (step >= 3) {
+        final node = _nodeLabelled(
+          tester,
+          'GuideProgramRow$step:${_cellIndexForRow(step, anchorMinutes)}',
+        );
+        final cell = find.descendant(
+          of: find.byWidgetPredicate(
+            (widget) => widget is Focus && widget.focusNode == node,
+          ),
+          matching: find.byType(EpgProgramCell),
+        );
+        final placement = find.ancestor(
+          of: cell,
+          matching: find.byType(Positioned),
+        ).first;
+        final rect = tester.getRect(placement);
+        expect(rect.right, greaterThan(viewport.right));
+        if (step == 4) expect(rect.width, greaterThan(viewport.width));
+      }
     }
 
     final focused = _focusedCell();
@@ -2022,6 +2054,86 @@ void main() {
       },
     );
   }
+
+  testWidgetsWithLayout(
+    InterfaceLayout.desktop,
+    'an older live refresh cannot move category search focus after Next',
+    (tester) async {
+      channelCount = 3;
+      var now = DateTime(2026, 1, 10, 10, 29, 30);
+      _fixtureWindowStart = guideLeftEdge(now);
+      final liveStart = guideLeftEdge(now.add(const Duration(minutes: 1)));
+      final live = Completer<void>();
+      final later = Completer<void>();
+      var liveStarted = false;
+      var laterStarted = false;
+      when(
+        () => liveTvApi.getGuide(
+          startDate: any(named: 'startDate'),
+          endDate: any(named: 'endDate'),
+          channelIds: any(named: 'channelIds'),
+          isSports: true,
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          enableImages: any(named: 'enableImages'),
+          enableUserData: any(named: 'enableUserData'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((invocation) async {
+        final start = invocation.namedArguments[#startDate] as DateTime;
+        final ids = invocation.namedArguments[#channelIds] as List<String>;
+        final id = start.isAfter(liveStart) ? 'ch1' : 'ch0';
+        if (start == liveStart) {
+          liveStarted = true;
+          await live.future;
+        } else if (start.isAfter(liveStart)) {
+          laterStarted = true;
+          await later.future;
+        }
+        return {
+          'Items': [
+            if (ids.contains(id))
+              for (final program in _programsFor(id)) {...program, 'IsSports': true},
+          ],
+        };
+      });
+      await pumpGuide(
+        tester,
+        now: () => now,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      final search = tester.widget<LocalSearchField>(
+        find.byType(LocalSearchField),
+      );
+      search.controller.text = 'Channel';
+      await _pumpFrames(tester);
+      expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsWidgets);
+      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+      await tester.pump();
+
+      now = now.add(const Duration(minutes: 1));
+      await tester.pump(const Duration(minutes: 1));
+      await _pumpFrames(tester);
+      expect(liveStarted, isTrue);
+      final next = _nodeLabelled(tester, 'GuideWindowBar:2');
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) => widget is Focus && widget.focusNode == next,
+        ),
+      );
+      await _pumpFrames(tester);
+      expect(laterStarted, isTrue);
+      later.complete();
+      await _pumpFrames(tester);
+      expect(find.widgetWithText(EpgChannelCell, 'Channel 0'), findsNothing);
+      expect(find.widgetWithText(EpgChannelCell, 'Channel 1'), findsWidgets);
+      final retainedFocus = FocusManager.instance.primaryFocus;
+      expect(retainedFocus, isA<FocusScopeNode>());
+      live.complete();
+      await _pumpFrames(tester);
+      expect(FocusManager.instance.primaryFocus, same(retainedFocus));
+    },
+  );
 
   for (final (moveToSearch, reorder, newResults) in [
     (false, false, null),

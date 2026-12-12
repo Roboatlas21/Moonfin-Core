@@ -3449,15 +3449,22 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// puts focus back on the cell the new anchor lands on.
   Future<void> _reanchor(DateTime now) async {
     if (!_vm.atLivePosition) return;
+    final start = guideLeftEdge(now);
+    final searchedCategory =
+        _vm.filterChoice.$1.isProgrammeCategory &&
+        _channelSearch.text.trim().isNotEmpty;
+    bool canReanchor() =>
+        mounted && (!searchedCategory || _isAtLiveWindow(start));
+
     try {
-      await _moveLiveWindow(guideLeftEdge(now));
+      await _moveLiveWindow(start, searchedCategory: searchedCategory);
     } catch (_) {
-      if (mounted) _vm.scheduleBoundaryRefresh();
+      if (canReanchor()) _vm.scheduleBoundaryRefresh();
       return;
     }
-    if (!mounted) return;
+    if (!canReanchor()) return;
     await _vm.refreshAtQuarterHour();
-    if (!mounted) return;
+    if (!canReanchor()) return;
     final selection = _selection;
     if (selection == null) return;
     final cells = _cellsForChannel(selection.channelId);
@@ -3480,12 +3487,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
   }
 
-  Future<void> _moveLiveWindow(DateTime start) async {
+  bool _isAtLiveWindow(DateTime start) =>
+      _vm.atLivePosition && _vm.windowStart == start;
+
+  Future<void> _moveLiveWindow(
+    DateTime start, {
+    required bool searchedCategory,
+  }) async {
     final manager = FocusManager.instance;
     final originalFocus = manager.primaryFocus;
     final query = _channelSearch.text;
     final choice = _vm.filterChoice;
-    final searchedCategory = choice.$1.isProgrammeCategory && query.trim().isNotEmpty;
     final programSelection =
         searchedCategory && _rowStates.values.any((row) => row.hasPrimaryFocus)
         ? _selection
@@ -3530,6 +3542,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _navigationRevision == navigation &&
         _vm.filterChoice == choice &&
         _channelSearch.text == query &&
+        _isAtLiveWindow(start) &&
         _vm.state == GuideState.ready;
 
     _liveWindowFocusListeners.add(watchFocus);
