@@ -1039,6 +1039,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _focusWindowBar(_lastWindowBarIndex);
     } else if (_guideErrorRetryFocus.context?.mounted == true) {
       _guideErrorRetryFocus.requestFocus();
+    } else if (_channelListScrollController.hasClients) {
+      final first = _vm.filteredChannels.firstOrNull;
+      if (first == null) return KeyEventResult.ignored;
+      _focusChannelListRow(first.id);
     } else if (_channelFocusNodes[0]?.context?.mounted == true) {
       _focusChannelRow(0);
     } else {
@@ -1069,24 +1073,28 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     final index = targetIndex.clamp(0, channels.length - 1);
     if (_channelListScrollController.hasClients) {
-      _cancelPendingVerticalMove();
-      final navigation = _navigationRevision;
-      final filter = _vm.filterChoice;
-      final previousFocus = FocusManager.instance.primaryFocus;
-      unawaited(
-        _restoreChannelFocus(
-          channels[index].id,
-          () =>
-              _mayTakeFocus &&
-              _navigationRevision == navigation &&
-              _vm.filterChoice == filter &&
-              FocusManager.instance.primaryFocus == previousFocus,
-        ),
-      );
+      _focusChannelListRow(channels[index].id);
       return;
     }
     if (_gridRowOutsideViewport(index)) _lastFocusedRowIndex = null;
     _focusChannelRow(index);
+  }
+
+  void _focusChannelListRow(String channelId) {
+    _cancelPendingVerticalMove();
+    final navigation = _navigationRevision;
+    final filter = _vm.filterChoice;
+    final previousFocus = FocusManager.instance.primaryFocus;
+    unawaited(
+      _restoreChannelFocus(
+        channelId,
+        () =>
+            _mayTakeFocus &&
+            _navigationRevision == navigation &&
+            _vm.filterChoice == filter &&
+            FocusManager.instance.primaryFocus == previousFocus,
+      ),
+    );
   }
 
   bool _gridRowOutsideViewport(int index) {

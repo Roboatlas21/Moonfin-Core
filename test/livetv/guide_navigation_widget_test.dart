@@ -940,21 +940,34 @@ void main() {
       expect(keyboard.isKeyboardVisible, isTrue);
 
       search.controller.text = 'Channel 37';
-      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 420);
       await _pumpFrames(tester);
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Channel 37').hitTestable(), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Channel 37').hitTestable(), findsOneWidget);
       expect(keyboard.isKeyboardVisible, isTrue);
+
+      search.controller.text = 'Channel';
+      await _pumpFrames(tester);
 
       // The remote can move focus as the keyboard is being dismissed.
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await _pumpFrames(tester);
       expect(keyboard.isKeyboardVisible, isFalse);
       expect(search.focusNode.hasPrimaryFocus, isTrue);
+      final firstResult = find.widgetWithText(ListTile, 'Channel 0');
+      final scrollable = find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      );
+      tester.state<ScrollableState>(scrollable).position.jumpTo(100);
+      await tester.pump();
+      expect(firstResult.hitTestable(), findsNothing);
+
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await _pumpFrames(tester);
       expect(_focusedLabel(), 'GuideChannel:0');
+      expect(firstResult.hitTestable(), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
