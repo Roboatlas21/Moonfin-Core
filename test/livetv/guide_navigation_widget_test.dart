@@ -995,6 +995,15 @@ void main() {
       await _pumpFrames(tester);
       expect(_focusedLabel(), 'GuideChannel:0');
       expect(firstResult.hitTestable(), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await _pumpFrames(tester);
+      expect(search.focusNode.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:0');
+      expect(firstResult.hitTestable(), findsOneWidget);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
