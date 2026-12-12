@@ -3918,12 +3918,16 @@ void main() {
   Future<void> checkSearchedReturn(
     WidgetTester tester, {
     required bool moveDuringLookup,
+    bool holdBrowseAfterReturn = false,
   }) async {
     tester.view.physicalSize = const Size(900, 700);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     channelCount = 260;
     final targetPending = Completer<void>();
+    final browsePending = Completer<void>();
+    var returning = false;
+    var browseReads = 0;
     var holdTarget = false;
     var targetStarted = false;
     var now = DateTime(2026, 1, 10, 10, 15);
@@ -3940,6 +3944,10 @@ void main() {
       userId: any(named: 'userId'),
     )).thenAnswer((call) async {
       final ids = call.namedArguments[#channelIds] as List<String>;
+      if (holdBrowseAfterReturn && returning && ids.length > 1) {
+        if (++browseReads == 1) throw TimeoutException('opening Movies page');
+        if (browseReads == 2) await browsePending.future;
+      }
       if (holdTarget && ids.length == 1 && ids.single == 'ch250') {
         targetStarted = true;
         await targetPending.future;
@@ -3978,6 +3986,7 @@ void main() {
     now = now.add(const Duration(hours: 2));
     _fixtureWindowStart = guideLeftEdge(now);
     holdTarget = moveDuringLookup;
+    returning = true;
     router.pop();
     await _pumpFrames(tester);
 
@@ -3996,13 +4005,41 @@ void main() {
       return;
     }
     expect(search.controller.text, isEmpty);
-    expect(find.text('Channel 250'), findsWidgets);
-    expect(_focusedLabel(), 'GuideChannel:250');
+    if (holdBrowseAfterReturn) {
+      expect(browseReads, 2);
+      await _pumpFrames(tester);
+      browsePending.complete();
+      await _pumpFrames(tester);
+
+      final focusedNode = FocusManager.instance.primaryFocus;
+      final focused = find.byWidgetPredicate(
+        (widget) => widget is Focus && widget.focusNode == focusedNode,
+      );
+      expect(
+        find.descendant(
+          of: focused,
+          matching: find.widgetWithText(EpgChannelCell, 'Channel 250'),
+        ),
+        findsWidgets,
+      );
+    } else {
+      expect(find.text('Channel 250'), findsWidgets);
+      expect(_focusedLabel(), 'GuideChannel:250');
+    }
   }
 
   testWidgets(
     'a searched Movies return can restore a station beyond the first page',
     (tester) => checkSearchedReturn(tester, moveDuringLookup: false),
+  );
+
+  testWidgets(
+    'returning to Browse waits for its pending page before restoring focus',
+    (tester) => checkSearchedReturn(
+      tester,
+      moveDuringLookup: false,
+      holdBrowseAfterReturn: true,
+    ),
   );
 
   testWidgets(

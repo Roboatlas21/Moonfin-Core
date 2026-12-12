@@ -4129,16 +4129,20 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _vm.setChannelQuery('');
       }
       final query = _channelSearch.text;
-      await _restoreChannelFocus(
-        homeChannelId,
-        () =>
-            _mayTakeFocus &&
-            !_pickerOpen &&
-            _navigationRevision == navigation &&
-            _vm.filterChoice == returnFilter &&
-            !_channelSearchFocus.hasFocus &&
-            _channelSearch.text == query,
-      );
+      final searchRevision = _channelSearchEditRevision;
+      bool canRestore() =>
+          _mayTakeFocus &&
+          !_pickerOpen &&
+          _navigationRevision == navigation &&
+          _vm.filterChoice == returnFilter &&
+          !_channelSearchFocus.hasFocus &&
+          _channelSearchEditRevision == searchRevision &&
+          _channelSearch.text == query &&
+          _vm.state == GuideState.ready;
+
+      if (restoredIndex < 0) await _vm.categoryBrowseAfterSearch;
+      if (!canRestore()) return;
+      await _restoreChannelFocus(homeChannelId, canRestore);
       return;
     }
     if (restoredIndex < 0) {

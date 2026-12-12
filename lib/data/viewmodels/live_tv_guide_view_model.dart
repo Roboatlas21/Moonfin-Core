@@ -618,10 +618,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           _categoryHighWater == 0 ||
           _categoryPrograms.isEmpty);
 
+  Future<void>? _categoryBrowseAfterSearch;
+  Future<void>? get categoryBrowseAfterSearch => _categoryBrowseAfterSearch;
+
   void setChannelQuery(String text, {String? currentChannelId}) {
     final query = text.trim().toLowerCase();
     if (_channelQuery == query) return;
     _channelQuery = query;
+    _categoryBrowseAfterSearch = null;
     if (_filter.isProgrammeCategory) {
       _listingRevision++;
       _listingLoadError = null;
@@ -638,7 +642,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         ));
       } else if (query.isEmpty && _needsCategoryBrowsePage) {
         // A targeted lookup can succeed while ordinary browsing is incomplete.
-        unawaited(_loadCategoryPrograms(keepListings: true));
+        final browse = _loadCategoryPrograms(keepListings: true);
+        _categoryBrowseAfterSearch = browse;
+        unawaited(browse.whenComplete(() {
+          if (_categoryBrowseAfterSearch == browse) {
+            _categoryBrowseAfterSearch = null;
+          }
+        }));
       } else {
         unawaited(_loadCategorySearchMatches());
       }

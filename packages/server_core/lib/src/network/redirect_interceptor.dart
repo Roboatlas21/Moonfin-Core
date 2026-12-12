@@ -40,14 +40,14 @@ Interceptor redirectInterceptor(Dio dio, {bool sameOriginOnly = false}) {
         }
         final location = locations.single;
         if (location.isNotEmpty) {
-          final reference = Uri.tryParse(location);
-          if (reference == null) return handler.next(error);
-          final redirectUri = error.requestOptions.uri.resolveUri(reference);
-          if ((sameOriginOnly || guardedRequest) &&
-              !isSameOriginRedirect(error.requestOptions.uri, redirectUri)) {
-            return handler.next(error);
-          }
           try {
+            final reference = Uri.tryParse(location);
+            if (reference == null) return handler.next(error);
+            final redirectUri = error.requestOptions.uri.resolveUri(reference);
+            if ((sameOriginOnly || guardedRequest) &&
+                !isSameOriginRedirect(error.requestOptions.uri, redirectUri)) {
+              return handler.next(error);
+            }
             final request = error.requestOptions;
             final extra = {...request.extra, '_redirectDepth': depth + 1};
             if (guardedRequest) {
@@ -74,6 +74,8 @@ Interceptor redirectInterceptor(Dio dio, {bool sameOriginOnly = false}) {
               ),
             );
             return handler.resolve(response);
+          } on FormatException {
+            return handler.next(error);
           } on DioException catch (e) {
             return handler.next(e);
           }
