@@ -1576,6 +1576,44 @@ void main() {
     },
   );
 
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'Page Down is safe when Search removes the focused row',
+    (tester) async {
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+      );
+      await pumpGuide(tester);
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      final picker = find.byType(GuideFilterPicker);
+      final vm = tester.widget<GuideFilterPicker>(picker).vm;
+      Navigator.of(tester.element(picker)).pop();
+      await _pumpFrames(tester);
+      final row = _nodeLabelled(tester, 'GuideChannel:0');
+      row.requestFocus();
+      await tester.pump();
+      expect(row.hasPrimaryFocus, isTrue);
+
+      vm.setChannelQuery('No channel has this name');
+      expect(vm.filteredChannels, isEmpty);
+      expect(row.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await _pumpFrames(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('No channels found'), findsOneWidget);
+    },
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'six TV Down presses preserve the timeline selection',
+    (tester) async {
+      await expectNoDrift(tester, 6);
+    },
+  );
+
   testWidgets('six DOWN presses leave the horizontal offset untouched', (
     tester,
   ) async {

@@ -3216,6 +3216,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final focusedIndex = reboundIndex >= 0 ? reboundIndex : index;
         if (pageDirection != 0) {
           _onNavigationKey();
+          if (channels.isEmpty) return KeyEventResult.handled;
           _resumePickerRestorePrefetch();
           _focusChannelRow(
             (focusedIndex + pageDirection * _rowsPerViewport()).clamp(
