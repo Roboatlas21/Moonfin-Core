@@ -1091,11 +1091,7 @@ void main() {
       await establishAnchor(tester);
       final page = vm.loadMorePrograms();
       expect(lastPageStarted, isTrue);
-      final recordingsIcon = find.descendant(
-        of: find.byTooltip('Recordings'),
-        matching: find.byIcon(Icons.fiber_dvr),
-      );
-      final recordings = Focus.of(tester.element(recordingsIcon));
+      final recordings = _nodeLabelled(tester, 'GuideWindowBar:5');
       recordings.requestFocus();
       await tester.pump();
       expect(recordings.hasPrimaryFocus, isTrue);
@@ -2571,6 +2567,69 @@ void main() {
     expect(_windowRangeText(tester), isNot(beforeRefresh));
     expect(_focusedLabel(), 'GuideShortcut:category:favorites');
   });
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'a covered filter rail reveals the selected chip after removing the focused chip',
+    (tester) async {
+      final nodes = [
+        for (var i = 0; i < 9; i++) FocusNode(debugLabel: 'Filter test $i'),
+      ];
+      final count = ValueNotifier(nodes.length);
+      addTearDown(count.dispose);
+      addTearDown(() {
+        for (final node in nodes) {
+          node.dispose();
+        }
+      });
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: nav,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: ValueListenableBuilder<int>(
+              valueListenable: count,
+              builder: (_, value, _) => EpgFilterRail(
+                labels: [for (var i = 0; i < value; i++) 'Filter group $i'],
+                selectedIndex: 0,
+                onSelect: (_) {},
+                apple: false,
+                focusNodeFor: (index) => nodes[index],
+              ),
+            ),
+          ),
+        ),
+      ));
+      nodes.last.requestFocus();
+      await tester.pumpAndSettle();
+      final rail = find.byType(EpgFilterRail, skipOffstage: false);
+      final scroller = tester.state<ScrollableState>(
+        find.descendant(
+          of: rail,
+          matching: find.byType(Scrollable, skipOffstage: false),
+          skipOffstage: false,
+        ),
+      );
+      expect(scroller.position.pixels, greaterThan(320));
+
+      unawaited(nav.currentState!.push<void>(
+        PageRouteBuilder(
+          opaque: false,
+          requestFocus: false,
+          pageBuilder: (_, _, _) => const Center(child: Text('Front route')),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(nodes.last.hasPrimaryFocus, isTrue);
+      count.value--;
+      await tester.pumpAndSettle();
+
+      expect(scroller.position.pixels, 0);
+      expect(nodes.first.hasPrimaryFocus, isFalse);
+    },
+  );
 
   testWidgetsWithLayout(InterfaceLayout.tv, 'the compact TV filter rail and channel search share focus', (
     tester,

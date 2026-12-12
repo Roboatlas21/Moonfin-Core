@@ -54,32 +54,33 @@ class _EpgFilterRailState extends State<EpgFilterRail> {
   void didUpdateWidget(EpgFilterRail oldWidget) {
     super.didUpdateWidget(oldWidget);
     final focused = FocusManager.instance.primaryFocus;
-    final labelsChanged = !listEquals(oldWidget.labels, widget.labels);
-    FocusNode? chipToReveal;
-    if (widget.selectedIndex >= 0 &&
-        widget.selectedIndex < widget.labels.length &&
-        (oldWidget.selectedIndex != widget.selectedIndex || labelsChanged)) {
-      chipToReveal = _focusListeners.containsKey(focused) ? focused : widget.focusNodeFor(widget.selectedIndex);
-    }
-    if (labelsChanged ||
-        _focusListeners.keys.indexed.any((entry) => entry.$2 != widget.focusNodeFor(entry.$1))) {
+    final selectedIndex = widget.selectedIndex;
+    final selectedNode = selectedIndex >= 0 && selectedIndex < widget.labels.length
+        ? widget.focusNodeFor(selectedIndex)
+        : null;
+    final nodesChanged = !listEquals(oldWidget.labels, widget.labels) ||
+        _focusListeners.keys.indexed.any(
+          (entry) => entry.$2 != widget.focusNodeFor(entry.$1),
+        );
+    if (nodesChanged) {
       final hadFocus = _focusListeners.containsKey(focused);
       _detachFocusListeners();
       _attachFocusListeners();
       _chipKeys.removeWhere((node, _) => !_focusListeners.containsKey(node));
-      if (focused != null && _focusListeners.containsKey(focused)) {
-        chipToReveal = focused;
-      } else if (hadFocus &&
+      if (hadFocus &&
+          !_focusListeners.containsKey(focused) &&
           focused!.enclosingScope?.focusedChild == focused &&
-          widget.selectedIndex >= 0 &&
-          widget.selectedIndex < widget.labels.length &&
+          selectedNode != null &&
           ModalRoute.isCurrentOf(context) != false) {
         // Set the replacement before detachment falls back to an older control.
         // A newly inserted chip receives the request when it attaches.
-        widget.focusNodeFor(widget.selectedIndex).requestFocus();
+        selectedNode.requestFocus();
       }
     }
-    if (chipToReveal != null) _revealChip(chipToReveal);
+    if (nodesChanged || oldWidget.selectedIndex != selectedIndex) {
+      final chipToReveal = _focusListeners.containsKey(focused) ? focused : selectedNode;
+      if (chipToReveal != null) _revealChip(chipToReveal);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _updateClippedEdges());
   }
 
