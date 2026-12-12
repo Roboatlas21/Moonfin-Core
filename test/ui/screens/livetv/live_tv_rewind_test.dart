@@ -552,6 +552,10 @@ void main() {
       ready.complete();
       await tester.pumpAndSettle();
       expect(manager.playedChannelIds, ['ard', 'news24']);
+      expect(
+        MediaStreamResolver.isLiveTvItem(manager.playedChannels.last),
+        isTrue,
+      );
       expect(visibleIds(), ['ard', 'news24']);
       final strip = tester.widget<ChannelCarousel>(carousel);
       expect(strip.channels[strip.initialIndex].channelId, 'news24');
@@ -1228,6 +1232,11 @@ void main() {
       manager.nextTuneReady = lateReady?.future;
       await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
       await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+      expect(
+        MediaStreamResolver.isLiveTvItem(manager.playedChannels.last),
+        isTrue,
+      );
       if (recovering) {
         expect(retryAlerts, isEmpty);
         expect(
@@ -1249,7 +1258,6 @@ void main() {
         ),
         'ard',
       );
-      expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(metadata['topTitle'], 'ZDF');
       expect(metadata['topSubtitle'], isEmpty);
       final committed = (metadata['channelList'] as List).cast<Map>();
