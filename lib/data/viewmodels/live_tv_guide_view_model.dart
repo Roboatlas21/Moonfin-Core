@@ -1336,7 +1336,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         (searchRevision != null && searchRevision != _listingRevision)) {
       return;
     }
-    if (_mergeCategoryPrograms(missing, fetched, readOrder)) _notifyListeners();
+    final changed = _mergeCategoryPrograms(missing, fetched, readOrder);
+    final searchRecovered = _clearCompletedCategorySearchError();
+    if (changed || searchRecovered) _notifyListeners();
+  }
+
+  bool _clearCompletedCategorySearchError() {
+    if (_listingLoadError == null ||
+        _channelQuery.isEmpty ||
+        _channelRows(_channelQuery).any(_needsCategoryRead)) {
+      return false;
+    }
+    _listingLoadError = null;
+    return true;
   }
 
   bool _mergeCategoryPrograms(
@@ -1413,11 +1425,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (request != _categoryRequest) return;
       _categoryHighWater = end;
       final changed = _mergeCategoryPrograms(batch, fetched, readOrder);
-      final searchRecovered =
-          _listingLoadError != null &&
-          _channelQuery.isNotEmpty &&
-          !_channelRows(_channelQuery).any(_needsCategoryRead);
-      if (searchRecovered) _listingLoadError = null;
+      final searchRecovered = _clearCompletedCategorySearchError();
       if (changed || searchRecovered) _notifyListeners();
     }
   }

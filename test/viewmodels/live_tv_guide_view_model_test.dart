@@ -3901,6 +3901,46 @@ void main() {
       expect(vm.filteredChannels.map((channel) => channel.id), contains('c201'));
     });
 
+    for (final anotherMatch in [false, true]) {
+      test('background category results can clear a Search error (unread match: $anotherMatch)', () async {
+        _stubChannels(liveTv, [
+          for (var i = 0; i <= 201; i++) _channel('c$i', number: '$i'),
+        ]);
+        final background = Completer<Map<String, dynamic>>();
+        final search = Completer<Map<String, dynamic>>();
+        final listings = _serverFiltered((_) => true);
+        var targetedReads = 0;
+        when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+          if (_requestedIds(call).first == 'c200') {
+            return ++targetedReads == 1 ? background.future : search.future;
+          }
+          return listings(call);
+        });
+        final vm = LiveTvGuideViewModel(
+          client,
+          initialFilter: (GuideFilter.sports, null),
+        );
+        addTearDown(vm.dispose);
+        await vm.load();
+        final lookup = vm.ensureCategoryChannel('c200');
+
+        vm.setChannelQuery(anotherMatch ? 'Ch c20' : 'Ch c200');
+        await pumpEventQueue();
+        expect(targetedReads, 2);
+        search.completeError(TimeoutException('Sports Search'));
+        await pumpEventQueue();
+        expect(vm.state, GuideState.error);
+
+        background.complete({
+          'Items': [_program('match', 'c200', isSports: true)],
+        });
+        await lookup;
+
+        expect(vm.programsForChannel('c200').single.id, 'match');
+        expect(vm.state, anotherMatch ? GuideState.error : GuideState.ready);
+      });
+    }
+
     Future<void> checkRecordingRefresh({required bool stationStillMatches}) async {
       _stubChannels(liveTv, [
         for (var i = 0; i <= 400; i++) _channel('c$i', number: '$i'),
