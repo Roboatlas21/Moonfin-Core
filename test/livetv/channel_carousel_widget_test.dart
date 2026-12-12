@@ -1309,6 +1309,46 @@ void main() {
     },
   );
 
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'a carousel reset suppresses a key held before focus',
+    (tester) async {
+      final revision = ValueNotifier(0);
+      addTearDown(revision.dispose);
+      final channels = _lineup(3);
+      final centered = <int>[];
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      try {
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.buildTheme(ThemeRegistry.active),
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: revision,
+              builder: (_, value, _) => ChannelCarousel(
+                channels: channels,
+                selectionRevision: value,
+                onChannelCentered: centered.add,
+              ),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        revision.value++;
+        await tester.pump();
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+        expect(centered, isEmpty);
+      } finally {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      }
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(centered, [1]);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('timer-generated moves do not keep the watchdog alive', (
     tester,
   ) async {
