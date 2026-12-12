@@ -222,15 +222,6 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     }
     final selectionReset =
         oldWidget.selectionRevision != widget.selectionRevision;
-    if (selectionReset) {
-      final keyboard = HardwareKeyboard.instance;
-      for (final physicalKey in keyboard.physicalKeysPressed) {
-        final logicalKey = keyboard.lookUpLayout(physicalKey);
-        if (logicalKey != null && (logicalKey.isLeftKey || logicalKey.isRightKey)) {
-          _horizontalKeysCanRepeat[physicalKey] = false;
-        }
-      }
-    }
     final selectionChanged =
         oldWidget.initialIndex != widget.initialIndex || selectionReset;
     final previous = oldWidget.channels;
@@ -259,6 +250,13 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     if (selectionReset ||
         previous.length != _channelCount ||
         (previousId != null && !retainsCenter)) {
+      final keyboard = HardwareKeyboard.instance;
+      for (final physicalKey in keyboard.physicalKeysPressed) {
+        final logicalKey = keyboard.lookUpLayout(physicalKey);
+        if (logicalKey != null && (logicalKey.isLeftKey || logicalKey.isRightKey)) {
+          _horizontalKeysCanRepeat[physicalKey] = false;
+        }
+      }
       _endHold();
     }
     if (previous.length != _channelCount) {

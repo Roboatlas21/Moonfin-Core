@@ -1309,13 +1309,15 @@ void main() {
     },
   );
 
+  final lineupGrows = ValueVariant<bool>({false, true});
   testWidgetsWithLayout(
     InterfaceLayout.tv,
     'a carousel reset suppresses a key held before focus',
     (tester) async {
-      final revision = ValueNotifier(0);
-      addTearDown(revision.dispose);
+      final grows = lineupGrows.currentValue!;
       final channels = _lineup(3);
+      final selection = ValueNotifier((revision: 0, channels: channels));
+      addTearDown(selection.dispose);
       final centered = <int>[];
 
       await tester.pumpWidget(const SizedBox());
@@ -1325,17 +1327,19 @@ void main() {
           theme: AppTheme.buildTheme(ThemeRegistry.active),
           home: Scaffold(
             body: ValueListenableBuilder(
-              valueListenable: revision,
+              valueListenable: selection,
               builder: (_, value, _) => ChannelCarousel(
-                channels: channels,
-                selectionRevision: value,
+                channels: value.channels,
+                selectionRevision: value.revision,
                 onChannelCentered: centered.add,
               ),
             ),
           ),
         ));
         await tester.pumpAndSettle();
-        revision.value++;
+        selection.value = grows
+            ? (revision: 0, channels: _lineup(4))
+            : (revision: 1, channels: channels);
         await tester.pump();
         await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
         expect(centered, isEmpty);
@@ -1347,6 +1351,7 @@ void main() {
       expect(centered, [1]);
       await tester.pumpWidget(const SizedBox());
     },
+    variant: lineupGrows,
   );
 
   testWidgets('timer-generated moves do not keep the watchdog alive', (
