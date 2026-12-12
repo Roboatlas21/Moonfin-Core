@@ -1516,12 +1516,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       });
       final succeeded = await _playCurrentChannel();
       if (!mounted || _isStopping) return;
-      if (succeeded) {
+      if (succeeded || channelId == previousChannelId) {
         _dismissChannelCarousel();
         return;
       }
-
-      if (channelId == previousChannelId) return;
 
       // Keep the carousel open while restoring the previously working stream
       // and its metadata. The overlay owns the visible centered selection.

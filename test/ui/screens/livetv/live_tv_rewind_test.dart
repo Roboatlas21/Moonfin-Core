@@ -876,9 +876,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
-      await press(tester, LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+      expect(find.byType(ChannelCarouselOverlay), findsNothing);
       expect(find.text(l10n.retry), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvRetry');
+
+      manager.failedChannel = null;
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'ard', 'ard']);
+      expect(find.text(l10n.retry), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
   );
