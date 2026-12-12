@@ -631,6 +631,12 @@ void main() {
         release();
       }
       await _pumpFrames(tester);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is EpgProgramCell && widget.title == 'ch0 show 0',
+        ),
+        findsOneWidget,
+      );
       expect(_focusedLabel(), 'GuideBrowse');
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await _pumpFrames(tester);
@@ -1023,6 +1029,7 @@ void main() {
         tester.view.physicalSize = const Size(960, 540);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
+        String? playedChannel;
         final router = GoRouter(routes: [
           GoRoute(
             path: '/',
@@ -1030,7 +1037,12 @@ void main() {
           ),
           GoRoute(
             path: Destinations.liveTvPlayer,
-            builder: (_, _) => const Scaffold(body: Text('Player')),
+            builder: (_, state) {
+              final extra = state.extra! as Map<String, dynamic>;
+              final channels = extra['channels'] as List<GuideChannel>;
+              playedChannel = channels[extra['startIndex'] as int].id;
+              return const Scaffold(body: Text('Player'));
+            },
           ),
         ]);
         addTearDown(router.dispose);
@@ -1074,6 +1086,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Player'), findsOneWidget);
+        expect(playedChannel, 'ch0');
         expect(preferences.get(UserPreferences.liveTvLastChannelId), 'ch0');
       },
       variant: TargetPlatformVariant.only(TargetPlatform.android),
@@ -1158,6 +1171,7 @@ void main() {
         tester.view.physicalSize = const Size(900, 700);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
+        String? playedChannel;
         final router = GoRouter(routes: [
           GoRoute(
             path: '/',
@@ -1165,7 +1179,12 @@ void main() {
           ),
           GoRoute(
             path: Destinations.liveTvPlayer,
-            builder: (_, _) => const Scaffold(body: Text('Player')),
+            builder: (_, state) {
+              final extra = state.extra! as Map<String, dynamic>;
+              final channels = extra['channels'] as List<GuideChannel>;
+              playedChannel = channels[extra['startIndex'] as int].id;
+              return const Scaffold(body: Text('Player'));
+            },
           ),
         ]);
         addTearDown(router.dispose);
@@ -1194,6 +1213,7 @@ void main() {
         await _pumpFrames(tester);
 
         expect(find.text('Player'), findsOneWidget);
+        expect(playedChannel, 'ch0');
         expect(preferences.get(UserPreferences.liveTvLastChannelId), 'ch0');
       },
     );

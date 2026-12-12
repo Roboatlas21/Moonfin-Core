@@ -313,9 +313,14 @@ void main() {
     final visibleArea = viewport.intersect(Offset.zero & surface);
     final visibleRows = <Rect>[];
     for (var i = 0; i < mountedRows; i++) {
-      final row = tester.getRect(channelCells.at(i));
-      if (row.top >= visibleArea.top && row.bottom <= visibleArea.bottom) {
-        visibleRows.add(row);
+      final cell = channelCells.at(i);
+      final row = find.ancestor(
+        of: cell,
+        matching: find.byType(Container),
+      ).first;
+      final bounds = tester.getRect(row);
+      if (bounds.top >= visibleArea.top && bounds.bottom <= visibleArea.bottom) {
+        visibleRows.add(tester.getRect(cell));
       }
     }
     expect(visibleRows, hasLength(greaterThanOrEqualTo(5)));
