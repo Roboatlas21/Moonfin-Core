@@ -235,7 +235,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   })?
   _pendingPickerRestore;
   bool _checkingPickerRestore = false;
-  String? _pendingChannelRebindId;
+  ({Object token, String channelId})? _pendingChannelRebind;
+  String? get _pendingChannelRebindId => _pendingChannelRebind?.channelId;
   bool _suppressPickerRestorePrefetch = false;
   bool get _showGroups =>
       _vm.supportsGroupPicker &&
@@ -635,7 +636,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return;
         }
       }
-      _pendingChannelRebindId = null;
+      _pendingChannelRebind = null;
       if (index >= channels.length) return;
       final channel = channels[index];
       if (_focusedChannel.value?.id == channel.id) return;
@@ -650,7 +651,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     String channelId, {
     FocusNode? fromControl,
   }) async {
-    _pendingChannelRebindId = channelId;
+    final request = (token: Object(), channelId: channelId);
+    _pendingChannelRebind = request;
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
     final originalRow = _channelFocusNodes.values
@@ -659,7 +661,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     bool canRestore() {
       if (!_mayTakeFocus ||
           _pickerOpen ||
-          _pendingChannelRebindId != channelId ||
+          _pendingChannelRebind != request ||
           _navigationRevision != navigation ||
           _vm.filterChoice != choice) {
         return false;
@@ -676,7 +678,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     await _restoreChannelFocus(channelId, canRestore);
-    if (_pendingChannelRebindId == channelId) _pendingChannelRebindId = null;
+    if (_pendingChannelRebind == request) _pendingChannelRebind = null;
   }
 
   /// Scrolling can rebuild the rows and change their order. Resolve the station
@@ -1870,7 +1872,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final previousChannelId = previousRow == null
         ? null
         : _pendingChannelRebindId ?? channels.elementAtOrNull(previousRow)?.id;
-    _pendingChannelRebindId = null;
+    _pendingChannelRebind = null;
     var closedWithArrow = false;
     setState(() => _pickerSidePanel = panel);
     if (panel) widget.onFilterPanelChanged?.call(true);
@@ -2009,7 +2011,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _applyChannelQuery(String query) {
     _suppressPickerRestorePrefetch = false;
     _pendingPickerRestore = null;
-    _pendingChannelRebindId = null;
+    _pendingChannelRebind = null;
     final previousIds = _visibleChannelIds;
     final previousSelection = _selection;
     final previousRow = _lastFocusedRowIndex;
@@ -3397,7 +3399,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _onNavigationKey({bool keepChannelRebind = false}) {
     _navigationRevision++;
     _pendingPickerRestore = null;
-    if (!keepChannelRebind) _pendingChannelRebindId = null;
+    if (!keepChannelRebind) _pendingChannelRebind = null;
     _lastDpadEventAt = widget.now();
     _cancelPendingVerticalMove();
   }

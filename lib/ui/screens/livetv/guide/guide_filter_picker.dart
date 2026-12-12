@@ -198,8 +198,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         : Colors.black;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final heightAboveKeyboard = MediaQuery.sizeOf(context).height - keyboard;
-    final compact =
-        !widget.sidePanel && keyboard > 0 && heightAboveKeyboard < 240;
+    final compact = keyboard > 0 && heightAboveKeyboard < 240;
     const topPadding = 8.0;
     final availableHeight =
         (heightAboveKeyboard -
@@ -470,7 +469,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                       },
                     ),
                   ),
-                if (PlatformDetection.isTV)
+                if (PlatformDetection.isTV && !compact)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Wrap(

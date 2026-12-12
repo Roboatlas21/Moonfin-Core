@@ -802,10 +802,10 @@ void main() {
     expect(picker, findsNothing);
     expect(find.byType(LiveTvGuideScreen), findsOneWidget);
   });
-  for (final legacyAndroid in [false, true]) {
+  for (final (legacyAndroid, earlyPop) in [(false, false), (true, false), (false, true)]) {
     testWidgetsWithLayout(
       InterfaceLayout.tv,
-      'Android Back closes the picker keyboard first (API 32: $legacyAndroid)',
+      'Android Back closes the picker keyboard first (API 32: $legacyAndroid, early pop: $earlyPop)',
       (tester) async {
         when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
           (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
@@ -829,11 +829,14 @@ void main() {
             LogicalKeyboardKey.goBack,
             physicalKey: PhysicalKeyboardKey.escape,
           );
+          if (earlyPop && !DialogBackSuppressor.consume()) {
+            await tester.binding.handlePopRoute();
+          }
           final handled = await tester.sendKeyUpEvent(
             LogicalKeyboardKey.goBack,
             physicalKey: PhysicalKeyboardKey.escape,
           );
-          if ((!legacyAndroid || !handled) && !DialogBackSuppressor.consume()) {
+          if (!earlyPop && (!legacyAndroid || !handled) && !DialogBackSuppressor.consume()) {
             await tester.binding.handlePopRoute();
           }
           await _pumpFrames(tester);
@@ -951,6 +954,87 @@ void main() {
       expect(_focusedLabel(), 'GuideChannel:0');
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'the TV side picker stays usable under a large native keyboard inset',
+    (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.keyboardStyle,
+        KeyboardStyle.native,
+      );
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+      );
+      await pumpGuide(tester);
+      tester.view.physicalSize = const Size(960, 540);
+      await _pumpFrames(tester);
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+
+      final picker = find.byType(GuideFilterPicker);
+      expect(tester.widget<GuideFilterPicker>(picker).sidePanel, isTrue);
+      final searchFinder = find.descendant(
+        of: picker,
+        matching: find.byType(LocalSearchField),
+      );
+      final search = tester.widget<LocalSearchField>(searchFinder);
+      search.focusNode.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await _pumpFrames(tester);
+      final keyboard = tester.state<CustomTVTextFieldState>(
+        find.descendant(of: searchFinder, matching: find.byType(CustomTVTextField)),
+      );
+      expect(keyboard.isKeyboardVisible, isTrue);
+      search.controller.text = 'Local';
+      tester.view.viewInsets = const FakeViewPadding(bottom: 480);
+      await _pumpFrames(tester);
+
+      expect(tester.takeException(), isNull);
+      expect(searchFinder.hitTestable(), findsOneWidget);
+      expect(keyboard.isKeyboardVisible, isTrue);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      tester.view.resetViewInsets();
+      await _pumpFrames(tester);
+      expect(search.focusNode.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      final group = find.widgetWithText(ListTile, 'Local');
+      expect(tester.widget<ListTile>(group).focusNode?.hasPrimaryFocus, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'an older rebind cannot cancel the replacement rebind for the same station',
+    (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvChannelSortBy,
+        ChannelSortBy.favoritesFirst,
+      );
+      await pumpGuide(tester);
+      _nodeLabelled(tester, 'GuideChannel:1').requestFocus();
+      await tester.pumpAndSettle();
+      expect(_focusedLabel(), 'GuideChannel:1');
+
+      userDataSync.publish('ch7', {'IsFavorite': true});
+      _nodeLabelled(tester, 'GuideWindowBar:0').requestFocus();
+      FocusManager.instance.applyFocusChangesIfNeeded();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(_focusedLabel(), 'GuideWindowBar:1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      FocusManager.instance.applyFocusChangesIfNeeded();
+      expect(_focusedLabel(), 'GuideChannel:2');
+      userDataSync.publish('ch8', {'IsFavorite': true});
+      await _pumpFrames(tester);
+
+      expect(_focusedLabel(), 'GuideChannel:3');
+      expect(tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title, 'Channel 1');
+    },
   );
 
   testWidgetsWithLayout(
