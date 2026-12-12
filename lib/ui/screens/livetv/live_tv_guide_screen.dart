@@ -189,10 +189,12 @@ class LiveTvGuideScreen extends StatefulWidget {
 class _PendingVerticalMove {
   final String channelId;
   final DateTime anchorTime;
+  final bool fromChannelRail;
 
   const _PendingVerticalMove({
     required this.channelId,
     required this.anchorTime,
+    this.fromChannelRail = false,
   });
 }
 
@@ -3182,8 +3184,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       onPressed: () => _watchChannel(channel.id),
       onKeyEvent: (_, event) {
         final pendingChannelId = _pendingChannelRebindId;
-        if (pendingChannelId != null && event.logicalKey.isSelectKey) {
-          return _selectPendingChannel(event);
+        if (event.logicalKey.isSelectKey) {
+          final move = _pendingVerticalMove;
+          final selectChannelId =
+              pendingChannelId ??
+              (move != null && move.fromChannelRail ? move.channelId : null);
+          if (selectChannelId != null) {
+            return handleOneShotSelect(
+              event,
+              () => _watchChannel(selectChannelId),
+            );
+          }
         }
         if (!event.isActionable) return KeyEventResult.ignored;
         final pageDirection = _pageDirectionFor(event);
@@ -3308,6 +3319,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _pendingVerticalMove = _PendingVerticalMove(
         channelId: channelId,
         anchorTime: anchor,
+        fromChannelRail: true,
       );
       _scheduleApplyPendingVerticalMove();
       WidgetsBinding.instance.ensureVisualUpdate();

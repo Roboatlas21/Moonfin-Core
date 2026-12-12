@@ -1142,51 +1142,62 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgetsWithLayout(
-    InterfaceLayout.tv,
-    'Down at the end of a reordered lineup preserves the station for Select',
-    (tester) async {
-      channelCount = 2;
-      addTearDown(userDataSync.reset);
-      final preferences = GetIt.instance<UserPreferences>();
-      await preferences.set(
-        UserPreferences.liveTvChannelSortBy,
-        ChannelSortBy.favoritesFirst,
-      );
-      tester.view.physicalSize = const Size(900, 700);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final router = GoRouter(routes: [
-        GoRoute(
-          path: '/',
-          builder: (_, _) => LiveTvGuideScreen(now: () => _fixtureNow),
-        ),
-        GoRoute(
-          path: Destinations.liveTvPlayer,
-          builder: (_, _) => const Scaffold(body: Text('Player')),
-        ),
-      ]);
-      addTearDown(router.dispose);
-      await tester.pumpWidget(MaterialApp.router(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        routerConfig: router,
-      ));
-      await _pumpFrames(tester);
-      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
-      await tester.pump();
-      expect(_focusedLabel(), 'GuideChannel:0');
+  for (final moveToTimeline in [false, true]) {
+    testWidgetsWithLayout(
+      InterfaceLayout.tv,
+      'Select keeps the reordered station during navigation '
+      '(move to timeline: $moveToTimeline)',
+      (tester) async {
+        if (!moveToTimeline) channelCount = 2;
+        addTearDown(userDataSync.reset);
+        final preferences = GetIt.instance<UserPreferences>();
+        await preferences.set(
+          UserPreferences.liveTvChannelSortBy,
+          ChannelSortBy.favoritesFirst,
+        );
+        tester.view.physicalSize = const Size(900, 700);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        final router = GoRouter(routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => LiveTvGuideScreen(now: () => _fixtureNow),
+          ),
+          GoRoute(
+            path: Destinations.liveTvPlayer,
+            builder: (_, _) => const Scaffold(body: Text('Player')),
+          ),
+        ]);
+        addTearDown(router.dispose);
+        await tester.pumpWidget(MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ));
+        await _pumpFrames(tester);
+        _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+        await tester.pump();
+        expect(_focusedLabel(), 'GuideChannel:0');
 
-      userDataSync.publish('ch1', {'IsFavorite': true});
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await _pumpFrames(tester);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await _pumpFrames(tester);
+        for (var i = 1; i < channelCount; i++) {
+          userDataSync.publish('ch$i', {'IsFavorite': true});
+        }
+        if (moveToTimeline) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+          await tester.pump();
+          expect(_focusedLabel(), 'GuideChannel:0');
+        } else {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await _pumpFrames(tester);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await _pumpFrames(tester);
 
-      expect(find.text('Player'), findsOneWidget);
-      expect(preferences.get(UserPreferences.liveTvLastChannelId), 'ch0');
-    },
-  );
+        expect(find.text('Player'), findsOneWidget);
+        expect(preferences.get(UserPreferences.liveTvLastChannelId), 'ch0');
+      },
+    );
+  }
 
   testWidgetsWithLayout(
     InterfaceLayout.tv,
