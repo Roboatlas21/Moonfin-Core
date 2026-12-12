@@ -1144,6 +1144,52 @@ void main() {
 
   testWidgetsWithLayout(
     InterfaceLayout.tv,
+    'Down at the end of a reordered lineup preserves the station for Select',
+    (tester) async {
+      channelCount = 2;
+      addTearDown(userDataSync.reset);
+      final preferences = GetIt.instance<UserPreferences>();
+      await preferences.set(
+        UserPreferences.liveTvChannelSortBy,
+        ChannelSortBy.favoritesFirst,
+      );
+      tester.view.physicalSize = const Size(900, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final router = GoRouter(routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => LiveTvGuideScreen(now: () => _fixtureNow),
+        ),
+        GoRoute(
+          path: Destinations.liveTvPlayer,
+          builder: (_, _) => const Scaffold(body: Text('Player')),
+        ),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        routerConfig: router,
+      ));
+      await _pumpFrames(tester);
+      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+      await tester.pump();
+      expect(_focusedLabel(), 'GuideChannel:0');
+
+      userDataSync.publish('ch1', {'IsFavorite': true});
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _pumpFrames(tester);
+
+      expect(find.text('Player'), findsOneWidget);
+      expect(preferences.get(UserPreferences.liveTvLastChannelId), 'ch0');
+    },
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
     'an older rebind cannot cancel the replacement rebind for the same station',
     (tester) async {
       await GetIt.instance<UserPreferences>().set(
@@ -1593,11 +1639,13 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:3');
   });
 
-  testWidgets('forty-five DOWN presses leave the horizontal offset untouched', (
-    tester,
-  ) async {
-    await expectNoDrift(tester, 45);
-  });
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'forty-five DOWN presses leave the horizontal offset untouched',
+    (tester) async {
+      await expectNoDrift(tester, 45);
+    },
+  );
 
   testWidgets('every row visited selects the cell holding the anchor', (
     tester,
@@ -1717,21 +1765,23 @@ void main() {
     await _pumpFrames(tester);
   }
 
-  testWidgets('DOWN onto a loading row holds focus and consumes the key', (
-    tester,
-  ) async {
-    final anchorMinutes = await reachLoadedEdge(tester);
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
+    'DOWN onto a loading row holds focus and consumes the key',
+    (tester) async {
+      final anchorMinutes = await reachLoadedEdge(tester);
 
-    final handled = await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
-    expect(handled, isTrue);
-    await _pumpFrames(tester);
+      final handled = await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      expect(handled, isTrue);
+      await _pumpFrames(tester);
 
-    final focused = _focusedCell();
-    expect(focused, isNotNull, reason: 'focus left the grid');
-    expect(focused!.row, 49);
-    expect(focused.index, _cellIndexForRow(49, anchorMinutes));
-  });
+      final focused = _focusedCell();
+      expect(focused, isNotNull, reason: 'focus left the grid');
+      expect(focused!.row, 49);
+      expect(focused.index, _cellIndexForRow(49, anchorMinutes));
+    },
+  );
 
   testWidgets('a later UP supersedes the deferred DOWN', (tester) async {
     final anchorMinutes = await reachLoadedEdge(tester);

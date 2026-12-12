@@ -3216,9 +3216,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (key.isDownKey) {
-          _onNavigationKey();
+          final canMoveDown = focusedIndex < channels.length - 1;
+          if (canMoveDown || reboundIndex < 0) _onNavigationKey();
           _resumePickerRestorePrefetch();
-          if (focusedIndex < channels.length - 1) {
+          if (canMoveDown) {
             _focusChannelRow(focusedIndex + 1);
           }
           return KeyEventResult.handled;

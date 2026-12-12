@@ -1521,6 +1521,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         return;
       }
 
+      if (channelId == previousChannelId) return;
+
       // Keep the carousel open while restoring the previously working stream
       // and its metadata. The overlay owns the visible centered selection.
       setState(() {

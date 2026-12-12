@@ -858,6 +858,33 @@ void main() {
 
   testWidgetsWithLayout(
     InterfaceLayout.tv,
+    'carousel does not retry the same failed station as its rollback',
+    (tester) async {
+      stubGuideGroups();
+      await pumpPlayer(tester, channels: const [ard, news24]);
+      manager.failedChannel = zdf.id;
+      await tester.tap(find.byTooltip(l10n.guide));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.retry), findsOneWidget);
+
+      manager.failedChannel = ard.id;
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
+      await press(tester, LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.retry), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgetsWithLayout(
+    InterfaceLayout.tv,
     'carousel rollback does not reuse a failed guide station program',
     (tester) async {
       final now = DateTime.now();
