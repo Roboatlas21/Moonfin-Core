@@ -2073,6 +2073,7 @@ void main() {
         final start = DateTime(2026, 1, 10, 11);
         final replacement = Completer<void>();
         var refreshStarted = false;
+        var failListings = fails;
         when(
           () => liveTvApi.getGuide(
             startDate: any(named: 'startDate'),
@@ -2089,7 +2090,7 @@ void main() {
           if (invocation.namedArguments[#startDate] != previousStart) {
             refreshStarted = true;
             await replacement.future;
-            if (fails) throw StateError('Movies listings unavailable');
+            if (failListings) throw StateError('Movies listings unavailable');
           }
           return {
             'Items': [
@@ -2151,6 +2152,19 @@ void main() {
         if (fails) {
           expect(program, findsNothing);
           expect(_focusedLabel(), 'GuideErrorRetry');
+          failListings = false;
+          await tester.sendKeyEvent(LogicalKeyboardKey.select);
+          await _pumpFrames(tester);
+          expect(program, findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await _pumpFrames(tester);
+          expect(_focusedLabel(), 'GuideFilter:0');
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await _pumpFrames(tester);
+          expect(_focusedLabel(), 'GuideWindowBar:0');
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await _pumpFrames(tester);
+          expect(_focusedLabel(), 'GuideChannel:0');
         } else if (removeProgram) {
           expect(program, findsNothing);
           expect(_nodeLabelled(tester, 'GuideChannel:0').hasPrimaryFocus, isTrue);
