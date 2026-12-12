@@ -209,7 +209,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _guideErrorRetryFocus = FocusNode(debugLabel: 'GuideErrorRetry');
   final _channelScrollController = ScrollController();
   final _programScrollController = ScrollController();
-  final _nowNextScrollController = ScrollController();
+  final _channelListScrollController = ScrollController();
   final _timeHeaderHorizontalScrollController = ScrollController();
   final _guideHorizontalScrollController = ScrollController();
   final _miniPlayerFocusNode = FocusNode(debugLabel: 'GuideMiniPlayer');
@@ -703,12 +703,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       if (index < 0 && fallbackToFirst) index = 0;
       if (index < 0) return null;
       final mountedRow = _channelFocusNodes[index]?.context?.mounted == true;
-      if (_nowNextScrollController.hasClients) {
+      if (_channelListScrollController.hasClients) {
         if (firstListFrame) {
           firstListFrame = false;
           continue;
         }
-        if (_scrollTowardNowNextCard(index)) continue;
+        if (_scrollTowardChannelListRow(index)) continue;
       } else if (lastGridJump?.$1 != index || !mountedRow) {
         // A new page can move the target before the grid measures its new end.
         final jump = (
@@ -745,15 +745,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
   }
 
-  /// Now/Next cards have variable heights. Move toward an offscreen card
-  /// using the nearest built row, then resolve the channel again after layout.
-  bool _scrollTowardNowNextCard(int index) {
+  /// Channel lists have variable row heights. Move toward the target from
+  /// the nearest built row, then resolve the channel again after layout.
+  bool _scrollTowardChannelListRow(int index) {
     final target = _channelFocusNodes[index]?.context;
     if (target != null && target.mounted) {
       unawaited(Scrollable.ensureVisible(target, alignment: 0.5));
       return false;
     }
-    final position = _nowNextScrollController.position;
+    final position = _channelListScrollController.position;
     double offset;
     if (index == 0) {
       offset = position.minScrollExtent;
@@ -777,6 +777,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     offset = offset.clamp(position.minScrollExtent, position.maxScrollExtent);
     if (offset == position.pixels) return false;
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus != null && _channelFocusNodes.containsValue(focus)) {
+      // The old row can unmount during the jump. Keep focus in the scope
+      // until the replacement row mounts instead of falling back to Search.
+      focus.unfocus(disposition: UnfocusDisposition.scope);
+    }
     position.jumpTo(offset);
     return true;
   }
@@ -1062,7 +1068,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     final index = targetIndex.clamp(0, channels.length - 1);
-    if (_nowNextScrollController.hasClients) {
+    if (_channelListScrollController.hasClients) {
       _cancelPendingVerticalMove();
       final navigation = _navigationRevision;
       final filter = _vm.filterChoice;
@@ -1211,7 +1217,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _guideErrorRetryFocus.dispose();
     _channelScrollController.dispose();
     _programScrollController.dispose();
-    _nowNextScrollController.dispose();
+    _channelListScrollController.dispose();
     _timeHeaderHorizontalScrollController.dispose();
     _guideHorizontalScrollController.dispose();
     _miniPlayerFocusNode.dispose();
@@ -2033,8 +2039,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     _scrollToRow(0, animate: false);
-    if (_nowNextScrollController.hasClients) {
-      _nowNextScrollController.jumpTo(0);
+    if (_channelListScrollController.hasClients) {
+      _channelListScrollController.jumpTo(0);
     }
   }
 
@@ -2481,9 +2487,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     required bool compactSearch,
   }) {
     return ListView.builder(
-      controller: compactSearch
-          ? _channelScrollController
-          : _nowNextScrollController,
+      controller: _channelListScrollController,
       physics: _vm.hasMorePrograms
           ? const AlwaysScrollableScrollPhysics()
           : null,
@@ -2494,20 +2498,23 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _maybeLoadMore(index);
         final channel = channels[index];
         if (compactSearch) {
-          return ListTile(
-            key: ValueKey(channel.id),
-            focusNode: _channelFocusNodeFor(index),
-            leading: channel.isFavorite
-                ? Icon(
-                    Icons.favorite,
-                    size: 16,
-                    color: AppColors.red500,
-                    semanticLabel: AppLocalizations.of(context).favorited,
-                  )
-                : null,
-            title: Text(channel.name),
-            trailing: channel.number == null ? null : Text(channel.number!),
-            onTap: () => _watchChannel(channel.id),
+          return Focus(
+            canRequestFocus: false,
+            onKeyEvent: (_, event) => _selectPendingChannel(event),
+            child: ListTile(
+              focusNode: _channelFocusNodeFor(index),
+              leading: channel.isFavorite
+                  ? Icon(
+                      Icons.favorite,
+                      size: 16,
+                      color: AppColors.red500,
+                      semanticLabel: AppLocalizations.of(context).favorited,
+                    )
+                  : null,
+              title: Text(channel.name),
+              trailing: channel.number == null ? null : Text(channel.number!),
+              onTap: () => _watchChannel(channel.id),
+            ),
           );
         }
         final nowNext = _vm.nowNextForChannel(channel.id);

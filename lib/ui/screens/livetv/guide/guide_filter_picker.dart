@@ -292,6 +292,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         }
         if (widget.sidePanel &&
             (PlatformDetection.isTV || !_searchFocus.hasFocus) &&
+            _tvSearchKey.currentState?.isKeyboardVisible != true &&
             event is KeyDownEvent &&
             event.logicalKey.isTowardEnd(direction)) {
           widget.onDirectionalClose?.call();

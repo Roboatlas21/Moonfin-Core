@@ -959,6 +959,78 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
+  for (final selectDuringRestore in [true, false]) {
+    testWidgetsWithLayout(
+      InterfaceLayout.tv,
+      'compact Search tunes the original station after a reorder (early: $selectDuringRestore)',
+      (tester) async {
+        addTearDown(userDataSync.reset);
+        final preferences = GetIt.instance<UserPreferences>();
+        await preferences.set(UserPreferences.keyboardStyle, KeyboardStyle.native);
+        await preferences.set(
+          UserPreferences.liveTvChannelSortBy,
+          ChannelSortBy.favoritesFirst,
+        );
+        tester.view.physicalSize = const Size(960, 540);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final router = GoRouter(routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => LiveTvGuideScreen(now: () => _fixtureNow),
+          ),
+          GoRoute(
+            path: Destinations.liveTvPlayer,
+            builder: (_, _) => const Scaffold(body: Text('Player')),
+          ),
+        ]);
+        addTearDown(router.dispose);
+        await tester.pumpWidget(MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ));
+        await _pumpFrames(tester);
+
+        final searchFinder = find.byType(LocalSearchField);
+        final search = tester.widget<LocalSearchField>(searchFinder);
+        search.focusNode.requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await _pumpFrames(tester);
+        search.controller.text = 'Channel';
+        tester.view.viewInsets = const FakeViewPadding(bottom: 420);
+        await _pumpFrames(tester);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await _pumpFrames(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await _pumpFrames(tester);
+
+        final station = find.widgetWithText(ListTile, 'Channel 0');
+        expect(tester.widget<ListTile>(station).focusNode?.hasPrimaryFocus, isTrue);
+        expect(find.widgetWithText(ListTile, 'Channel 35'), findsNothing);
+
+        for (var index = 1; index <= 35; index++) {
+          userDataSync.publish('ch$index', {'IsFavorite': true});
+        }
+        if (selectDuringRestore) {
+          await tester.pump();
+          expect(_focusedLabel(), 'GuideChannel:0');
+        } else {
+          await _pumpFrames(tester);
+          expect(station.hitTestable(), findsOneWidget);
+          expect(tester.widget<ListTile>(station).focusNode?.hasPrimaryFocus, isTrue);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Player'), findsOneWidget);
+        expect(preferences.get(UserPreferences.liveTvLastChannelId), 'ch0');
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
   testWidgetsWithLayout(
     InterfaceLayout.tv,
     'the TV side picker stays usable under a large native keyboard inset',
@@ -999,6 +1071,12 @@ void main() {
       expect(searchFinder.hitTestable(), findsOneWidget);
       expect(keyboard.isKeyboardVisible, isTrue);
 
+      search.controller.selection = const TextSelection.collapsed(offset: 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await _pumpFrames(tester);
+      expect(picker, findsOneWidget);
+      expect(search.controller.selection.baseOffset, 1);
+
       await tester.testTextInput.receiveAction(TextInputAction.done);
       tester.view.resetViewInsets();
       await _pumpFrames(tester);
@@ -1007,6 +1085,10 @@ void main() {
       await _pumpFrames(tester);
       final group = find.widgetWithText(ListTile, 'Local');
       expect(tester.widget<ListTile>(group).focusNode?.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await _pumpFrames(tester);
+      expect(picker, findsNothing);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
