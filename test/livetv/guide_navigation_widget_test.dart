@@ -1018,6 +1018,27 @@ void main() {
       await _pumpFrames(tester);
       expect(_focusedLabel(), 'GuideChannel:0');
       expect(firstResult.hitTestable(), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await _pumpFrames(tester);
+      expect(search.focusNode.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await _pumpFrames(tester);
+      expect(keyboard.isKeyboardVisible, isTrue);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      tester.view.resetViewInsets();
+      await _pumpFrames(tester);
+      expect(keyboard.isKeyboardVisible, isFalse);
+      expect(search.focusNode.hasPrimaryFocus, isTrue);
+      expect(firstResult, findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideWindowBar:0');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:0');
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
