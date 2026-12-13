@@ -118,6 +118,7 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
+  GuidePlaybackSelection? _pendingGuideSelection;
 
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
 
@@ -127,6 +128,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     ];
     _currentIndex = selection.index;
     _guideFilter = selection.filter;
+    _pendingGuideSelection = null;
   }
 
   @override
@@ -344,8 +346,11 @@ class _AppleTvLiveTvPlayerHostScreenState
     _captions.onNewStream();
     // Until the new channel is up, a failure belongs to the tune below.
     _channelIsUp = false;
-    final channel = _currentChannel;
-    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
+    final selection = _pendingGuideSelection;
+    final channel = selection?.channel ?? _currentChannel;
+    if (selection == null) {
+      unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
+    }
     final item = AggregatedItem(
       id: channel.id,
       serverId: _client.baseUrl,
@@ -370,11 +375,21 @@ class _AppleTvLiveTvPlayerHostScreenState
         enableTranscoding: true,
       ),
     );
-    if (!mounted || _exiting || _currentChannel.id != channel.id) return;
+    if (!mounted ||
+        _exiting ||
+        selection != _pendingGuideSelection ||
+        (selection == null && _currentChannel.id != channel.id)) {
+      return;
+    }
     _channelIsUp = terminalState?.phase == PlaybackBringupPhase.ready;
     if (!_channelIsUp) {
       _showChannelFailed(channel.name);
       return;
+    }
+    if (selection != null) {
+      _adoptGuideSelection(selection);
+      unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
+      _readSchedule();
     }
     _pushMetadata();
     _warmSchedule();
@@ -427,10 +442,19 @@ class _AppleTvLiveTvPlayerHostScreenState
     final index =
         selection?.index ?? _syncedChannels.indexWhere((c) => c.id == channelId);
     final sameChannel = channelId == _currentChannel.id;
-    if (index < 0 || (selection == null && sameChannel)) return;
+    if (index < 0 ||
+        (selection == null && sameChannel && _pendingGuideSelection == null)) {
+      return;
+    }
 
+    final keepPlaying = sameChannel && _channelIsUp;
     _switching = true;
     try {
+      _pendingGuideSelection = selection;
+      if (selection != null && !keepPlaying) {
+        await _playCurrentChannel();
+        return;
+      }
       if (selection == null) {
         _currentIndex = index;
       } else {
@@ -438,7 +462,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       }
       _readSchedule();
       _pushMetadata();
-      if (sameChannel) {
+      if (keepPlaying) {
         _warmSchedule();
       } else {
         await _playCurrentChannel();
