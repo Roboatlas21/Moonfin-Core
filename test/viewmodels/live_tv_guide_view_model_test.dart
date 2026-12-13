@@ -292,24 +292,43 @@ void main() {
     expect(vm.programsForChannel('c0').single.id, 'p-c0');
   });
 
-  test('clearing channel search can be retried after a listings failure', () async {
-    _stubChannels(liveTv, _numberedChannels(120));
-    final vm = LiveTvGuideViewModel(client);
-    addTearDown(vm.dispose);
-    vm.setChannelQuery('Ch c110');
-    await vm.load();
-    expect(vm.hasProgramsFor('c0'), isFalse);
+  for (final filter in [GuideFilter.all, GuideFilter.favorites]) {
+    test('clearing $filter search can be retried after a listings failure', () async {
+      final channels = _numberedChannels(120);
+      for (final channel in channels.skip(118)) {
+        channel['UserData'] = {'IsFavorite': true};
+      }
+      _stubChannels(liveTv, channels);
+      final requests = <List<String>>[];
+      var offline = false;
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requests.add(ids);
+        if (offline) throw TimeoutException('listings');
+        return _listings(ids);
+      });
+      final vm = LiveTvGuideViewModel(client, initialFilter: (filter, null));
+      addTearDown(vm.dispose);
+      vm.setChannelQuery('Ch c119');
+      await vm.load();
 
-    when(() => _guide(liveTv)).thenThrow(TimeoutException('listings'));
-    vm.setChannelQuery('');
-    await pumpEventQueue();
-    expect(vm.state, GuideState.error);
+      final favorites = filter == GuideFilter.favorites;
+      final missing = favorites ? 'c118' : 'c0';
+      expect(requests, [['c119']]);
+      expect(vm.hasProgramsFor(missing), isFalse);
+      offline = true;
+      vm.setChannelQuery('');
+      await pumpEventQueue();
+      expect(requests.last, favorites ? ['c118'] : contains('c0'));
+      expect(vm.state, GuideState.error);
 
-    when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': <dynamic>[]});
-    await vm.retry();
-    expect(vm.state, GuideState.ready);
-    expect(vm.hasProgramsFor('c0'), isTrue);
-  });
+      offline = false;
+      await vm.retry();
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel(missing).single.id, 'p-$missing');
+      if (favorites) expect(requests.last, ['c118', 'c119']);
+    });
+  }
 
   const local = (GuideFilter.all, 'Local');
   for (final failOnOpen in [false, true]) {

@@ -550,9 +550,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   List<GuideChannel> get _listingChannels =>
-      _selectedGroup == null &&
-          _channelQuery.isEmpty &&
-          _filter != GuideFilter.favorites
+      _selectedGroup == null && _channelQuery.isEmpty
       ? _channels
       : _channelRows(_channelQuery);
 
@@ -581,9 +579,25 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         unawaited(_loadCategorySearchMatches());
       }
     } else if (_filter == GuideFilter.favorites && query.isEmpty) {
-      unawaited(_loadFavoriteListings());
+      unawaited(_restoreFavoritesAfterSearch());
     } else {
       unawaited(loadMorePrograms(reportListingError: true));
+    }
+  }
+
+  Future<void> _restoreFavoritesAfterSearch() async {
+    final scope = (_programGeneration, _listingRevision, _categoryRequest);
+    try {
+      await ensureProgramsForChannels(
+        filteredChannels.map((c) => c.id).toList(),
+      );
+    } catch (error) {
+      if (_disposed ||
+          scope != (_programGeneration, _listingRevision, _categoryRequest)) {
+        return;
+      }
+      _listingLoadError = error;
+      _notifyListeners();
     }
   }
 
@@ -717,7 +731,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     _notifyListeners();
     if (_filter == GuideFilter.favorites && !_searchingFavorites) {
-      unawaited(_loadFavoriteListings());
+      unawaited(
+        ensureProgramsForChannels([
+          for (final c in _channels)
+            if (c.isFavorite) c.id,
+        ]).catchError((Object _) {
+          // The row stays unloaded, so reselecting the filter or the next
+          // favorite change asks again.
+        }),
+      );
     }
     if ((_sortReadsFavorite || _searchingFavorites) &&
         _state == GuideState.ready) {
@@ -780,10 +802,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     _channels = channels;
     _notifyListeners();
-    if (_state == GuideState.ready && _filter == GuideFilter.favorites &&
-        !_searchingFavorites) {
-      unawaited(_loadFavoriteListings());
-    } else if (resort || (_searchingFavorites && _state == GuideState.ready)) {
+    if (resort || (_searchingFavorites && _state == GuideState.ready)) {
       unawaited(loadMorePrograms());
     }
   }
@@ -970,13 +989,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await ensureProgramsForChannels(initialChannelIds);
       }
       if (_isCategory(_filter)) {
-        // A category selected during opening already owns its listing request.
-        if (_categoryFetchInFlight) return;
         await _walkCategory();
         if (_disposed || loadGeneration != _loadGeneration) return;
         await _loadLatestCategorySearchMatches();
       } else if (_filter == GuideFilter.favorites) {
-        await _loadFavoriteListings();
+        try {
+          await ensureProgramsForChannels(
+            filteredChannels.map((c) => c.id).toList(),
+          );
+        } catch (_) {
+          if (_filter == GuideFilter.favorites) rethrow;
+        }
       }
       if (_disposed || loadGeneration != _loadGeneration) return;
       // A viewer can switch from a filtered open to All Channels while its
@@ -1003,8 +1026,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (group != null && !_groupCounts.containsKey(group)) return;
     final queryChanged = clearSearch && _channelQuery.isNotEmpty;
     final filterChanged = _filter != value;
-    final favoritesChanged = (_filter == GuideFilter.favorites) !=
-        (value == GuideFilter.favorites);
     final groupChanged = _selectedGroup != group;
     if (!queryChanged && !filterChanged && !groupChanged) return;
 
@@ -1024,7 +1045,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _listingLoadError = null;
     if (groupChanged ||
         queryChanged ||
-        favoritesChanged ||
         (filterChanged && _channelQuery.isNotEmpty)) {
       _resetListingCursor();
     }
@@ -1056,36 +1076,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (value == GuideFilter.favorites &&
         group == null &&
         _channelQuery.isEmpty) {
-      unawaited(_loadFavoriteListings());
+      unawaited(
+        ensureProgramsForChannels(filteredChannels.map((c) => c.id).toList()),
+      );
     } else if (!_isCategory(value) &&
-        (filterChanged || groupChanged || queryChanged || _channelQuery.isNotEmpty)) {
+        (groupChanged || queryChanged || _channelQuery.isNotEmpty)) {
       unawaited(loadMorePrograms(reportListingError: true));
-    }
-  }
-
-  Future<void> _loadFavoriteListings() async {
-    final generation = _programGeneration;
-    final categoryRequest = _categoryRequest;
-    bool ownsListings() =>
-        !_disposed && _filter == GuideFilter.favorites &&
-        generation == _programGeneration && categoryRequest == _categoryRequest;
-    while (ownsListings()) {
-      final revision = _listingRevision;
-      Object? error;
-      try {
-        await ensureProgramsForChannels(
-          filteredChannels.map((channel) => channel.id).toList(),
-        );
-      } catch (failure) {
-        error = failure;
-      }
-      if (!ownsListings()) return;
-      if (revision != _listingRevision) continue;
-      _listingLoadError = filteredChannels.any(
-        (channel) => !_programsLoadedIds.contains(channel.id),
-      ) ? error : null;
-      _notifyListeners();
-      return;
     }
   }
 
@@ -1362,12 +1358,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _walkCategory(minHighWater: categoryTarget);
         if (_disposed || loadGeneration != _loadGeneration) return;
         await _loadLatestCategorySearchMatches();
-      } else if (_filter == GuideFilter.favorites) {
-        await _loadFavoriteListings();
       } else {
         while (_programsHighWater < target && hasMorePrograms) {
           await _loadNextBatch();
           if (_disposed || loadGeneration != _loadGeneration) return;
+        }
+        if (_filter == GuideFilter.favorites) {
+          await ensureProgramsForChannels(
+            filteredChannels.map((channel) => channel.id).toList(),
+          );
         }
       }
       if (_disposed || loadGeneration != _loadGeneration) return;
@@ -1549,11 +1548,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         load == _loadGeneration &&
         _filter == GuideFilter.all) {
       final revision = _listingRevision;
-      try {
-        await _loadNextBatch();
-      } catch (_) {
-        if (_filter == GuideFilter.all && revision == _listingRevision) rethrow;
-      }
+      await _loadNextBatch();
       if (revision == _listingRevision) return;
     }
   }
@@ -1569,7 +1564,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     final revision = (_programGeneration, _listingRevision);
     final categoryRequest = _categoryRequest;
-    final reportError = reportListingError || _filter == GuideFilter.favorites ||
+    final reportError = reportListingError ||
         (!_isCategory(_filter) &&
             (_selectedGroup != null || _channelQuery.isNotEmpty));
     _loadingMore = true;
@@ -1593,7 +1588,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           _state == GuideState.ready &&
           revision != (_programGeneration, _listingRevision) &&
           hasMorePrograms) {
-        unawaited(loadMorePrograms(reportListingError: true));
+        unawaited(loadMorePrograms(reportListingError: reportListingError));
       }
     }
     _notifyListeners();
