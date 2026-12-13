@@ -394,6 +394,7 @@ void main() {
     await tester.pumpAndSettle();
     Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(past);
     await tester.pumpAndSettle();
+    expect(DateUtils.isSameDay(_fixtureWindowStart, past), isTrue);
 
     final scheduled = find.widgetWithText(EpgNowNextCard, 'Channel 0');
     final empty = find.widgetWithText(EpgNowNextCard, 'Channel 1');
