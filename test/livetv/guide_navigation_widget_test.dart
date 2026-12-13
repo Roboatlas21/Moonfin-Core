@@ -624,12 +624,18 @@ void main() {
 
       expect(requestedTunedStation, isTrue);
       final expected = lookupFails ? 'Channel 0' : 'Channel 250';
-      expect(
-        find.byWidgetPredicate(
-          (widget) => widget is EpgChannelCell && widget.name == expected && widget.focused,
-        ),
-        findsOneWidget,
+      final row = find.byWidgetPredicate(
+        (widget) => widget is EpgChannelCell && widget.name == expected && widget.focused,
       );
+      expect(row, findsOneWidget);
+      final rowFocus = find.ancestor(
+        of: row,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Focus &&
+              (widget.focusNode?.debugLabel?.startsWith('GuideChannel:') ?? false),
+        ),
+      );
+      expect(tester.widget<Focus>(rowFocus).focusNode!.hasPrimaryFocus, isTrue);
     });
   }
 
