@@ -498,7 +498,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final lineupChanged = !listEquals(channelIds, previousIds);
     _visibleChannelIds = channelIds;
     setState(() {});
-    _initializeMiniPlayerMode();
+    unawaited(_initializeMiniPlayerMode());
     if (lineupChanged) {
       _refreshFocusedChannelAfterLineupChange(previousIds);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -817,7 +817,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_gridHasFocus) _focusSelectedCell(rebound, cells);
   }
 
-  void _initializeMiniPlayerMode() {
+  Future<void> _initializeMiniPlayerMode() async {
     if (!widget.miniPlayerMode ||
         _didInitializeMiniPlayerMode ||
         _vm.state != GuideState.ready) {
@@ -840,18 +840,26 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedProgram.value = _currentProgramForChannel(channel.id);
 
     final navigation = _navigationRevision;
-    unawaited(
-      _restoreChannelFocus(
-        currentChannelId ?? channel.id,
-        () =>
-            _mayTakeFocus &&
-            !_pickerOpen &&
-            !_browseFocus.hasFocus &&
-            !_channelSearchFocus.hasFocus &&
-            _navigationRevision == navigation &&
-            _vm.state == GuideState.ready,
-        fallbackToFirst: true,
-      ),
+    final choice = _vm.filterChoice;
+    bool canRestore() =>
+        _mayTakeFocus &&
+        !_pickerOpen &&
+        !_browseFocus.hasFocus &&
+        !_channelSearchFocus.hasFocus &&
+        _navigationRevision == navigation &&
+        _vm.state == GuideState.ready;
+
+    if (currentChannelId != null &&
+        currentChannelId != channel.id &&
+        choice.$1.isProgrammeCategory &&
+        canRestore()) {
+      await _vm.ensureCategoryChannel(currentChannelId);
+      if (_vm.filterChoice != choice) return;
+    }
+    await _restoreChannelFocus(
+      currentChannelId ?? channel.id,
+      canRestore,
+      fallbackToFirst: true,
     );
   }
 
@@ -1183,7 +1191,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     if (!mounted) return;
     await _vm.reloadIfRecordingsChanged();
-    if (mounted) _initializeMiniPlayerMode();
+    if (mounted) unawaited(_initializeMiniPlayerMode());
   }
 
   @override

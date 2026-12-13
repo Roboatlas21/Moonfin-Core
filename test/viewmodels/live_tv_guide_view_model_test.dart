@@ -289,6 +289,34 @@ void main() {
     expect(vm.programsForChannel('c0').single.id, 'kids');
   });
 
+  test('Favorites loads its own listings when it replaces an opening category', () async {
+    final channels = _numberedChannels(60);
+    channels.last['UserData'] = {'IsFavorite': true};
+    _stubChannels(liveTv, channels);
+    final sports = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv, category: GuideFilter.sports))
+        .thenAnswer((_) => sports.future);
+    final requests = <List<String>>[];
+    when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      requests.add(ids);
+      return _listings(ids);
+    });
+    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+    addTearDown(vm.dispose);
+
+    final opening = vm.load();
+    await pumpEventQueue();
+    vm.setFilter(GuideFilter.favorites);
+    sports.complete({'Items': []});
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filter, GuideFilter.favorites);
+    expect(requests, [['c59']]);
+    expect(vm.programsForChannel('c59').single.id, 'p-c59');
+  });
+
   test('a late Favorites opening failure does not block All Channels', () async {
     final channels = _numberedChannels(60);
     channels.last['UserData'] = {'IsFavorite': true};

@@ -434,6 +434,8 @@ void main() {
     testWidgets(
       'in-player group changes the lineup after a successful tune ($attempt)',
       (tester) async {
+        PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+        addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
         stubGuideGroups();
         await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
         if (attempt != 'success') manager.failedChannel = zdf.id;

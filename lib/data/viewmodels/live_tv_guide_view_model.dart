@@ -1002,7 +1002,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _walkCategory();
         if (!ownsLoad()) return;
         await _loadLatestCategorySearchMatches();
-      } else if (_filter == GuideFilter.favorites) {
+      }
+      if (!ownsLoad()) return;
+      if (_filter == GuideFilter.favorites) {
         try {
           await ensureProgramsForChannels(
             filteredChannels.map((c) => c.id).toList(),

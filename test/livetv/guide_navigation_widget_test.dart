@@ -592,6 +592,38 @@ void main() {
     );
   }
 
+  testWidgets('mini-player opening focuses a tuned station beyond the first category page', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    channelCount = 251;
+    stubLocalGroup();
+    var requestedTunedStation = false;
+    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      if (ids.singleOrNull == 'ch250') requestedTunedStation = true;
+      return {
+        'Items': [
+          for (final id in ids.take(24)) ..._programsFor(id, flag: 'IsSports'),
+        ],
+      };
+    });
+
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
+      initialFilter: (GuideFilter.sports, null),
+      settle: false,
+    );
+    await _pumpFrames(tester);
+
+    expect(requestedTunedStation, isTrue);
+    expect(find.byWidgetPredicate(
+      (widget) => widget is EpgChannelCell && widget.name == 'Channel 250' && widget.focused,
+    ), findsOneWidget);
+  });
+
   testWidgets('an open picker can select Favorites after groups are hidden', (
     tester,
   ) async {
