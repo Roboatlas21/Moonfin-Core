@@ -1077,7 +1077,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         group == null &&
         _channelQuery.isEmpty) {
       unawaited(
-        ensureProgramsForChannels(filteredChannels.map((c) => c.id).toList()),
+        queryChanged
+            ? _restoreFavoritesAfterSearch()
+            : ensureProgramsForChannels(
+                filteredChannels.map((c) => c.id).toList(),
+              ),
       );
     } else if (!_isCategory(value) &&
         (groupChanged || queryChanged || _channelQuery.isNotEmpty)) {

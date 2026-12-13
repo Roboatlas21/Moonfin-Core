@@ -2407,6 +2407,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         embedded: true,
         miniPlayerMode: true,
         currentChannel: _currentChannel,
+        currentProgram: _currentProgram,
         initialFilter: _guideFilter,
         onChannelSelected: _onGuideChannelSelected,
         onFilterPanelChanged: (open) => setState(() => _filterPanelOpen = open),

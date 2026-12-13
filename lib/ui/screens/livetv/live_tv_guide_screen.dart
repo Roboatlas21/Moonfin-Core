@@ -105,6 +105,7 @@ class LiveTvGuideScreen extends StatefulWidget {
   final DateTime Function() now;
   final bool miniPlayerMode;
   final GuideChannel? currentChannel;
+  final GuideProgram? currentProgram;
   final GuideFilterChoice initialFilter;
   final ValueListenable<int?>? appleTvTextureId;
 
@@ -139,6 +140,7 @@ class LiveTvGuideScreen extends StatefulWidget {
     this.now = DateTime.now,
     this.miniPlayerMode = false,
     this.currentChannel,
+    this.currentProgram,
     this.initialFilter = (GuideFilter.all, null),
     this.appleTvTextureId,
     this.embedded = false,
@@ -1932,7 +1934,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!_usesPicker) _focusFilterRail();
   }
 
-  void _applyPickerChoice(GuideFilterChoice choice) {
+  void _applyPickerChoice(GuideFilterChoice choice, {bool restoreFocus = true}) {
     _pendingPickerRestore = null;
     final previous = _vm.filterChoice;
     final (filter, group) = choice;
@@ -1946,11 +1948,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             _vm.availableProgrammeCategories.contains(filter))) {
       _selectGuideFilter(filter, group: group);
     }
-    final sidePanel = _usesPicker && _sidePanel;
-    if (!sidePanel && previous == _vm.filterChoice) return;
+    final restoreSidePanelFocus = restoreFocus && _usesPicker && _sidePanel;
+    if (!restoreSidePanelFocus && previous == _vm.filterChoice) return;
     _selection = null;
     _lastFocusedRowIndex = null;
-    if (!sidePanel) {
+    if (!restoreSidePanelFocus) {
       _scrollToRow(0, animate: false);
       return;
     }
@@ -2119,7 +2121,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                     ),
                   )
                 : style,
-            onPressed: () => _applyPickerChoice(choice),
+            onPressed: () => _applyPickerChoice(choice, restoreFocus: false),
             icon: choice.$1 == GuideFilter.favorites
                 ? const Icon(Icons.favorite_border)
                 : null,
@@ -2696,12 +2698,26 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
+  GuideProgram? _airingMiniPlayerProgram(String channelId) {
+    final now = widget.now();
+    bool isAiring(GuideProgram program) =>
+        !now.isBefore(program.startDate) && now.isBefore(program.endDate);
+
+    final playing = widget.currentProgram;
+    if (playing != null && playing.channelId == channelId && isAiring(playing)) {
+      return playing;
+    }
+    final unfiltered = _vm.unfilteredProgramsForChannel(channelId);
+    return unfiltered.where(isAiring).firstOrNull ??
+        _vm.programsForChannel(channelId).where(isAiring).firstOrNull;
+  }
+
   Widget _buildMiniPlayerCard() {
     final l10n = AppLocalizations.of(context);
     final currentChannel = widget.currentChannel;
     final currentProgram = currentChannel == null
         ? null
-        : _currentProgramForChannel(currentChannel.id);
+        : _airingMiniPlayerProgram(currentChannel.id);
     final imageUrl = currentChannel?.imageTag == null
         ? null
         : _vm.imageApi.getPrimaryImageUrl(
@@ -3439,7 +3455,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     _cancelPendingVerticalMove();
     _selection = updated;
-    if (!_channelSearchFocus.hasFocus) _focusSelectedCell(updated, cells);
+    if (_gridHasFocus) _focusSelectedCell(updated, cells);
   }
 
   bool get _hasProgrammeSearch =>
