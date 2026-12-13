@@ -862,8 +862,12 @@ void main() {
     final page = Completer<Map<String, dynamic>>();
     final first = DateTime.utc(2026, 9, 11, 10);
     final next = first.add(const Duration(hours: 1));
+    var nextPageRequests = 0;
     when(() => _guide(api)).thenAnswer((invocation) async {
-      if (invocation.namedArguments[#startDate] == next) return page.future;
+      if (invocation.namedArguments[#startDate] == next) {
+        nextPageRequests++;
+        return page.future;
+      }
       return {
         'Items': [_program('old', 'c1', start: first)],
       };
@@ -883,6 +887,7 @@ void main() {
 
     expect(vm.filteredChannels.single.id, 'c1');
     expect(vm.programsForChannel('c1').single.id, 'new');
+    expect(nextPageRequests, 1);
   });
 
   test('Retry recovers an opening category failure with a new Search query', () async {
