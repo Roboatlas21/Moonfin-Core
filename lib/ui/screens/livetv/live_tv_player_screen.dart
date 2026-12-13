@@ -112,6 +112,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   Timer? _hideTimer;
   bool _isStopping = false;
   bool _isSwitching = false;
+  int _tuneRevision = 0;
   bool _isGuidePickerOpen = false;
   bool _filterPanelOpen = false;
   final _guideBackController = LiveTvGuideBackController();
@@ -899,6 +900,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   Future<bool> _playCurrentChannel() async {
+    final tune = ++_tuneRevision;
     _captions.onNewStream();
     // The old channel is no longer up, and until the new one is, a failure
     // belongs to the tune below and nothing else. Left set, the persistent
@@ -939,7 +941,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         enableTranscoding: true,
       ),
     );
-    if (!mounted || _isStopping || _currentChannel.id != channel.id) {
+    if (!mounted ||
+        _isStopping ||
+        tune != _tuneRevision ||
+        _currentChannel.id != channel.id) {
       return false;
     }
     final latest = _manager.bringupState;
@@ -2324,10 +2329,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   // matching intact.
   Rect _videoRect(Size size) {
     if (_isGuidePickerOpen) {
-      return const Rect.fromLTWH(
-        LiveTvGuideScreen.miniPlayerVideoLeft,
+      final inset = LiveTvGuideScreen.miniPlayerVideoLeft;
+      const width = LiveTvGuideScreen.miniPlayerVideoWidth;
+      final left = Directionality.of(context) == TextDirection.rtl
+          ? size.width - inset - width
+          : inset;
+      return Rect.fromLTWH(
+        left,
         LiveTvGuideScreen.miniPlayerVideoTop,
-        LiveTvGuideScreen.miniPlayerVideoWidth,
+        width,
         LiveTvGuideScreen.miniPlayerVideoHeight,
       );
     }

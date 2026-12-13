@@ -588,6 +588,36 @@ void main() {
     );
   }
 
+  testWidgets('an open picker can select Favorites after groups are hidden', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
+    );
+    await pumpGuide(tester);
+    await tester.tap(find.byTooltip('Filters'));
+    await _pumpFrames(tester);
+
+    await prefs.set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.programmes,
+    );
+    await _pumpFrames(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Favorites'));
+    await _pumpFrames(tester);
+
+    expect(find.byType(GuideFilterPicker), findsNothing);
+    final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
+    expect(rail.labels[rail.selectedIndex], 'Favorites');
+    expect(rail.focusNodeFor(rail.selectedIndex).hasFocus, isTrue);
+  });
+
   testWidgets(
     'OK selects a group once and search preserves the player lineup',
     (tester) async {

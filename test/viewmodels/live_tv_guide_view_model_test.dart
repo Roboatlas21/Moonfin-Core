@@ -292,6 +292,25 @@ void main() {
     expect(vm.programsForChannel('c0').single.id, 'p-c0');
   });
 
+  test('clearing channel search can be retried after a listings failure', () async {
+    _stubChannels(liveTv, _numberedChannels(120));
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    vm.setChannelQuery('Ch c110');
+    await vm.load();
+    expect(vm.hasProgramsFor('c0'), isFalse);
+
+    when(() => _guide(liveTv)).thenThrow(TimeoutException('listings'));
+    vm.setChannelQuery('');
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+
+    when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': <dynamic>[]});
+    await vm.retry();
+    expect(vm.state, GuideState.ready);
+    expect(vm.hasProgramsFor('c0'), isTrue);
+  });
+
   const local = (GuideFilter.all, 'Local');
   for (final failOnOpen in [false, true]) {
     test(
