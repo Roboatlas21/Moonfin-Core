@@ -948,6 +948,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _windowEnd = _windowStart.add(_guideWindow);
       _atLivePosition = livePosition;
 
+      final openingFilter = _filter;
       if (initialChannelIds == null) {
         await loadInitialPrograms();
       } else {
@@ -961,11 +962,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (_disposed || loadGeneration != _loadGeneration) return;
         await _loadLatestCategorySearchMatches();
       } else if (_filter == GuideFilter.favorites) {
-        await ensureProgramsForChannels(
-          filteredChannels.map((c) => c.id).toList(),
-        );
+        try {
+          await ensureProgramsForChannels(
+            filteredChannels.map((c) => c.id).toList(),
+          );
+        } catch (_) {
+          if (_filter == GuideFilter.favorites) rethrow;
+        }
       }
       if (_disposed || loadGeneration != _loadGeneration) return;
+      // A viewer can switch from a filtered open to All Channels while its
+      // listings are pending. Start the ordinary page when that happens.
+      if (initialChannelIds == null &&
+          openingFilter != GuideFilter.all &&
+          _filter == GuideFilter.all &&
+          _programsHighWater == 0) {
+        await loadInitialPrograms();
+        if (_disposed || loadGeneration != _loadGeneration) return;
+      }
       _state = GuideState.ready;
       _reloadOnEntry = false;
       _loadedRecordingRevision = recordingRevision;
@@ -1484,20 +1498,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _resetCategory();
   }
 
-  /// Clears any cached programs and loads the first batch of channels. Used on
-  /// initial guide open and whenever the time window changes.
+  /// Clears cached listings and starts the ordinary page when All Channels
+  /// or a named group is selected. Categories and Favorites load their own rows.
   Future<void> loadInitialPrograms() async {
     _resetPrograms();
     final load = _loadGeneration;
-    var revision = _listingRevision;
-    await _loadNextBatch();
-    // Filtering can replace the first batch while it is loading.
     while (!_disposed &&
         load == _loadGeneration &&
-        !_isCategory(_filter) &&
-        revision != _listingRevision) {
-      revision = _listingRevision;
+        _filter == GuideFilter.all) {
+      final revision = _listingRevision;
       await _loadNextBatch();
+      if (revision == _listingRevision) return;
     }
   }
 

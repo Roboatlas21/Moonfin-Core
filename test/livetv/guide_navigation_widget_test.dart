@@ -421,6 +421,26 @@ void main() {
     expect(rail.focusNodeFor(rail.selectedIndex).hasPrimaryFocus, isTrue);
   });
 
+  testWidgets('Down from the mini-player reaches Guide Retry', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    when(
+      () => liveTvApi.getChannels(
+        sortBy: any(named: 'sortBy'),
+        sortOrder: any(named: 'sortOrder'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenThrow(TimeoutException('channel lineup'));
+    await pumpGuide(tester, miniPlayerMode: true);
+    await focus(tester, 'GuideMiniPlayer');
+    expect(_focusedLabel(), 'GuideMiniPlayer');
+
+    await press(tester, LogicalKeyboardKey.arrowDown);
+
+    expect(_focusedLabel(), 'GuideErrorRetry');
+  });
+
   testWidgets('Down retries a category page that failed after closing Browse', (
     tester,
   ) async {

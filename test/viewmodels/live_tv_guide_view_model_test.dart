@@ -204,6 +204,94 @@ void main() {
     expect(vm.availableGroups, ['Local', 'Other']);
   });
 
+  for (final filter in [GuideFilter.sports, GuideFilter.favorites]) {
+    test('opening $filter requests only the selected filter', () async {
+      final channels = _numberedChannels(60);
+      channels.last['UserData'] = {'IsFavorite': true};
+      _stubChannels(liveTv, channels);
+      final ordinaryRequests = <List<String>>[];
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        ordinaryRequests.add(ids);
+        if (filter != GuideFilter.favorites || ids.any((id) => id != 'c59')) {
+          throw TimeoutException('unrelated listings');
+        }
+        return _listings(ids);
+      });
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+        _serverFiltered((id) => id == 'c59'),
+      );
+      final vm = LiveTvGuideViewModel(client, initialFilter: (filter, null));
+      addTearDown(vm.dispose);
+
+      await vm.load();
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.single.id, 'c59');
+      expect(vm.programsForChannel('c59').single.id, 'p-c59');
+      expect(ordinaryRequests, [
+        if (filter == GuideFilter.favorites) ['c59'],
+      ]);
+    });
+  }
+
+  test('opening Sports can switch to All Channels while listings load', () async {
+    _stubChannels(liveTv, [_channel('c0')]);
+    final sports = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+      (_) => sports.future,
+    );
+    when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer(
+      (call) async => _listings(_requestedIds(call)),
+    );
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.sports, null),
+    );
+    addTearDown(vm.dispose);
+
+    final opening = vm.load();
+    await pumpEventQueue();
+    verifyNever(() => _guide(liveTv, category: GuideFilter.all));
+    vm.setFilter(GuideFilter.all);
+    sports.complete({'Items': [_program('sports', 'c0', isSports: true)]});
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c0').single.id, 'p-c0');
+    verify(() => _guide(liveTv, category: GuideFilter.all)).called(1);
+  });
+
+  test('a late Favorites opening failure does not block All Channels', () async {
+    final channels = _numberedChannels(60);
+    channels.last['UserData'] = {'IsFavorite': true};
+    _stubChannels(liveTv, channels);
+    final favorite = Completer<Map<String, dynamic>>();
+    final requests = <List<String>>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      requests.add(ids);
+      if (ids.length == 1 && ids.single == 'c59') return favorite.future;
+      return _listings(ids);
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.favorites, null),
+    );
+    addTearDown(vm.dispose);
+
+    final opening = vm.load();
+    await pumpEventQueue();
+    expect(requests, [['c59']]);
+    vm.setFilter(GuideFilter.all);
+    favorite.completeError(TimeoutException('obsolete Favorites listings'));
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(requests.length, 2);
+    expect(vm.programsForChannel('c0').single.id, 'p-c0');
+  });
+
   const local = (GuideFilter.all, 'Local');
   for (final failOnOpen in [false, true]) {
     test(

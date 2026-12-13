@@ -2650,7 +2650,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
         if (key.isDownKey) {
           _onNavigationKey();
-          if (_vm.filteredChannels.isEmpty) {
+          if (_vm.state != GuideState.error && _vm.filteredChannels.isEmpty) {
             _browseFocus.requestFocus();
           } else {
             _focusLastChannelRow();
