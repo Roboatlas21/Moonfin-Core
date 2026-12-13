@@ -1005,6 +1005,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (!ownsLoad()) return;
       if (_filter == GuideFilter.favorites) {
+        openingCategoryActivation ??= _categoryActivation;
         try {
           await ensureProgramsForChannels(
             filteredChannels.map((c) => c.id).toList(),

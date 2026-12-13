@@ -262,32 +262,38 @@ void main() {
     verify(() => _guide(liveTv, category: GuideFilter.all)).called(1);
   });
 
-  test('changing the category during opening keeps the new page in control', () async {
-    _stubChannels(liveTv, [_channel('c0')]);
-    final sports = Completer<Map<String, dynamic>>();
-    final kids = Completer<Map<String, dynamic>>();
-    when(() => _guide(liveTv, category: GuideFilter.sports))
-        .thenAnswer((_) => sports.future);
-    when(() => _guide(liveTv, category: GuideFilter.kids))
-        .thenAnswer((_) => kids.future);
-    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
-    addTearDown(vm.dispose);
+  for (final openingFilter in [GuideFilter.sports, GuideFilter.favorites]) {
+    test('changing the filter from $openingFilter during opening keeps Kids loading', () async {
+      final channel = _channel('c0')..['UserData'] = {'IsFavorite': true};
+      _stubChannels(liveTv, [channel]);
+      final firstPage = Completer<Map<String, dynamic>>();
+      final kids = Completer<Map<String, dynamic>>();
+      final firstRequestFilter = openingFilter == GuideFilter.favorites
+          ? GuideFilter.all
+          : openingFilter;
+      when(() => _guide(liveTv, category: firstRequestFilter))
+          .thenAnswer((_) => firstPage.future);
+      when(() => _guide(liveTv, category: GuideFilter.kids))
+          .thenAnswer((_) => kids.future);
+      final vm = LiveTvGuideViewModel(client, initialFilter: (openingFilter, null));
+      addTearDown(vm.dispose);
 
-    final opening = vm.load();
-    await pumpEventQueue();
-    vm.setFilter(GuideFilter.kids);
-    await pumpEventQueue();
-    sports.complete({'Items': [_program('sports', 'c0', isSports: true)]});
-    await opening;
-    final stateWhileKidsLoads = vm.state;
-    kids.complete({'Items': [_program('kids', 'c0', isKids: true)]});
-    await pumpEventQueue();
+      final opening = vm.load();
+      await pumpEventQueue();
+      vm.setFilter(GuideFilter.kids);
+      await pumpEventQueue();
+      firstPage.complete({'Items': [_program('sports', 'c0', isSports: true)]});
+      await opening;
+      final stateWhileKidsLoads = vm.state;
+      kids.complete({'Items': [_program('kids', 'c0', isKids: true)]});
+      await pumpEventQueue();
 
-    expect(stateWhileKidsLoads, GuideState.loading);
-    expect(vm.state, GuideState.ready);
-    expect(vm.filter, GuideFilter.kids);
-    expect(vm.programsForChannel('c0').single.id, 'kids');
-  });
+      expect(stateWhileKidsLoads, GuideState.loading);
+      expect(vm.state, GuideState.ready);
+      expect(vm.filter, GuideFilter.kids);
+      expect(vm.programsForChannel('c0').single.id, 'kids');
+    });
+  }
 
   test('Favorites loads its own listings when it replaces an opening category', () async {
     final channels = _numberedChannels(60);
