@@ -105,6 +105,7 @@ class LiveTvGuideScreen extends StatefulWidget {
   final DateTime Function() now;
   final bool miniPlayerMode;
   final GuideChannel? currentChannel;
+  final GuideFilterChoice initialFilter;
   final ValueListenable<int?>? appleTvTextureId;
 
   /// When true the guide is embedded inside another screen's widget tree (the
@@ -115,7 +116,7 @@ class LiveTvGuideScreen extends StatefulWidget {
   /// of [Navigator] pops.
   final bool embedded;
 
-  final ValueChanged<String>? onChannelSelected;
+  final ValueChanged<GuidePlaybackSelection>? onChannelSelected;
 
   /// Lets the embedded player move the guide alongside its video surface.
   final ValueChanged<bool>? onFilterPanelChanged;
@@ -138,6 +139,7 @@ class LiveTvGuideScreen extends StatefulWidget {
     this.now = DateTime.now,
     this.miniPlayerMode = false,
     this.currentChannel,
+    this.initialFilter = (GuideFilter.all, null),
     this.appleTvTextureId,
     this.embedded = false,
     this.onChannelSelected,
@@ -335,6 +337,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       now: widget.now,
       initialSortBy: _prefs.get(UserPreferences.liveTvChannelSortBy),
       includeChannelGroups: true,
+      initialFilter:
+          _categoryDisplay == LiveTvCategoryDisplay.programmes &&
+              widget.initialFilter.$2 != null
+          ? (GuideFilter.all, null)
+          : widget.initialFilter,
     );
     _prefs.addListener(_onCategoryDisplayChanged);
     _vm.addListener(_onChanged);
@@ -3802,19 +3809,24 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Future<void> _watchChannel(String channelId) async {
-    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
-    if (widget.embedded && widget.onChannelSelected != null) {
-      widget.onChannelSelected!(channelId);
-      return;
-    }
-    if (widget.miniPlayerMode) {
-      Navigator.of(context).pop(channelId);
-      return;
-    }
-
-    final channels = _vm.filteredChannels;
+    final channels = _vm.surfingChannels;
     final index = channels.indexWhere((channel) => channel.id == channelId);
     if (index < 0) return;
+    final filter = _vm.filterChoice;
+    if (widget.embedded || widget.miniPlayerMode) {
+      final selection = GuidePlaybackSelection(
+        channels: channels,
+        index: index,
+        filter: filter,
+      );
+      if (widget.embedded) {
+        widget.onChannelSelected?.call(selection);
+      } else {
+        Navigator.of(context).pop(selection);
+      }
+      return;
+    }
+    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
     final timerId = _vm.nowNextForChannel(channelId).now?.rawData['TimerId'];
     if (timerId != null) {
       final handled = await offerRecordingFromStart(
@@ -3832,7 +3844,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted) return;
     await context.push(
       external ? Destinations.externalPlayer : Destinations.liveTvPlayer,
-      extra: external ? null : {'channels': channels, 'startIndex': index},
+      extra: external
+          ? null
+          : {'channels': channels, 'startIndex': index, 'guideFilter': filter},
     );
     if (!mounted) return;
     final navigation = _navigationRevision;
@@ -3853,13 +3867,21 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _vm.filterChoice == returnFilter;
     if (!canRestore() || _channelSearch.text != search) return;
 
+    // A viewer can surf to another station in the group while Search
+    // is limiting the guide to the station they originally selected.
     final home = _homeChannelId;
-    final target = _vm.filteredChannels.any((channel) => channel.id == home)
-        ? home
-        : channelId;
+    bool homeIsVisible() =>
+        _vm.filteredChannels.any((channel) => channel.id == home);
+    if (search.isNotEmpty &&
+        !homeIsVisible() &&
+        _vm.surfingChannels.any((channel) => channel.id == home)) {
+      _clearChannelSearch();
+    }
+    final target = homeIsVisible() ? home : channelId;
+    final restoredSearch = _channelSearch.text;
     await _restoreChannelFocus(
       target,
-      () => canRestore() && _channelSearch.text == search,
+      () => canRestore() && _channelSearch.text == restoredSearch,
     );
   }
 

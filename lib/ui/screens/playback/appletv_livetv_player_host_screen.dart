@@ -40,11 +40,13 @@ import 'osd_buttons.dart';
 class AppleTvLiveTvPlayerHostScreen extends StatefulWidget {
   final List<GuideChannel> channels;
   final int startIndex;
+  final GuideFilterChoice guideFilter;
 
   const AppleTvLiveTvPlayerHostScreen({
     super.key,
     required this.channels,
     required this.startIndex,
+    this.guideFilter = (GuideFilter.all, null),
   });
 
   @override
@@ -115,12 +117,23 @@ class _AppleTvLiveTvPlayerHostScreenState
   }
 
   late List<GuideChannel> _syncedChannels;
+  late GuideFilterChoice _guideFilter;
+  GuidePlaybackSelection? _pendingGuideTune;
+  int? _pendingGuideTuneSession;
+  int _tuneRevision = 0;
 
-  void _syncChannels() => _syncedChannels = [
-    for (final channel in widget.channels) channel.withSyncedUserData(),
-  ];
+  GuideChannel get _currentChannel =>
+      _pendingGuideTune?.channel ?? _syncedChannels[_currentIndex];
 
-  GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
+  void _adoptGuideSelection(GuidePlaybackSelection selection) {
+    _syncedChannels = [
+      for (final channel in selection.channels) channel.withSyncedUserData(),
+    ];
+    _currentIndex = selection.index;
+    _guideFilter = selection.filter;
+    _pendingGuideTune = null;
+    _pendingGuideTuneSession = null;
+  }
 
   @override
   void initState() {
@@ -130,8 +143,13 @@ class _AppleTvLiveTvPlayerHostScreenState
       _screensaverController = GetIt.instance<ScreensaverController>();
     } catch (_) {}
     _screensaverController?.setNativePlayerPresented(true);
-    _currentIndex = widget.startIndex;
-    _syncChannels();
+    _adoptGuideSelection(
+      GuidePlaybackSelection(
+        channels: widget.channels,
+        index: widget.startIndex,
+        filter: widget.guideFilter,
+      ),
+    );
     userDataSync.addListener(_onChannelUserDataChanged);
     if (PlatformDetection.isIOS) unawaited(_applyOrientationLock());
     if (!PlatformDetection.isAppleTV) {
@@ -148,6 +166,20 @@ class _AppleTvLiveTvPlayerHostScreenState
       (_) => _onPlayerTracksChanged(),
     );
     _bringupSub = _manager.bringupStateStream.listen((state) {
+      if (!mounted || _exiting) return;
+      final token = state.sessionToken;
+      if (state.phase.isInProgress &&
+          token != null &&
+          state.itemId == _pendingGuideTune?.channel.id &&
+          _pendingGuideTune != null &&
+          token > (_pendingGuideTuneSession ?? -1)) {
+        _pendingGuideTuneSession = token;
+      }
+      if (!_switching &&
+          state.phase == PlaybackBringupPhase.ready &&
+          _isPendingGuideTuneReady(_manager.bringupState)) {
+        _finishChannelTune();
+      }
       _pushMetadata();
       if (state.phase == PlaybackBringupPhase.ready) {
         _pushSubtitleStyle(force: true);
@@ -238,7 +270,19 @@ class _AppleTvLiveTvPlayerHostScreenState
   @override
   void didUpdateWidget(covariant AppleTvLiveTvPlayerHostScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.channels, widget.channels)) _syncChannels();
+    if (!identical(oldWidget.channels, widget.channels) ||
+        oldWidget.guideFilter != widget.guideFilter) {
+      final index = widget.channels.indexWhere(
+        (channel) => channel.id == _currentChannel.id,
+      );
+      _adoptGuideSelection(
+        GuidePlaybackSelection(
+          channels: widget.channels,
+          index: index < 0 ? widget.startIndex : index,
+          filter: widget.guideFilter,
+        ),
+      );
+    }
   }
 
   @override
@@ -316,11 +360,15 @@ class _AppleTvLiveTvPlayerHostScreenState
   }
 
   Future<void> _playCurrentChannel() async {
+    final tune = ++_tuneRevision;
     _captions.onNewStream();
     // Until the new channel is up, a failure belongs to the tune below.
     _channelIsUp = false;
+    _pendingGuideTuneSession = null;
     final channel = _currentChannel;
-    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
+    if (_pendingGuideTune == null) {
+      unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
+    }
     final item = AggregatedItem(
       id: channel.id,
       serverId: _client.baseUrl,
@@ -345,13 +393,38 @@ class _AppleTvLiveTvPlayerHostScreenState
         enableTranscoding: true,
       ),
     );
-    if (!mounted || _exiting || _currentChannel.id != channel.id) return;
-    _channelIsUp = terminalState?.phase == PlaybackBringupPhase.ready;
-    if (!_channelIsUp) {
+    if (!mounted ||
+        _exiting ||
+        tune != _tuneRevision ||
+        _currentChannel.id != channel.id) {
+      return;
+    }
+    final ready = _pendingGuideTune == null
+        ? terminalState?.phase == PlaybackBringupPhase.ready
+        : _isPendingGuideTuneReady(_manager.bringupState);
+    if (!ready) {
       _showChannelFailed(channel.name);
       return;
     }
+    _finishChannelTune();
     _pushMetadata();
+  }
+
+  bool _isPendingGuideTuneReady(PlaybackBringupState state) =>
+      state.phase == PlaybackBringupPhase.ready &&
+      _pendingGuideTuneSession != null &&
+      state.sessionToken == _pendingGuideTuneSession &&
+      state.itemId == _pendingGuideTune?.channel.id;
+
+  void _finishChannelTune() {
+    _channelIsUp = true;
+    if (_pendingGuideTune case final selection?) {
+      _adoptGuideSelection(selection);
+      unawaited(
+        _prefs.set(UserPreferences.liveTvLastChannelId, selection.channel.id),
+      );
+      _readSchedule();
+    }
     _warmSchedule();
   }
 
@@ -385,7 +458,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   }
 
   Future<void> _retryCurrentChannel() async {
-    if (_switching || _exiting) return;
+    if (_switching || _exiting || _channelIsUp) return;
     _switching = true;
     try {
       await _playCurrentChannel();
@@ -394,15 +467,35 @@ class _AppleTvLiveTvPlayerHostScreenState
     }
   }
 
-  Future<void> _switchChannel(String channelId) async {
-    if (_switching) return;
-    final index = _syncedChannels.indexWhere((c) => c.id == channelId);
-    if (index < 0 || index == _currentIndex) return;
-    _switching = true;
-    try {
-      _currentIndex = index;
+  Future<void> _switchChannel(
+    String channelId, {
+    GuidePlaybackSelection? selection,
+  }) async {
+    if (_switching || _exiting) return;
+    final index =
+        selection?.index ??
+        _syncedChannels.indexWhere((c) => c.id == channelId);
+    if (index < 0) return;
+    if (selection == null &&
+        _pendingGuideTune == null &&
+        index == _currentIndex) {
+      return;
+    }
+    if (selection != null && _channelIsUp && channelId == _currentChannel.id) {
+      _adoptGuideSelection(selection);
       _readSchedule();
       _pushMetadata();
+      _warmSchedule();
+      return;
+    }
+    _switching = true;
+    try {
+      _pendingGuideTune = selection;
+      if (selection == null) {
+        _currentIndex = index;
+        _readSchedule();
+        _pushMetadata();
+      }
       await _playCurrentChannel();
     } finally {
       _switching = false;
@@ -423,13 +516,14 @@ class _AppleTvLiveTvPlayerHostScreenState
       return;
     }
 
-    String? selectedId;
+    GuidePlaybackSelection? selection;
     try {
-      selectedId = await Navigator.of(context).push<String>(
+      selection = await Navigator.of(context).push<GuidePlaybackSelection>(
         MaterialPageRoute(
           builder: (_) => LiveTvGuideScreen(
             miniPlayerMode: true,
             currentChannel: _currentChannel,
+            initialFilter: _guideFilter,
             appleTvTextureId: _guideTexture,
           ),
         ),
@@ -441,7 +535,9 @@ class _AppleTvLiveTvPlayerHostScreenState
 
     if (!mounted || _exiting) return;
     await backend.resumePlayer();
-    if (selectedId != null) await _switchChannel(selectedId);
+    if (selection != null) {
+      await _switchChannel(selection.channel.id, selection: selection);
+    }
   }
 
   /// The recording dialogs are the Flutter player's own, so the native player
@@ -965,7 +1061,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     // The native carousel and channel buttons follow this order, so it sorts
     // the way the guide and the Flutter carousel do.
     if (_carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst) {
-      final currentId = _currentChannel.id;
+      final currentId = _syncedChannels[_currentIndex].id;
       updated.sort(
         LiveTvGuideViewModel.comparatorFor(ChannelSortBy.favoritesFirst),
       );
