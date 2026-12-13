@@ -123,7 +123,8 @@ class _AppleTvLiveTvPlayerHostScreenState
   int _tuneRevision = 0;
 
   GuideChannel get _currentChannel =>
-      _pendingGuideTune?.channel ?? _syncedChannels[_currentIndex];
+      _pendingGuideTune?.channel.withSyncedUserData() ??
+      _syncedChannels[_currentIndex];
 
   void _adoptGuideSelection(GuidePlaybackSelection selection) {
     _syncedChannels = [
@@ -494,6 +495,9 @@ class _AppleTvLiveTvPlayerHostScreenState
       if (selection == null) {
         _currentIndex = index;
         _readSchedule();
+        _pushMetadata();
+      } else if (_currentProgram?.channelId != channelId) {
+        _currentProgram = null;
         _pushMetadata();
       }
       await _playCurrentChannel();
@@ -1057,7 +1061,10 @@ class _AppleTvLiveTvPlayerHostScreenState
   void _onChannelUserDataChanged() {
     if (!mounted) return;
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
-    if (updated == null) return;
+    if (updated == null) {
+      if (_pendingGuideTune != null) _pushMetadata();
+      return;
+    }
     // The native carousel and channel buttons follow this order, so it sorts
     // the way the guide and the Flutter carousel do.
     if (_carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst) {

@@ -588,9 +588,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _restoreFavoritesAfterSearch() async {
     final scope = (_programGeneration, _listingRevision, _categoryRequest);
     try {
-      await ensureProgramsForChannels(
-        filteredChannels.map((c) => c.id).toList(),
-      );
+      final ids = filteredChannels.map((channel) => channel.id).toList();
+      await ensureProgramsForChannels(ids);
+      if (_disposed ||
+          scope != (_programGeneration, _listingRevision, _categoryRequest)) {
+        return;
+      }
+      // A completed shared request may have failed after Search was cleared.
+      await ensureProgramsForChannels(ids);
     } catch (error) {
       if (_disposed ||
           scope != (_programGeneration, _listingRevision, _categoryRequest)) {
@@ -989,9 +994,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await ensureProgramsForChannels(initialChannelIds);
       }
       if (_isCategory(_filter)) {
-        await _walkCategory();
-        if (_disposed || loadGeneration != _loadGeneration) return;
-        await _loadLatestCategorySearchMatches();
+        await _loadCategoryPageAndSearch();
       } else if (_filter == GuideFilter.favorites) {
         try {
           await ensureProgramsForChannels(
@@ -1178,9 +1181,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _state = GuideState.loading;
     _notifyListeners();
     try {
-      await _walkCategory();
-      if (request != _categoryRequest) return;
-      await _loadLatestCategorySearchMatches();
+      await _loadCategoryPageAndSearch();
       if (request != _categoryRequest) return;
       _state = GuideState.ready;
     } catch (e) {
@@ -1190,6 +1191,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     _categoryFetchInFlight = false;
     _notifyListeners();
+  }
+
+  Future<void> _loadCategoryPageAndSearch({int minHighWater = 0}) async {
+    final request = _categoryRequest;
+    do {
+      await _walkCategory(minHighWater: minHighWater);
+      if (_disposed || request != _categoryRequest) return;
+      await _loadLatestCategorySearchMatches();
+    } while (!_disposed &&
+        request == _categoryRequest &&
+        _channelQuery.isEmpty &&
+        _categoryBrowseInterruptedBySearch);
   }
 
   Future<void> _walkCategory({int minHighWater = 0}) async {
@@ -1302,7 +1315,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _windowEnd = start.add(_guideWindow);
     _guideDate = start;
     _atLivePosition = livePosition;
-    if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
+    if (_isCategory(_filter) &&
+        (_channelQuery.isNotEmpty ||
+            (_state == GuideState.loading &&
+                _lineupSession == userDataSync.session &&
+                _categoryLoadedFor == _filter))) {
       await _reloadPrograms();
       return;
     }
@@ -1359,9 +1376,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           : 0;
       _resetPrograms();
       if (_isCategory(_filter)) {
-        await _walkCategory(minHighWater: categoryTarget);
-        if (_disposed || loadGeneration != _loadGeneration) return;
-        await _loadLatestCategorySearchMatches();
+        await _loadCategoryPageAndSearch(minHighWater: categoryTarget);
       } else {
         while (_programsHighWater < target && hasMorePrograms) {
           await _loadNextBatch();

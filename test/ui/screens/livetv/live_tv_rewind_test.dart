@@ -343,11 +343,24 @@ void main() {
     await selectNewsGroup(tester);
   }
 
-  void stubGuideGroups() {
+  void stubGuideGroups({List<Map<String, dynamic>> programs = const []}) {
     final client = GetIt.instance<MediaServerClient>();
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
+    if (programs.isNotEmpty) {
+      when(
+        () => api.getChannels(
+          sortBy: any(named: 'sortBy'),
+          sortOrder: any(named: 'sortOrder'),
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((_) async => const {'Items': [
+        {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+      ]});
+    }
     when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup(
         {
@@ -373,13 +386,18 @@ void main() {
         endDate: any(named: 'endDate'),
         userId: any(named: 'userId'),
       ),
-    ).thenAnswer((_) async => const {'Items': []});
+    ).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>?;
+      return {'Items': programs.where((p) => ids?.contains(p['ChannelId']) ?? true).toList()};
+    });
     when(api.getTimers).thenAnswer((_) async => const {});
   }
 
   testWidgets('carousel waits for a pending in-player group tune', (
     tester,
   ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
     stubGuideGroups();
     final api = GetIt.instance<MediaServerClient>().liveTvApi;
     when(
@@ -453,6 +471,14 @@ void main() {
         String currentChannel() =>
             prefs.get(UserPreferences.liveTvLastChannelId);
         expect(currentChannel(), attempt == 'success' ? 'zdf' : 'ard');
+        if (attempt == 'failure') {
+          await tester.tap(find.byTooltip(l10n.favoriteChannel));
+          await tester.pump();
+          await tester.tap(find.byTooltip(l10n.unfavoriteChannel));
+          await tester.pump();
+          verify(() => userLibrary.markFavorite('zdf')).called(1);
+          verify(() => userLibrary.unmarkFavorite('zdf')).called(1);
+        }
         if (attempt == 'late ready') {
           final token = manager.bringupState.sessionToken!;
           final ready = PlaybackBringupState(
@@ -520,9 +546,10 @@ void main() {
 
   Future<void> pumpNativePlayer(
     WidgetTester tester,
-    void Function(MethodCall) onControl,
-  ) async {
-    stubGuideGroups();
+    void Function(MethodCall) onControl, {
+    List<Map<String, dynamic>> programs = const [],
+  }) async {
+    stubGuideGroups(programs: programs);
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(nativeEvents, (_) async => null);
     messenger.setMockMethodCallHandler(nativeControl, (call) async {
@@ -585,7 +612,25 @@ void main() {
   );
 
   testWidgets('a failed native Guide tune keeps the original group', (tester) async {
-    await pumpNativePlayer(tester, (_) {});
+    var metadata = <dynamic, dynamic>{};
+    final now = DateTime.now().toUtc();
+    await pumpNativePlayer(tester, (call) {
+      if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
+    }, programs: [
+      {
+        'Id': 'p-ard',
+        'Name': 'Das Erste Live',
+        'ChannelId': 'ard',
+        'StartDate': now.subtract(const Duration(minutes: 10)).toIso8601String(),
+        'EndDate': now.add(const Duration(hours: 1)).toIso8601String(),
+      },
+    ]);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(metadata['topSubtitle'], 'Das Erste Live');
+    expect(metadata['liveRecord'], isNotNull);
+
     manager.failedChannel = zdf.id;
     await sendNativeAction(tester, {'event': 'openGuide'});
     await tester.pumpAndSettle();
@@ -594,6 +639,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(manager.playedChannelIds, ['ard', 'zdf']);
     expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
+    expect(metadata['topTitle'], 'ZDF');
+    expect(metadata['topSubtitle'], isEmpty);
+    expect(metadata['liveRecord'], isNull);
+
+    await sendNativeAction(tester, {'event': 'toggleFavorite'});
+    expect(metadata['isFavorite'], isTrue);
+    await sendNativeAction(tester, {'event': 'toggleFavorite'});
+    verify(() => userLibrary.markFavorite('zdf')).called(1);
+    verify(() => userLibrary.unmarkFavorite('zdf')).called(1);
 
     await sendNativeAction(tester, {'event': 'openGuide'});
     await tester.pumpAndSettle();

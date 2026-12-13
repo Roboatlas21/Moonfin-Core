@@ -843,7 +843,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   GuideChannel get _currentChannel =>
-      _pendingGuideTune?.channel ?? _syncedChannels[_currentIndex];
+      _pendingGuideTune?.channel.withSyncedUserData() ??
+      _syncedChannels[_currentIndex];
 
   void _adoptGuideSelection(GuidePlaybackSelection selection) {
     _syncedChannels = [
@@ -876,7 +877,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   void _onChannelUserDataChanged() {
     if (!mounted) return;
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
-    if (updated != null) setState(() => _syncedChannels = updated);
+    if (updated != null || _pendingGuideTune != null) {
+      setState(() => _syncedChannels = updated ?? _syncedChannels);
+    }
   }
 
   Future<void> _toggleChannelFavorite() async {

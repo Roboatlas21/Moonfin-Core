@@ -79,13 +79,13 @@ class _CarouselGuide extends LiveTvGuideViewModel {
     _loadedRevision = liveTvRecordingRevision.value;
     duringLoad?.call();
     ready = true;
-    requests.add(initialChannelIds!);
+    requests.add(initialChannelIds!.where((id) => channelForId(id) != null).toList());
     notifyListeners();
   }
 
   @override
   Future<void> ensureProgramsForChannels(List<String> channelIds) async {
-    requests.add(channelIds);
+    requests.add(channelIds.where((id) => channelForId(id) != null).toList());
   }
 
   @override
