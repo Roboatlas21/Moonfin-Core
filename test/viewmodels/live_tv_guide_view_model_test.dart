@@ -964,6 +964,18 @@ void main() {
     }
   });
 
+  test('an empty lineup opens without a listings request', () async {
+    _stubChannels(liveTv, []);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+
+    await vm.load();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels, isEmpty);
+    verifyNever(() => _guide(liveTv));
+  });
+
   test('load() fetches only the first batch; loadMorePrograms() paginates the rest', () async {
     // 120 channels → batches of 50 (never one giant all-channels request).
     final channels = List.generate(120, (i) => _channel('c$i'));
