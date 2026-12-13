@@ -768,6 +768,50 @@ void main() {
     });
   }
 
+  testWidgets('search preserves the focused preview when rows are unchanged', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    await pumpGuide(tester);
+
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    search.controller.text = 'Channel';
+    _nodeLabelled(tester, 'GuideChannel:3').requestFocus();
+    await tester.pump();
+    final preview = find.byType(EpgHeroPreview);
+    expect(tester.widget<EpgHeroPreview>(preview).title, 'Channel 3');
+
+    await tester.pump(const Duration(milliseconds: 200));
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:3');
+    expect(tester.widget<EpgHeroPreview>(preview).title, 'Channel 3');
+  });
+
+  testWidgets('a live window refresh keeps focus in channel search', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.desktop);
+    var now = DateTime(2026, 1, 10, 10, 29, 30);
+    _fixtureWindowStart = guideLeftEdge(now);
+    await pumpGuide(tester, now: () => now);
+
+    _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
+    await tester.pumpAndSettle();
+    expect(_focusedLabel(), 'GuideProgramRow0:0');
+
+    await tester.tap(find.byType(LocalSearchField));
+    await tester.pumpAndSettle();
+    expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
+    final beforeRefresh = _windowRangeText(tester);
+
+    now = now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    await _pumpFrames(tester);
+
+    expect(_windowRangeText(tester), isNot(beforeRefresh));
+    expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
+  });
+
   testWidgets('live category search leaves focus on the channel rail', (
     tester,
   ) async {

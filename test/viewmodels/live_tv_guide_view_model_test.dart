@@ -292,6 +292,33 @@ void main() {
     expect(vm.programsForChannel('c0').single.id, 'p-c0');
   });
 
+  test('a late All Channels opening failure does not block Favorites', () async {
+    final channels = _numberedChannels(2);
+    channels.last['UserData'] = {'IsFavorite': true};
+    _stubChannels(liveTv, channels);
+    final allChannels = Completer<Map<String, dynamic>>();
+    final requests = <List<String>>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      requests.add(ids);
+      if (ids.contains('c0')) return allChannels.future;
+      return _listings(ids);
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+
+    final opening = vm.load();
+    await pumpEventQueue();
+    expect(requests, [['c0', 'c1']]);
+    vm.setFilter(GuideFilter.favorites);
+    allChannels.completeError(TimeoutException('obsolete All Channels listings'));
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(requests.last, ['c1']);
+    expect(vm.programsForChannel('c1').single.id, 'p-c1');
+  });
+
   for (final filter in [GuideFilter.all, GuideFilter.favorites]) {
     test('clearing $filter search can be retried after a listings failure', () async {
       final channels = _numberedChannels(120);

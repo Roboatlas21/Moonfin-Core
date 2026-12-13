@@ -1996,6 +1996,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _suppressPickerRestorePrefetch = false;
     _pendingPickerRestore = null;
     _pendingChannelRebind = null;
+    final previousIds = _visibleChannelIds;
+    final previousSelection = _selection;
+    final previousRow = _lastFocusedRowIndex;
+    final previousProgram = _focusedProgram.value;
+    final previousChannel = _focusedChannel.value;
     // The view model notifies listeners synchronously. Clear the old grid
     // selection first so a retained channel cannot restore its previous row.
     _cancelPendingVerticalMove();
@@ -2004,6 +2009,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedProgram.value = null;
     _focusedChannel.value = null;
     _vm.setChannelQuery(query);
+    if (listEquals(previousIds, _visibleChannelIds) && _gridHasFocus) {
+      _selection = previousSelection;
+      _lastFocusedRowIndex = previousRow;
+      _focusedProgram.value = previousProgram;
+      _focusedChannel.value = previousChannel;
+      return;
+    }
     _scrollToRow(0, animate: false);
     if (_nowNextScrollController.hasClients) {
       _nowNextScrollController.jumpTo(0);
@@ -3427,7 +3439,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     _cancelPendingVerticalMove();
     _selection = updated;
-    _focusSelectedCell(updated, cells);
+    if (!_channelSearchFocus.hasFocus) _focusSelectedCell(updated, cells);
   }
 
   bool get _hasProgrammeSearch =>

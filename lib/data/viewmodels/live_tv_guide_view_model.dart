@@ -2298,6 +2298,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final generation = _programGeneration;
     final revision = _listingRevision;
     final searchRevision = _searchRevision;
+    final filter = _filter;
     // Two requests out for one channel would append its programs twice, so a
     // channel already asked for waits on that request instead.
     final ids = <String>[];
@@ -2344,7 +2345,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (_disposed ||
             generation != _programGeneration ||
             revision != _listingRevision ||
-            searchRevision != _searchRevision) {
+            searchRevision != _searchRevision ||
+            filter != _filter) {
           return false;
         }
         rethrow;
