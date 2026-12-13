@@ -262,6 +262,33 @@ void main() {
     verify(() => _guide(liveTv, category: GuideFilter.all)).called(1);
   });
 
+  test('changing the category during opening keeps the new page in control', () async {
+    _stubChannels(liveTv, [_channel('c0')]);
+    final sports = Completer<Map<String, dynamic>>();
+    final kids = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv, category: GuideFilter.sports))
+        .thenAnswer((_) => sports.future);
+    when(() => _guide(liveTv, category: GuideFilter.kids))
+        .thenAnswer((_) => kids.future);
+    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+    addTearDown(vm.dispose);
+
+    final opening = vm.load();
+    await pumpEventQueue();
+    vm.setFilter(GuideFilter.kids);
+    await pumpEventQueue();
+    sports.complete({'Items': [_program('sports', 'c0', isSports: true)]});
+    await opening;
+    final stateWhileKidsLoads = vm.state;
+    kids.complete({'Items': [_program('kids', 'c0', isKids: true)]});
+    await pumpEventQueue();
+
+    expect(stateWhileKidsLoads, GuideState.loading);
+    expect(vm.state, GuideState.ready);
+    expect(vm.filter, GuideFilter.kids);
+    expect(vm.programsForChannel('c0').single.id, 'kids');
+  });
+
   test('a late Favorites opening failure does not block All Channels', () async {
     final channels = _numberedChannels(60);
     channels.last['UserData'] = {'IsFavorite': true};
@@ -824,15 +851,38 @@ void main() {
     expect(vm.programsForChannel('c1').single.id, 'new');
   });
 
+  test('Retry recovers an opening category failure with a new Search query', () async {
+    _stubChannels(liveTv, _numberedChannels(201));
+    var offline = true;
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+      if (offline) throw TimeoutException('first Sports page');
+      return _listings(_requestedIds(call), sports: true);
+    });
+    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+    addTearDown(vm.dispose);
+
+    await vm.load();
+    expect(vm.state, GuideState.error);
+    vm.setChannelQuery('Ch c200');
+    offline = false;
+    await vm.retry();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.single.id, 'c200');
+    expect(vm.programsForChannel('c200').single.id, 'p-c200');
+  });
+
   for (final filter in [GuideFilter.all, GuideFilter.sports]) {
     test('a failed search keeps the query and $filter for Retry', () async {
       _stubChannels(liveTv, _numberedChannels(400));
       final sports = filter == GuideFilter.sports;
+      final searchWindows = <DateTime>[];
       var offline = false;
       when(() => _guide(liveTv, category: filter)).thenAnswer((call) async {
         final ids = _requestedIds(call);
-        if (ids.length == 1 && ids.single == 'c350' && offline) {
-          throw TimeoutException('search listings');
+        if (ids.singleOrNull == 'c350') {
+          searchWindows.add(call.namedArguments[#startDate] as DateTime);
+          if (offline) throw TimeoutException('search listings');
         }
         return _listings(ids.take(24), sports: sports);
       });
@@ -850,8 +900,11 @@ void main() {
       if (!sports) expect(vm.filteredChannels.single.id, 'c350');
 
       offline = false;
-      await vm.load();
+      final window = vm.windowStart;
+      await vm.retry();
       expect(vm.state, GuideState.ready);
+      expect(vm.windowStart, window);
+      expect(searchWindows, [window, window]);
       expect(vm.filter, filter);
       expect(vm.filteredChannels.single.id, 'c350');
       expect(vm.programsForChannel('c350').single.id, 'p-c350');

@@ -315,6 +315,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _categoryRead = 0;
   GuideFilter? _categoryLoadedFor;
   int _categoryRequest = 0;
+  int _categoryActivation = 0;
   bool _categoryFetchInFlight = false;
   bool _categorySearchNeedsRefresh = false;
   bool _categoryBrowseInterruptedBySearch = false;
@@ -927,7 +928,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> retry({DateTime? windowStart}) async {
     if (_disposed || _state == GuideState.loading) return;
     final start = windowStart ?? _windowStart;
-    if (_isCategory(_filter) &&
+    if (_state == GuideState.ready &&
+        _isCategory(_filter) &&
         _channelQuery.isNotEmpty &&
         _lineupSession == userDataSync.session &&
         start == _windowStart) {
@@ -960,6 +962,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }) async {
     final loadGeneration = ++_loadGeneration;
     final recordingRevision = liveTvRecordingRevision.value;
+    int? openingCategoryActivation;
+    bool ownsLoad() =>
+        !_disposed &&
+        loadGeneration == _loadGeneration &&
+        (openingCategoryActivation == null ||
+            openingCategoryActivation == _categoryActivation ||
+            !_isCategory(_filter));
     if (window != null) _guideWindow = window;
     _lineupSession = null;
     _state = GuideState.loading;
@@ -989,8 +998,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await ensureProgramsForChannels(initialChannelIds);
       }
       if (_isCategory(_filter)) {
+        openingCategoryActivation = _categoryActivation;
         await _walkCategory();
-        if (_disposed || loadGeneration != _loadGeneration) return;
+        if (!ownsLoad()) return;
         await _loadLatestCategorySearchMatches();
       } else if (_filter == GuideFilter.favorites) {
         try {
@@ -1001,7 +1011,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           if (_filter == GuideFilter.favorites) rethrow;
         }
       }
-      if (_disposed || loadGeneration != _loadGeneration) return;
+      if (!ownsLoad()) return;
       // A viewer can switch from a filtered open to All Channels while its
       // listings are pending. Start the ordinary page when that happens.
       if (initialChannelIds == null &&
@@ -1009,13 +1019,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           _filter == GuideFilter.all &&
           _programsHighWater == 0) {
         await loadInitialPrograms();
-        if (_disposed || loadGeneration != _loadGeneration) return;
+        if (!ownsLoad()) return;
       }
       _state = GuideState.ready;
       _reloadOnEntry = false;
       _loadedRecordingRevision = recordingRevision;
     } catch (e) {
-      if (_disposed || loadGeneration != _loadGeneration) return;
+      if (!ownsLoad()) return;
       _error = e;
       _state = GuideState.error;
     }
@@ -1172,6 +1182,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   Future<void> _loadCategoryPrograms({bool keepListings = false}) async {
+    _categoryActivation++;
     if (!keepListings) _resetCategory();
     final request = _categoryRequest;
     _categoryFetchInFlight = true;
