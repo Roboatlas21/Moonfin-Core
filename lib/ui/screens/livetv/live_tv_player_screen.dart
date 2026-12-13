@@ -2330,10 +2330,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   // matching intact.
   Rect _videoRect(Size size) {
     if (_isGuidePickerOpen) {
-      const inset = LiveTvGuideScreen.miniPlayerVideoLeft;
+      final inset = LiveTvGuideScreen.miniPlayerVideoLeft;
       const width = LiveTvGuideScreen.miniPlayerVideoWidth;
-      final left =
-          _filterPanelOpen && Directionality.of(context) == TextDirection.rtl
+      final left = Directionality.of(context) == TextDirection.rtl
           ? size.width - inset - width
           : inset;
       return Rect.fromLTWH(

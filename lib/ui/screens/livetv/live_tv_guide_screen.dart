@@ -152,10 +152,11 @@ class LiveTvGuideScreen extends StatefulWidget {
   /// Geometry of the mini-player video box in [embedded] mode, in the host
   /// overlay's coordinate space. Single source of truth shared with the host
   /// player so the real video surface it draws lines up with this frame:
-  /// content padding (top [_contentTopInset]=20 / left [guideContentLeftInset]=24)
-  /// plus the program-info header container padding (top 12 / left 16).
-  static const double miniPlayerVideoLeft = 24 + 16;
-  static const double miniPlayerVideoTop = 20 + 12;
+  /// Include the content padding, the header padding and its border inset.
+  static double get miniPlayerVideoLeft =>
+      24 + 16 + ThemeRegistry.active.borders.cardBorder.strokeInset;
+  static double get miniPlayerVideoTop =>
+      20 + 12 + ThemeRegistry.active.borders.cardBorder.strokeInset;
   static const double miniPlayerVideoWidth = _kMiniPlayerWidth;
   static const double miniPlayerVideoHeight = _kMiniPlayerHeight;
 
