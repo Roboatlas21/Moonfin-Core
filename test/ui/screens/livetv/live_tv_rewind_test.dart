@@ -19,17 +19,24 @@ import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/platform/pip_service.dart';
+import 'package:moonfin/playback/native_apple_player_backend.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
+import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_player_screen.dart';
+import 'package:moonfin/ui/screens/playback/appletv_livetv_player_host_screen.dart';
 import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
+import 'package:moonfin/ui/widgets/live_tv/channel_carousel_overlay.dart';
 import 'package:moonfin/util/platform_detection.dart';
 
 class _Client extends Mock implements MediaServerClient {}
 
 class _LiveTvApi extends Mock implements LiveTvApi {}
+
+class _GroupedLiveTvApi extends _LiveTvApi implements ChannelGroupApi {}
 
 class _UserLibraryApi extends Mock implements UserLibraryApi {}
 
@@ -45,6 +52,9 @@ class _Log extends Fake implements LogService {
 class _Screensaver extends Fake implements ScreensaverController {
   @override
   void setPlaybackActive(bool active) {}
+
+  @override
+  void setNativePlayerPresented(bool presented) {}
 }
 
 class _Backend extends Fake implements PlayerBackend {
@@ -87,10 +97,23 @@ class _Manager extends PlaybackManager {
   final playedChannelIds = <String>[];
   final resumes = <bool>[];
   var stops = 0;
+  String? failedChannel;
+  Future<void>? nextTuneReady;
+  bool readyBeforeFailure = false;
+  int _session = 0;
+  PlaybackBringupState _latest = const PlaybackBringupState.idle();
   final _bringup = StreamController<PlaybackBringupState>.broadcast();
 
   @override
   PlayerBackend? get backend => fakeBackend;
+
+  @override
+  PlaybackBringupState get bringupState => _latest;
+
+  void publishBringup(PlaybackBringupState state) {
+    _latest = state;
+    _bringup.add(state);
+  }
 
   @override
   Stream<PlaybackBringupState> get bringupStateStream => Stream.multi((c) {
@@ -122,22 +145,19 @@ class _Manager extends PlaybackManager {
   }) async {
     final id = (items.first as AggregatedItem).id;
     playedChannelIds.add(id);
-    _bringup
-      ..add(
-        PlaybackBringupState(
-          phase: PlaybackBringupPhase.opening,
-          sessionToken: 1,
-          itemId: id,
-        ),
-      )
-      ..add(
-        PlaybackBringupState(
-          phase: PlaybackBringupPhase.ready,
-          sessionToken: 1,
-          itemId: id,
-        ),
-      );
-    state.setPlaying(true);
+    final session = ++_session;
+    void publish(PlaybackBringupPhase phase) => publishBringup(
+      PlaybackBringupState(phase: phase, sessionToken: session, itemId: id),
+    );
+    publish(PlaybackBringupPhase.opening);
+    final ready = nextTuneReady;
+    nextTuneReady = null;
+    if (ready != null) await ready;
+    if (id != failedChannel || readyBeforeFailure) {
+      publish(PlaybackBringupPhase.ready);
+    }
+    if (id == failedChannel) publish(PlaybackBringupPhase.failed);
+    state.setPlaying(id != failedChannel);
   }
 
   @override
@@ -230,7 +250,14 @@ void main() {
     await GetIt.instance.reset();
   });
 
-  Future<void> pumpPlayer(WidgetTester tester) async {
+  const ard = GuideChannel(id: 'ard', name: 'Das Erste', rawData: {});
+  const zdf = GuideChannel(id: 'zdf', name: 'ZDF', rawData: {});
+
+  Future<void> pumpPlayer(
+    WidgetTester tester, {
+    List<GuideChannel> channels = const [ard, zdf],
+    GuideFilterChoice guideFilter = (GuideFilter.all, null),
+  }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -238,12 +265,10 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: const [Locale('en')],
-        home: const LiveTvPlayerScreen(
-          channels: [
-            GuideChannel(id: 'ard', name: 'Das Erste', rawData: {}),
-            GuideChannel(id: 'zdf', name: 'ZDF', rawData: {}),
-          ],
+        home: LiveTvPlayerScreen(
+          channels: channels,
           startIndex: 0,
+          guideFilter: guideFilter,
         ),
       ),
     );
@@ -292,6 +317,312 @@ void main() {
     verify(() => userLibrary.unmarkFavorite('ard')).called(1);
     expect(find.byTooltip(l10n.favoriteChannel), findsOneWidget);
   });
+
+  const sports = (GuideFilter.all, 'Sports');
+  const news = (GuideFilter.all, 'News');
+
+  Future<void> selectNewsGroup(WidgetTester tester) async {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LiveTvGuideScreen),
+        matching: find.byTooltip(l10n.filters),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<GuideFilterChoice>(news)));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openSportsGuide(WidgetTester tester) async {
+    await tester.tap(find.byTooltip(l10n.guide));
+    await tester.pumpAndSettle();
+    final guide = tester.widget<LiveTvGuideScreen>(
+      find.byType(LiveTvGuideScreen),
+    );
+    expect(guide.initialFilter, sports);
+    await selectNewsGroup(tester);
+  }
+
+  void stubGuideGroups() {
+    final client = GetIt.instance<MediaServerClient>();
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => client.serverType).thenReturn(ServerType.jellyfin);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup(
+        {
+          'ard': {'Sports'},
+          'zdf': {'News'},
+          'news24': {'News'},
+        },
+        channels: [
+          {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+          {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
+          {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
+        ],
+      ),
+    );
+    when(
+      () => api.getGuide(
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        channelIds: any(named: 'channelIds'),
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenAnswer((_) async => const {'Items': []});
+    when(api.getTimers).thenAnswer((_) async => const {});
+  }
+
+  testWidgets('carousel waits for a pending in-player group tune', (
+    tester,
+  ) async {
+    stubGuideGroups();
+    final api = GetIt.instance<MediaServerClient>().liveTvApi;
+    when(
+      () => api.getChannels(
+        sortBy: any(named: 'sortBy'),
+        sortOrder: any(named: 'sortOrder'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenAnswer(
+      (_) async => const {
+        'Items': [
+          {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+          {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
+        ],
+      },
+    );
+    await pumpPlayer(tester, channels: const [ard, zdf], guideFilter: sports);
+    await openSportsGuide(tester);
+
+    final ready = Completer<void>();
+    manager.nextTuneReady = ready.future;
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, ['ard', 'zdf']);
+    expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    expect(find.byType(ChannelCarouselOverlay), findsNothing);
+
+    ready.complete();
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    final carousel = tester.widget<ChannelCarousel>(
+      find.byType(ChannelCarousel),
+    );
+    expect(carousel.channels.map((card) => card.channelId), ['zdf', 'news24']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final attempt in [
+    'success',
+    'failure',
+    'retry',
+    'late ready',
+    'ready before failure',
+  ]) {
+    testWidgets(
+      'in-player group changes the lineup after a successful tune ($attempt)',
+      (tester) async {
+        stubGuideGroups();
+        await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
+        if (attempt != 'success') manager.failedChannel = zdf.id;
+        manager.readyBeforeFailure = attempt == 'ready before failure';
+
+        final guide = find.byType(LiveTvGuideScreen);
+        await openSportsGuide(tester);
+        expect(manager.playedChannelIds, ['ard']);
+        final rows = find.byType(EpgChannelCell);
+        expect(tester.widgetList<EpgChannelCell>(rows).map((row) => row.name), [
+          'ZDF',
+          'News 24',
+        ]);
+        await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final prefs = GetIt.instance<UserPreferences>();
+        String currentChannel() =>
+            prefs.get(UserPreferences.liveTvLastChannelId);
+        expect(currentChannel(), attempt == 'success' ? 'zdf' : 'ard');
+        if (attempt == 'late ready') {
+          final token = manager.bringupState.sessionToken!;
+          final ready = PlaybackBringupState(
+            phase: PlaybackBringupPhase.ready,
+            sessionToken: token,
+            itemId: 'zdf',
+          );
+          // Deliver a queued event while the manager's latest state is failed.
+          manager._bringup.add(ready);
+          await tester.pump();
+          expect(currentChannel(), 'ard');
+          manager.publishBringup(
+            PlaybackBringupState(
+              phase: PlaybackBringupPhase.ready,
+              sessionToken: token - 1,
+              itemId: 'zdf',
+            ),
+          );
+          await tester.pump();
+          expect(currentChannel(), 'ard');
+          manager.publishBringup(ready);
+          await tester.pump();
+          expect(currentChannel(), 'zdf');
+        }
+        if (attempt == 'retry') {
+          manager.failedChannel = null;
+          await tester.tap(find.text(l10n.retry));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final keptSports =
+            attempt == 'failure' || attempt == 'ready before failure';
+        await press(tester, LogicalKeyboardKey.channelUp);
+        expect(manager.playedChannelIds, [
+          'ard',
+          'zdf',
+          if (attempt == 'retry') 'zdf',
+          keptSports ? 'ard' : 'news24',
+        ]);
+        await tester.tap(find.byTooltip(l10n.guide));
+        await tester.pump();
+        expect(
+          tester.widget<LiveTvGuideScreen>(guide).initialFilter,
+          keptSports ? sports : news,
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  const nativeControl = MethodChannel('moonfin/native_apple_player_control');
+  const nativeEvents = MethodChannel('moonfin/native_apple_player_events');
+
+  Future<void> sendNativeAction(
+    WidgetTester tester,
+    Map<String, Object> action,
+  ) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      nativeEvents.name,
+      const StandardMethodCodec().encodeSuccessEnvelope(action),
+      (_) {},
+    );
+    await tester.pump();
+  }
+
+  Future<void> pumpNativePlayer(
+    WidgetTester tester,
+    void Function(MethodCall) onControl,
+  ) async {
+    stubGuideGroups();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(nativeEvents, (_) async => null);
+    messenger.setMockMethodCallHandler(nativeControl, (call) async {
+      onControl(call);
+      return null;
+    });
+    final native = NativeApplePlayerBackend(GetIt.instance<UserPreferences>());
+    GetIt.instance.registerSingleton<NativeApplePlayerBackend>(native);
+    addTearDown(() {
+      native.dispose();
+      messenger.setMockMethodCallHandler(nativeEvents, null);
+      messenger.setMockMethodCallHandler(nativeControl, null);
+    });
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: const AppleTvLiveTvPlayerHostScreen(
+          channels: [ard],
+          startIndex: 0,
+          guideFilter: sports,
+        ),
+      ),
+    );
+    await tester.pump();
+    await sendNativeAction(tester, {'event': 'presented'});
+  }
+
+  testWidgets(
+    'native in-player guide and channel strip follow the selected group',
+    (tester) async {
+      var metadata = <dynamic, dynamic>{};
+      await pumpNativePlayer(tester, (call) {
+        if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
+      });
+      await sendNativeAction(tester, {'event': 'openGuide'});
+      await tester.pumpAndSettle();
+      final guide = find.byType(LiveTvGuideScreen);
+      expect(tester.widget<LiveTvGuideScreen>(guide).initialFilter, sports);
+      await selectNewsGroup(tester);
+      expect(manager.playedChannelIds, ['ard']);
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+      expect(
+        (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
+        ['zdf', 'news24'],
+      );
+      await sendNativeAction(tester, {
+        'event': 'selectChannel',
+        'channelId': 'news24',
+      });
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'native same-station Guide tune ignores Retry from an older timeout',
+    (tester) async {
+      final first = Completer<void>();
+      final replacement = Completer<void>();
+      manager.nextTuneReady = first.future;
+      final alerts = <MethodCall>[];
+      await pumpNativePlayer(tester, (call) {
+        if (call.method == 'showMessage') alerts.add(call);
+      });
+      expect(manager.playedChannelIds, ['ard']);
+
+      await tester.pump(const Duration(seconds: 2));
+      await sendNativeAction(tester, {'event': 'openGuide'});
+      await tester.pumpAndSettle();
+      manager.nextTuneReady = replacement.future;
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'Das Erste').last);
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'ard']);
+
+      await tester.pump(const Duration(seconds: 34));
+      await tester.pumpAndSettle();
+      expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+      expect(alerts, isEmpty);
+
+      manager.failedChannel = ard.id;
+      replacement.complete();
+      await tester.pumpAndSettle();
+      expect(alerts, hasLength(1));
+      manager.failedChannel = null;
+      await sendNativeAction(tester, {'event': 'messageAction'});
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'ard', 'ard']);
+      expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
+      await tester.pumpWidget(const SizedBox());
+      first.complete();
+      await tester.pump();
+    },
+  );
 
   testWidgets('Channel Up works off TV too', (tester) async {
     PlatformDetection.setTvMode(false);
