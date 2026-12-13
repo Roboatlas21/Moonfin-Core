@@ -1,8 +1,14 @@
 import 'package:dio/dio.dart';
 
+/// Opts a request into the same redirect restrictions as a protected client.
+/// Set [Options.followRedirects] to false on the initial request so the
+/// interceptor can evaluate each redirect.
+const sameOriginRedirectsOnly = 'sameOriginRedirectsOnly';
+
 /// Interceptor that follows HTTP redirects (301, 302, 307, 308) for all
 /// request methods including POST/PUT, which Dart's HttpClient does not
-/// follow automatically.
+/// follow automatically. GET and HEAD requests with [sameOriginRedirectsOnly]
+/// also follow 303.
 ///
 /// The redirected request is sent again with its headers and body. With
 /// [sameOriginOnly] a redirect is only followed when it stays on the same
@@ -14,36 +20,62 @@ Interceptor redirectInterceptor(Dio dio, {bool sameOriginOnly = false}) {
   return InterceptorsWrapper(
     onError: (error, handler) async {
       final statusCode = error.response?.statusCode;
+      final guardedRequest =
+          error.requestOptions.extra[sameOriginRedirectsOnly] == true;
+      final method = error.requestOptions.method;
       if (statusCode != null &&
           (statusCode == 301 ||
               statusCode == 302 ||
               statusCode == 307 ||
-              statusCode == 308)) {
+              statusCode == 308 ||
+              (statusCode == 303 &&
+                  guardedRequest &&
+                  (method == 'GET' || method == 'HEAD')))) {
         final depth =
             (error.requestOptions.extra['_redirectDepth'] as int?) ?? 0;
         if (depth >= 5) return handler.next(error);
-        final location = error.response?.headers.value('location');
-        if (location != null && location.isNotEmpty) {
-          final redirectUri = error.requestOptions.uri.resolve(location);
-          if (sameOriginOnly &&
-              !isSameOriginRedirect(error.requestOptions.uri, redirectUri)) {
-            return handler.next(error);
-          }
+        final locations = error.response?.headers['location'];
+        if (locations == null || locations.length != 1) {
+          return handler.next(error);
+        }
+        final location = locations.single;
+        if (location.isNotEmpty) {
           try {
+            final reference = Uri.tryParse(location);
+            if (reference == null) return handler.next(error);
+            final redirectUri = error.requestOptions.uri.resolveUri(reference);
+            if ((sameOriginOnly || guardedRequest) &&
+                !isSameOriginRedirect(error.requestOptions.uri, redirectUri)) {
+              return handler.next(error);
+            }
+            final request = error.requestOptions;
+            final extra = {...request.extra, '_redirectDepth': depth + 1};
+            if (guardedRequest) {
+              // Location already supplies the complete redirect query.
+              final response = await dio.fetch(
+                request.copyWith(
+                  path: redirectUri.toString(),
+                  queryParameters: <String, dynamic>{},
+                  extra: extra,
+                  followRedirects: false,
+                ),
+              );
+              return handler.resolve(response);
+            }
             final response = await dio.request(
               redirectUri.toString(),
-              data: error.requestOptions.data,
-              queryParameters: error.requestOptions.queryParameters,
+              data: request.data,
+              queryParameters: request.queryParameters,
               options: Options(
-                method: error.requestOptions.method,
-                headers: error.requestOptions.headers,
-                extra: {
-                  ...error.requestOptions.extra,
-                  '_redirectDepth': depth + 1,
-                },
+                method: method,
+                headers: request.headers,
+                receiveTimeout: request.receiveTimeout,
+                extra: extra,
               ),
             );
             return handler.resolve(response);
+          } on FormatException {
+            return handler.next(error);
           } on DioException catch (e) {
             return handler.next(e);
           }
