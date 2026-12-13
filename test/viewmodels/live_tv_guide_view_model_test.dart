@@ -357,6 +357,113 @@ void main() {
     });
   }
 
+  test('a pending All Channels error cannot hide a loaded category', () async {
+    final api = _GroupedLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(
+        const {'c0': {'Local'}},
+        channels: [_channel('c0'), _channel('c1')],
+      ),
+    );
+    final allChannels = Completer<Map<String, dynamic>>();
+    var allChannelsRequested = false;
+    when(() => _guide(api)).thenAnswer((invocation) async {
+      if (_requestedIds(invocation).contains('c1')) {
+        allChannelsRequested = true;
+        return allChannels.future;
+      }
+      return {'Items': <dynamic>[]};
+    });
+    when(() => _guide(api, category: GuideFilter.sports)).thenAnswer(
+      _serverFiltered((_) => true),
+    );
+    final vm = LiveTvGuideViewModel(
+      client,
+      includeChannelGroups: true,
+      initialFilter: (GuideFilter.all, 'Local'),
+    );
+    addTearDown(vm.dispose);
+    await vm.load();
+    expect(vm.filteredChannels.single.id, 'c0');
+
+    vm.setFilter(GuideFilter.all);
+    await pumpEventQueue();
+    vm.setFilter(GuideFilter.sports);
+    await pumpEventQueue();
+    expect(vm.state, GuideState.ready);
+
+    expect(allChannelsRequested, isTrue);
+    allChannels.completeError(Exception('All Channels offline'));
+    await pumpEventQueue();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.map((c) => c.id), ['c0', 'c1']);
+  });
+
+  test('removing a searched favorite restarts a pending listing page', () async {
+    _stubChannels(liveTv, [
+      for (var i = 0; i < 120; i++)
+        _channel('c$i', number: '$i')..['UserData'] = {'IsFavorite': true},
+    ]);
+    final library = _MockUserLibraryApi();
+    when(() => client.userLibraryApi).thenReturn(library);
+    when(() => library.unmarkFavorite('c0')).thenAnswer((_) async {});
+    final pendingPage = Completer<Map<String, dynamic>>();
+    when(() => _guide(liveTv)).thenAnswer((invocation) async {
+      final ids = _requestedIds(invocation);
+      if (ids.contains('c51')) return pendingPage.future;
+      return {'Items': <dynamic>[]};
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setChannelQuery('Ch');
+    await pumpEventQueue();
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    final loading = vm.loadMorePrograms();
+    await pumpEventQueue();
+    expect(vm.hasProgramsFor('c51'), isFalse);
+
+    await vm.toggleChannelFavorite('c0');
+    pendingPage.complete({'Items': <dynamic>[]});
+    await loading;
+    await pumpEventQueue();
+    await vm.loadMorePrograms();
+
+    expect(vm.hasProgramsFor('c100'), isTrue);
+  });
+
+  test('reopening Sports restarts its canceled opening page', () async {
+    _stubChannels(liveTv, [_channel('c1')]);
+    final firstPage = Completer<Map<String, dynamic>>();
+    final listings = _serverFiltered((_) => true);
+    var requests = 0;
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
+      (call) => ++requests == 1 ? firstPage.future : listings(call),
+    );
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.sports, null),
+    );
+    addTearDown(vm.dispose);
+    final opening = vm.load();
+    await pumpEventQueue();
+    expect(requests, 1);
+
+    vm.setFilter(GuideFilter.all);
+    firstPage.complete({'Items': <dynamic>[]});
+    await opening;
+    expect(vm.state, GuideState.ready);
+    vm.setFilter(GuideFilter.sports);
+    await pumpEventQueue();
+
+    expect(vm.state, GuideState.ready);
+    expect(requests, 2);
+    expect(vm.filteredChannels.single.id, 'c1');
+  });
+
   test('the new category owns loading during a date reload', () async {
     _stubChannels(liveTv, [_channel('c0')]);
     final first = DateTime(2026, 9, 11, 10);

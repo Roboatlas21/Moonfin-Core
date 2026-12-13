@@ -99,6 +99,9 @@ class _AppearanceScreenState extends State<_AppearanceScreen> {
                   if (activeServerSupports((features) => features.supportsLiveTv))
                     EnumPreferenceTile<LiveTvCategoryDisplay>(
                       preference: UserPreferences.liveTvCategoryDisplay,
+                      savedValue: GetIt.instance<UserPreferences>().get(
+                        UserPreferences.liveTvCategoryDisplay,
+                      ),
                       title: l10n.liveTvCategoryDisplay,
                       icon: Icons.filter_list,
                       labelOf: (value) => switch (value) {

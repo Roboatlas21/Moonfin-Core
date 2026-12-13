@@ -551,6 +551,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       ? _channels
       : _channelRows(_channelQuery);
 
+  bool get _searchingFavorites =>
+      _filter == GuideFilter.favorites && _channelQuery.isNotEmpty;
+
   void setChannelQuery(String text) {
     final query = text.trim().toLowerCase();
     if (_channelQuery == query) return;
@@ -696,9 +699,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (updated == null) return;
     if (_sortReadsFavorite) updated.sort(comparatorFor(_sortBy));
     _channels = updated;
-    if (_sortReadsFavorite) _programsHighWater = 0;
+    if (_searchingFavorites) {
+      _resetListingCursor();
+    } else if (_sortReadsFavorite) {
+      _programsHighWater = 0;
+    }
     _notifyListeners();
-    if (_filter == GuideFilter.favorites) {
+    if (_filter == GuideFilter.favorites && !_searchingFavorites) {
       unawaited(
         ensureProgramsForChannels([
           for (final c in _channels)
@@ -709,7 +716,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }),
       );
     }
-    if (_sortReadsFavorite && _state == GuideState.ready) {
+    if ((_sortReadsFavorite || _searchingFavorites) &&
+        _state == GuideState.ready) {
       unawaited(loadMorePrograms());
     }
   }
@@ -759,15 +767,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (at < 0) return;
     channels[at] = updated;
     final resort = _sortReadsFavorite;
-    if (resort) {
-      channels.sort(comparatorFor(_sortBy));
+    if (resort) channels.sort(comparatorFor(_sortBy));
+    if (_searchingFavorites) {
+      _resetListingCursor();
+    } else if (resort) {
       // The lazy-load prefix follows list order, so walk it again from the top.
       // Already-fetched channels are skipped in _loadNextBatch.
       _programsHighWater = 0;
     }
     _channels = channels;
     _notifyListeners();
-    if (resort) unawaited(loadMorePrograms());
+    if (resort || (_searchingFavorites && _state == GuideState.ready)) {
+      unawaited(loadMorePrograms());
+    }
   }
 
   /// Records the program, or cancels its recording. Returns false, having
@@ -975,6 +987,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (queryChanged) {
       _channelQuery = '';
       _searchRevision++;
+    }
+    if (filterChanged &&
+        _categoryLoadedFor == _filter &&
+        _categoryHighWater == 0 &&
+        _channels.isNotEmpty) {
+      // The category was selected, but its first page has yet to finish.
+      _categoryLoadedFor = null;
     }
     _selectedGroup = group;
     _filter = value;
@@ -1492,6 +1511,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
     final revision = (_programGeneration, _listingRevision);
+    final categoryRequest = _categoryRequest;
     final reportError = !_isCategory(_filter) &&
         (_selectedGroup != null || _channelQuery.isNotEmpty);
     _loadingMore = true;
@@ -1502,8 +1522,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await _loadNextBatch();
       }
     } catch (error) {
-      if (!reportError) rethrow;
-      if (!_disposed && revision == (_programGeneration, _listingRevision)) {
+      if (!_disposed &&
+          revision == (_programGeneration, _listingRevision) &&
+          categoryRequest == _categoryRequest) {
+        if (!reportError) rethrow;
         _listingLoadError = error;
       }
     } finally {
