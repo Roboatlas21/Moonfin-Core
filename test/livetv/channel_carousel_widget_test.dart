@@ -16,7 +16,7 @@ import 'package:server_core/server_core.dart';
 class _CarouselClient extends Mock implements MediaServerClient {}
 
 class _CarouselGuide extends LiveTvGuideViewModel {
-  List<GuideChannel> lineup;
+  final List<GuideChannel> lineup;
   final List<List<String>> requests = [];
   bool disposed = false;
   int schedules = 0;
@@ -44,17 +44,8 @@ class _CarouselGuide extends LiveTvGuideViewModel {
       lineup.where((channel) => channel.id == channelId).firstOrNull;
 
   @override
-  bool includePlaybackChannels(List<GuideChannel> channels) {
-    final added = channels.where((c) => channelForId(c.id) == null).toList();
-    if (added.isEmpty) return false;
-    lineup = [...lineup, ...added];
-    return true;
-  }
-
-  @override
   List<GuideProgram> unfilteredProgramsForChannel(String channelId) {
     programLookups++;
-    if (channelForId(channelId) == null) return const [];
     final now = DateTime.now();
     return [
       GuideProgram(
@@ -79,13 +70,13 @@ class _CarouselGuide extends LiveTvGuideViewModel {
     _loadedRevision = liveTvRecordingRevision.value;
     duringLoad?.call();
     ready = true;
-    requests.add(initialChannelIds!.where((id) => channelForId(id) != null).toList());
+    requests.add(initialChannelIds!);
     notifyListeners();
   }
 
   @override
   Future<void> ensureProgramsForChannels(List<String> channelIds) async {
-    requests.add(channelIds.where((id) => channelForId(id) != null).toList());
+    requests.add(channelIds);
   }
 
   @override
@@ -409,46 +400,6 @@ void main() {
     expect(prewarm.hourlyDueAt, now.add(const Duration(seconds: 2)));
     prewarm.dispose();
   });
-
-  for (final warm in [false, true]) {
-    testWidgets('the carousel keeps player order with a stale cache (warm: $warm)', (
-      tester,
-    ) async {
-      final client = _CarouselClient();
-      const first = GuideChannel(id: 'a', name: 'First', number: '1', rawData: {});
-      const added = GuideChannel(id: 'c', name: 'Added', number: '3', rawData: {});
-      const last = GuideChannel(id: 'b', name: 'Last', number: '2', rawData: {});
-      const lineup = [first, added, last];
-      final vm = _CarouselGuide(client, const [first, last])..ready = warm;
-      final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
-      prewarm.tuned(lineup, first.id);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.buildTheme(ThemeRegistry.active),
-          home: ChannelCarouselOverlay(
-            client: client,
-            channels: lineup,
-            currentChannelId: first.id,
-            prewarm: prewarm,
-            onChannelSelected: (_) {},
-            onDismiss: () {},
-            onShowControls: () {},
-          ),
-        ),
-      );
-      await tester.pump();
-      final cards = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
-      expect(cards.channels.map((entry) => entry.channelId), ['a', 'c', 'b']);
-
-      await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      await tester.pump();
-      expect(vm.channelForId(added.id), added);
-      expect(vm.requests.expand((ids) => ids), contains(added.id));
-      await tester.pumpWidget(const SizedBox.shrink());
-      prewarm.dispose();
-    });
-  }
 
   testWidgets('prewarm catches up on a recording changed during its first load', (
     tester,

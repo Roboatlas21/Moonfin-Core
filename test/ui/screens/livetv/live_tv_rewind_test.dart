@@ -343,24 +343,11 @@ void main() {
     await selectNewsGroup(tester);
   }
 
-  void stubGuideGroups({List<Map<String, dynamic>> programs = const []}) {
+  void stubGuideGroups() {
     final client = GetIt.instance<MediaServerClient>();
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
-    if (programs.isNotEmpty) {
-      when(
-        () => api.getChannels(
-          sortBy: any(named: 'sortBy'),
-          sortOrder: any(named: 'sortOrder'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          userId: any(named: 'userId'),
-        ),
-      ).thenAnswer((_) async => const {'Items': [
-        {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
-      ]});
-    }
     when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => const ChannelGroupLineup(
         {
@@ -386,10 +373,7 @@ void main() {
         endDate: any(named: 'endDate'),
         userId: any(named: 'userId'),
       ),
-    ).thenAnswer((call) async {
-      final ids = call.namedArguments[#channelIds] as List<String>?;
-      return {'Items': programs.where((p) => ids?.contains(p['ChannelId']) ?? true).toList()};
-    });
+    ).thenAnswer((_) async => const {'Items': []});
     when(api.getTimers).thenAnswer((_) async => const {});
   }
 
@@ -546,10 +530,9 @@ void main() {
 
   Future<void> pumpNativePlayer(
     WidgetTester tester,
-    void Function(MethodCall) onControl, {
-    List<Map<String, dynamic>> programs = const [],
-  }) async {
-    stubGuideGroups(programs: programs);
+    void Function(MethodCall) onControl,
+  ) async {
+    stubGuideGroups();
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(nativeEvents, (_) async => null);
     messenger.setMockMethodCallHandler(nativeControl, (call) async {
@@ -608,92 +591,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
       await tester.pumpWidget(const SizedBox());
-    },
-  );
-
-  testWidgets('a failed native Guide tune keeps the original group', (tester) async {
-    var metadata = <dynamic, dynamic>{};
-    final now = DateTime.now().toUtc();
-    await pumpNativePlayer(tester, (call) {
-      if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
-    }, programs: [
-      {
-        'Id': 'p-ard',
-        'Name': 'Das Erste Live',
-        'ChannelId': 'ard',
-        'StartDate': now.subtract(const Duration(minutes: 10)).toIso8601String(),
-        'EndDate': now.add(const Duration(hours: 1)).toIso8601String(),
-      },
-    ]);
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(metadata['topSubtitle'], 'Das Erste Live');
-    expect(metadata['liveRecord'], isNotNull);
-
-    manager.failedChannel = zdf.id;
-    await sendNativeAction(tester, {'event': 'openGuide'});
-    await tester.pumpAndSettle();
-    await selectNewsGroup(tester);
-    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
-    await tester.pumpAndSettle();
-    expect(manager.playedChannelIds, ['ard', 'zdf']);
-    expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
-    expect(metadata['topTitle'], 'ZDF');
-    expect(metadata['topSubtitle'], isEmpty);
-    expect(metadata['liveRecord'], isNull);
-
-    await sendNativeAction(tester, {'event': 'toggleFavorite'});
-    expect(metadata['isFavorite'], isTrue);
-    await sendNativeAction(tester, {'event': 'toggleFavorite'});
-    verify(() => userLibrary.markFavorite('zdf')).called(1);
-    verify(() => userLibrary.unmarkFavorite('zdf')).called(1);
-
-    await sendNativeAction(tester, {'event': 'openGuide'});
-    await tester.pumpAndSettle();
-
-    final guide = tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen));
-    expect(guide.initialFilter, sports);
-    await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets(
-    'native same-station Guide tune ignores Retry from an older timeout',
-    (tester) async {
-      final first = Completer<void>();
-      final replacement = Completer<void>();
-      manager.nextTuneReady = first.future;
-      final alerts = <MethodCall>[];
-      await pumpNativePlayer(tester, (call) {
-        if (call.method == 'showMessage') alerts.add(call);
-      });
-      expect(manager.playedChannelIds, ['ard']);
-
-      await tester.pump(const Duration(seconds: 2));
-      await sendNativeAction(tester, {'event': 'openGuide'});
-      await tester.pumpAndSettle();
-      manager.nextTuneReady = replacement.future;
-      await tester.tap(find.widgetWithText(EpgChannelCell, 'Das Erste').last);
-      await tester.pumpAndSettle();
-      expect(manager.playedChannelIds, ['ard', 'ard']);
-
-      await tester.pump(const Duration(seconds: 34));
-      await tester.pumpAndSettle();
-      expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
-      expect(alerts, isEmpty);
-
-      manager.failedChannel = ard.id;
-      replacement.complete();
-      await tester.pumpAndSettle();
-      expect(alerts, hasLength(1));
-      manager.failedChannel = null;
-      await sendNativeAction(tester, {'event': 'messageAction'});
-      await tester.pumpAndSettle();
-      expect(manager.playedChannelIds, ['ard', 'ard', 'ard']);
-      expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
-      await tester.pumpWidget(const SizedBox());
-      first.complete();
-      await tester.pump();
     },
   );
 

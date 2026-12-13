@@ -588,14 +588,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _restoreFavoritesAfterSearch() async {
     final scope = (_programGeneration, _listingRevision, _categoryRequest);
     try {
-      final ids = filteredChannels.map((channel) => channel.id).toList();
-      await ensureProgramsForChannels(ids);
-      if (_disposed ||
-          scope != (_programGeneration, _listingRevision, _categoryRequest)) {
-        return;
-      }
-      // A completed shared request may have failed after Search was cleared.
-      await ensureProgramsForChannels(ids);
+      await ensureProgramsForChannels(
+        filteredChannels.map((c) => c.id).toList(),
+      );
     } catch (error) {
       if (_disposed ||
           scope != (_programGeneration, _listingRevision, _categoryRequest)) {
@@ -994,7 +989,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         await ensureProgramsForChannels(initialChannelIds);
       }
       if (_isCategory(_filter)) {
-        await _loadCategoryPageAndSearch();
+        await _walkCategory();
+        if (_disposed || loadGeneration != _loadGeneration) return;
+        await _loadLatestCategorySearchMatches();
       } else if (_filter == GuideFilter.favorites) {
         try {
           await ensureProgramsForChannels(
@@ -1181,7 +1178,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _state = GuideState.loading;
     _notifyListeners();
     try {
-      await _loadCategoryPageAndSearch();
+      await _walkCategory();
+      if (request != _categoryRequest) return;
+      await _loadLatestCategorySearchMatches();
       if (request != _categoryRequest) return;
       _state = GuideState.ready;
     } catch (e) {
@@ -1191,18 +1190,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     _categoryFetchInFlight = false;
     _notifyListeners();
-  }
-
-  Future<void> _loadCategoryPageAndSearch({int minHighWater = 0}) async {
-    final request = _categoryRequest;
-    do {
-      await _walkCategory(minHighWater: minHighWater);
-      if (_disposed || request != _categoryRequest) return;
-      await _loadLatestCategorySearchMatches();
-    } while (!_disposed &&
-        request == _categoryRequest &&
-        _channelQuery.isEmpty &&
-        _categoryBrowseInterruptedBySearch);
   }
 
   Future<void> _walkCategory({int minHighWater = 0}) async {
@@ -1315,11 +1302,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _windowEnd = start.add(_guideWindow);
     _guideDate = start;
     _atLivePosition = livePosition;
-    if (_isCategory(_filter) &&
-        (_channelQuery.isNotEmpty ||
-            (_state == GuideState.loading &&
-                _lineupSession == userDataSync.session &&
-                _categoryLoadedFor == _filter))) {
+    if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
       await _reloadPrograms();
       return;
     }
@@ -1376,7 +1359,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           : 0;
       _resetPrograms();
       if (_isCategory(_filter)) {
-        await _loadCategoryPageAndSearch(minHighWater: categoryTarget);
+        await _walkCategory(minHighWater: categoryTarget);
+        if (_disposed || loadGeneration != _loadGeneration) return;
+        await _loadLatestCategorySearchMatches();
       } else {
         while (_programsHighWater < target && hasMorePrograms) {
           await _loadNextBatch();
@@ -1632,15 +1617,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _programsHighWater = end;
       if (!_isCategory(_filter)) _listingLoadError = null;
     }
-  }
-
-  /// Registers stations the player received after the schedule cache loaded.
-  bool includePlaybackChannels(List<GuideChannel> channels) {
-    final known = _channels.map((channel) => channel.id).toSet();
-    final added = channels.where((channel) => known.add(channel.id)).toList();
-    if (added.isEmpty) return false;
-    _channels = [..._channels, ...added]..sort(comparatorFor(_sortBy));
-    return true;
   }
 
   /// Ensures the given channels' programs are fetched even if they sit past the
