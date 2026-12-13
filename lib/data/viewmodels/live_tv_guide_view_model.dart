@@ -1619,6 +1619,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
+  /// Registers stations the player received after the schedule cache loaded.
+  bool includePlaybackChannels(List<GuideChannel> channels) {
+    final known = _channels.map((channel) => channel.id).toSet();
+    final added = channels.where((channel) => known.add(channel.id)).toList();
+    if (added.isEmpty) return false;
+    _channels = [..._channels, ...added]..sort(comparatorFor(_sortBy));
+    return true;
+  }
+
   /// Ensures the given channels' programs are fetched even if they sit past the
   /// scroll high-water mark (e.g. favorites). Loads only the missing ones.
   Future<void> ensureProgramsForChannels(List<String> channelIds) async {

@@ -584,6 +584,65 @@ void main() {
     },
   );
 
+  testWidgets('a failed native Guide tune keeps the original group', (tester) async {
+    await pumpNativePlayer(tester, (_) {});
+    manager.failedChannel = zdf.id;
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    await selectNewsGroup(tester);
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, ['ard', 'zdf']);
+    expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
+
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+
+    final guide = tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen));
+    expect(guide.initialFilter, sports);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'native same-station Guide tune ignores Retry from an older timeout',
+    (tester) async {
+      final first = Completer<void>();
+      final replacement = Completer<void>();
+      manager.nextTuneReady = first.future;
+      final alerts = <MethodCall>[];
+      await pumpNativePlayer(tester, (call) {
+        if (call.method == 'showMessage') alerts.add(call);
+      });
+      expect(manager.playedChannelIds, ['ard']);
+
+      await tester.pump(const Duration(seconds: 2));
+      await sendNativeAction(tester, {'event': 'openGuide'});
+      await tester.pumpAndSettle();
+      manager.nextTuneReady = replacement.future;
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'Das Erste').last);
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'ard']);
+
+      await tester.pump(const Duration(seconds: 34));
+      await tester.pumpAndSettle();
+      expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+      expect(alerts, isEmpty);
+
+      manager.failedChannel = ard.id;
+      replacement.complete();
+      await tester.pumpAndSettle();
+      expect(alerts, hasLength(1));
+      manager.failedChannel = null;
+      await sendNativeAction(tester, {'event': 'messageAction'});
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds, ['ard', 'ard', 'ard']);
+      expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
+      await tester.pumpWidget(const SizedBox());
+      first.complete();
+      await tester.pump();
+    },
+  );
+
   testWidgets('Channel Up works off TV too', (tester) async {
     PlatformDetection.setTvMode(false);
     await pumpPlayer(tester);

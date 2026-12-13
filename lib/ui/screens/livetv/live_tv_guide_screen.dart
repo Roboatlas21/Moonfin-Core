@@ -2302,6 +2302,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildFilterRail({
     EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(16, 6, 16, 6),
     VoidCallback? onNavigateDown,
+    VoidCallback? onNavigateEnd,
     bool tallerChips = false,
   }) {
     final filters = [
@@ -2326,6 +2327,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         tallerChips: tallerChips,
         focusNodeFor: (i) => _filterFocusNodeFor(filters[i]),
         onNavigateDown: onNavigateDown ?? _focusLastChannelRow,
+        onNavigateEnd: onNavigateEnd,
       ),
     );
   }
@@ -2802,6 +2804,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                             child: _buildFilterRail(
                               padding: EdgeInsets.zero,
                               onNavigateDown: _focusBelowToolbar,
+                              onNavigateEnd: _channelSearchFocus.requestFocus,
                               tallerChips: !PlatformDetection.useMobileUi,
                             ),
                           ),

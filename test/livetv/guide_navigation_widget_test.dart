@@ -768,6 +768,18 @@ void main() {
     });
   }
 
+  testWidgets('TV category rail can reach Search without groups', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    await pumpGuide(tester);
+    final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
+    rail.focusNodeFor(rail.labels.length - 1).requestFocus();
+    await tester.pump();
+
+    await press(tester, LogicalKeyboardKey.arrowRight);
+
+    expect(_focusedLabel(), 'GuideSearch');
+  });
+
   testWidgets('search preserves the focused preview when rows are unchanged', (
     tester,
   ) async {

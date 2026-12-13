@@ -10,7 +10,6 @@ import '../../../data/models/live_tv_recording_state.dart';
 import '../../../data/services/user_data_sync.dart';
 import '../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../preference/preference_constants.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../screens/livetv/epg/epg_genre.dart';
 import '../../screens/livetv/guide/guide_window.dart';
@@ -124,10 +123,10 @@ class ChannelCarouselPrewarm {
 
   Future<void> _warm() async {
     if (_disposed || _channels.isEmpty) return;
-    final ids = _channels.map((channel) => channel.id).toSet().toList();
+    final channels = _channels;
     final wasCold = !isWarm;
     await _runExclusive(() async {
-      await _warmPrograms(ids);
+      await _warmPrograms(channels);
       // A recording changed during the first load was ignored, since nothing
       // was warm yet to refresh.
       if (wasCold && isWarm) await viewModel.reloadIfRecordingsChanged();
@@ -137,16 +136,21 @@ class ChannelCarouselPrewarm {
     if (_hourlyDueAt == null) _armHourly();
   }
 
-  Future<void> _warmPrograms(List<String> ids) async {
-    if (isWarm) {
-      await viewModel.ensureProgramsForChannels(ids);
-      return;
+  Future<void> _warmPrograms(List<GuideChannel> channels) async {
+    final ids = channels.map((channel) => channel.id).toSet().toList();
+    final wasWarm = isWarm;
+    if (!wasWarm) {
+      await viewModel.load(
+        initialChannelIds: ids,
+        windowStart: guideLeftEdge(_now()),
+        livePosition: true,
+      );
+      if (!isWarm) return;
     }
-    await viewModel.load(
-      initialChannelIds: ids,
-      windowStart: guideLeftEdge(_now()),
-      livePosition: true,
-    );
+    final addedChannels = viewModel.includePlaybackChannels(channels);
+    if (wasWarm || addedChannels) {
+      await viewModel.ensureProgramsForChannels(ids);
+    }
   }
 
   Future<void> _runExclusive(Future<void> Function() work) async {
@@ -228,7 +232,10 @@ class ChannelCarouselPrewarm {
   Future<void> ensureVisibleChannels(List<String> channelIds) async {
     if (_disposed) return;
     if (_inFlight != null) return;
-    await _runExclusive(() => viewModel.ensureProgramsForChannels(channelIds));
+    await _runExclusive(() {
+      viewModel.includePlaybackChannels(_channels);
+      return viewModel.ensureProgramsForChannels(channelIds);
+    });
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
@@ -384,16 +391,17 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     );
     _slide.addStatusListener(_onSlideStatus);
     _slide.forward();
-    _channels = List.of(widget.channels)
-      ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
+    // The player owns the channel list and order. The cache supplies listings.
+    _channels = List.of(widget.channels);
     _centeredId = widget.currentChannelId;
     if (_channels.isNotEmpty &&
         !_channels.any((channel) => channel.id == _centeredId)) {
       _centeredId = _channels.first.id;
     }
-    // Warm data is adopted by assignment only. Nothing here builds entries, so
-    // no localised formatting runs before the first build has a context.
-    if (warm?.isWarm == true) _adoptWarmChannels();
+    if (warm?.isWarm == true) {
+      _ready = true;
+      _updateHeader();
+    }
     _vm.addListener(_onDataChanged);
     userDataSync.addListener(_onChannelUserDataChanged);
     if (warm?.isWarm == true) unawaited(warm!.ensureReady());
@@ -413,37 +421,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     } else {
       unawaited(_load());
     }
-  }
-
-  /// Takes the lineup straight off the warmed view model so the first frame
-  /// renders real cards. Field assignment only, so it is safe in `initState`.
-  void _adoptWarmChannels() {
-    final warmed = _playbackLineup();
-    if (warmed.isEmpty) return;
-    _channels = warmed;
-    if (!_channels.any((channel) => channel.id == _centeredId)) {
-      _centeredId = _channels.first.id;
-    }
-    // Both lookups are context-free, so the header is on screen from the
-    // first frame instead of after the debounce.
-    _headerChannel = _vm.channelForId(_centeredId);
-    _headerProgram = _currentProgram(_centeredId);
-    _ready = true;
-  }
-
-  List<GuideChannel> _playbackLineup() {
-    final missingIds = {for (final channel in widget.channels) channel.id};
-    final channels = [
-      for (final channel in _vm.filteredChannels)
-        if (missingIds.remove(channel.id)) channel,
-    ];
-    if (missingIds.isEmpty) return channels;
-
-    // A schedule cache can be older than the Guide's selected lineup.
-    for (final channel in widget.channels) {
-      if (missingIds.remove(channel.id)) channels.add(channel);
-    }
-    return channels..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
   }
 
   @override
@@ -509,13 +486,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       );
     }
     if (!mounted) return;
+    if (_ownsViewModel) _vm.includePlaybackChannels(_channels);
     setState(() {
-      _channels = _playbackLineup();
       _ready = true;
-      if (_channels.isNotEmpty &&
-          !_channels.any((channel) => channel.id == _centeredId)) {
-        _centeredId = _channels.first.id;
-      }
       _invalidateEntries();
     });
     if (_channels.isEmpty) {
@@ -535,9 +508,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     if (_ownsViewModel) _vm.syncChannelUserData();
     final updated = GuideChannel.withSyncedUserDataAll(_channels);
     if (updated == null) return;
-    if (_vm.sortBy == ChannelSortBy.favoritesFirst) {
-      updated.sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
-    }
     setState(() {
       _channels = updated;
       _invalidateEntries();
@@ -555,7 +525,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   void _updateHeader() {
-    _headerChannel = _vm.channelForId(_centeredId);
+    _headerChannel = _channels.where((c) => c.id == _centeredId).firstOrNull;
     _headerProgram = _currentProgram(_centeredId);
   }
 
@@ -686,10 +656,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         _scheduleHeader();
         return;
       }
-      setState(() {
-        _headerChannel = _vm.channelForId(_centeredId);
-        _headerProgram = _currentProgram(_centeredId);
-      });
+      setState(_updateHeader);
     });
   }
 

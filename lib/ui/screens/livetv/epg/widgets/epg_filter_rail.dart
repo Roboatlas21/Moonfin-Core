@@ -19,6 +19,7 @@ class EpgFilterRail extends StatefulWidget {
   final bool tallerChips;
   final FocusNode Function(int index) focusNodeFor;
   final VoidCallback? onNavigateDown;
+  final VoidCallback? onNavigateEnd;
 
   const EpgFilterRail({
     super.key,
@@ -28,6 +29,7 @@ class EpgFilterRail extends StatefulWidget {
     required this.apple,
     required this.focusNodeFor,
     this.onNavigateDown,
+    this.onNavigateEnd,
     this.tallerChips = false,
   });
 
@@ -145,9 +147,11 @@ class _EpgFilterRailState extends State<EpgFilterRail> {
   @override
   Widget build(BuildContext context) {
     final rightStep = Directionality.of(context) == TextDirection.rtl ? -1 : 1;
-    VoidCallback? focusChip(int index) => index < 0 || index >= widget.labels.length
-        ? null
-        : () => widget.focusNodeFor(index).requestFocus();
+    VoidCallback? focusChip(int index) {
+      if (index < 0) return null;
+      if (index >= widget.labels.length) return widget.onNavigateEnd;
+      return () => widget.focusNodeFor(index).requestFocus();
+    }
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -161,8 +165,6 @@ class _EpgFilterRailState extends State<EpgFilterRail> {
               useBackgroundFocus: true,
               borderRadius: 14,
               onSelect: () => widget.onSelect(i),
-              // A null handler at either end leaves the key to the default
-              // traversal instead of trapping focus in the rail.
               onNavigateLeft: focusChip(i - rightStep),
               onNavigateRight: focusChip(i + rightStep),
               onNavigateDown: widget.onNavigateDown,
