@@ -859,6 +859,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (widget.miniPlayerMode ||
         _didRestoreInitialChannelFocus ||
         _usedChannelSearch ||
+        _browseFocus.hasFocus ||
         _channelSearchFocus.hasFocus ||
         _vm.state != GuideState.ready ||
         _vm.filteredChannels.isEmpty) {
@@ -877,6 +878,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             _navigationRevision == navigation &&
             _vm.filterChoice == choice &&
             !_usedChannelSearch &&
+            !_browseFocus.hasFocus &&
             !_channelSearchFocus.hasFocus &&
             _vm.state == GuideState.ready,
         fallbackToFirst: true,
@@ -3917,7 +3919,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  Future<void> _watchChannel(String channelId) async {
+  Future<void> _watchChannel(String channelId, {bool fromDetails = false}) async {
+    if (!fromDetails &&
+        !_vm.filteredChannels.any((channel) => channel.id == channelId)) {
+      return;
+    }
     final channels = _vm.surfingChannels;
     final index = channels.indexWhere((channel) => channel.id == channelId);
     if (index < 0) return;
@@ -4447,7 +4453,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                 if (dialogActionInProgress) return;
                 dialogActionInProgress = true;
                 Navigator.of(dialogContext).pop();
-                _watchChannel(program.channelId);
+                _watchChannel(program.channelId, fromDetails: true);
               },
               // A future or ended showing won't itself play. The label says so.
               child: Text(

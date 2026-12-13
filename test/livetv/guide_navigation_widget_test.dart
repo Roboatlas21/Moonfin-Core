@@ -258,6 +258,7 @@ void main() {
     bool miniPlayerMode = false,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
     GuideChannel? currentChannel,
+    ValueChanged<GuidePlaybackSelection>? onChannelSelected,
     DateTime Function() now = DateTime.now,
     Size size = const Size(900, 700),
     bool settle = true,
@@ -281,7 +282,9 @@ void main() {
             initialFilter: initialFilter,
             currentChannel: currentChannel,
             embedded: miniPlayerMode,
-            onChannelSelected: miniPlayerMode ? (_) {} : null,
+            onChannelSelected: miniPlayerMode
+                ? onChannelSelected ?? (_) {}
+                : null,
             onClose: miniPlayerMode ? () {} : null,
           ),
           embedded: miniPlayerMode,
@@ -499,7 +502,7 @@ void main() {
     for (final release in releaseDeferredGuide.toList()) {
       release();
     }
-    await tester.pump();
+    await _pumpFrames(tester);
     expect(find.byType(EpgChannelCell), findsWidgets);
     expect(_focusedLabel(), 'GuideBrowse');
 
@@ -940,6 +943,30 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('No channels found'), findsOneWidget);
+  });
+
+  testWidgets('Select cannot tune a row Search has removed', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    stubLocalGroup();
+    final selections = <GuidePlaybackSelection>[];
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      onChannelSelected: selections.add,
+    );
+    final vm = await openPicker(tester);
+    await closePicker(tester);
+    final row = _nodeLabelled(tester, 'GuideChannel:0');
+    row.requestFocus();
+    await tester.pump();
+    expect(row.hasPrimaryFocus, isTrue);
+
+    vm.setChannelQuery('No channel has this name');
+    expect(vm.filteredChannels, isEmpty);
+    expect(row.hasPrimaryFocus, isTrue);
+    await press(tester, LogicalKeyboardKey.enter);
+
+    expect(selections, isEmpty);
   });
 
   testWidgets('six DOWN presses leave the horizontal offset untouched', (

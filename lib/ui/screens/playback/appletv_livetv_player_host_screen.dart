@@ -381,7 +381,12 @@ class _AppleTvLiveTvPlayerHostScreenState
         (selection == null && _currentChannel.id != channel.id)) {
       return;
     }
-    _channelIsUp = terminalState?.phase == PlaybackBringupPhase.ready;
+    final latest = selection == null ? terminalState : _manager.bringupState;
+    _channelIsUp =
+        terminalState?.phase == PlaybackBringupPhase.ready &&
+        latest?.phase == PlaybackBringupPhase.ready &&
+        latest?.itemId == channel.id &&
+        latest?.sessionToken == terminalState?.sessionToken;
     if (!_channelIsUp) {
       _showChannelFailed(channel.name);
       return;

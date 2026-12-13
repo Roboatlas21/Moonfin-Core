@@ -594,38 +594,41 @@ void main() {
     },
   );
 
-  testWidgets('native Guide keeps the active group until a tune succeeds', (
-    tester,
-  ) async {
-    var metadata = <dynamic, dynamic>{};
-    await pumpNativePlayer(tester, (call) {
-      if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
+  for (final readyBeforeFailure in [false, true]) {
+    testWidgets('native Guide keeps the active group after a failed tune (saw Ready: $readyBeforeFailure)', (
+      tester,
+    ) async {
+      var metadata = <dynamic, dynamic>{};
+      await pumpNativePlayer(tester, (call) {
+        if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
+      });
+      final prefs = GetIt.instance<UserPreferences>();
+      Iterable<Object?> lineup() =>
+          (metadata['channelList'] as List).cast<Map>().map((card) => card['id']);
+
+      manager.failedChannel = zdf.id;
+      manager.readyBeforeFailure = readyBeforeFailure;
+      await sendNativeAction(tester, {'event': 'openGuide'});
+      await tester.pumpAndSettle();
+      await selectNewsGroup(tester);
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pumpAndSettle();
+
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+      expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
+      expect(lineup(), ['ard']);
+      expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
+
+      manager.failedChannel = null;
+      await sendNativeAction(tester, {'event': 'messageAction'});
+      await tester.pumpAndSettle();
+
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf']);
+      expect(lineup(), ['zdf', 'news24']);
+      expect(prefs.get(UserPreferences.liveTvLastChannelId), 'zdf');
+      await tester.pumpWidget(const SizedBox());
     });
-    final prefs = GetIt.instance<UserPreferences>();
-    Iterable<Object?> lineup() =>
-        (metadata['channelList'] as List).cast<Map>().map((card) => card['id']);
-
-    manager.failedChannel = zdf.id;
-    await sendNativeAction(tester, {'event': 'openGuide'});
-    await tester.pumpAndSettle();
-    await selectNewsGroup(tester);
-    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
-    await tester.pumpAndSettle();
-
-    expect(manager.playedChannelIds, ['ard', 'zdf']);
-    expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
-    expect(lineup(), ['ard']);
-    expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
-
-    manager.failedChannel = null;
-    await sendNativeAction(tester, {'event': 'messageAction'});
-    await tester.pumpAndSettle();
-
-    expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf']);
-    expect(lineup(), ['zdf', 'news24']);
-    expect(prefs.get(UserPreferences.liveTvLastChannelId), 'zdf');
-    await tester.pumpWidget(const SizedBox());
-  });
+  }
 
   testWidgets('Channel Up works off TV too', (tester) async {
     PlatformDetection.setTvMode(false);
