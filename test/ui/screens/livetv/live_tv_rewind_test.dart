@@ -532,6 +532,8 @@ void main() {
     WidgetTester tester,
     void Function(MethodCall) onControl,
   ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
     stubGuideGroups();
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(nativeEvents, (_) async => null);
