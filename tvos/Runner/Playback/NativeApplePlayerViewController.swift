@@ -28,6 +28,8 @@ final class NativeApplePlayerViewController: UIViewController {
     /// A message that arrived while the player was on its way onto the screen,
     /// which UIKit won't present over yet.
     private var pendingMessage: (() -> Void)?
+    private var taggedMessageId: Int?
+    private weak var taggedMessageAlert: UIAlertController?
     private var updateTimer: Timer?
     private var lastShowAt: TimeInterval = 0
     private var osdDismissed = false
@@ -3161,6 +3163,7 @@ final class NativeApplePlayerViewController: UIViewController {
     /// It goes over whatever is already up, like the channel strip.
     func presentMessage(
         _ message: String, title: String? = nil, actionLabel: String?, closeLabel: String,
+        messageId: Int? = nil,
         onAction: @escaping () -> Void
     ) {
         // A titled message (a server's) shows its title above the text;
@@ -3175,13 +3178,31 @@ final class NativeApplePlayerViewController: UIViewController {
             alert.addAction(makePlayerAction(title: actionLabel, style: .default) { _ in onAction() })
         }
         alert.addAction(makePlayerAction(title: closeLabel, style: .cancel))
+        if let messageId {
+            taggedMessageId = messageId
+            taggedMessageAlert = alert
+        }
         let show = { [weak self] in
-            guard let self else { return }
+            guard let self, messageId == nil || self.taggedMessageId == messageId else { return }
             var top: UIViewController = self
             while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
             top.present(alert, animated: true)
         }
         if isOnScreen { show() } else { pendingMessage = show }
+    }
+
+    func dismissMessage(id: Int) {
+        guard taggedMessageId == id else { return }
+        taggedMessageId = nil
+        guard let alert = taggedMessageAlert else { return }
+        taggedMessageAlert = nil
+        if alert.isBeingPresented, let transition = alert.transitionCoordinator,
+           transition.animate(alongsideTransition: nil, completion: { _ in
+               alert.dismiss(animated: true)
+           }) {
+            return
+        }
+        alert.dismiss(animated: true)
     }
 
     /// Dismissal is asynchronous, so whatever comes next has to wait for the

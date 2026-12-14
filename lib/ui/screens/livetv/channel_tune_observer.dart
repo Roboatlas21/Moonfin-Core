@@ -15,6 +15,7 @@ Future<PlaybackBringupState?> observeChannelTune({
   required Stream<PlaybackBringupState> states,
   required Future<void> Function() start,
   required Duration timeout,
+  void Function(int sessionToken)? onTimeout,
 }) async {
   final terminal = Completer<PlaybackBringupState>();
   int? sessionToken;
@@ -40,7 +41,10 @@ Future<PlaybackBringupState?> observeChannelTune({
     await Future.wait<void>([
       start(),
       terminal.future.then<void>((state) => result = state),
-    ], eagerError: true).timeout(timeout);
+    ], eagerError: true).timeout(timeout, onTimeout: () {
+      if (sessionToken case final token?) onTimeout?.call(token);
+      throw TimeoutException('Channel tune did not finish', timeout);
+    });
   } catch (_) {
     return null;
   } finally {

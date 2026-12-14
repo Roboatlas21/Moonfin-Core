@@ -634,6 +634,86 @@ void main() {
     });
   }
 
+  testWidgets('Channel Up skips a failed Guide station in the active lineup', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+    stubGuideGroups();
+    final api = GetIt.instance<MediaServerClient>().liveTvApi as _GroupedLiveTvApi;
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup(
+        {'ard': {'Sports'}, 'zdf': {'News'}},
+        channels: [
+          {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+          {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
+        ],
+      ),
+    );
+    await pumpPlayer(tester);
+    manager.failedChannel = 'zdf';
+    await tester.tap(find.byTooltip(l10n.guide));
+    await tester.pumpAndSettle();
+    await selectNewsGroup(tester);
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tester.pumpAndSettle();
+    expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
+
+    await press(tester, LogicalKeyboardKey.channelUp);
+    await tester.pumpAndSettle();
+
+    expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('native Guide adopts only the matching late tune after timeout', (tester) async {
+    var metadata = <dynamic, dynamic>{};
+    final messages = <Object?>[];
+    final dismissals = <Object?>[];
+    await pumpNativePlayer(tester, (call) {
+      if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
+      if (call.method == 'showMessage') {
+        messages.add((call.arguments as Map)['messageId']);
+      }
+      if (call.method == 'dismissMessage') {
+        dismissals.add((call.arguments as Map)['messageId']);
+      }
+    });
+    final prefs = GetIt.instance<UserPreferences>();
+    final ready = Completer<void>();
+    manager.nextTuneReady = ready.future;
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    await selectNewsGroup(tester);
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tester.pump();
+    expect(manager.playedChannelIds, ['ard', 'zdf']);
+    expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+    final token = manager.bringupState.sessionToken!;
+    await tester.pump(const Duration(seconds: 36));
+    await tester.pump();
+    expect(messages, [token]);
+
+    manager.publishBringup(PlaybackBringupState(
+      phase: PlaybackBringupPhase.ready,
+      sessionToken: token - 1,
+      itemId: 'zdf',
+    ));
+    await tester.pump();
+    expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
+    expect(dismissals, isEmpty);
+
+    ready.complete();
+    await tester.pumpAndSettle();
+    expect(
+      (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
+      ['zdf', 'news24'],
+    );
+    expect(prefs.get(UserPreferences.liveTvLastChannelId), 'zdf');
+    expect(dismissals, [token]);
+    await sendNativeAction(tester, {'event': 'messageAction'});
+    expect(manager.playedChannelIds, ['ard', 'zdf']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Channel Up works off TV too', (tester) async {
     PlatformDetection.setTvMode(false);
     await pumpPlayer(tester);

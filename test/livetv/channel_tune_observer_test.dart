@@ -72,14 +72,38 @@ void main() {
     final states = StreamController<PlaybackBringupState>.broadcast();
     addTearDown(states.close);
     final never = Completer<void>();
+    int? timedOut;
 
     final result = await observeChannelTune(
       channelId: 'target',
       states: states.stream,
       timeout: const Duration(milliseconds: 10),
-      start: () => never.future,
+      onTimeout: (token) => timedOut = token,
+      start: () {
+        states.add(_state(PlaybackBringupPhase.opening, token: 4));
+        return never.future;
+      },
     );
 
     expect(result, isNull);
+    expect(timedOut, 4);
+  });
+
+  test('a start failure does not report an observer timeout', () async {
+    final states = StreamController<PlaybackBringupState>.broadcast();
+    addTearDown(states.close);
+    int? timedOut;
+    final result = await observeChannelTune(
+      channelId: 'target',
+      states: states.stream,
+      timeout: const Duration(seconds: 1),
+      onTimeout: (token) => timedOut = token,
+      start: () async {
+        states.add(_state(PlaybackBringupPhase.opening, token: 4));
+        throw TimeoutException('request');
+      },
+    );
+    expect(result, isNull);
+    expect(timedOut, isNull);
   });
 }

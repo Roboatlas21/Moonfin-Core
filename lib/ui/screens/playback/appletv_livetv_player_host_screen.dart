@@ -119,6 +119,8 @@ class _AppleTvLiveTvPlayerHostScreenState
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideSelection;
+  int? _timedOutGuideTuneSession;
+  VoidCallback? _dismissGuideTuneFailure;
 
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
 
@@ -129,6 +131,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     _currentIndex = selection.index;
     _guideFilter = selection.filter;
     _pendingGuideSelection = null;
+    _clearGuideTuneTimeout();
   }
 
   @override
@@ -163,7 +166,15 @@ class _AppleTvLiveTvPlayerHostScreenState
     );
     _bringupSub = _manager.bringupStateStream.listen((state) {
       if (!mounted || _exiting) return;
-      _pushMetadata();
+      if (state.phase == PlaybackBringupPhase.failed &&
+          state.sessionToken == _timedOutGuideTuneSession) {
+        _timedOutGuideTuneSession = null;
+      }
+      final recovered =
+          state.phase == PlaybackBringupPhase.ready &&
+          state.sessionToken == _timedOutGuideTuneSession &&
+          _finishTimedOutGuideTune();
+      if (!recovered) _pushMetadata();
       if (state.phase == PlaybackBringupPhase.ready) {
         _pushSubtitleStyle(force: true);
         _backend?.reportVolumeTo(_manager);
@@ -343,6 +354,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   }
 
   Future<void> _playCurrentChannel() async {
+    _clearGuideTuneTimeout();
     _captions.onNewStream();
     // Until the new channel is up, a failure belongs to the tune below.
     _channelIsUp = false;
@@ -357,10 +369,12 @@ class _AppleTvLiveTvPlayerHostScreenState
       rawData: channel.rawData,
     );
     final allowDirect = _prefs.get(UserPreferences.liveTvDirectPlayEnabled);
+    int? timedOutSession;
     final terminalState = await observeChannelTune(
       channelId: channel.id,
       states: _manager.bringupStateStream,
       timeout: channelTuneTimeout,
+      onTimeout: selection == null ? null : (token) => timedOutSession = token,
       start: () => _manager.playItems(
         [item],
         subtitleStreamIndex: _captions.picked ? -1 : null,
@@ -388,22 +402,57 @@ class _AppleTvLiveTvPlayerHostScreenState
         latest?.itemId == channel.id &&
         latest?.sessionToken == terminalState?.sessionToken;
     if (!_channelIsUp) {
-      _showChannelFailed(channel.name);
+      // The observer can time out while this same session is still starting.
+      if (timedOutSession != null &&
+          latest?.sessionToken == timedOutSession &&
+          latest?.phase != PlaybackBringupPhase.failed) {
+        _timedOutGuideTuneSession = timedOutSession;
+        if (_finishTimedOutGuideTune()) return;
+      }
+      _showChannelFailed(channel.name, messageId: _timedOutGuideTuneSession);
       return;
     }
-    if (selection != null) {
-      _adoptGuideSelection(selection);
-      unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
-      _readSchedule();
-    }
+    if (selection != null) _commitGuideTune(selection);
     _pushMetadata();
     _warmSchedule();
+  }
+
+  bool _finishTimedOutGuideTune() {
+    final session = _timedOutGuideTuneSession;
+    final selection = _pendingGuideSelection;
+    final latest = _manager.bringupState;
+    if (session == null ||
+        selection == null ||
+        latest.sessionToken != session ||
+        latest.itemId != selection.channel.id ||
+        latest.phase != PlaybackBringupPhase.ready) {
+      return false;
+    }
+    _channelIsUp = true;
+    _commitGuideTune(selection);
+    _pushMetadata();
+    _warmSchedule();
+    return true;
+  }
+
+  void _commitGuideTune(GuidePlaybackSelection selection) {
+    _adoptGuideSelection(selection);
+    unawaited(
+      _prefs.set(UserPreferences.liveTvLastChannelId, selection.channel.id),
+    );
+    _readSchedule();
+  }
+
+  void _clearGuideTuneTimeout() {
+    _timedOutGuideTuneSession = null;
+    _dismissGuideTuneFailure?.call();
+    _dismissGuideTuneFailure = null;
   }
 
   /// The Flutter player's failure card, as an alert over the native player
   /// with the same Retry. Before the player is up, there's only Flutter to
   /// show it on.
-  void _showChannelFailed(String channelName) {
+  void _showChannelFailed(String channelName, {int? messageId}) {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context);
     final message = l10n.failedToPlayChannel(channelName);
@@ -414,11 +463,16 @@ class _AppleTvLiveTvPlayerHostScreenState
           message,
           actionLabel: l10n.retry,
           closeLabel: l10n.close,
+          messageId: messageId,
         ),
       );
+      if (messageId != null) {
+        _dismissGuideTuneFailure = () =>
+            unawaited(backend.dismissMessage(messageId));
+      }
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
+    final alert = ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
         action: SnackBarAction(
@@ -427,10 +481,11 @@ class _AppleTvLiveTvPlayerHostScreenState
         ),
       ),
     );
+    if (messageId != null) _dismissGuideTuneFailure = alert.close;
   }
 
   Future<void> _retryCurrentChannel() async {
-    if (_switching || _exiting) return;
+    if (_switching || _exiting || _channelIsUp) return;
     _switching = true;
     try {
       await _playCurrentChannel();

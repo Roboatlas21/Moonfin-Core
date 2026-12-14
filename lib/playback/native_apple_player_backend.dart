@@ -180,12 +180,17 @@ class NativeApplePlayerBackend
     String? title,
     String? actionLabel,
     required String closeLabel,
+    int? messageId,
   }) => _invoke<void>('showMessage', {
     'message': message,
     'title': ?title,
     'actionLabel': ?actionLabel,
     'closeLabel': closeLabel,
+    'messageId': ?messageId,
   });
+
+  Future<void> dismissMessage(int messageId) =>
+      _invoke<void>('dismissMessage', {'messageId': messageId});
 
   bool get isPlayerPresented => _playerPresented && !_audioOnly;
 
