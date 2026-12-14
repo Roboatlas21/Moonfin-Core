@@ -69,6 +69,7 @@ void main() {
     when(() => sync.seerrAvailable).thenReturn(false);
     when(() => sync.tmdbAvailable).thenReturn(false);
     when(() => sync.pluginAvailable).thenReturn(false);
+    when(() => sync.notificationsOffered).thenReturn(false);
     when(() => sync.calendarAvailable).thenReturn(false);
     when(() => sync.calendarRemindersAvailable).thenReturn(false);
     GetIt.instance
