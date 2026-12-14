@@ -489,16 +489,31 @@ class _AppleTvLiveTvPlayerHostScreenState
       }
       return;
     }
-    final alert = ScaffoldMessenger.of(context).showSnackBar(
+    final messenger = ScaffoldMessenger.of(context);
+    var visible = false;
+    var dismissWhenVisible = false;
+    late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason> alert;
+    alert = messenger.showSnackBar(
       SnackBar(
         content: Text(message),
+        onVisible: messageId == null ? null : () {
+          visible = true;
+          if (dismissWhenVisible) alert.close();
+        },
         action: SnackBarAction(
           label: l10n.retry,
           onPressed: () => unawaited(_retryCurrentChannel()),
         ),
       ),
     );
-    if (messageId != null) _dismissGuideTuneFailure = alert.close;
+    if (messageId != null) {
+      unawaited(alert.closed.then<void>((_) => visible = false));
+      _dismissGuideTuneFailure = () {
+        dismissWhenVisible = true;
+        // The controller can only close its own snackbar while it is current.
+        if (visible && messenger.mounted) alert.close();
+      };
+    }
   }
 
   Future<void> _retryCurrentChannel() async {

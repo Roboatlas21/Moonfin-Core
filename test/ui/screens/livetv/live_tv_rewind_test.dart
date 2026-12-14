@@ -676,7 +676,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  for (final outcome in ['same session', 'automatic fallback', 'unrelated tune']) {
+  for (final outcome in ['same session', 'automatic fallback', 'unrelated tune', 'queued Flutter message']) {
     testWidgets('native Guide adopts only its own late tune ($outcome)', (tester) async {
       var metadata = <dynamic, dynamic>{};
       final messages = <Object?>[];
@@ -701,9 +701,16 @@ void main() {
       expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
       final token = manager.bringupState.sessionToken!;
+      final queuedMessage = outcome == 'queued Flutter message';
+      final messenger = ScaffoldMessenger.of(tester.element(find.byType(AppleTvLiveTvPlayerHostScreen)));
+      if (queuedMessage) {
+        await GetIt.instance<NativeApplePlayerBackend>().suspendPlayer();
+        messenger.showSnackBar(const SnackBar(content: Text('Other message'), duration: Duration(minutes: 1)));
+        await tester.pumpAndSettle();
+      }
       await tester.pump(const Duration(seconds: 36));
       await tester.pump();
-      expect(messages, [token]);
+      expect(messages, queuedMessage ? isEmpty : [token]);
 
       manager.publishBringup(PlaybackBringupState(
         phase: PlaybackBringupPhase.ready,
@@ -716,6 +723,7 @@ void main() {
 
       switch (outcome) {
         case 'same session':
+        case 'queued Flutter message':
           ready.complete();
         case 'automatic fallback':
           for (final phase in [PlaybackBringupPhase.resolving, PlaybackBringupPhase.ready]) {
@@ -732,13 +740,20 @@ void main() {
           ]);
       }
       await tester.pumpAndSettle();
+      if (queuedMessage) {
+        expect(tester.takeException(), isNull);
+        expect(find.text('Other message'), findsOneWidget);
+        messenger.hideCurrentSnackBar();
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.retry), findsNothing);
+      }
       final matched = outcome != 'unrelated tune';
       expect(
         (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
         matched ? ['zdf', 'news24'] : ['ard'],
       );
       expect(prefs.get(UserPreferences.liveTvLastChannelId), matched ? 'zdf' : 'ard');
-      expect(dismissals, matched ? [token] : isEmpty);
+      expect(dismissals, matched && !queuedMessage ? [token] : isEmpty);
       if (matched) {
         await sendNativeAction(tester, {'event': 'messageAction'});
         expect(manager.playedChannelIds, ['ard', 'zdf']);
