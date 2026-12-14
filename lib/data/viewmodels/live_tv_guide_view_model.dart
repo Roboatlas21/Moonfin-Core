@@ -403,10 +403,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final resumingCategory = _categoryFetchInFlight &&
         _channelQuery.isEmpty &&
         _categoryBrowseInterruptedBySearch;
+    final hasCategoryLookup =
+        _pendingCategorySearch?.scope.$1 == _categoryRequest;
     if (_isCategory(_filter) &&
-        (_channelQuery.isNotEmpty ||
-            resumingCategory ||
-            _pendingCategorySearch?.scope.$1 == _categoryRequest)) {
+        (_channelQuery.isNotEmpty || resumingCategory || hasCategoryLookup)) {
       if (_programReloadGeneration == _loadGeneration) {
         unawaited(_reloadPrograms());
         return;
@@ -416,8 +416,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         unawaited(_loadCategoryPrograms(keepListings: resumingCategory));
         return;
       }
-      if (_state == GuideState.loading && categorySearchPending) {
-        // Sorting changes row order while the opening search checks the same IDs.
+      if (_state == GuideState.loading && hasCategoryLookup) {
+        // The opening load can finish the current query after sorting.
         _notifyListeners();
         return;
       }

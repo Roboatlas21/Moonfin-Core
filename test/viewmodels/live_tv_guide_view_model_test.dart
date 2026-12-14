@@ -650,34 +650,38 @@ void main() {
     );
   }
 
-  test('sorting during the opening category search keeps the pending match', () async {
-    _stubChannels(liveTv, _numberedChannels(400));
-    final pending = Completer<void>();
-    var targetedRequests = 0;
-    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
-      final ids = _requestedIds(call);
-      if (ids.singleOrNull == 'c350') {
-        targetedRequests++;
-        await pending.future;
-      }
-      return _listings(ids.take(30), sports: true);
+  for (final editQuery in [false, true]) {
+    test('sorting during the opening category search keeps the current match (edit: $editQuery)', () async {
+      _stubChannels(liveTv, _numberedChannels(400));
+      final pending = Completer<void>();
+      final targetedRequests = <String>[];
+      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        if (ids.singleOrNull case final id?) {
+          targetedRequests.add(id);
+          if (id == 'c350') await pending.future;
+        }
+        return _listings(ids.take(30), sports: true);
+      });
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+      addTearDown(vm.dispose);
+      vm.setChannelQuery('Ch c350');
+      final opening = vm.load();
+      await pumpEventQueue();
+      expect(vm.state, GuideState.loading);
+      expect(targetedRequests, ['c350']);
+
+      if (editQuery) vm.setChannelQuery('Ch c390');
+      vm.setSortBy(ChannelSortBy.name);
+      pending.complete();
+      await opening;
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.sortBy, ChannelSortBy.name);
+      expect(vm.filteredChannels.map((channel) => channel.id), [editQuery ? 'c390' : 'c350']);
+      expect(targetedRequests, ['c350', if (editQuery) 'c390']);
     });
-    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
-    addTearDown(vm.dispose);
-    vm.setChannelQuery('Ch c350');
-    final opening = vm.load();
-    await pumpEventQueue();
-    expect(vm.state, GuideState.loading);
-    expect(targetedRequests, 1);
-
-    vm.setSortBy(ChannelSortBy.name);
-    pending.complete();
-    await opening;
-
-    expect(vm.state, GuideState.ready);
-    expect(vm.filteredChannels.map((channel) => channel.id), ['c350']);
-    expect(targetedRequests, 1);
-  });
+  }
 
   for (final (activating, clearSearch) in [
     (true, false),
