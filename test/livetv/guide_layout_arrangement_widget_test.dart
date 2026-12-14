@@ -259,7 +259,7 @@ void main() {
     );
   });
 
-  Future<void> checkCompactGuide(WidgetTester tester) async {
+  Future<void> checkCompactGuide(WidgetTester tester, {required bool tv}) async {
     const surface = Size(960, 540);
     await pumpGuide(tester, surface: surface);
 
@@ -281,7 +281,6 @@ void main() {
       availableHeight: area.height,
     );
 
-    final tv = PlatformDetection.isTV;
     expect(find.byType(CustomTVTextField), tv ? findsOneWidget : findsNothing);
     final search = tester.getRect(
       tv ? find.byType(CustomTVTextField) : find.byType(TextField),
@@ -339,7 +338,7 @@ void main() {
 
   testWidgets(
     'compact landscape chrome leaves five full guide rows visible',
-    checkCompactGuide,
+    (tester) => checkCompactGuide(tester, tv: PlatformDetection.isTV),
   );
 
   for (final layout in [InterfaceLayout.phone, InterfaceLayout.tv]) {
@@ -348,7 +347,10 @@ void main() {
       tearDown(
         () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
       );
-      testWidgets('the search and five full guide rows fit', checkCompactGuide);
+      testWidgets(
+        'the search and five full guide rows fit',
+        (tester) => checkCompactGuide(tester, tv: layout == InterfaceLayout.tv),
+      );
     });
   }
 

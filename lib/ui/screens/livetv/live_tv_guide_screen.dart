@@ -235,6 +235,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     int navigation,
   })?
   _pendingPickerRestore;
+  Future<void> Function()? _pendingPlaybackFocusRestore;
   bool _checkingPickerRestore = false;
   ({Object token, String channelId})? _pendingChannelRebind;
   String? get _pendingChannelRebindId => _pendingChannelRebind?.channelId;
@@ -507,6 +508,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     _scheduleInitialChannelFocus();
     if (_pendingPickerRestore != null) _schedulePickerRestore();
+    final restorePlaybackFocus = _pendingPlaybackFocusRestore;
+    if (restorePlaybackFocus != null && _vm.state != GuideState.loading) {
+      _pendingPlaybackFocusRestore = null;
+      if (_vm.state == GuideState.ready) unawaited(restorePlaybackFocus());
+    }
     _scheduleApplyPendingVerticalMove();
   }
 
@@ -2017,6 +2023,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _applyChannelQuery(String query) {
     _suppressPickerRestorePrefetch = false;
     _pendingPickerRestore = null;
+    _pendingPlaybackFocusRestore = null;
     _pendingChannelRebind = null;
     final previousIds = _visibleChannelIds;
     final previousSelection = _selection;
@@ -3998,18 +4005,26 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     if (confirmedChannelId != null) _clearChannelSearch();
     if (_channelSearchFocus.hasFocus) return;
-    final home = search.isEmpty ? _homeChannelId : confirmedChannelId;
-    final target = _vm.filteredChannels.any((channel) => channel.id == home)
-        ? home
-        : channelId;
     final restoredSearch = _channelSearch.text;
-    await _restoreChannelFocus(
-      target,
-      () =>
-          sameGuideView() &&
-          !_channelSearchFocus.hasFocus &&
-          _channelSearch.text == restoredSearch,
-    );
+    Future<void> restoreFocus() async {
+      final home = search.isEmpty ? _homeChannelId : confirmedChannelId;
+      final target = _vm.filteredChannels.any((channel) => channel.id == home)
+          ? home
+          : channelId;
+      await _restoreChannelFocus(
+        target,
+        () =>
+            sameGuideView() &&
+            !_channelSearchFocus.hasFocus &&
+            _channelSearch.text == restoredSearch,
+      );
+    }
+
+    if (_vm.state == GuideState.loading) {
+      _pendingPlaybackFocusRestore = restoreFocus;
+    } else {
+      await restoreFocus();
+    }
   }
 
   void _showProgramDetails(GuideProgram program) {

@@ -858,6 +858,58 @@ void main() {
     },
   );
 
+  testWidgets('return from playback restores focus after category Search clears', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    channelCount = 2;
+    final now = DateTime(2026, 1, 10, 10, 15);
+    _fixtureWindowStart = guideLeftEdge(now);
+    final initialPage = Completer<Map<String, dynamic>>();
+    final resumedPage = Completer<void>();
+    var browsing = 0;
+    when(() => _guideRequest(liveTvApi, isMovie: true)).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      if (ids.contains('ch0')) {
+        if (++browsing == 1) return initialPage.future;
+        await resumedPage.future;
+      }
+      return {'Items': [for (final id in ids) ..._programsFor(id, flag: 'IsMovie')]};
+    });
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(
+        now: () => now, initialFilter: (GuideFilter.movies, null),
+      )),
+      GoRoute(path: Destinations.liveTvPlayer, builder: (_, _) => const Scaffold(body: Text('Player'))),
+    ]);
+    addTearDown(router.dispose);
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp.router(
+      routerConfig: router,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+    ));
+    await _pumpFrames(tester);
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    search.controller.text = 'Channel 1';
+    await _pumpFrames(tester);
+    initialPage.completeError(TimeoutException('category page'));
+    await _pumpFrames(tester);
+    await focus(tester, 'GuideChannel:0');
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('Player'), findsOneWidget);
+
+    router.pop<String>('ch1');
+    await _pumpFrames(tester);
+    expect(search.controller.text, isEmpty);
+    expect(browsing, 2);
+    expect(find.byType(EpgChannelCell), findsNothing);
+    resumedPage.complete();
+    await _pumpFrames(tester);
+
+    expect(_focusedLabel(), 'GuideChannel:1');
+  });
+
   for (final (removeFirst, moveToSearch) in [
     (false, false),
     (true, false),

@@ -231,12 +231,12 @@ void main() {
     });
   }
 
-  for (final reloading in [false, true]) {
-    test('clearing Favorites Search while listings load (reload: $reloading)', () async {
+  for (final (reloading, favoriting) in [(false, false), (true, false), (true, true)]) {
+    test('Favorites follows Search and favorites while loading (reload: $reloading, favorite: $favoriting)', () async {
       final channels = _numberedChannels(61);
       for (final (index, channel) in channels.indexed) {
-        channel['Name'] = index == 60 ? 'West' : 'East $index';
-        channel['UserData'] = {'IsFavorite': true};
+        channel['Name'] = index == 60 && !favoriting ? 'West' : 'East $index';
+        channel['UserData'] = {'IsFavorite': index != 60 || !favoriting};
       }
       _stubChannels(liveTv, channels);
       final first = DateTime.utc(2026, 9, 11, 10);
@@ -264,7 +264,12 @@ void main() {
       await pumpEventQueue();
       expect(held, isTrue);
       expect(vm.state, GuideState.loading);
-      vm.setChannelQuery('');
+      if (favoriting) {
+        userDataSync.publish('c60', {'IsFavorite': true});
+        vm.syncChannelUserData();
+      } else {
+        vm.setChannelQuery('');
+      }
       pending.complete();
       await loading;
 

@@ -632,9 +632,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     while (!_disposed &&
         generation == _loadGeneration &&
         _filter == GuideFilter.favorites) {
-      final scope = (_programGeneration, _searchRevision);
+      final scope = (_programGeneration, _listingRevision);
       await ensureProgramsForChannels(filteredChannels.map((c) => c.id).toList());
-      if (scope == (_programGeneration, _searchRevision)) return;
+      if (scope == (_programGeneration, _listingRevision)) return;
     }
   }
 
