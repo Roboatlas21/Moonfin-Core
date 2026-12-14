@@ -425,6 +425,30 @@ void main() {
     expect(rail.focusNodeFor(rail.selectedIndex).hasPrimaryFocus, isTrue);
   });
 
+  for (final mode in [
+    LiveTvCategoryDisplay.programmes,
+    LiveTvCategoryDisplay.groups,
+  ]) {
+    testWidgets('TV focus leaves a removed category shortcut ($mode)', (tester) async {
+      _useLayout(InterfaceLayout.tv);
+      final prefs = GetIt.instance<UserPreferences>();
+      await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+      stubLocalGroup();
+      await pumpGuide(tester);
+      await focus(tester, 'GuideShortcut:category:movies');
+
+      await prefs.set(UserPreferences.liveTvCategoryDisplay, mode);
+      await _pumpFrames(tester);
+
+      if (mode == LiveTvCategoryDisplay.groups) {
+        expect(_focusedLabel(), 'GuideBrowse');
+      } else {
+        final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
+        expect(rail.focusNodeFor(rail.selectedIndex).hasPrimaryFocus, isTrue);
+      }
+    });
+  }
+
   testWidgets('Down from the mini-player reaches Guide Retry', (tester) async {
     _useLayout(InterfaceLayout.tv);
     when(

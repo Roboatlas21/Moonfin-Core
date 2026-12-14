@@ -994,11 +994,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _syncFilterControlFocus() {
     if (!_mayTakeFocus) return;
+    final focused = FocusManager.instance.primaryFocus;
+    final onShortcut = _shortcutNodes.containsValue(focused);
     if (_usesPicker) {
-      if (_filterFocusNodes.containsValue(FocusManager.instance.primaryFocus)) {
+      if (_filterFocusNodes.containsValue(focused) ||
+          (onShortcut &&
+              !_shortcuts.any((choice) => _shortcutNodes[choice] == focused))) {
         _browseFocus.requestFocus();
       }
-    } else if (_browseFocus.hasPrimaryFocus) {
+    } else if (_browseFocus.hasPrimaryFocus || onShortcut) {
       _focusFilterRail();
     }
   }
