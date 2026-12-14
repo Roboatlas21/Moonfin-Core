@@ -45,7 +45,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   final _nodes = <_RowId, FocusNode>{};
-  final _focusedRow = ValueNotifier<_RowId?>(null);
+  _RowId? _focusedRow;
   ScrollController? _scroll;
   bool _resetScrollOnAttach = false;
   String _query = '';
@@ -68,7 +68,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   @override
   void didUpdateWidget(GuideFilterPicker oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final focused = _focusedRow.value;
+    final focused = _focusedRow;
     if (focused == null) return;
     final (filter, group) = focused;
     if ((group != null && !widget.includeGroups) ||
@@ -101,16 +101,10 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
 
   List<_Row> _rows(AppLocalizations l10n) {
     final rows = <_Row>[];
-    void section(String label) =>
-        rows.add((label: label, id: null, icon: null, count: null));
 
     void add(GuideFilterChoice choice) {
       final (filter, group) = choice;
-      final label =
-          group ??
-          (filter == GuideFilter.all
-              ? l10n.guideAllChannels
-              : guideFilterLabel(filter, l10n));
+      final label = guideFilterChoiceLabel(choice, l10n);
       if (!label.toLowerCase().contains(_query)) return;
       rows.add((
         id: choice,
@@ -135,7 +129,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     add((GuideFilter.favorites, null));
     void addSection(String title, Iterable<GuideFilterChoice> choices) {
       final start = rows.length;
-      section(title);
+      rows.add((label: title, id: null, icon: null, count: null));
       for (final choice in choices) {
         add(choice);
       }
@@ -180,7 +174,6 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     _scroll?.dispose();
     _search.dispose();
     _searchFocus.dispose();
-    _focusedRow.dispose();
     for (final node in _nodes.values) {
       node.dispose();
     }
@@ -247,7 +240,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     return Focus(
       canRequestFocus: false,
       onKeyEvent: (_, event) {
-        final id = _focusedRow.value;
+        final id = _focusedRow;
         final rowFocus = _nodes[id];
         if (PlatformDetection.isTV &&
             id != null &&
@@ -343,7 +336,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                           for (var i = 0; i < rows.length; i++)
                             if (rows[i].id != null) rows[i].id!: i,
                         };
-                        final focused = _focusedRow.value;
+                        final focused = _focusedRow;
                         if (focused != null && !indices.containsKey(focused)) {
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             if (!mounted ||
@@ -397,8 +390,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                                 ),
                               );
                             }
-                            final choice = id;
-                            final active = choice == widget.vm.filterChoice;
+                            final active = id == widget.vm.filterChoice;
                             final rowFocus = _nodes.putIfAbsent(
                               id,
                               FocusNode.new,
@@ -412,9 +404,9 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                               focusNode: rowFocus,
                               onFocusChange: (focused) {
                                 if (focused) {
-                                  _focusedRow.value = id;
-                                } else if (_focusedRow.value == id) {
-                                  _focusedRow.value = null;
+                                  _focusedRow = id;
+                                } else if (_focusedRow == id) {
+                                  _focusedRow = null;
                                 }
                                 if (outlineOnFocus && mounted) setState(() {});
                               },
@@ -443,7 +435,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                                   : AppColorScheme.accent,
                               leading: Icon(
                                 row.icon,
-                                color: choice.$1 == GuideFilter.favorites
+                                color: id.$1 == GuideFilter.favorites
                                     ? AppColorScheme.onSurface
                                     : null,
                               ),
@@ -459,7 +451,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                                   if (active) const Icon(Icons.check),
                                 ],
                               ),
-                              onTap: () => Navigator.of(context).pop(choice),
+                              onTap: () => Navigator.of(context).pop(id),
                             );
                           },
                         );

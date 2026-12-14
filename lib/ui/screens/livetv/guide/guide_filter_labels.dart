@@ -13,3 +13,11 @@ String guideFilterLabel(GuideFilter filter, AppLocalizations l10n) =>
       GuideFilter.premiere => l10n.premiere,
       GuideFilter.favorites => l10n.favorites,
     };
+
+String guideFilterChoiceLabel(GuideFilterChoice choice, AppLocalizations l10n) {
+  final (filter, group) = choice;
+  return group ??
+      (filter == GuideFilter.all
+          ? l10n.guideAllChannels
+          : guideFilterLabel(filter, l10n));
+}

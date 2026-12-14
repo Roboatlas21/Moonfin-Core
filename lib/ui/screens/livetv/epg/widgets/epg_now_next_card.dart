@@ -114,7 +114,8 @@ class EpgNowNextCard extends StatelessWidget {
                   AppLocalizations.of(context).noProgramData,
                   style: textTheme.bodyMedium?.copyWith(color: muted),
                 ),
-              if (loadState == GuideChannelLoadState.loaded && nowTitle != null)
+              if (loadState == GuideChannelLoadState.loaded &&
+                  nowTitle != null) ...[
                 Row(
                   children: [
                     if (isLive) ...[_liveBadge(), const SizedBox(width: 6)],
@@ -128,8 +129,6 @@ class EpgNowNextCard extends StatelessWidget {
                     ),
                   ],
                 ),
-              if (loadState == GuideChannelLoadState.loaded &&
-                  nowTitle != null) ...[
                 const SizedBox(height: 8),
                 Row(
                   children: [

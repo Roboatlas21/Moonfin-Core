@@ -501,6 +501,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   ({Object request, (int, DateTime, DateTime, int) scope})?
   _pendingCategorySearch;
 
+  (int, DateTime, DateTime) get _categoryWindowScope =>
+      (_categoryRequest, _windowStart, _windowEnd);
+
   (int, DateTime, DateTime, int) get _categorySearchScope =>
       (_categoryRequest, _windowStart, _windowEnd, _searchRevision);
 
@@ -869,13 +872,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// reloads in full.
   Future<void> _refreshRecordingState() async {
     final recordingRevision = liveTvRecordingRevision.value;
-    final scope = (_categoryRequest, _windowStart, _windowEnd);
+    final scope = _categoryWindowScope;
     try {
       if (_isCategory(_filter)) await _refreshCategoryRows();
       await _refreshLoadedChannels(_now());
       _loadedRecordingRevision = recordingRevision;
     } catch (_) {
-      if (!_disposed && scope == (_categoryRequest, _windowStart, _windowEnd)) {
+      if (!_disposed && scope == _categoryWindowScope) {
         await _reloadPrograms();
       }
     }
@@ -885,7 +888,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// change which programs belong to the category, so the channels already
   /// shown are fetched again and their lists swapped.
   Future<void> _refreshCategoryRows() async {
-    final scope = (_categoryRequest, _windowStart, _windowEnd);
+    final scope = _categoryWindowScope;
     final filter = _filter;
     final channels = _categoryPrograms.keys
         .map(channelForId)
@@ -896,9 +899,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final batch = channels.sublist(i, min(i + size, channels.length));
       final read = ++_categoryRead;
       final fetched = await _fetchPrograms(batch, category: filter);
-      if (_disposed || scope != (_categoryRequest, _windowStart, _windowEnd)) {
-        return;
-      }
+      if (_disposed || scope != _categoryWindowScope) return;
       _storeCategoryBatch(batch, fetched, read);
     }
     _notifyListeners();
@@ -1186,25 +1187,23 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .where((c) => !_categoryReadsByChannel.containsKey(c.id))
         .toList();
     if (missing.isEmpty) return;
-    final scope = (_categoryRequest, _windowStart, _windowEnd);
+    final scope = _categoryWindowScope;
     final read = ++_categoryRead;
+    bool current() =>
+        !_disposed &&
+        scope == _categoryWindowScope &&
+        (searchRevision == null || searchRevision == _searchRevision);
+
     try {
       final fetched = await _fetchPrograms(missing, category: filter);
-      if (_disposed ||
-          scope != (_categoryRequest, _windowStart, _windowEnd) ||
-          (searchRevision != null && searchRevision != _searchRevision)) {
-        return;
-      }
+      if (!current()) return;
       _storeCategoryBatch(missing, fetched, read);
       _notifyListeners();
     } catch (error) {
-      if (!_disposed &&
-          searchRevision != null &&
-          searchRevision == _searchRevision &&
-          scope == (_categoryRequest, _windowStart, _windowEnd)) {
-        if (missing.any((c) => !_categoryReadsByChannel.containsKey(c.id))) {
-          _listingLoadError = error;
-        }
+      if (searchRevision != null &&
+          current() &&
+          missing.any((c) => !_categoryReadsByChannel.containsKey(c.id))) {
+        _listingLoadError = error;
       }
       debugPrint('Live TV category lookup failed (${error.runtimeType})');
     }
@@ -1238,7 +1237,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       : _programBatchSize;
 
   Future<void> _walkCategory({int minHighWater = 0}) async {
-    final scope = (_categoryRequest, _windowStart, _windowEnd);
+    final scope = _categoryWindowScope;
     final filter = _filter;
     final size = _categoryRequestSize(filter);
     _categoryLoadedFor = filter;
@@ -1256,22 +1255,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       try {
         fetched = await _fetchPrograms(batch, category: filter);
       } catch (_) {
-        if (_disposed || scope != (_categoryRequest, _windowStart, _windowEnd)) {
-          return;
-        }
+        if (_disposed || scope != _categoryWindowScope) return;
         if (_channelQuery.isEmpty) rethrow;
         // Search can use its targeted lookup and resume this page later.
         _categoryBrowseInterruptedBySearch = true;
         return;
       }
-      if (_disposed || scope != (_categoryRequest, _windowStart, _windowEnd)) {
-        return;
-      }
+      if (_disposed || scope != _categoryWindowScope) return;
       _categoryHighWater = end;
       _storeCategoryBatch(batch, fetched, read);
       if (fetched.isNotEmpty) _notifyListeners();
     }
-    if (scope == (_categoryRequest, _windowStart, _windowEnd)) {
+    if (scope == _categoryWindowScope) {
       _categoryBrowseInterruptedBySearch = false;
     }
   }

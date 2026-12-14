@@ -2155,15 +2155,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  String _activeFilterLabel(AppLocalizations l10n) =>
-      _vm.selectedGroup ??
-      (_vm.filter == GuideFilter.all
-          ? l10n.guideAllChannels
-          : _filterLabel(_vm.filter, l10n));
-
   Widget _buildBrowseControls({bool compact = false}) {
     final l10n = AppLocalizations.of(context);
-    final filterLabel = _activeFilterLabel(l10n);
+    final filterLabel = guideFilterChoiceLabel(_vm.filterChoice, l10n);
     final compactBrowse = compact && !PlatformDetection.useMobileUi;
     final browseHeight = compactBrowse
         ? _kCompactToolbarHeight
@@ -2948,12 +2942,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  String _filterLabel(GuideFilter filter, [AppLocalizations? labels]) =>
-      guideFilterLabel(filter, labels ?? AppLocalizations.of(context));
+  String _filterLabel(GuideFilter filter) =>
+      guideFilterLabel(filter, AppLocalizations.of(context));
 
   Widget _buildPlayerFilter() {
     final l10n = AppLocalizations.of(context);
-    final label = _activeFilterLabel(l10n);
+    final label = guideFilterChoiceLabel(_vm.filterChoice, l10n);
     return SizedBox(
       width: _layoutProfile.channelColumnWidth,
       height: max(
