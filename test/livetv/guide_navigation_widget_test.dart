@@ -592,19 +592,21 @@ void main() {
     );
   }
 
-  for (final lookupFails in [false, true]) {
-    testWidgets('mini-player restores category focus after checking the tuned station (failed: $lookupFails)', (
+  for (final outcome in ['success', 'failure', 'display change']) {
+    testWidgets('mini-player restores focus after a tuned station lookup ($outcome)', (
       tester,
     ) async {
       _useLayout(InterfaceLayout.tv);
       channelCount = 251;
       stubLocalGroup();
+      final lookup = Completer<Map<String, dynamic>>();
       var requestedTunedStation = false;
       when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
         final ids = call.namedArguments[#channelIds] as List<String>;
         if (ids.singleOrNull == 'ch250') {
           requestedTunedStation = true;
-          if (lookupFails) throw TimeoutException('tuned station listings');
+          if (outcome == 'failure') throw TimeoutException('tuned station listings');
+          if (outcome == 'display change') return lookup.future;
         }
         return {
           'Items': [
@@ -623,7 +625,15 @@ void main() {
       await _pumpFrames(tester);
 
       expect(requestedTunedStation, isTrue);
-      final expected = lookupFails ? 'Channel 0' : 'Channel 250';
+      if (outcome == 'display change') {
+        await GetIt.instance<UserPreferences>().set(
+          UserPreferences.liveTvCategoryDisplay,
+          LiveTvCategoryDisplay.groups,
+        );
+        lookup.complete({'Items': _programsFor('ch250', flag: 'IsSports')});
+        await _pumpFrames(tester);
+      }
+      final expected = outcome == 'failure' ? 'Channel 0' : 'Channel 250';
       final row = find.byWidgetPredicate(
         (widget) => widget is EpgChannelCell && widget.name == expected && widget.focused,
       );

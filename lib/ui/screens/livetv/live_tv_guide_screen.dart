@@ -853,8 +853,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         currentChannelId != channel.id &&
         choice.$1.isProgrammeCategory &&
         canRestore()) {
+      final display = _categoryDisplay;
       await _vm.ensureCategoryChannel(currentChannelId);
-      if (_vm.filterChoice != choice) return;
+      if (_vm.filterChoice != choice &&
+          (_categoryDisplay == display ||
+              !_vm.filteredChannels.any((row) => row.id == currentChannelId))) {
+        return;
+      }
     }
     await _restoreChannelFocus(
       currentChannelId ?? channel.id,
