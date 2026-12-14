@@ -627,6 +627,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadLatestFavoritesSearchMatches() async {
+    final generation = _loadGeneration;
+    while (!_disposed &&
+        generation == _loadGeneration &&
+        _filter == GuideFilter.favorites) {
+      final revision = _searchRevision;
+      await ensureProgramsForChannels(filteredChannels.map((c) => c.id).toList());
+      if (revision == _searchRevision) return;
+    }
+  }
+
   void _resetListingCursor() {
     _listingRevision++;
     _programsHighWater = 0;
@@ -1033,9 +1044,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (_filter == GuideFilter.favorites) {
         openingCategoryActivation ??= _categoryActivation;
         try {
-          await ensureProgramsForChannels(
-            filteredChannels.map((c) => c.id).toList(),
-          );
+          await _loadLatestFavoritesSearchMatches();
         } catch (_) {
           if (_filter == GuideFilter.favorites) rethrow;
         }
@@ -1421,9 +1430,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           if (_disposed || loadGeneration != _loadGeneration) return;
         }
         if (_filter == GuideFilter.favorites) {
-          await ensureProgramsForChannels(
-            filteredChannels.map((channel) => channel.id).toList(),
-          );
+          await _loadLatestFavoritesSearchMatches();
         }
       }
       if (_disposed || loadGeneration != _loadGeneration) return;

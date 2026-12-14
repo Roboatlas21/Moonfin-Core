@@ -209,18 +209,13 @@ void main() {
       final channels = _numberedChannels(60);
       channels.last['UserData'] = {'IsFavorite': true};
       _stubChannels(liveTv, channels);
-      final ordinaryRequests = <List<String>>[];
+      final requests = <(bool, List<String>)>[];
       when(() => _guide(liveTv)).thenAnswer((call) async {
         final ids = _requestedIds(call);
-        ordinaryRequests.add(ids);
-        if (filter != GuideFilter.favorites || ids.any((id) => id != 'c59')) {
-          throw TimeoutException('unrelated listings');
-        }
-        return _listings(ids);
+        final sports = call.namedArguments[#isSports] == true;
+        requests.add((sports, ids));
+        return _listings(ids.where((id) => id == 'c59'), sports: sports);
       });
-      when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer(
-        _serverFiltered((id) => id == 'c59'),
-      );
       final vm = LiveTvGuideViewModel(client, initialFilter: (filter, null));
       addTearDown(vm.dispose);
 
@@ -229,9 +224,52 @@ void main() {
       expect(vm.state, GuideState.ready);
       expect(vm.filteredChannels.single.id, 'c59');
       expect(vm.programsForChannel('c59').single.id, 'p-c59');
-      expect(ordinaryRequests, [
-        if (filter == GuideFilter.favorites) ['c59'],
-      ]);
+      expect(requests.single.$1, filter == GuideFilter.sports);
+      expect(requests.single.$2, filter == GuideFilter.sports
+          ? List.generate(60, (i) => 'c$i')
+          : ['c59']);
+    });
+  }
+
+  for (final reloading in [false, true]) {
+    test('clearing Favorites Search while listings load (reload: $reloading)', () async {
+      final channels = _numberedChannels(61);
+      for (final (index, channel) in channels.indexed) {
+        channel['Name'] = index == 60 ? 'West' : 'East $index';
+        channel['UserData'] = {'IsFavorite': true};
+      }
+      _stubChannels(liveTv, channels);
+      final first = DateTime.utc(2026, 9, 11, 10);
+      final next = first.add(const Duration(hours: 1));
+      final pending = Completer<void>();
+      var held = false;
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        final window = call.namedArguments[#startDate] as DateTime;
+        if (window == next && ids.contains('c59')) {
+          held = true;
+          await pending.future;
+        }
+        return _listings(ids, start: window);
+      });
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.favorites, null));
+      addTearDown(vm.dispose);
+      if (reloading) await vm.load(windowStart: first);
+      vm.setChannelQuery('East');
+      await pumpEventQueue();
+
+      final loading = reloading
+          ? vm.shiftWindow(const Duration(hours: 1))
+          : vm.load(windowStart: next);
+      await pumpEventQueue();
+      expect(held, isTrue);
+      expect(vm.state, GuideState.loading);
+      vm.setChannelQuery('');
+      pending.complete();
+      await loading;
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c60').map((listing) => listing.startDate.toUtc()), [next]);
     });
   }
 
