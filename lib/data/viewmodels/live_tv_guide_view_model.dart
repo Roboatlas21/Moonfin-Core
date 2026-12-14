@@ -1617,8 +1617,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         load == _loadGeneration &&
         _filter == GuideFilter.all) {
       final revision = _listingRevision;
+      final generation = _programGeneration;
       await _loadNextBatch();
-      if (revision == _listingRevision) return;
+      final groupPageSuperseded = _selectedGroup != null &&
+          _programsHighWater == 0 &&
+          generation != _programGeneration;
+      if (revision == _listingRevision && !groupPageSuperseded) return;
     }
   }
 
