@@ -1423,6 +1423,41 @@ void main() {
     expect(vm.programsHighWater, 0);
   });
 
+  test('moving the live window replaces a pending first category page', () async {
+    final start = DateTime.utc(2026, 9, 11, 10);
+    final next = start.add(const Duration(hours: 1));
+    _stubChannels(liveTv, [_channel('c0')]);
+    final oldPage = Completer<Map<String, dynamic>>();
+    final nextPage = Completer<Map<String, dynamic>>();
+    final starts = <DateTime>[];
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) {
+      final date = call.namedArguments[#startDate] as DateTime;
+      starts.add(date);
+      return date == start ? oldPage.future : nextPage.future;
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.sports, null),
+    );
+    addTearDown(vm.dispose);
+    final opening = vm.load(windowStart: start);
+    await pumpEventQueue();
+    expect(starts, [start]);
+
+    final moving = vm.setWindowStart(next, livePosition: true);
+    await pumpEventQueue();
+    expect(starts, [start, next]);
+    oldPage.complete(_listings(['c0'], sports: true, start: start));
+    await opening;
+    expect(vm.state, GuideState.loading);
+    nextPage.complete(_listings(['c0'], sports: true, start: next));
+    await moving;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.single.id, 'c0');
+    expect(vm.programsForChannel('c0').single.startDate.toUtc(), next);
+  });
+
   test(
     'moving the window replaces loaded rows without a loading state',
     () async {

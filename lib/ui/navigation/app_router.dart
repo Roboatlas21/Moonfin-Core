@@ -744,7 +744,8 @@ final appRouter = GoRouter(
                 channelId: state.uri.queryParameters['channelId'] ?? '',
               );
             }
-            return _opaqueFullScreenPage<void>(state: state, child: child);
+            // Return the most recent confirmed station to the opening Guide.
+            return _opaqueFullScreenPage<String>(state: state, child: child);
           },
         ),
       ],

@@ -1347,7 +1347,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _windowEnd = start.add(_guideWindow);
     _guideDate = start;
     _atLivePosition = livePosition;
-    if (_isCategory(_filter) && _channelQuery.isNotEmpty) {
+    final waitingForFirstCategoryPage =
+        _state == GuideState.loading &&
+        _lineupSession == userDataSync.session &&
+        _categoryLoadedFor == _filter &&
+        _categoryPrograms.isEmpty;
+    if (_isCategory(_filter) &&
+        (_channelQuery.isNotEmpty || waitingForFirstCategoryPage)) {
       await _reloadPrograms();
       return;
     }

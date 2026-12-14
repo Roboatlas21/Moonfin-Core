@@ -742,16 +742,19 @@ void main() {
       );
       search.controller.text = 'Channel 1';
       await _pumpFrames(tester);
-      await focus(tester, 'GuideChannel:0');
-      await press(tester, LogicalKeyboardKey.select);
-      expect(station, 'ch1');
-      expect(playbackIds, ['ch0', 'ch1']);
+      for (final confirmed in ['ch1', 'ch0']) {
+        await focus(tester, 'GuideChannel:0');
+        await press(tester, LogicalKeyboardKey.select);
+        expect(station, 'ch1');
+        expect(playbackIds, ['ch0', 'ch1']);
 
-      await prefs.set(UserPreferences.liveTvLastChannelId, 'ch0');
-      router.pop();
-      await _pumpFrames(tester);
-      expect(search.controller.text, isEmpty);
-      expect(_focusedLabel(), 'GuideChannel:0');
+        // The attempted station is saved even when the surf tune fails.
+        await prefs.set(UserPreferences.liveTvLastChannelId, 'ch0');
+        router.pop<String>(confirmed);
+        await _pumpFrames(tester);
+        expect(search.controller.text, confirmed == 'ch1' ? 'Channel 1' : '');
+        expect(_focusedLabel(), 'GuideChannel:0');
+      }
     },
   );
 

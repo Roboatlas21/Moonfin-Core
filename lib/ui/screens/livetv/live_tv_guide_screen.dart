@@ -3970,12 +3970,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ExternalPlayerPolicy.isEnabled &&
         await queueChannelForExternalPlayer(channels[index]);
     if (!mounted) return;
-    await context.push(
-      external ? Destinations.externalPlayer : Destinations.liveTvPlayer,
-      extra: external
-          ? null
-          : {'channels': channels, 'startIndex': index, 'guideFilter': filter},
-    );
+    String? confirmedChannelId;
+    if (external) {
+      await context.push<void>(Destinations.externalPlayer);
+    } else {
+      confirmedChannelId = await context.push<String>(
+        Destinations.liveTvPlayer,
+        extra: {'channels': channels, 'startIndex': index, 'guideFilter': filter},
+      );
+    }
     if (!mounted) return;
     final navigation = _navigationRevision;
     final returnFilter = _vm.filterChoice;
@@ -3995,9 +3998,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _vm.filterChoice == returnFilter;
     if (!canRestore() || _channelSearch.text != search) return;
 
-    // A viewer can surf to another station in the group while Search
-    // is limiting the guide to the station they originally selected.
-    final home = _homeChannelId;
+    // A successful tune can take the viewer past the station Search shows.
+    // The saved channel can describe a tune that never started playing.
+    final home = search.isEmpty ? _homeChannelId : confirmedChannelId;
     bool homeIsVisible() =>
         _vm.filteredChannels.any((channel) => channel.id == home);
     if (search.isNotEmpty &&

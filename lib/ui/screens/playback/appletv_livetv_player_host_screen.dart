@@ -78,6 +78,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   bool _inGuide = false;
   bool _recordingFlow = false;
   bool _channelIsUp = false;
+  String? _lastConfirmedChannelId;
 
   /// Holds landscape until the viewer unlocks rotation, like the Flutter player.
   bool _orientationLocked = true;
@@ -119,7 +120,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideSelection;
-  int? _timedOutGuideTuneSession;
+  ({int requestRevision, int sessionToken})? _timedOutGuideTune;
   VoidCallback? _dismissGuideTuneFailure;
 
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
@@ -167,12 +168,12 @@ class _AppleTvLiveTvPlayerHostScreenState
     _bringupSub = _manager.bringupStateStream.listen((state) {
       if (!mounted || _exiting) return;
       if (state.phase == PlaybackBringupPhase.failed &&
-          state.sessionToken == _timedOutGuideTuneSession) {
-        _timedOutGuideTuneSession = null;
+          identical(state, _manager.bringupState) &&
+          _matchesTimedOutGuideTune(state)) {
+        _timedOutGuideTune = null;
       }
       final recovered =
           state.phase == PlaybackBringupPhase.ready &&
-          state.sessionToken == _timedOutGuideTuneSession &&
           _finishTimedOutGuideTune();
       if (!recovered) _pushMetadata();
       if (state.phase == PlaybackBringupPhase.ready) {
@@ -370,24 +371,26 @@ class _AppleTvLiveTvPlayerHostScreenState
     );
     final allowDirect = _prefs.get(UserPreferences.liveTvDirectPlayEnabled);
     int? timedOutSession;
+    int? requestRevision;
     final terminalState = await observeChannelTune(
       channelId: channel.id,
       states: _manager.bringupStateStream,
       timeout: channelTuneTimeout,
       onTimeout: selection == null ? null : (token) => timedOutSession = token,
-      start: () => _manager.playItems(
-        [item],
-        subtitleStreamIndex: _captions.picked ? -1 : null,
-        subtitleSelectionExplicit: _captions.picked,
-        enableDirectPlay: allowDirect,
-        // Always allowed, the same as the Flutter player. The remux keeps the
-        // original codecs and arrives as HLS, which has the live window a raw
-        // transport stream lacks.
-        enableDirectStream: true,
-        // Keep transcoding available as a fallback so a failed direct-play of
-        // the upstream URL recovers to the server transcode instead of erroring.
-        enableTranscoding: true,
-      ),
+      start: () {
+        final playback = _manager.playItems(
+          [item],
+          subtitleStreamIndex: _captions.picked ? -1 : null,
+          subtitleSelectionExplicit: _captions.picked,
+          enableDirectPlay: allowDirect,
+          // The remux keeps the live window a raw transport stream lacks.
+          enableDirectStream: true,
+          // A failed direct-play can recover through a server transcode.
+          enableTranscoding: true,
+        );
+        requestRevision = _manager.playbackRequestRevision;
+        return playback;
+      },
     );
     if (!mounted ||
         _exiting ||
@@ -396,55 +399,71 @@ class _AppleTvLiveTvPlayerHostScreenState
       return;
     }
     final latest = selection == null ? terminalState : _manager.bringupState;
-    _channelIsUp =
+    final isReady =
         terminalState?.phase == PlaybackBringupPhase.ready &&
         latest?.phase == PlaybackBringupPhase.ready &&
         latest?.itemId == channel.id &&
         latest?.sessionToken == terminalState?.sessionToken;
-    if (!_channelIsUp) {
-      // The observer can time out while this same session is still starting.
-      if (timedOutSession != null &&
-          latest?.sessionToken == timedOutSession &&
+    if (!isReady) {
+      final session = timedOutSession;
+      final request = requestRevision;
+      // A transcode fallback can open another session for this same tune.
+      if (session != null &&
+          request != null &&
+          request == _manager.playbackRequestRevision &&
           latest?.phase != PlaybackBringupPhase.failed) {
-        _timedOutGuideTuneSession = timedOutSession;
+        _timedOutGuideTune = (requestRevision: request, sessionToken: session);
         if (_finishTimedOutGuideTune()) return;
       }
-      _showChannelFailed(channel.name, messageId: _timedOutGuideTuneSession);
+      _showChannelFailed(
+        channel.name,
+        messageId: _timedOutGuideTune?.sessionToken,
+      );
       return;
     }
-    if (selection != null) _commitGuideTune(selection);
-    _pushMetadata();
-    _warmSchedule();
+    _finishChannelTune(selection);
+  }
+
+  bool _matchesTimedOutGuideTune(PlaybackBringupState state) {
+    final tune = _timedOutGuideTune;
+    final channelId = _pendingGuideSelection?.channel.id;
+    final session = state.sessionToken;
+    return tune != null &&
+        channelId != null &&
+        state.itemId == channelId &&
+        session != null &&
+        session >= tune.sessionToken &&
+        tune.requestRevision == _manager.playbackRequestRevision;
   }
 
   bool _finishTimedOutGuideTune() {
-    final session = _timedOutGuideTuneSession;
     final selection = _pendingGuideSelection;
     final latest = _manager.bringupState;
-    if (session == null ||
-        selection == null ||
-        latest.sessionToken != session ||
-        latest.itemId != selection.channel.id ||
-        latest.phase != PlaybackBringupPhase.ready) {
+    if (selection == null ||
+        latest.phase != PlaybackBringupPhase.ready ||
+        !_matchesTimedOutGuideTune(latest)) {
       return false;
     }
-    _channelIsUp = true;
-    _commitGuideTune(selection);
-    _pushMetadata();
-    _warmSchedule();
+    _finishChannelTune(selection);
     return true;
   }
 
-  void _commitGuideTune(GuidePlaybackSelection selection) {
-    _adoptGuideSelection(selection);
-    unawaited(
-      _prefs.set(UserPreferences.liveTvLastChannelId, selection.channel.id),
-    );
-    _readSchedule();
+  void _finishChannelTune(GuidePlaybackSelection? selection) {
+    _channelIsUp = true;
+    if (selection != null) {
+      _adoptGuideSelection(selection);
+      unawaited(
+        _prefs.set(UserPreferences.liveTvLastChannelId, selection.channel.id),
+      );
+      _readSchedule();
+    }
+    _lastConfirmedChannelId = _currentChannel.id;
+    _pushMetadata();
+    _warmSchedule();
   }
 
   void _clearGuideTuneTimeout() {
-    _timedOutGuideTuneSession = null;
+    _timedOutGuideTune = null;
     _dismissGuideTuneFailure?.call();
     _dismissGuideTuneFailure = null;
   }
@@ -1139,7 +1158,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     final below = matches.length < 2
         ? null
         : matches[matches.length - 2].matchedLocation;
-    navigator.pop();
+    navigator.pop<String>(_lastConfirmedChannelId);
     // A player opened from the guide is already back there once it closes.
     if (below != Destinations.liveTvGuide) {
       unawaited(router.push(Destinations.liveTvGuide));
@@ -1151,7 +1170,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     _exiting = true;
     unawaited(_backend?.dismissPlayer() ?? Future<void>.value());
     if (context.canPop()) {
-      context.pop();
+      context.pop<String>(_lastConfirmedChannelId);
     }
   }
 

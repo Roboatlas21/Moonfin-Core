@@ -806,6 +806,11 @@ class PlaybackManager implements AudioOwnable {
   Stream<PlayerBackend> get backendChangedStream =>
       _backendChangedController.stream;
   PlaybackBringupState get bringupState => _bringupState;
+
+  /// Changes when another item or source is requested. Automatic startup
+  /// fallbacks keep the same request even when they open a new session.
+  int get playbackRequestRevision => _replacementRequests;
+
   dynamic _lastPlayedItem;
   dynamic get lastPlayedItem => _lastPlayedItem;
 

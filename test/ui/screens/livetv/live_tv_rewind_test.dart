@@ -101,6 +101,7 @@ class _Manager extends PlaybackManager {
   Future<void>? nextTuneReady;
   bool readyBeforeFailure = false;
   int _session = 0;
+  int _requestRevision = 0;
   PlaybackBringupState _latest = const PlaybackBringupState.idle();
   final _bringup = StreamController<PlaybackBringupState>.broadcast();
 
@@ -109,6 +110,9 @@ class _Manager extends PlaybackManager {
 
   @override
   PlaybackBringupState get bringupState => _latest;
+
+  @override
+  int get playbackRequestRevision => _requestRevision;
 
   void publishBringup(PlaybackBringupState state) {
     _latest = state;
@@ -145,6 +149,7 @@ class _Manager extends PlaybackManager {
   }) async {
     final id = (items.first as AggregatedItem).id;
     playedChannelIds.add(id);
+    _requestRevision++;
     final session = ++_session;
     void publish(PlaybackBringupPhase phase) => publishBringup(
       PlaybackBringupState(phase: phase, sessionToken: session, itemId: id),
@@ -664,55 +669,77 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('native Guide adopts only the matching late tune after timeout', (tester) async {
-    var metadata = <dynamic, dynamic>{};
-    final messages = <Object?>[];
-    final dismissals = <Object?>[];
-    await pumpNativePlayer(tester, (call) {
-      if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
-      if (call.method == 'showMessage') {
-        messages.add((call.arguments as Map)['messageId']);
+  for (final outcome in ['same session', 'automatic fallback', 'unrelated tune']) {
+    testWidgets('native Guide adopts only its own late tune ($outcome)', (tester) async {
+      var metadata = <dynamic, dynamic>{};
+      final messages = <Object?>[];
+      final dismissals = <Object?>[];
+      await pumpNativePlayer(tester, (call) {
+        if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
+        if (call.method == 'showMessage') {
+          messages.add((call.arguments as Map)['messageId']);
+        }
+        if (call.method == 'dismissMessage') {
+          dismissals.add((call.arguments as Map)['messageId']);
+        }
+      });
+      final prefs = GetIt.instance<UserPreferences>();
+      final ready = Completer<void>();
+      manager.nextTuneReady = ready.future;
+      await sendNativeAction(tester, {'event': 'openGuide'});
+      await tester.pumpAndSettle();
+      await selectNewsGroup(tester);
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pump();
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+      expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+      final token = manager.bringupState.sessionToken!;
+      await tester.pump(const Duration(seconds: 36));
+      await tester.pump();
+      expect(messages, [token]);
+
+      manager.publishBringup(PlaybackBringupState(
+        phase: PlaybackBringupPhase.ready,
+        sessionToken: token - 1,
+        itemId: 'zdf',
+      ));
+      await tester.pump();
+      expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
+      expect(dismissals, isEmpty);
+
+      switch (outcome) {
+        case 'same session':
+          ready.complete();
+        case 'automatic fallback':
+          for (final phase in [PlaybackBringupPhase.resolving, PlaybackBringupPhase.ready]) {
+            manager.publishBringup(PlaybackBringupState(
+              phase: phase,
+              sessionToken: token + 1,
+              itemId: 'zdf',
+            ));
+            await tester.pump();
+          }
+        case 'unrelated tune':
+          await manager.playItems([
+            AggregatedItem(id: 'zdf', serverId: 'test', rawData: {}),
+          ]);
       }
-      if (call.method == 'dismissMessage') {
-        dismissals.add((call.arguments as Map)['messageId']);
+      await tester.pumpAndSettle();
+      final matched = outcome != 'unrelated tune';
+      expect(
+        (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
+        matched ? ['zdf', 'news24'] : ['ard'],
+      );
+      expect(prefs.get(UserPreferences.liveTvLastChannelId), matched ? 'zdf' : 'ard');
+      expect(dismissals, matched ? [token] : isEmpty);
+      if (matched) {
+        await sendNativeAction(tester, {'event': 'messageAction'});
+        expect(manager.playedChannelIds, ['ard', 'zdf']);
       }
+      await tester.pumpWidget(const SizedBox());
+      if (!ready.isCompleted) ready.complete();
     });
-    final prefs = GetIt.instance<UserPreferences>();
-    final ready = Completer<void>();
-    manager.nextTuneReady = ready.future;
-    await sendNativeAction(tester, {'event': 'openGuide'});
-    await tester.pumpAndSettle();
-    await selectNewsGroup(tester);
-    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
-    await tester.pump();
-    expect(manager.playedChannelIds, ['ard', 'zdf']);
-    expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
-    final token = manager.bringupState.sessionToken!;
-    await tester.pump(const Duration(seconds: 36));
-    await tester.pump();
-    expect(messages, [token]);
-
-    manager.publishBringup(PlaybackBringupState(
-      phase: PlaybackBringupPhase.ready,
-      sessionToken: token - 1,
-      itemId: 'zdf',
-    ));
-    await tester.pump();
-    expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
-    expect(dismissals, isEmpty);
-
-    ready.complete();
-    await tester.pumpAndSettle();
-    expect(
-      (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
-      ['zdf', 'news24'],
-    );
-    expect(prefs.get(UserPreferences.liveTvLastChannelId), 'zdf');
-    expect(dismissals, [token]);
-    await sendNativeAction(tester, {'event': 'messageAction'});
-    expect(manager.playedChannelIds, ['ard', 'zdf']);
-    await tester.pumpWidget(const SizedBox());
-  });
+  }
 
   testWidgets('Channel Up works off TV too', (tester) async {
     PlatformDetection.setTvMode(false);
@@ -728,7 +755,12 @@ void main() {
   });
 
   /// The player pushed over [from], as the guide and Home open it.
-  Future<GoRouter> pumpRoutedPlayer(WidgetTester tester, String from) async {
+  Future<GoRouter> pumpRoutedPlayer(
+    WidgetTester tester,
+    String from, {
+    List<GuideChannel> channels = const [ard],
+    ValueChanged<String?>? onReturn,
+  }) async {
     // Leaving the player resets orientation, which waits on the platform.
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -744,8 +776,8 @@ void main() {
           GoRoute(path: path, builder: (_, _) => Text('page $path')),
         GoRoute(
           path: Destinations.liveTvPlayer,
-          builder: (_, _) => const LiveTvPlayerScreen(
-            channels: [GuideChannel(id: 'ard', name: 'Das Erste', rawData: {})],
+          builder: (_, _) => LiveTvPlayerScreen(
+            channels: channels,
             startIndex: 0,
           ),
         ),
@@ -759,7 +791,9 @@ void main() {
         routerConfig: router,
       ),
     );
-    unawaited(router.push(Destinations.liveTvPlayer));
+    unawaited(router.push<String>(Destinations.liveTvPlayer).then((id) {
+      onReturn?.call(id);
+    }));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     return router;
@@ -812,6 +846,26 @@ void main() {
 
     expect(manager.stops, 1);
     expect(topLocation(router), Destinations.liveTvGuide);
+  });
+
+  testWidgets('returning to the guide reports the last successful tune', (tester) async {
+    String? confirmed;
+    final router = await pumpRoutedPlayer(
+      tester,
+      Destinations.liveTvGuide,
+      channels: const [ard, zdf],
+      onReturn: (id) => confirmed = id,
+    );
+    manager.failedChannel = 'zdf';
+    await press(tester, LogicalKeyboardKey.channelUp);
+    await tester.pumpAndSettle();
+    expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
+
+    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+    await tester.pumpAndSettle();
+
+    expect(topLocation(router), Destinations.liveTvGuide);
+    expect(confirmed, 'ard');
   });
 
   testWidgets('Stop leaves even with the channel list open', (tester) async {
