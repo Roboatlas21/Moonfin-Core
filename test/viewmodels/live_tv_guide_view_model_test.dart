@@ -273,6 +273,32 @@ void main() {
     });
   }
 
+  test('opening Favorites follows a live window move during the first request', () async {
+    _stubChannels(liveTv, [
+      _channel('favorite')..['UserData'] = {'IsFavorite': true},
+    ]);
+    final first = DateTime.utc(2026, 9, 11, 10);
+    final next = first.add(const Duration(minutes: 30));
+    final pending = Completer<void>();
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final window = call.namedArguments[#startDate] as DateTime;
+      if (window == first) await pending.future;
+      return _listings(_requestedIds(call), start: window);
+    });
+    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.favorites, null));
+    addTearDown(vm.dispose);
+
+    final opening = vm.load(windowStart: first);
+    await pumpEventQueue();
+    expect(vm.state, GuideState.loading);
+    await vm.setWindowStart(next, livePosition: true);
+    pending.complete();
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('favorite').map((listing) => listing.startDate.toUtc()), [next]);
+  });
+
   test('opening Sports can switch to All Channels while listings load', () async {
     _stubChannels(liveTv, [_channel('c0')]);
     final sports = Completer<Map<String, dynamic>>();
