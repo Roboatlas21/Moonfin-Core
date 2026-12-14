@@ -2581,6 +2581,7 @@ void main() {
     for (final fails in [false, true]) {
       test('an old category recording refresh leaves the new window alone (fails: $fails)', () async {
         final start = DateTime.utc(2026, 9, 11, 10);
+        final next = start.add(const Duration(hours: 1));
         _stubChannels(liveTv, [_channel('c0')]);
         final pending = Completer<Map<String, dynamic>>();
         var requests = 0;
@@ -2597,7 +2598,7 @@ void main() {
 
         final refresh = vm.recordingChanged();
         await pumpEventQueue();
-        await vm.setWindowStart(start.add(const Duration(hours: 1)));
+        await vm.setWindowStart(next);
         if (fails) {
           pending.completeError(TimeoutException('old recording window'));
         } else {
@@ -2607,6 +2608,8 @@ void main() {
 
         expect(requests, 2);
         expect(vm.filteredChannels.single.id, 'c0');
+        expect(vm.windowStart, next);
+        expect(vm.state, GuideState.ready);
       });
     }
 
