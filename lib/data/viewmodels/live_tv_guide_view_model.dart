@@ -400,15 +400,20 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // Already-fetched channels are skipped in _loadNextBatch.
     _programsHighWater = 0;
     _categoryHighWater = 0;
+    final resumingCategory = _categoryFetchInFlight &&
+        _channelQuery.isEmpty &&
+        _categoryBrowseInterruptedBySearch;
     if (_isCategory(_filter) &&
         (_channelQuery.isNotEmpty ||
+            resumingCategory ||
             _pendingCategorySearch?.scope.$1 == _categoryRequest)) {
       if (_programReloadGeneration == _loadGeneration) {
         unawaited(_reloadPrograms());
         return;
       }
       if (_categoryFetchInFlight) {
-        unawaited(_loadCategoryPrograms());
+        if (resumingCategory) _categoryRequest++;
+        unawaited(_loadCategoryPrograms(keepListings: resumingCategory));
         return;
       }
     }
@@ -876,7 +881,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     try {
       if (_isCategory(_filter)) await _refreshCategoryRows();
       await _refreshLoadedChannels(_now());
-      _loadedRecordingRevision = recordingRevision;
+      if (!_disposed && scope == _categoryWindowScope) {
+        _loadedRecordingRevision = recordingRevision;
+      }
     } catch (_) {
       if (!_disposed && scope == _categoryWindowScope) {
         await _reloadPrograms();
