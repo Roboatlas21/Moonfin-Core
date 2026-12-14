@@ -400,12 +400,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // Already-fetched channels are skipped in _loadNextBatch.
     _programsHighWater = 0;
     _categoryHighWater = 0;
-    if (_categoryFetchInFlight &&
-        _isCategory(_filter) &&
+    if (_isCategory(_filter) &&
         (_channelQuery.isNotEmpty ||
             _pendingCategorySearch?.scope.$1 == _categoryRequest)) {
-      unawaited(_loadCategoryPrograms());
-      return;
+      if (_programReloadGeneration == _loadGeneration) {
+        unawaited(_reloadPrograms());
+        return;
+      }
+      if (_categoryFetchInFlight) {
+        unawaited(_loadCategoryPrograms());
+        return;
+      }
     }
     _categoryRequest++;
     final searchingCategory = _channelQuery.isNotEmpty &&
@@ -560,7 +565,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   bool get _favoriteChangeReordersListings =>
       _searchingFavorites ||
-      (_sortReadsFavorite && _channelQuery.isNotEmpty && !_isCategory(_filter));
+      (_sortReadsFavorite &&
+          (_selectedGroup != null || _channelQuery.isNotEmpty) &&
+          !_isCategory(_filter));
 
   void setChannelQuery(String text) {
     final query = text.trim().toLowerCase();
@@ -588,15 +595,25 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> _restoreFavoritesAfterSearch() async {
     final scope = (_programGeneration, _listingRevision, _categoryRequest);
+    bool ownsRestore() =>
+        !_disposed &&
+        scope == (_programGeneration, _listingRevision, _categoryRequest);
+    List<String> missingFavorites() => [
+      for (final channel in filteredChannels)
+        if (!_programsLoadedIds.contains(channel.id)) channel.id,
+    ];
     try {
-      await ensureProgramsForChannels(
-        filteredChannels.map((c) => c.id).toList(),
-      );
-    } catch (error) {
-      if (_disposed ||
-          scope != (_programGeneration, _listingRevision, _categoryRequest)) {
-        return;
+      await ensureProgramsForChannels(missingFavorites());
+      if (!ownsRestore()) return;
+      // The previous search can finish a shared request without loading it.
+      final missing = missingFavorites();
+      if (missing.isEmpty) return;
+      await ensureProgramsForChannels(missing);
+      if (ownsRestore() && missingFavorites().isNotEmpty) {
+        throw StateError('Favorite listings did not finish loading');
       }
+    } catch (error) {
+      if (!ownsRestore()) return;
       _listingLoadError = error;
       _notifyListeners();
     }
@@ -854,12 +871,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// reloads in full.
   Future<void> _refreshRecordingState() async {
     final recordingRevision = liveTvRecordingRevision.value;
+    final scope = (_categoryRequest, _windowStart, _windowEnd);
     try {
       if (_isCategory(_filter)) await _refreshCategoryRows();
       await _refreshLoadedChannels(_now());
       _loadedRecordingRevision = recordingRevision;
     } catch (_) {
-      await _reloadPrograms();
+      if (!_disposed && scope == (_categoryRequest, _windowStart, _windowEnd)) {
+        await _reloadPrograms();
+      }
     }
   }
 
@@ -867,20 +887,20 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// change which programs belong to the category, so the channels already
   /// shown are fetched again and their lists swapped.
   Future<void> _refreshCategoryRows() async {
-    final request = _categoryRequest;
+    final scope = (_categoryRequest, _windowStart, _windowEnd);
     final filter = _filter;
     final channels = _categoryPrograms.keys
         .map(channelForId)
         .whereType<GuideChannel>()
         .toList();
-    final size = _serverFilteredCategories.contains(filter)
-        ? _categoryBatchSize
-        : _programBatchSize;
+    final size = _categoryRequestSize(filter);
     for (var i = 0; i < channels.length; i += size) {
       final batch = channels.sublist(i, min(i + size, channels.length));
       final read = ++_categoryRead;
       final fetched = await _fetchPrograms(batch, category: filter);
-      if (_disposed || request != _categoryRequest) return;
+      if (_disposed || scope != (_categoryRequest, _windowStart, _windowEnd)) {
+        return;
+      }
       _storeCategoryBatch(batch, fetched, read);
     }
     _notifyListeners();
@@ -1133,17 +1153,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (matches.isEmpty) return;
 
     final revision = _searchRevision;
+    final size = _categoryRequestSize(_filter);
     final pending = (request: Object(), scope: _categorySearchScope);
     _pendingCategorySearch = pending;
     _notifyListeners();
     try {
-      for (var i = 0; i < matches.length; i += _categoryBatchSize) {
+      for (var i = 0; i < matches.length; i += size) {
         if (_disposed ||
             _pendingCategorySearch != pending ||
             !categorySearchPending) {
           return;
         }
-        final end = min(i + _categoryBatchSize, matches.length);
+        final end = min(i + size, matches.length);
         await _loadCategoryChannels(
           matches.sublist(i, end),
           searchRevision: revision,
@@ -1213,17 +1234,20 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
   }
 
+  int _categoryRequestSize(GuideFilter filter) =>
+      _serverFilteredCategories.contains(filter)
+      ? _categoryBatchSize
+      : _programBatchSize;
+
   Future<void> _walkCategory({int minHighWater = 0}) async {
     final scope = (_categoryRequest, _windowStart, _windowEnd);
     final filter = _filter;
+    final size = _categoryRequestSize(filter);
     _categoryLoadedFor = filter;
     final startRows = _categoryPrograms.length;
     while (_categoryHighWater < _channels.length &&
         (_categoryPrograms.length - startRows < _categoryMinRowsPerPage ||
             _categoryHighWater < minHighWater)) {
-      final size = _serverFilteredCategories.contains(filter)
-          ? _categoryBatchSize
-          : _programBatchSize;
       final end = min(_categoryHighWater + size, _channels.length);
       final batch = _channels
           .sublist(_categoryHighWater, end)
@@ -1638,7 +1662,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         revision == (_programGeneration, _listingRevision) &&
         batch.every((c) => _programsLoadedIds.contains(c.id))) {
       _programsHighWater = end;
-      if (!_isCategory(_filter)) _listingLoadError = null;
+      // An ordinary page can finish alongside the Favorites restoration.
+      if (_listingLoadError != null &&
+          !_isCategory(_filter) &&
+          (_filter != GuideFilter.favorites ||
+              _channelQuery.isNotEmpty ||
+              filteredChannels.every((c) => _programsLoadedIds.contains(c.id)))) {
+        _listingLoadError = null;
+      }
     }
   }
 
