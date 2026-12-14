@@ -323,6 +323,34 @@ void main() {
     expect(vm.programsForChannel('c59').single.id, 'p-c59');
   });
 
+  test('clearing Search during the first category lookup resumes the failed page', () async {
+    _stubChannels(liveTv, _numberedChannels(201));
+    final browse = Completer<Map<String, dynamic>>();
+    final search = Completer<Map<String, dynamic>>();
+    var pageRequests = 0;
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      if (ids.singleOrNull == 'c200') return search.future;
+      if (++pageRequests == 1) return browse.future;
+      return {'Items': [_program('sports', 'c0', isSports: true)]};
+    });
+    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+    addTearDown(vm.dispose);
+
+    final opening = vm.load();
+    await pumpEventQueue();
+    vm.setChannelQuery('Ch c200');
+    browse.completeError(TimeoutException('browse'));
+    await pumpEventQueue();
+    vm.setChannelQuery('');
+    search.complete({'Items': []});
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(pageRequests, 2);
+    expect(vm.filteredChannels.single.id, 'c0');
+  });
+
   test('a late Favorites opening failure does not block All Channels', () async {
     final channels = _numberedChannels(60);
     channels.last['UserData'] = {'IsFavorite': true};

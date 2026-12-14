@@ -1001,7 +1001,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         openingCategoryActivation = _categoryActivation;
         await _walkCategory();
         if (!ownsLoad()) return;
-        await _loadLatestCategorySearchMatches();
+        await _loadLatestCategorySearchMatches(browseMinHighWater: 0);
       }
       if (!ownsLoad()) return;
       if (_filter == GuideFilter.favorites) {
@@ -1108,11 +1108,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (channel != null) await _loadCategoryChannels([channel]);
   }
 
-  Future<void> _loadLatestCategorySearchMatches() async {
+  Future<void> _loadLatestCategorySearchMatches({int? browseMinHighWater}) async {
     final request = _categoryRequest;
     while (!_disposed && request == _categoryRequest) {
       final revision = _searchRevision;
-      await _loadCategorySearchMatches();
+      // Only the load that owns browsing may resume its interrupted page.
+      if (browseMinHighWater != null &&
+          _channelQuery.isEmpty &&
+          _categoryBrowseInterruptedBySearch) {
+        await _walkCategory(minHighWater: browseMinHighWater);
+      } else {
+        await _loadCategorySearchMatches();
+      }
       if (revision == _searchRevision) return;
     }
   }
@@ -1194,7 +1201,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     try {
       await _walkCategory();
       if (request != _categoryRequest) return;
-      await _loadLatestCategorySearchMatches();
+      await _loadLatestCategorySearchMatches(browseMinHighWater: 0);
       if (request != _categoryRequest) return;
       _state = GuideState.ready;
     } catch (e) {
@@ -1375,7 +1382,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (_isCategory(_filter)) {
         await _walkCategory(minHighWater: categoryTarget);
         if (_disposed || loadGeneration != _loadGeneration) return;
-        await _loadLatestCategorySearchMatches();
+        await _loadLatestCategorySearchMatches(
+          browseMinHighWater: categoryTarget,
+        );
       } else {
         while (_programsHighWater < target && hasMorePrograms) {
           await _loadNextBatch();
