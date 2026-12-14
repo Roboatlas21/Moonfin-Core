@@ -891,15 +891,22 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     unawaited(
       _restoreChannelFocus(
         _prefs.get(UserPreferences.liveTvLastChannelId).trim(),
-        () =>
-            _mayTakeFocus &&
-            !_pickerOpen &&
-            _navigationRevision == navigation &&
-            _vm.filterChoice == choice &&
-            !_usedChannelSearch &&
-            !_browseFocus.hasFocus &&
-            !_channelSearchFocus.hasFocus &&
-            _vm.state == GuideState.ready,
+        () {
+          final canRestore =
+              _mayTakeFocus &&
+              !_pickerOpen &&
+              _navigationRevision == navigation &&
+              _vm.filterChoice == choice &&
+              !_usedChannelSearch &&
+              !_browseFocus.hasFocus &&
+              !_channelSearchFocus.hasFocus;
+          if (canRestore &&
+              _vm.state == GuideState.loading &&
+              _pendingGuideWindow != null) {
+            _didRestoreInitialChannelFocus = false;
+          }
+          return canRestore && _vm.state == GuideState.ready;
+        },
         fallbackToFirst: true,
       ),
     );

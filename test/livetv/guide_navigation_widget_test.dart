@@ -673,6 +673,70 @@ void main() {
     });
   }
 
+  for (final hasGroups in [true, false]) {
+    testWidgets('Groups mode resolves initial Sports (groups: $hasGroups)', (
+      tester,
+    ) async {
+      _useLayout(InterfaceLayout.tv);
+      if (hasGroups) stubLocalGroup();
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvCategoryDisplay,
+        LiveTvCategoryDisplay.groups,
+      );
+      var sportsRequests = 0;
+      when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
+        sportsRequests++;
+        if (hasGroups) throw TimeoutException('hidden category');
+        return {'Items': _programsFor('ch0', flag: 'IsSports')};
+      });
+
+      await pumpGuide(
+        tester,
+        miniPlayerMode: true,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      expect(sportsRequests, hasGroups ? 0 : 1);
+      expect(find.text('Retry'), findsNothing);
+      await tester.tap(find.byTooltip('Filters'));
+      await _pumpFrames(tester);
+      final vm = tester.widget<GuideFilterPicker>(picker).vm;
+      final expectedFilter = hasGroups ? GuideFilter.all : GuideFilter.sports;
+      expect(vm.filterChoice, (expectedFilter, null));
+      expect(vm.filteredChannels.first.id, 'ch0');
+    });
+  }
+
+  testWidgets('initial Guide focus survives a resize during the first load', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvLastChannelId,
+      'ch5',
+    );
+    final first = Completer<void>();
+    final resized = Completer<void>();
+    final windows = <DateTime>[];
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      windows.add(call.namedArguments[#endDate] as DateTime);
+      if (windows.length == 1) await first.future;
+      if (windows.length == 2) await resized.future;
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      return {'Items': [for (final id in ids) ..._programsFor(id)]};
+    });
+    await pumpGuide(tester, size: const Size(710, 620), settle: false);
+    tester.view.physicalSize = const Size(1480, 860);
+    await _pumpFrames(tester);
+    expect(windows, hasLength(1));
+    first.complete();
+    await _pumpFrames(tester);
+    expect(windows, hasLength(2));
+    expect(windows[1], isNot(windows[0]));
+    resized.complete();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:5');
+  });
+
   testWidgets('an open picker can select Favorites after groups are hidden', (
     tester,
   ) async {

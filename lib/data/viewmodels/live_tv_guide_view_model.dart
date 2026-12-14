@@ -1030,6 +1030,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _windowEnd = _windowStart.add(_guideWindow);
       _atLivePosition = livePosition;
 
+      // Let the Guide clear an unavailable category before requesting listings.
+      if (_isCategory(_filter) &&
+          (_groupCounts.isNotEmpty || _programmeCategories != null)) {
+        _notifyListeners();
+        if (!ownsLoad()) return;
+      }
+
       final openingFilter = _filter;
       if (initialChannelIds == null) {
         await loadInitialPrograms();
@@ -1619,10 +1626,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final revision = _listingRevision;
       final generation = _programGeneration;
       await _loadNextBatch();
-      final groupPageSuperseded = _selectedGroup != null &&
+      final filteredPageSuperseded =
+          (_selectedGroup != null || _channelQuery.isNotEmpty) &&
           _programsHighWater == 0 &&
           generation != _programGeneration;
-      if (revision == _listingRevision && !groupPageSuperseded) return;
+      if (revision == _listingRevision && !filteredPageSuperseded) return;
     }
   }
 

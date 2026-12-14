@@ -559,37 +559,46 @@ void main() {
   }
 
   const local = (GuideFilter.all, 'Local');
-  test('opening a named group follows a live window move during the first request', () async {
-    final api = _useGroupedApi(client);
-    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
-      (_) async => const ChannelGroupLineup(
-        {'c1': {'Local'}}, channels: [{'Id': 'c1', 'Name': 'Channel 1'}],
-      ),
-    );
-    final first = DateTime.utc(2026, 9, 11, 10);
-    final next = first.add(const Duration(minutes: 30));
-    final pending = Completer<void>();
-    final windows = <DateTime>[];
-    when(() => _guide(api)).thenAnswer((call) async {
-      final window = call.namedArguments[#startDate] as DateTime;
-      windows.add(window);
-      if (window == first) await pending.future;
-      return _listings(_requestedIds(call), start: window);
-    });
-    final vm = LiveTvGuideViewModel(client, includeChannelGroups: true, initialFilter: local);
-    addTearDown(vm.dispose);
-    final opening = vm.load(windowStart: first);
-    await pumpEventQueue();
-    await vm.setWindowStart(next, livePosition: true);
-    pending.complete();
-    await opening;
+  for (final choice in [local, (GuideFilter.all, null)]) {
+    test('the opening group or Search follows a live window move ($choice)', () async {
+      final api = _useGroupedApi(client);
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => const ChannelGroupLineup(
+          {'c1': {'Local'}},
+          channels: [
+            {'Id': 'c1', 'Name': 'Channel 1'},
+            {'Id': 'c9', 'Name': 'Channel 9'},
+          ],
+        ),
+      );
+      final first = DateTime.utc(2026, 9, 11, 10);
+      final next = first.add(const Duration(minutes: 30));
+      final pending = Completer<void>();
+      final windows = <DateTime>[];
+      when(() => _guide(api)).thenAnswer((call) async {
+        final window = call.namedArguments[#startDate] as DateTime;
+        windows.add(window);
+        final ids = _requestedIds(call);
+        expect(ids, ['c1']);
+        if (window == first) await pending.future;
+        return _listings(ids, start: window);
+      });
+      final vm = LiveTvGuideViewModel(client, includeChannelGroups: true, initialFilter: choice);
+      addTearDown(vm.dispose);
+      if (choice.$2 == null) vm.setChannelQuery('Channel 1');
+      final opening = vm.load(windowStart: first);
+      await pumpEventQueue();
+      await vm.setWindowStart(next, livePosition: true);
+      pending.complete();
+      await opening;
 
-    expect(vm.filterChoice, local);
-    expect(vm.state, GuideState.ready);
-    expect(windows, [first, next]);
-    expect(vm.programsForChannel('c1').single.startDate.toUtc(), next);
-    verify(() => api.getChannelGroups(userId: 'user')).called(1);
-  });
+      expect(vm.filterChoice, choice);
+      expect(vm.state, GuideState.ready);
+      expect(windows, [first, next]);
+      expect(vm.programsForChannel('c1').single.startDate.toUtc(), next);
+      verify(() => api.getChannelGroups(userId: 'user')).called(1);
+    });
+  }
 
   test('Favorites First does not skip a promoted station in a named group', () async {
     final api = _useGroupedApi(client);
