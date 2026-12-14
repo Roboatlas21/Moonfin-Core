@@ -680,6 +680,31 @@ void main() {
   });
 
   testWidgets(
+    'opening and closing Browse clears channel Search',
+    (tester) async {
+      _useLayout(InterfaceLayout.tv);
+      stubLocalGroup();
+      const local = (GuideFilter.all, 'Local');
+      await pumpGuide(tester, initialFilter: local);
+
+      final search = tester.widget<LocalSearchField>(
+        find.byType(LocalSearchField),
+      );
+      search.controller.text = 'Channel 2';
+      await _pumpFrames(tester);
+      expect(find.byType(EpgChannelCell), findsNothing);
+
+      final vm = await openPicker(tester);
+      expect(search.controller.text, isEmpty);
+      expect(vm.filteredChannels.single.id, 'ch0');
+      await closePicker(tester);
+
+      expect(search.controller.text, isEmpty);
+      expect(vm.filterChoice, local);
+    },
+  );
+
+  testWidgets(
     'Search preserves the lineup and clears after successful playback',
     (tester) async {
       final prefs = GetIt.instance<UserPreferences>();

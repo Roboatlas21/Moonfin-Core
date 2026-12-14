@@ -1882,6 +1882,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _pendingChannelRebind = null;
     var closedWithArrow = false;
     setState(() => _pickerSidePanel = panel);
+    _clearChannelSearch();
     if (panel) widget.onFilterPanelChanged?.call(true);
     final choice = await showGeneralDialog<GuideFilterChoice>(
       context: context,
