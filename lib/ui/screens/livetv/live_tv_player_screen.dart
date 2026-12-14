@@ -156,7 +156,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   /// them. Only a failure arriving after a channel was playing is this
   /// listener's to report.
   bool _channelIsUp = false;
-  String? _lastConfirmedChannelId;
 
   /// Progress of the manager's bounded live recovery, or null when none is in
   /// flight. Drives the reconnecting overlay in place of the plain buffering
@@ -977,7 +976,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         _prefs.set(UserPreferences.liveTvLastChannelId, selection.channel.id),
       );
     }
-    _lastConfirmedChannelId = _currentChannel.id;
     _clearChannelFailedCard();
     _applySubtitleStyle(force: true);
     unawaited(_fetchCurrentProgram());
@@ -1016,11 +1014,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (!mounted || !_channelFailed || _pendingGuideTune != null) return;
     if (!_state.isPlaying || _state.isBuffering) return;
     _channelIsUp = true;
-    final latest = _manager.bringupState;
-    if (latest.phase == PlaybackBringupPhase.ready &&
-        latest.itemId == _currentChannel.id) {
-      _lastConfirmedChannelId = latest.itemId;
-    }
     _clearChannelFailedCard();
   }
 
@@ -1959,10 +1952,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<void> _exitPlayback() async {
     if (_isStopping) return;
+    final confirmedChannelId = _channelIsUp ? _currentChannel.id : null;
     _isStopping = true;
     await _manager.stop(userInitiated: false);
     await _releasePlayerDisplayMode();
-    if (mounted) Navigator.of(context).pop<String>(_lastConfirmedChannelId);
+    if (mounted) Navigator.of(context).pop<String>(confirmedChannelId);
   }
 
   /// [force] pushes even when nothing changed, for a new stream or backend.
@@ -2010,6 +2004,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (_leavingPlayer || _isStopping) return;
     _leavingPlayer = true;
     try {
+      final confirmedChannelId = _channelIsUp ? _currentChannel.id : null;
       _isStopping = true;
       await _manager.stop(userInitiated: false);
       await _releasePlayerDisplayMode();
@@ -2021,7 +2016,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         final below = matches.length < 2
             ? null
             : matches[matches.length - 2].matchedLocation;
-        Navigator.of(context).pop<String>(_lastConfirmedChannelId);
+        Navigator.of(context).pop<String>(confirmedChannelId);
         // Opened from that page already: closing the player returns there.
         if (below != route) unawaited(router.push(route));
       }

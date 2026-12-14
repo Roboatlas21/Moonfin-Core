@@ -78,7 +78,6 @@ class _AppleTvLiveTvPlayerHostScreenState
   bool _inGuide = false;
   bool _recordingFlow = false;
   bool _channelIsUp = false;
-  String? _lastConfirmedChannelId;
 
   /// Holds landscape until the viewer unlocks rotation, like the Flutter player.
   bool _orientationLocked = true;
@@ -457,7 +456,6 @@ class _AppleTvLiveTvPlayerHostScreenState
       );
       _readSchedule();
     }
-    _lastConfirmedChannelId = _currentChannel.id;
     _pushMetadata();
     _warmSchedule();
   }
@@ -1151,6 +1149,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       navigator.popUntil((route) => route == hostRoute);
       return;
     }
+    final confirmedChannelId = _channelIsUp ? _currentChannel.id : null;
     _exiting = true;
     unawaited(_backend?.dismissPlayer() ?? Future<void>.value());
     final router = GoRouter.of(context);
@@ -1158,7 +1157,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     final below = matches.length < 2
         ? null
         : matches[matches.length - 2].matchedLocation;
-    navigator.pop<String>(_lastConfirmedChannelId);
+    navigator.pop<String>(confirmedChannelId);
     // A player opened from the guide is already back there once it closes.
     if (below != Destinations.liveTvGuide) {
       unawaited(router.push(Destinations.liveTvGuide));
@@ -1167,10 +1166,11 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   void _handleExit() {
     if (_exiting || _inGuide || !mounted) return;
+    final confirmedChannelId = _channelIsUp ? _currentChannel.id : null;
     _exiting = true;
     unawaited(_backend?.dismissPlayer() ?? Future<void>.value());
     if (context.canPop()) {
-      context.pop<String>(_lastConfirmedChannelId);
+      context.pop<String>(confirmedChannelId);
     }
   }
 

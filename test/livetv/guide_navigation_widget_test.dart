@@ -680,9 +680,13 @@ void main() {
   });
 
   testWidgets(
-    'OK selects a group once and search preserves the player lineup',
+    'Search preserves the lineup and clears after successful playback',
     (tester) async {
       final prefs = GetIt.instance<UserPreferences>();
+      await prefs.set(
+        UserPreferences.liveTvCategoryDisplay,
+        LiveTvCategoryDisplay.both,
+      );
       _useLayout(InterfaceLayout.tv);
       channelCount = 4;
       when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
@@ -692,8 +696,20 @@ void main() {
           'ch2': {'Other'},
         }),
       );
+      when(() => _guideRequest(liveTvApi, isMovie: true)).thenAnswer((
+        call,
+      ) async {
+        final ids = call.namedArguments[#channelIds] as List<String>;
+        return {
+          'Items': [
+            for (final id in ids.where(['ch0', 'ch1'].contains))
+              ..._programsFor(id, flag: 'IsMovie'),
+          ],
+        };
+      });
       List<String>? playbackIds;
       String? station;
+      GuideFilterChoice? playbackFilter;
       final router = GoRouter(
         routes: [
           GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
@@ -704,6 +720,7 @@ void main() {
               final channels = args['channels'] as List<GuideChannel>;
               playbackIds = channels.map((channel) => channel.id).toList();
               station = channels[args['startIndex'] as int].id;
+              playbackFilter = args['guideFilter'] as GuideFilterChoice;
               return const Scaffold(body: Text('Player'));
             },
           ),
@@ -722,38 +739,72 @@ void main() {
       );
       await _pumpFrames(tester);
 
-      await tester.tap(find.byTooltip('Filters'));
-      await _pumpFrames(tester);
-      final option = tester.widget<ListTile>(
-        find.widgetWithText(ListTile, 'Local'),
-      );
-      option.focusNode!.requestFocus();
-      await tester.pump();
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
-      await _pumpFrames(tester);
-      expect(find.byType(GuideFilterPicker), findsNothing);
-      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
-      await _pumpFrames(tester);
-      expect(playbackIds, isNull);
-
       final search = tester.widget<LocalSearchField>(
         find.byType(LocalSearchField),
       );
-      search.controller.text = 'Channel 1';
-      await _pumpFrames(tester);
-      for (final confirmed in ['ch1', 'ch0']) {
-        await focus(tester, 'GuideChannel:0');
-        await press(tester, LogicalKeyboardKey.select);
-        expect(station, 'ch1');
-        expect(playbackIds, ['ch0', 'ch1']);
-
-        // The attempted station is saved even when the surf tune fails.
-        await prefs.set(UserPreferences.liveTvLastChannelId, 'ch0');
-        router.pop<String>(confirmed);
+      for (final (label, filter) in [
+        ('Local', (GuideFilter.all, 'Local')),
+        ('Movies', (GuideFilter.movies, null)),
+      ]) {
+        await tester.tap(find.byTooltip('Filters'));
         await _pumpFrames(tester);
-        expect(search.controller.text, confirmed == 'ch1' ? 'Channel 1' : '');
-        expect(_focusedLabel(), 'GuideChannel:0');
+        final option = tester.widget<ListTile>(
+          find.widgetWithText(ListTile, label),
+        );
+        option.focusNode!.requestFocus();
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+        await _pumpFrames(tester);
+        expect(find.byType(GuideFilterPicker), findsNothing);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+        await _pumpFrames(tester);
+        expect(find.text('Player'), findsNothing);
+
+        for (final confirmed in [null, 'ch1', 'ch0']) {
+          search.controller.text = 'Channel 1';
+          await _pumpFrames(tester);
+          final tapFromSearch = label == 'Movies' && confirmed == 'ch1';
+          if (tapFromSearch) {
+            search.focusNode.requestFocus();
+            await tester.pump();
+            await tester.tap(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is GestureDetector &&
+                    widget.key == const ValueKey('ch1'),
+              ),
+            );
+            await _pumpFrames(tester);
+          } else {
+            await focus(tester, 'GuideChannel:0');
+            await press(tester, LogicalKeyboardKey.select);
+          }
+          expect(find.text('Player'), findsOneWidget);
+          expect(station, 'ch1');
+          expect(playbackIds, ['ch0', 'ch1']);
+          expect(playbackFilter, filter);
+
+          // A failed surf can leave the attempted station in preferences.
+          await prefs.set(UserPreferences.liveTvLastChannelId, 'ch0');
+          router.pop<String>(confirmed);
+          await _pumpFrames(tester);
+          expect(search.controller.text, confirmed == null ? 'Channel 1' : '');
+          expect(
+            tester
+                .widgetList<EpgChannelCell>(find.byType(EpgChannelCell))
+                .map((cell) => cell.name),
+            [if (confirmed != null) 'Channel 0', 'Channel 1'],
+          );
+          if (tapFromSearch) {
+            expect(search.focusNode.hasFocus, isTrue);
+          } else {
+            expect(
+              _focusedLabel(),
+              confirmed == 'ch1' ? 'GuideChannel:1' : 'GuideChannel:0',
+            );
+          }
+        }
       }
     },
   );

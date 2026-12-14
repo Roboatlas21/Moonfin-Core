@@ -535,13 +535,10 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> pumpNativePlayer(
+  void stubNativeBackend(
     WidgetTester tester,
     void Function(MethodCall) onControl,
-  ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
-    stubGuideGroups();
+  ) {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(nativeEvents, (_) async => null);
     messenger.setMockMethodCallHandler(nativeControl, (call) async {
@@ -555,6 +552,16 @@ void main() {
       messenger.setMockMethodCallHandler(nativeEvents, null);
       messenger.setMockMethodCallHandler(nativeControl, null);
     });
+  }
+
+  Future<void> pumpNativePlayer(
+    WidgetTester tester,
+    void Function(MethodCall) onControl,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+    stubGuideGroups();
+    stubNativeBackend(tester, onControl);
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -760,6 +767,7 @@ void main() {
     String from, {
     List<GuideChannel> channels = const [ard],
     ValueChanged<String?>? onReturn,
+    bool native = false,
   }) async {
     // Leaving the player resets orientation, which waits on the platform.
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -776,10 +784,9 @@ void main() {
           GoRoute(path: path, builder: (_, _) => Text('page $path')),
         GoRoute(
           path: Destinations.liveTvPlayer,
-          builder: (_, _) => LiveTvPlayerScreen(
-            channels: channels,
-            startIndex: 0,
-          ),
+          builder: (_, _) => native
+              ? AppleTvLiveTvPlayerHostScreen(channels: channels, startIndex: 0)
+              : LiveTvPlayerScreen(channels: channels, startIndex: 0),
         ),
       ],
     );
@@ -848,25 +855,53 @@ void main() {
     expect(topLocation(router), Destinations.liveTvGuide);
   });
 
-  testWidgets('returning to the guide reports the last successful tune', (tester) async {
-    String? confirmed;
-    final router = await pumpRoutedPlayer(
-      tester,
-      Destinations.liveTvGuide,
-      channels: const [ard, zdf],
-      onReturn: (id) => confirmed = id,
-    );
-    manager.failedChannel = 'zdf';
-    await press(tester, LogicalKeyboardKey.channelUp);
-    await tester.pumpAndSettle();
-    expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
+  for (final native in [false, true]) {
+    for (final failed in [false, true]) {
+      testWidgets(
+        'Back reports the current tune result (native: $native, failed: $failed)',
+        (tester) async {
+          if (native) stubNativeBackend(tester, (_) {});
+          final returned = <String?>[];
+          final router = await pumpRoutedPlayer(
+            tester,
+            Destinations.liveTvGuide,
+            channels: const [ard, zdf],
+            onReturn: returned.add,
+            native: native,
+          );
+          if (failed) manager.failedChannel = 'zdf';
+          if (native) {
+            await sendNativeAction(tester, {'event': 'presented'});
+            await sendNativeAction(tester, {
+              'event': 'selectChannel',
+              'channelId': 'zdf',
+            });
+          } else {
+            await press(tester, LogicalKeyboardKey.channelUp);
+          }
+          await tester.pumpAndSettle();
+          expect(manager.playedChannelIds, ['ard', 'zdf']);
+          expect(
+            manager.bringupState.phase,
+            failed ? PlaybackBringupPhase.failed : PlaybackBringupPhase.ready,
+          );
 
-    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
-    await tester.pumpAndSettle();
-
-    expect(topLocation(router), Destinations.liveTvGuide);
-    expect(confirmed, 'ard');
-  });
+          if (native) {
+            await sendNativeAction(tester, {'event': 'userExited'});
+          } else {
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+            if (topLocation(router) == Destinations.liveTvPlayer) {
+              await tester.binding.handlePopRoute();
+            }
+          }
+          await tester.pumpAndSettle();
+          expect(topLocation(router), Destinations.liveTvGuide);
+          expect(returned, [failed ? null : 'zdf']);
+        },
+      );
+    }
+  }
 
   testWidgets('Stop leaves even with the channel list open', (tester) async {
     final liveTv = GetIt.instance<MediaServerClient>().liveTvApi;

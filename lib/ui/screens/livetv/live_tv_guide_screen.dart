@@ -3990,29 +3990,26 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted) return;
     _vm.scheduleBoundaryRefresh();
 
-    bool canRestore() =>
+    bool sameGuideView() =>
         _mayTakeFocus &&
         !_pickerOpen &&
-        !_channelSearchFocus.hasFocus &&
         _navigationRevision == navigation &&
         _vm.filterChoice == returnFilter;
-    if (!canRestore() || _channelSearch.text != search) return;
+    if (!sameGuideView() || _channelSearch.text != search) return;
 
-    // A successful tune can take the viewer past the station Search shows.
-    // The saved channel can describe a tune that never started playing.
+    if (search.isNotEmpty && confirmedChannelId != null) _clearChannelSearch();
+    if (_channelSearchFocus.hasFocus) return;
     final home = search.isEmpty ? _homeChannelId : confirmedChannelId;
-    bool homeIsVisible() =>
-        _vm.filteredChannels.any((channel) => channel.id == home);
-    if (search.isNotEmpty &&
-        !homeIsVisible() &&
-        _vm.surfingChannels.any((channel) => channel.id == home)) {
-      _clearChannelSearch();
-    }
-    final target = homeIsVisible() ? home : channelId;
+    final target = _vm.filteredChannels.any((channel) => channel.id == home)
+        ? home
+        : channelId;
     final restoredSearch = _channelSearch.text;
     await _restoreChannelFocus(
       target,
-      () => canRestore() && _channelSearch.text == restoredSearch,
+      () =>
+          sameGuideView() &&
+          !_channelSearchFocus.hasFocus &&
+          _channelSearch.text == restoredSearch,
     );
   }
 
