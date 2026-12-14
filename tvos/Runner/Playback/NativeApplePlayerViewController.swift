@@ -29,7 +29,7 @@ final class NativeApplePlayerViewController: UIViewController {
     /// which UIKit won't present over yet.
     private var pendingMessage: (() -> Void)?
     private var taggedMessageId: Int?
-    private weak var taggedMessageAlert: UIAlertController?
+    private weak var taggedMessageController: UIViewController?
     private var updateTimer: Timer?
     private var lastShowAt: TimeInterval = 0
     private var osdDismissed = false
@@ -2074,6 +2074,7 @@ final class NativeApplePlayerViewController: UIViewController {
     }
 
     private func presentRemoteMenu(for alert: UIAlertController) {
+        let messageId = taggedMessageController === alert ? taggedMessageId : nil
         let entries = alert.actions.map { action in
             RemotePlayerMenu.Entry(action: action, invoke: remoteMenuActions[ObjectIdentifier(action)] ?? { _ in })
         }
@@ -2081,11 +2082,13 @@ final class NativeApplePlayerViewController: UIViewController {
         remoteMenuTransition = true
         alert.dismiss(animated: false) { [weak self] in
             guard let self else { return }
-            guard self.viewIfLoaded?.window != nil, !self.isBeingDismissed else {
+            guard self.viewIfLoaded?.window != nil, !self.isBeingDismissed,
+                  messageId == nil || self.taggedMessageId == messageId else {
                 self.remoteMenuTransition = false
                 self.pendingRemoteMenuCommands.removeAll()
                 return
             }
+            if messageId != nil { self.taggedMessageController = menu }
             self.present(menu, animated: false) {
                 self.remoteMenuTransition = false
                 // The tap that opened this menu only shows it, since the action
@@ -2093,6 +2096,7 @@ final class NativeApplePlayerViewController: UIViewController {
                 // swap run here.
                 let commands = self.pendingRemoteMenuCommands
                 self.pendingRemoteMenuCommands.removeAll()
+                guard messageId == nil || self.taggedMessageController === menu else { return }
                 for queued in commands { menu.handleRemoteNavigation(queued) }
             }
             // UIKit refuses the menu if something else got presented first, and
@@ -3180,7 +3184,7 @@ final class NativeApplePlayerViewController: UIViewController {
         alert.addAction(makePlayerAction(title: closeLabel, style: .cancel))
         if let messageId {
             taggedMessageId = messageId
-            taggedMessageAlert = alert
+            taggedMessageController = alert
         }
         let show = { [weak self] in
             guard let self, messageId == nil || self.taggedMessageId == messageId else { return }
@@ -3194,15 +3198,20 @@ final class NativeApplePlayerViewController: UIViewController {
     func dismissMessage(id: Int) {
         guard taggedMessageId == id else { return }
         taggedMessageId = nil
-        guard let alert = taggedMessageAlert else { return }
-        taggedMessageAlert = nil
-        if alert.isBeingPresented, let transition = alert.transitionCoordinator,
+        guard let controller = taggedMessageController else { return }
+        taggedMessageController = nil
+        guard !controller.isBeingDismissed else { return }
+        if controller.isBeingPresented, let transition = controller.transitionCoordinator,
            transition.animate(alongsideTransition: nil, completion: { _ in
-               alert.dismiss(animated: true)
+                guard controller.presentingViewController != nil,
+                      controller.presentedViewController == nil else { return }
+                controller.dismiss(animated: true)
            }) {
             return
         }
-        alert.dismiss(animated: true)
+        guard controller.presentingViewController != nil,
+              controller.presentedViewController == nil else { return }
+        controller.dismiss(animated: true)
     }
 
     /// Dismissal is asynchronous, so whatever comes next has to wait for the
