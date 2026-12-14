@@ -416,6 +416,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         unawaited(_loadCategoryPrograms(keepListings: resumingCategory));
         return;
       }
+      if (_state == GuideState.loading && categorySearchPending) {
+        // Sorting changes row order while the opening search checks the same IDs.
+        _notifyListeners();
+        return;
+      }
     }
     _categoryRequest++;
     final searchingCategory = _channelQuery.isNotEmpty &&
