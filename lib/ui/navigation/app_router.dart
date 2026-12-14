@@ -744,7 +744,7 @@ final appRouter = GoRouter(
                 channelId: state.uri.queryParameters['channelId'] ?? '',
               );
             }
-            // Return the most recent confirmed station to the opening Guide.
+            // Report the station to the opening Guide if its tune succeeded.
             return _opaqueFullScreenPage<String>(state: state, child: child);
           },
         ),

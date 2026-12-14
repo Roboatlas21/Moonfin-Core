@@ -657,9 +657,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _categoryRows(_channelRows(_channelQuery));
 
   /// Search picks the starting station. Surfing follows the selected filter.
-  List<GuideChannel> get surfingChannels => _channelQuery.isEmpty
-      ? filteredChannels
-      : _categoryRows(_channelRows(''));
+  List<GuideChannel> get surfingChannels => _categoryRows(_channelRows(''));
 
   List<GuideChannel> _categoryRows(List<GuideChannel> channels) {
     if (!_filter.isProgrammeCategory) return channels;

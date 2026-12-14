@@ -3997,7 +3997,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _vm.filterChoice == returnFilter;
     if (!sameGuideView() || _channelSearch.text != search) return;
 
-    if (search.isNotEmpty && confirmedChannelId != null) _clearChannelSearch();
+    if (confirmedChannelId != null) _clearChannelSearch();
     if (_channelSearchFocus.hasFocus) return;
     final home = search.isEmpty ? _homeChannelId : confirmedChannelId;
     final target = _vm.filteredChannels.any((channel) => channel.id == home)
