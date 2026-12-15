@@ -262,6 +262,7 @@ void main() {
     WidgetTester tester, {
     List<GuideChannel> channels = const [ard, zdf],
     GuideFilterChoice guideFilter = (GuideFilter.all, null),
+    int startIndex = 0,
   }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
@@ -272,7 +273,7 @@ void main() {
         supportedLocales: const [Locale('en')],
         home: LiveTvPlayerScreen(
           channels: channels,
-          startIndex: 0,
+          startIndex: startIndex,
           guideFilter: guideFilter,
         ),
       ),
@@ -348,7 +349,7 @@ void main() {
     await selectNewsGroup(tester);
   }
 
-  void stubGuideGroups() {
+  void stubGuideGroups({List<Map<String, dynamic>>? carouselChannels}) {
     final client = GetIt.instance<MediaServerClient>();
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
@@ -367,6 +368,15 @@ void main() {
         ],
       ),
     );
+    if (carouselChannels != null) {
+      when(() => api.getChannels(
+        sortBy: any(named: 'sortBy'),
+        sortOrder: any(named: 'sortOrder'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        userId: any(named: 'userId'),
+      )).thenAnswer((_) async => {'Items': carouselChannels});
+    }
     when(
       () => api.getGuide(
         fields: any(named: 'fields'),
@@ -382,37 +392,24 @@ void main() {
     when(api.getTimers).thenAnswer((_) async => const {});
   }
 
-  testWidgets('carousel waits for a pending in-player group tune', (
+  testWidgets('carousel waits for a group tune and loads an uncached station', (
     tester,
   ) async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
     addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
-    stubGuideGroups();
-    final api = GetIt.instance<MediaServerClient>().liveTvApi;
-    when(
-      () => api.getChannels(
-        sortBy: any(named: 'sortBy'),
-        sortOrder: any(named: 'sortOrder'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        userId: any(named: 'userId'),
-      ),
-    ).thenAnswer(
-      (_) async => const {
-        'Items': [
-          {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
-          {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
-        ],
-      },
-    );
+    stubGuideGroups(carouselChannels: const [
+      {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+      {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
+    ]);
     await pumpPlayer(tester, channels: const [ard, zdf], guideFilter: sports);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
     await openSportsGuide(tester);
 
     final ready = Completer<void>();
     manager.nextTuneReady = ready.future;
-    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'News 24'));
     await tester.pumpAndSettle();
-    expect(manager.playedChannelIds, ['ard', 'zdf']);
+    expect(manager.playedChannelIds, ['ard', 'news24']);
     expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
     await press(tester, LogicalKeyboardKey.arrowUp);
     await tester.pump();
@@ -426,6 +423,43 @@ void main() {
       find.byType(ChannelCarousel),
     );
     expect(carousel.channels.map((card) => card.channelId), ['zdf', 'news24']);
+    expect(carousel.channels[carousel.initialIndex].channelId, 'news24');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('carousel-program-header')),
+        matching: find.text('News 24'),
+      ),
+      findsOneWidget,
+    );
+    expect(carousel.channels.last.programLoading, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('carousel centers on the last station after a failed group tune', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+    const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
+    stubGuideGroups(carouselChannels: const [
+      {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+      {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
+    ]);
+    await pumpPlayer(tester, channels: const [ard, news24], startIndex: 1);
+    await tester.tap(find.byTooltip(l10n.guide));
+    await tester.pumpAndSettle();
+    await selectNewsGroup(tester);
+    manager.failedChannel = 'zdf';
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, ['news24', 'zdf']);
+    expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
+
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    final carousel = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+    expect(carousel.channels.map((card) => card.channelId), ['ard', 'news24']);
+    expect(carousel.channels[carousel.initialIndex].channelId, 'news24');
     await tester.pumpWidget(const SizedBox());
   });
 

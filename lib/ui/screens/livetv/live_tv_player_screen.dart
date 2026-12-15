@@ -2439,7 +2439,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       child: ChannelCarouselOverlay(
         client: _client,
         channels: _syncedChannels,
-        currentChannelId: _currentChannel.id,
+        currentChannelId: _syncedChannels[_currentIndex].id,
         selectionRevision: _carouselSelectionRevision,
         onChannelSelected: _onCarouselChannelSelected,
         onDismiss: () => _dismissChannelCarousel(),

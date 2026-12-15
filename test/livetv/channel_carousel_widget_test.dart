@@ -75,7 +75,10 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   }
 
   @override
-  Future<void> ensureProgramsForChannels(List<String> channelIds) async {
+  Future<void> ensureProgramsForChannels(
+    List<String> channelIds, {
+    bool fromPlaybackLineup = false,
+  }) async {
     requests.add(channelIds);
   }
 

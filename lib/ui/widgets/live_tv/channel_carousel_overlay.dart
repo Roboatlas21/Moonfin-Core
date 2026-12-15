@@ -226,9 +226,14 @@ class ChannelCarouselPrewarm {
   }
 
   Future<void> ensureVisibleChannels(List<String> channelIds) async {
+    await _waitForExclusiveWork();
     if (_disposed) return;
-    if (_inFlight != null) return;
-    await _runExclusive(() => viewModel.ensureProgramsForChannels(channelIds));
+    await _runExclusive(
+      () => viewModel.ensureProgramsForChannels(
+        channelIds,
+        fromPlaybackLineup: true,
+      ),
+    );
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
@@ -426,8 +431,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     }
     // Both lookups are context-free, so the header is on screen from the
     // first frame instead of after the debounce.
-    _headerChannel = _vm.channelForId(_centeredId);
-    _headerProgram = _currentProgram(_centeredId);
+    _updateHeader();
     _ready = true;
   }
 
@@ -555,7 +559,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   void _updateHeader() {
-    _headerChannel = _vm.channelForId(_centeredId);
+    _headerChannel =
+        _vm.channelForId(_centeredId) ??
+        _channels.where((channel) => channel.id == _centeredId).firstOrNull;
     _headerProgram = _currentProgram(_centeredId);
   }
 
@@ -649,7 +655,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       if (prewarm != null) {
         await prewarm.ensureVisibleChannels(_neighborhood());
       } else {
-        await _vm.ensureProgramsForChannels(_neighborhood());
+        await _vm.ensureProgramsForChannels(
+          _neighborhood(),
+          fromPlaybackLineup: true,
+        );
         if (mounted) _vm.scheduleBoundaryRefresh();
       }
     } catch (_) {
@@ -686,10 +695,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         _scheduleHeader();
         return;
       }
-      setState(() {
-        _headerChannel = _vm.channelForId(_centeredId);
-        _headerProgram = _currentProgram(_centeredId);
-      });
+      setState(_updateHeader);
     });
   }
 

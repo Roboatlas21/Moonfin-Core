@@ -1713,11 +1713,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // suffix. Fetching them again would append duplicate programs.
     final batch = channels
         .sublist(_programsHighWater, end)
-        .where((c) => !_programsLoadedIds.contains(c.id))
+        .map((channel) => channel.id)
+        .where((id) => !_programsLoadedIds.contains(id))
         .toList();
     bool ownsPage() =>
         !_disposed && revision == (_programGeneration, _listingRevision);
-    bool pageLoaded() => batch.every((c) => _programsLoadedIds.contains(c.id));
+    bool pageLoaded() => batch.every(_programsLoadedIds.contains);
 
     if (!await _loadProgramsBatch(batch) || !ownsPage()) return;
     // A shared request can finish without loading its channels.
@@ -1742,12 +1743,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Ensures the given channels' programs are fetched even if they sit past the
   /// scroll high-water mark (e.g. favorites). Loads only the missing ones.
-  Future<void> ensureProgramsForChannels(List<String> channelIds) =>
-      _ensureProgramsForChannels(channelIds);
+  /// The player's lineup can include channels absent from the carousel cache.
+  Future<void> ensureProgramsForChannels(
+    List<String> channelIds, {
+    bool fromPlaybackLineup = false,
+  }) => _ensureProgramsForChannels(
+    channelIds,
+    fromPlaybackLineup: fromPlaybackLineup,
+  );
 
   Future<void> _ensureProgramsForChannels(
     List<String> channelIds, {
     bool Function()? isCurrent,
+    bool fromPlaybackLineup = false,
   }) async {
     final missing = channelIds
         .where((id) => !_programsLoadedIds.contains(id))
@@ -1759,10 +1767,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         i,
         min(i + _programBatchSize, missing.length),
       );
-      final chunk = chunkIds
-          .map(channelForId)
-          .whereType<GuideChannel>()
-          .toList();
+      final chunk = fromPlaybackLineup
+          ? chunkIds
+          : chunkIds.where((id) => channelForId(id) != null).toList();
       if (!await _loadProgramsBatch(chunk)) return;
     }
     _notifyListeners();
@@ -2414,10 +2421,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Fetches programs for one batch of channels over the current window and
   /// merges them into the cache.
-  Future<bool> _loadProgramsBatch(List<GuideChannel> batch) =>
+  Future<bool> _loadProgramsBatch(List<String> batch) =>
       traceAsync('mf.guide.loadPrograms', () => _fetchProgramsBatch(batch));
 
-  Future<bool> _fetchProgramsBatch(List<GuideChannel> batch) async {
+  Future<bool> _fetchProgramsBatch(List<String> batch) async {
     final generation = _programGeneration;
     final revision = _listingRevision;
     final searchRevision = _searchRevision;
@@ -2426,13 +2433,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // channel already asked for waits on that request instead.
     final ids = <String>[];
     final inFlight = <Future<void>>[];
-    for (final c in batch) {
-      if (_programsLoadedIds.contains(c.id)) continue;
-      final pending = _programsPending[c.id];
+    for (final id in batch) {
+      if (_programsLoadedIds.contains(id)) continue;
+      final pending = _programsPending[id];
       if (pending != null && pending.generation == generation) {
         inFlight.add(pending.done);
       } else {
-        ids.add(c.id);
+        ids.add(id);
       }
     }
     if (ids.isNotEmpty) {
