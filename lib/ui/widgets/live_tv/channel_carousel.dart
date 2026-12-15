@@ -225,6 +225,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
       _seedFromChannels(
         preferredChannelIndex: selectionChanged ? null : _centredChannelIndex,
       );
+      if (selectionChanged) _resetToInitialIndex();
       _reportEmptyIfNeeded();
     } else if ((oldWidget.initialIndex != widget.initialIndex ||
             selectionChanged) &&

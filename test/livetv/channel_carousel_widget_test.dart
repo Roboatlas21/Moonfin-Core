@@ -780,6 +780,7 @@ void main() {
     WidgetTester tester,
     int channelCount, {
     int initialIndex = 0,
+    int selectionRevision = 0,
     double width = _stripWidth,
   }) async {
     await tester.binding.setSurfaceSize(const Size(_surfaceWidth, 600));
@@ -795,6 +796,7 @@ void main() {
               child: ChannelCarousel(
                 channels: _lineup(channelCount),
                 initialIndex: initialIndex,
+                selectionRevision: selectionRevision,
                 onChannelCentered: centred.add,
               ),
             ),
@@ -836,6 +838,26 @@ void main() {
     expect(
       tester.widget<ChannelCarouselCard>(selected()).channelName,
       'Channel 3',
+    );
+  });
+
+  testWidgets('a new scrolling lineup centers the playing station on screen', (
+    tester,
+  ) async {
+    await pumpCarousel(tester, 20, initialIndex: 7);
+    await pumpCarousel(tester, 24, initialIndex: 17, selectionRevision: 1);
+    await tester.pumpAndSettle();
+    final selected = find.byWidgetPredicate(
+      (widget) => widget is ChannelCarouselCard && widget.centered,
+    );
+    expect(selected, findsOneWidget);
+    expect(
+      tester.widget<ChannelCarouselCard>(selected).channelName,
+      'Channel 17',
+    );
+    expect(
+      tester.getCenter(selected).dx,
+      closeTo(tester.getCenter(find.byType(ChannelCarousel)).dx, 2),
     );
   });
 
