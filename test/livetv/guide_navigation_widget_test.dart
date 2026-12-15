@@ -783,6 +783,36 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:5');
   });
 
+  testWidgets('Browse Search matches equivalent labels and selects the original group', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    const originalGroup = 'Cafe\u0301';
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({
+        'ch0': {originalGroup},
+        'ch1': {'Caf\u00e9 Sports'},
+        'ch2': {'Cafe'},
+      }),
+    );
+    await pumpGuide(tester);
+    final vm = await openPicker(tester);
+    final search = tester.widget<LocalSearchField>(
+      find.descendant(of: picker, matching: find.byType(LocalSearchField)),
+    );
+    for (final query in [' CAF\u00c9 ', 'CAFE\u0301']) {
+      search.controller.text = query;
+      await _pumpFrames(tester);
+      expect(find.widgetWithText(ListTile, originalGroup), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Caf\u00e9 Sports'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Cafe'), findsNothing);
+    }
+    await tester.tap(find.widgetWithText(ListTile, originalGroup));
+    await _pumpFrames(tester);
+    expect(vm.selectedGroup, originalGroup);
+    expect(vm.filteredChannels.single.id, 'ch0');
+  });
+
   testWidgets('an open picker can select Favorites after groups are hidden', (
     tester,
   ) async {

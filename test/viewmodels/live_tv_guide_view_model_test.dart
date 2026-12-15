@@ -140,6 +140,43 @@ void main() {
     when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': <dynamic>[]});
   });
 
+  test('channel Search matches canonically equivalent names within a group', () async {
+    final api = _useGroupedApi(client);
+    final channels = [
+      _channel('c0', number: '1')..['Name'] = 'Caf\u00e9 One',
+      _channel('c1', number: '2')..['Name'] = 'Cafe\u0301 Two',
+      _channel('c2', number: '3')..['Name'] = 'Cafe Three',
+      _channel('c3', number: '4')..['Name'] = 'Caf\u00e9 Four',
+    ];
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(const {
+        'c0': {'Local'},
+        'c1': {'Local'},
+        'c2': {'Local'},
+        'c3': {'Other'},
+      }, channels: channels),
+    );
+    when(() => _guide(api)).thenAnswer((_) async => {'Items': []});
+    final vm = LiveTvGuideViewModel(
+      client,
+      includeChannelGroups: true,
+      initialFilter: (GuideFilter.all, 'Local'),
+    );
+    addTearDown(vm.dispose);
+    await vm.load();
+
+    for (final query in [' CAF\u00c9 ', 'CAFE\u0301']) {
+      vm.setChannelQuery(query);
+      expect(vm.filteredChannels.map((channel) => channel.name), [
+        'Caf\u00e9 One',
+        'Cafe\u0301 Two',
+      ]);
+      expect(vm.surfingChannels.map((channel) => channel.id), ['c0', 'c1', 'c2']);
+    }
+    vm.setChannelQuery('cafe');
+    expect(vm.filteredChannels.single.id, 'c2');
+  });
+
   test('group search keeps the surfing lineup and partial replies retain confirmed groups', () async {
     final api = _useGroupedApi(client);
     final channels = [
