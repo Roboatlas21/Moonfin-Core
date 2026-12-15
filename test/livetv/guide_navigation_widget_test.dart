@@ -1469,6 +1469,54 @@ void main() {
     await _pumpFrames(tester);
   }
 
+  testWidgets('a later named group failure keeps the grid and retries only its page', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    channelCount = _deferredChannelCount;
+    const group = 'Local';
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup({
+        for (var i = 0; i < channelCount; i++) 'ch$i': {group},
+      }),
+    );
+    final secondPage = Completer<Map<String, dynamic>>();
+    final requests = <List<String>>[];
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      _fixtureWindowStart = call.namedArguments[#startDate] as DateTime;
+      final ids = (call.namedArguments[#channelIds] as List).cast<String>();
+      requests.add(ids);
+      if (requests.length == 2) return secondPage.future;
+      return {'Items': [for (final id in ids) ..._programsFor(id)]};
+    });
+    await pumpGuide(
+      tester,
+      initialFilter: (GuideFilter.all, group),
+      now: () => DateTime(2026, 1, 10, 10, 10),
+    );
+    await establishAnchor(tester);
+    await pressDown(tester, 49);
+    final failedPage = [for (var i = 50; i < channelCount; i++) 'ch$i'];
+    expect(requests, hasLength(2));
+    expect(requests.last, failedPage);
+    secondPage.completeError(TimeoutException('later group listings'));
+    await _pumpFrames(tester);
+
+    expect(_focusedCell()?.row, 49);
+    expect(find.widgetWithText(EpgChannelCell, 'Channel 49'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Retry'), findsOneWidget);
+    expect(requests, hasLength(2));
+    await focus(tester, 'GuideWindowBar:0');
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focusedLabel(), 'GuideErrorRetry');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(requests, hasLength(3));
+    expect(requests.last, failedPage);
+    expect(find.widgetWithText(OutlinedButton, 'Retry'), findsNothing);
+    expect(_focusedLabel(), 'GuideChannel:49');
+    verify(() => liveTvApi.getChannelGroups(userId: 'user')).called(1);
+  });
+
   testWidgets('DOWN onto a loading row holds focus and consumes the key', (
     tester,
   ) async {

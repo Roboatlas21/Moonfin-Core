@@ -1072,8 +1072,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   void _focusLastChannelRow() {
-    if (_vm.state == GuideState.error &&
-        _guideErrorRetryFocus.context?.mounted == true) {
+    if (_guideErrorRetryFocus.context?.mounted == true &&
+        (_vm.state == GuideState.error ||
+            (_vm.hasGroupPageError && !_guideErrorRetryFocus.hasFocus))) {
       _guideErrorRetryFocus.requestFocus();
       return;
     }
@@ -2457,34 +2458,47 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   String _guideErrorMessage(AppLocalizations l10n) =>
       l10n.failedToLoadGuide(describeError(_vm.error!, l10n));
 
-  Widget _buildGuideError() {
-    final l10n = AppLocalizations.of(context);
-    return _buildGuideFailure(
-      _guideErrorMessage(l10n),
-      Focus(
-        canRequestFocus: false,
-        onKeyEvent: (_, event) {
-          if (event.isActionable && event.logicalKey.isUpKey) {
-            _focusAboveGrid();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: OutlinedButton.icon(
-          autofocus: true,
-          focusNode: _guideErrorRetryFocus,
-          onPressed: _retryGuideLoad,
-          icon: const Icon(Icons.refresh),
-          label: Text(l10n.retry),
-        ),
-      ),
-    );
-  }
+  Widget _buildGuideError() => _buildGuideFailure(
+    _guideErrorMessage(AppLocalizations.of(context)),
+    _buildGuideRetryButton(),
+  );
 
-  Future<void> _retryGuideLoad() {
-    return _vm.retry(
+  Widget _buildGuideRetryButton({bool inline = false}) => Focus(
+    canRequestFocus: false,
+    onKeyEvent: (_, event) {
+      if (!event.isActionable) return KeyEventResult.ignored;
+      if (event.logicalKey.isUpKey) {
+        _focusAboveGrid();
+        return KeyEventResult.handled;
+      }
+      if (inline && event.logicalKey.isDownKey) {
+        _focusLastChannelRow();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: OutlinedButton.icon(
+      autofocus: !inline,
+      focusNode: _guideErrorRetryFocus,
+      onPressed: () => _retryGuideLoad(inline: inline),
+      icon: const Icon(Icons.refresh),
+      label: Text(AppLocalizations.of(context).retry),
+    ),
+  );
+
+  Future<void> _retryGuideLoad({bool inline = false}) async {
+    if (inline && !_vm.hasGroupPageError) return;
+    final choice = _vm.filterChoice;
+    await _vm.retry(
       windowStart: _vm.atLivePosition ? guideLeftEdge(widget.now()) : null,
     );
+    if (inline &&
+        mounted &&
+        choice == _vm.filterChoice &&
+        !_vm.hasGroupPageError &&
+        _guideErrorRetryFocus.hasFocus) {
+      _focusLastChannelRow();
+    }
   }
 
   Widget _buildEmptyGuide() => Center(
@@ -3064,9 +3078,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           ? SingleChildScrollView(child: placeholder)
           : placeholder;
     }
-    return showNowNext || compactSearch
+    final listings = showNowNext || compactSearch
         ? _buildChannelList(channels, compactSearch: compactSearch)
         : _buildGuideGrid(channels);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_vm.hasGroupPageError)
+          Center(child: _buildGuideRetryButton(inline: true)),
+        Expanded(child: listings),
+      ],
+    );
   }
 
   Widget _buildGuideGrid(List<GuideChannel> channels) {

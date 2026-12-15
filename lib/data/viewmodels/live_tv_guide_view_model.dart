@@ -395,6 +395,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   void setSortBy(ChannelSortBy value) {
     if (_sortBy == value) return;
     final restoreFavorites = _hasCurrentFavoritesRestore;
+    if (hasGroupPageError) _listingLoadError = null;
     _programGeneration++;
     _sortBy = value;
     _channels = List<GuideChannel>.from(_channels)..sort(comparatorFor(value));
@@ -493,9 +494,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   GuideState _state = GuideState.loading;
   GuideState get state =>
-      _state == GuideState.ready && _listingLoadError != null
+      _state == GuideState.ready &&
+          _listingLoadError != null &&
+          !hasGroupPageError
       ? GuideState.error
       : _state;
+
+  bool get hasGroupPageError =>
+      _state == GuideState.ready &&
+      _selectedGroup != null &&
+      _programsHighWater > 0 &&
+      _listingLoadError != null;
 
   Object? _error;
   Object? _listingLoadError;
@@ -671,6 +680,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   void _resetListingCursor() {
+    if (hasGroupPageError) _listingLoadError = null;
     _listingRevision++;
     _programsHighWater = 0;
   }
@@ -996,6 +1006,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> retry({DateTime? windowStart}) async {
     if (_disposed || _state == GuideState.loading) return;
+    if (hasGroupPageError) {
+      await loadMorePrograms(retryGroupPage: true);
+      return;
+    }
     final start = windowStart ?? _windowStart;
     if (_state == GuideState.ready &&
         _isCategory(_filter) &&
@@ -1665,8 +1679,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Loads the next batch of channels (in list order) as the guide is scrolled
   /// toward the loaded edge. No-op once every channel has been requested.
-  Future<void> loadMorePrograms({bool reportListingError = false}) async {
-    if (_loadingMore || !hasMorePrograms) return;
+  Future<void> loadMorePrograms({
+    bool reportListingError = false,
+    bool retryGroupPage = false,
+  }) async {
+    if (_loadingMore ||
+        !hasMorePrograms ||
+        (hasGroupPageError && !retryGroupPage)) {
+      return;
+    }
     if (_categoryBrowseInterruptedBySearch &&
         _isCategory(_filter) &&
         _channelQuery.isNotEmpty) {
