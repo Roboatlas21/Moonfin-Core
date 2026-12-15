@@ -922,6 +922,39 @@ void main() {
     }
   }
 
+  testWidgets('closing Apple TV during native resume cancels a same-station Guide tune', (tester) async {
+    manager.failedChannel = ard.id;
+    await pumpNativePlayer(tester);
+    await tester.pumpAndSettle();
+    expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
+    final resume = Completer<void>();
+    var resuming = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      nativeControl,
+      (call) async {
+        if (call.method == 'resume') {
+          resuming = true;
+          await resume.future;
+        }
+        return null;
+      },
+    );
+
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(EpgChannelCell, 'Das Erste').hitTestable().last,
+    );
+    await tester.pumpAndSettle();
+    expect(resuming, isTrue);
+    expect(manager.playedChannelIds, ['ard']);
+
+    await tester.pumpWidget(const SizedBox());
+    resume.complete();
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, ['ard']);
+  });
+
   testWidgets('native category Guide shows the playing programme', (tester) async {
     await pumpNativePlayer(
       tester,
