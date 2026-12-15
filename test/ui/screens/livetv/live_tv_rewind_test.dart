@@ -1512,11 +1512,16 @@ void main() {
             await press(tester, LogicalKeyboardKey.channelUp);
           }
           if (late) {
-            manager.state.setPlaying(true);
+            manager.state.setPlaying(false);
             await tester.pump();
             await tester.pump(const Duration(seconds: 36));
             await tester.pump();
-            if (!native) expect(find.text(l10n.retry), findsOneWidget);
+            if (!native) {
+              expect(find.text(l10n.retry), findsOneWidget);
+              manager.state.setPlaying(true);
+              await tester.pump();
+              expect(find.text(l10n.retry), findsOneWidget);
+            }
             ready.complete();
           }
           await tester.pumpAndSettle();

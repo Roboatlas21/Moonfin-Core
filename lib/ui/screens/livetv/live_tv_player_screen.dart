@@ -157,6 +157,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   /// them. Only a failure arriving after a channel was playing is this
   /// listener's to report.
   bool _channelIsUp = false;
+  bool _hasConfirmedTune = false;
 
   /// Progress of the manager's bounded live recovery, or null when none is in
   /// flight. Drives the reconnecting overlay in place of the plain buffering
@@ -919,6 +920,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     // belongs to the tune below and nothing else. Left set, the persistent
     // listener claims the same failure first and the viewer gets told twice.
     _channelIsUp = false;
+    _hasConfirmedTune = false;
     _clearChannelFailedCard();
     _seekCommitTimer?.cancel();
     _seekTarget = null;
@@ -984,6 +986,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       state.phase == PlaybackBringupPhase.ready && _ownsChannelTune(state);
 
   void _finishChannelTune() {
+    _hasConfirmedTune = true;
     _channelIsUp = true;
     if (_pendingGuideTune case final selection?) {
       setState(() => _adoptGuideSelection(selection));
@@ -1028,12 +1031,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   /// Belt and braces: the manager suppresses an intermediate recovery
   /// failure so this screen never sees it, but if something still leaves
-  /// the failure card up while the stream is genuinely playing again, drop
+  /// the failure card up while a confirmed stream is playing again, drop
   /// it rather than leave the viewer looking at a stale Retry card.
   void _reconcileFailureCardWithPlayback() {
     if (!mounted ||
         _isStopping ||
         !_channelFailed ||
+        !_hasConfirmedTune ||
         _pendingGuideTune != null ||
         !_ownsChannelTune(_manager.bringupState)) {
       return;

@@ -17,6 +17,7 @@ import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_program_cell.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/widgets/live_tv/live_tv_recording_icon.dart';
 import 'package:moonfin/ui/widgets/horizontal_scroll_section.dart';
@@ -1674,14 +1675,19 @@ void main() {
     );
     await focus(tester, 'GuideChannel:0');
     expect(find.text('Airing News'), findsNWidgets(2));
-    expect(find.byType(LiveTvRecordingIcon), findsNothing);
+    final previewRecordingIcon = find.byElementPredicate(
+      (element) =>
+          element.widget is LiveTvRecordingIcon &&
+          element.findAncestorWidgetOfExactType<EpgProgramCell>() == null,
+    );
+    expect(previewRecordingIcon, findsNothing);
 
     recorded = true;
     notifyLiveTvRecordingsChanged();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await _pumpFrames(tester);
-    expect(find.byType(LiveTvRecordingIcon), findsOneWidget);
+    expect(previewRecordingIcon, findsOneWidget);
   });
 
   testWidgets('search preserves the focused preview when rows are unchanged', (
