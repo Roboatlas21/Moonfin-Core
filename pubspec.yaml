@@ -109,7 +109,6 @@ dependencies:
   json_annotation: ^4.9.0
   logger: ^2.7.0
   intl: ^0.20.2
-  unorm_dart: ^0.3.4
   punycoder: ^0.3.0
   collection: ^1.19.1
   package_info_plus: ^9.0.0

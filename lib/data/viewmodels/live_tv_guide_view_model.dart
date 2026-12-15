@@ -9,7 +9,7 @@ import 'package:server_core/server_core.dart';
 import '../../l10n/current_app_localizations.dart';
 import '../../preference/preference_constants.dart';
 import '../../preference/user_preferences.dart';
-import '../../util/canonical_search.dart';
+import '../../util/accent_folding.dart';
 import '../../util/trace.dart';
 import '../repositories/item_mutation_repository.dart';
 import '../services/recording_owners_service.dart';
@@ -512,7 +512,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Object? get error => _state == GuideState.ready ? _listingLoadError : _error;
 
   List<GuideChannel> _channels = const [];
-  final _channelNameSearchKeys = <String, String>{};
+  final _channelSearchKeys = <String, String>{};
   int? _lineupSession;
 
   Map<String, Set<String>> _channelGroups = const {};
@@ -560,6 +560,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     return sorted;
   }
 
+  String _channelSearchKey(String value) =>
+      _channelSearchKeys.putIfAbsent(value, () => foldForSearch(value));
+
   // Search the full channel list first, so a match appears even if its
   // guide data hasn't loaded.
   List<GuideChannel> _channelRows(String query) {
@@ -575,13 +578,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     if (query.isNotEmpty) {
       rows = rows.where((channel) {
-        final name = _channelNameSearchKeys.putIfAbsent(
-          channel.name,
-          () => canonicalSearchKey(channel.name),
-        );
         final number = channel.number;
-        return name.contains(query) ||
-            (number != null && canonicalSearchKey(number).contains(query));
+        return _channelSearchKey(channel.name).contains(query) ||
+            (number != null && _channelSearchKey(number).contains(query));
       });
     }
     return identical(rows, _channels) ? _channels : rows.toList();
@@ -602,7 +601,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           !_isCategory(_filter));
 
   void setChannelQuery(String text) {
-    final query = canonicalSearchKey(text.trim());
+    final query = foldForSearch(text.trim());
     if (_channelQuery == query) return;
     _channelQuery = query;
     _searchRevision++;
@@ -1604,7 +1603,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     } finally {
       _publishingFetchedUserData = false;
     }
-    _channelNameSearchKeys.clear();
+    _channelSearchKeys.clear();
     _channels =
         items
             .map(GuideChannel.fromRawItem)

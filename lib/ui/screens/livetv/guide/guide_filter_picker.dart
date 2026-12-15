@@ -5,7 +5,7 @@ import 'package:moonfin_design/moonfin_design.dart';
 
 import '../../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../../l10n/app_localizations.dart';
-import '../../../../util/canonical_search.dart';
+import '../../../../util/accent_folding.dart';
 import '../../../../util/focus/dpad_keys.dart';
 import '../../../../util/focus/key_event_utils.dart';
 import '../../../../util/platform_detection.dart';
@@ -106,7 +106,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     void add(GuideFilterChoice choice) {
       final (filter, group) = choice;
       final label = guideFilterChoiceLabel(choice, l10n);
-      if (_query.isNotEmpty && !canonicalSearchKey(label).contains(_query)) {
+      if (_query.isNotEmpty && !foldForSearch(label).contains(_query)) {
         return;
       }
       rows.add((
@@ -216,7 +216,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
             ? l10n.guideSearchGroupsAndCategories
             : l10n.guideSearchGroups,
         onChanged: (value) {
-          setState(() => _query = canonicalSearchKey(value.trim()));
+          setState(() => _query = foldForSearch(value.trim()));
           if (_scroll?.hasClients == true) {
             _scroll!.jumpTo(0);
           } else {

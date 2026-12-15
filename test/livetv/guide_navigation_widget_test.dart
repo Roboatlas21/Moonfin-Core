@@ -783,7 +783,7 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:5');
   });
 
-  testWidgets('Browse Search matches equivalent labels and selects the original group', (
+  testWidgets('Browse Search folds accents and selects the original group', (
     tester,
   ) async {
     _useLayout(InterfaceLayout.tv);
@@ -800,12 +800,12 @@ void main() {
     final search = tester.widget<LocalSearchField>(
       find.descendant(of: picker, matching: find.byType(LocalSearchField)),
     );
-    for (final query in [' CAF\u00c9 ', 'CAFE\u0301']) {
+    for (final query in [' CAF\u00c9 ', 'CAFE\u0301', 'cafe']) {
       search.controller.text = query;
       await _pumpFrames(tester);
       expect(find.widgetWithText(ListTile, originalGroup), findsOneWidget);
       expect(find.widgetWithText(ListTile, 'Caf\u00e9 Sports'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Cafe'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'Cafe'), findsOneWidget);
     }
     await tester.tap(find.widgetWithText(ListTile, originalGroup));
     await _pumpFrames(tester);

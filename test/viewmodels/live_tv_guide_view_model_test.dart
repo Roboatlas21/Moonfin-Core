@@ -140,7 +140,7 @@ void main() {
     when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': <dynamic>[]});
   });
 
-  test('channel Search matches canonically equivalent names within a group', () async {
+  test('channel Search folds accents within a group', () async {
     final api = _useGroupedApi(client);
     final channels = [
       _channel('c0', number: '1')..['Name'] = 'Caf\u00e9 One',
@@ -165,16 +165,15 @@ void main() {
     addTearDown(vm.dispose);
     await vm.load();
 
-    for (final query in [' CAF\u00c9 ', 'CAFE\u0301']) {
+    for (final query in [' CAF\u00c9 ', 'CAFE\u0301', 'cafe']) {
       vm.setChannelQuery(query);
       expect(vm.filteredChannels.map((channel) => channel.name), [
         'Caf\u00e9 One',
         'Cafe\u0301 Two',
+        'Cafe Three',
       ]);
       expect(vm.surfingChannels.map((channel) => channel.id), ['c0', 'c1', 'c2']);
     }
-    vm.setChannelQuery('cafe');
-    expect(vm.filteredChannels.single.id, 'c2');
   });
 
   test('group search keeps the surfing lineup and partial replies retain confirmed groups', () async {
