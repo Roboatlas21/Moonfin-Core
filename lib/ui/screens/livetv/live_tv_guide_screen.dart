@@ -1597,6 +1597,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _pendingGuideWindow = window;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || _pendingGuideWindow != window) return;
+      final lookup = _pendingMiniPlayerLookup;
+      if (lookup != null &&
+          _canRestoreFocus(lookup.navigation) &&
+          !_browseFocus.hasFocus &&
+          !_channelSearchFocus.hasFocus) {
+        _pendingMiniPlayerLookup = null;
+        _didInitializeMiniPlayerMode = false;
+      }
       try {
         await _vm.setWindow(window);
       } finally {

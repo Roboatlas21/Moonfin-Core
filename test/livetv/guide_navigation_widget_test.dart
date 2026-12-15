@@ -612,15 +612,20 @@ void main() {
     );
   }
 
-  for (final outcome in ['success', 'failure', 'display change']) {
+  for (final outcome in ['success', 'failure', 'display change', 'resize']) {
     testTvGuide('mini-player restores focus after a tuned station lookup ($outcome)', (tester) async {
       channelCount = 251;
       stubLocalGroup();
       final lookup = Completer<Map<String, dynamic>>();
+      var lookups = 0;
       final requests = stubListings((ids, _) {
         if (ids.singleOrNull == 'ch250') {
+          lookups++;
           if (outcome == 'failure') throw TimeoutException('tuned station listings');
-          if (outcome == 'display change') return lookup.future;
+          if ((outcome == 'display change' || outcome == 'resize') &&
+              lookups == 1) {
+            return lookup.future;
+          }
         }
         return _schedule(ids.take(24), flag: 'IsSports');
       }, filter: sports);
@@ -632,6 +637,11 @@ void main() {
       if (outcome == 'display change') {
         await setDisplay(LiveTvCategoryDisplay.groups);
         await _pumpFrames(tester);
+      } else if (outcome == 'resize') {
+        tester.view.physicalSize = const Size(1480, 860);
+        await _pumpFrames(tester);
+        expect(requests.where((ids) => ids.firstOrNull == 'ch0'), hasLength(2));
+        expect(lookups, 2);
       }
       final expected = outcome == 'failure' ? 'Channel 0' : 'Channel 250';
       final row = find.byWidgetPredicate(
@@ -643,7 +653,7 @@ void main() {
       ));
       void expectRowFocus() => expect(tester.widget<Focus>(rowFocus).focusNode!.hasPrimaryFocus, isTrue);
       expectRowFocus();
-      if (outcome == 'display change') {
+      if (outcome == 'display change' || outcome == 'resize') {
         lookup.complete(_schedule(['ch250'], flag: 'IsSports'));
         await _pumpFrames(tester);
         expectRowFocus();
