@@ -558,6 +558,46 @@ void main() {
     });
   }
 
+  test('Favorites Search restoration follows a live window move', () async {
+    final channels = _numberedChannels(120);
+    for (final channel in channels.skip(118)) {
+      channel['UserData'] = {'IsFavorite': true};
+    }
+    _stubChannels(liveTv, channels);
+    final first = DateTime.utc(2026, 9, 11, 10);
+    final next = first.add(const Duration(minutes: 30));
+    final stale = Completer<void>();
+    var oldRestoreStarted = false;
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final start = call.namedArguments[#startDate] as DateTime;
+      final ids = _requestedIds(call);
+      if (start == first && ids.contains('c118')) {
+        oldRestoreStarted = true;
+        await stale.future;
+      }
+      return _listings(ids, start: start);
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.favorites, null),
+    );
+    addTearDown(vm.dispose);
+    vm.setChannelQuery('Ch c119');
+    await vm.load(windowStart: first);
+    vm.setChannelQuery('');
+    await pumpEventQueue();
+    expect(oldRestoreStarted, isTrue);
+
+    await vm.setWindowStart(next, livePosition: true);
+    await pumpEventQueue();
+    expect(vm.programsForChannel('c118').single.startDate.toUtc(), next);
+    expect(vm.programsForChannel('c119').single.startDate.toUtc(), next);
+    stale.completeError(TimeoutException('old Favorites listings'));
+    await pumpEventQueue();
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c118').single.startDate.toUtc(), next);
+  });
+
   const local = (GuideFilter.all, 'Local');
   for (final choice in [local, (GuideFilter.all, null)]) {
     test('the opening group or Search follows a live window move ($choice)', () async {

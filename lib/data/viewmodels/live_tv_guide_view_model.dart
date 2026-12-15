@@ -327,6 +327,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _programGeneration = 0;
   int _listingRevision = 0;
   int _loadGeneration = 0;
+  (int, int, int)? _favoritesRestoreScope;
   bool _reloadOnEntry = false;
 
   /// [liveTvRecordingRevision] as of the last complete load, so re-entry can
@@ -608,6 +609,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> _restoreFavoritesAfterSearch() async {
     final scope = (_programGeneration, _listingRevision, _categoryRequest);
+    _favoritesRestoreScope = scope;
     bool ownsRestore() =>
         !_disposed &&
         scope == (_programGeneration, _listingRevision, _categoryRequest);
@@ -629,6 +631,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (!ownsRestore()) return;
       _listingLoadError = error;
       _notifyListeners();
+    } finally {
+      if (_favoritesRestoreScope == scope) _favoritesRestoreScope = null;
     }
   }
 
@@ -1380,7 +1384,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     if (_categoryLoadedFor != null) _categorySearchNeedsRefresh = true;
     final ids = _programsLoadedIds.toList();
+    final restoreFavorites = _favoritesRestoreScope ==
+        (_programGeneration, _listingRevision, _categoryRequest);
     final generation = ++_programGeneration;
+    if (restoreFavorites) unawaited(_restoreFavoritesAfterSearch());
     _notifyListeners();
     if (ids.isEmpty) return;
 

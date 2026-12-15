@@ -1026,6 +1026,10 @@ void main() {
     await tester.pump(const Duration(seconds: 12));
     await _pumpFrames(tester);
     expect(sportsWindows, contains(guideLeftEdge(now)));
+    expect(
+      find.widgetWithText(EpgChannelCell, 'Channel 0', skipOffstage: false),
+      findsNothing,
+    );
     final watch = find.descendant(
       of: _alertDialog,
       matching: find.textContaining(RegExp(r'^Watch')),
