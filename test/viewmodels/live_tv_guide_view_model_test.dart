@@ -558,6 +558,47 @@ void main() {
     });
   }
 
+  for (final narrowSearch in [false, true]) {
+    test('opening Favorites only fetches the current Search (narrow: $narrowSearch)', () async {
+      final channels = _numberedChannels(60);
+      for (final channel in channels) {
+        channel['Name'] = 'East ${channel['Id']}';
+        channel['UserData'] = {'IsFavorite': true};
+      }
+      _stubChannels(liveTv, channels);
+      final firstPage = Completer<void>();
+      final requests = <List<String>>[];
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requests.add(ids);
+        if (requests.length == 1) {
+          await firstPage.future;
+          return _listings(ids);
+        }
+        throw TimeoutException('second Favorites page');
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.favorites, null),
+      );
+      addTearDown(vm.dispose);
+      vm.setChannelQuery('East');
+      final opening = vm.load();
+      await pumpEventQueue();
+      expect(requests.single, hasLength(50));
+      if (narrowSearch) vm.setChannelQuery('East c0');
+      firstPage.complete();
+      await opening;
+
+      expect(requests, hasLength(narrowSearch ? 1 : 2));
+      expect(vm.state, narrowSearch ? GuideState.ready : GuideState.error);
+      if (narrowSearch) {
+        expect(vm.filteredChannels.single.id, 'c0');
+        expect(vm.hasProgramsFor('c0'), isTrue);
+      }
+    });
+  }
+
   test('Favorites Search restoration follows a live window move', () async {
     final channels = _numberedChannels(120);
     for (final channel in channels.skip(118)) {
@@ -599,6 +640,39 @@ void main() {
   });
 
   const local = (GuideFilter.all, 'Local');
+  test('Favorites offers Retry for a station unloaded by the previous group', () async {
+    final api = _useGroupedApi(client);
+    final channels = _numberedChannels(2);
+    channels[1]['UserData'] = {'IsFavorite': true};
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(
+        {'c0': {'Local'}},
+        channels: channels,
+      ),
+    );
+    var favoriteRequests = 0;
+    when(() => _guide(api)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      if (ids.contains('c1') && ++favoriteRequests == 1) {
+        throw TimeoutException('favorite listings');
+      }
+      return _listings(ids);
+    });
+    final vm = LiveTvGuideViewModel(client, includeChannelGroups: true, initialFilter: local);
+    addTearDown(vm.dispose);
+    await vm.load();
+    expect(favoriteRequests, 0);
+
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    expect(vm.state, GuideState.error);
+    await vm.retry();
+    expect(vm.filterChoice, (GuideFilter.favorites, null));
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c1').single.id, 'p-c1');
+    expect(favoriteRequests, 2);
+  });
+
   for (final choice in [local, (GuideFilter.all, null)]) {
     test('the opening group or Search follows a live window move ($choice)', () async {
       final api = _useGroupedApi(client);

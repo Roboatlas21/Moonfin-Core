@@ -601,13 +601,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         unawaited(_loadCategorySearchMatches());
       }
     } else if (_filter == GuideFilter.favorites && query.isEmpty) {
-      unawaited(_restoreFavoritesAfterSearch());
+      unawaited(_restoreFavoriteListings());
     } else {
       unawaited(loadMorePrograms(reportListingError: true));
     }
   }
 
-  Future<void> _restoreFavoritesAfterSearch() async {
+  Future<void> _restoreFavoriteListings() async {
     final scope = (_programGeneration, _listingRevision, _categoryRequest);
     _favoritesRestoreScope = scope;
     bool ownsRestore() =>
@@ -618,12 +618,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (!_programsLoadedIds.contains(channel.id)) channel.id,
     ];
     try {
-      await ensureProgramsForChannels(missingFavorites());
+      await _ensureProgramsForChannels(missingFavorites(), isCurrent: ownsRestore);
       if (!ownsRestore()) return;
       // The previous search can finish a shared request without loading it.
       final missing = missingFavorites();
       if (missing.isEmpty) return;
-      await ensureProgramsForChannels(missing);
+      await _ensureProgramsForChannels(missing, isCurrent: ownsRestore);
       if (ownsRestore() && missingFavorites().isNotEmpty) {
         throw StateError('Favorite listings did not finish loading');
       }
@@ -642,7 +642,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         generation == _loadGeneration &&
         _filter == GuideFilter.favorites) {
       final scope = (_programGeneration, _listingRevision);
-      await ensureProgramsForChannels(filteredChannels.map((c) => c.id).toList());
+      await _ensureProgramsForChannels(
+        filteredChannels.map((c) => c.id).toList(),
+        isCurrent: () =>
+            !_disposed &&
+            generation == _loadGeneration &&
+            _filter == GuideFilter.favorites &&
+            scope == (_programGeneration, _listingRevision),
+      );
       if (scope == (_programGeneration, _listingRevision)) return;
     }
   }
@@ -1141,8 +1148,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         group == null &&
         _channelQuery.isEmpty) {
       unawaited(
-        queryChanged
-            ? _restoreFavoritesAfterSearch()
+        queryChanged || groupChanged
+            ? _restoreFavoriteListings()
             : ensureProgramsForChannels(
                 filteredChannels.map((c) => c.id).toList(),
               ),
@@ -1387,7 +1394,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final restoreFavorites = _favoritesRestoreScope ==
         (_programGeneration, _listingRevision, _categoryRequest);
     final generation = ++_programGeneration;
-    if (restoreFavorites) unawaited(_restoreFavoritesAfterSearch());
+    if (restoreFavorites) unawaited(_restoreFavoriteListings());
     _notifyListeners();
     if (ids.isEmpty) return;
 
@@ -1712,12 +1719,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Ensures the given channels' programs are fetched even if they sit past the
   /// scroll high-water mark (e.g. favorites). Loads only the missing ones.
-  Future<void> ensureProgramsForChannels(List<String> channelIds) async {
+  Future<void> ensureProgramsForChannels(List<String> channelIds) =>
+      _ensureProgramsForChannels(channelIds);
+
+  Future<void> _ensureProgramsForChannels(
+    List<String> channelIds, {
+    bool Function()? isCurrent,
+  }) async {
     final missing = channelIds
         .where((id) => !_programsLoadedIds.contains(id))
         .toList();
     if (missing.isEmpty) return;
     for (var i = 0; i < missing.length; i += _programBatchSize) {
+      if (isCurrent?.call() == false) return;
       final chunkIds = missing.sublist(
         i,
         min(i + _programBatchSize, missing.length),
