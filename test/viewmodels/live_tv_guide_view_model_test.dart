@@ -609,6 +609,33 @@ void main() {
   }
 
 
+  test('clearing Search during a pending page keeps Retry for the replacement', () async {
+    final channels = _numberedChannels(52);
+    channels.first['Name'] = 'Outside Search';
+    _stubChannels(liveTv, channels);
+    final pending = Completer<void>();
+    final failure = TimeoutException('unfiltered listings after Search');
+    var offline = true;
+    stubListings((ids, _) async {
+      if (ids.singleOrNull == 'c51') await pending.future;
+      if (offline && ids.contains('c0')) throw failure;
+      return _listings(ids);
+    });
+    final vm = await loadGuide(query: 'Ch c');
+    final page = vm.loadMorePrograms();
+    await pumpEventQueue();
+    vm.setChannelQuery('');
+    pending.complete();
+    await page;
+    await pumpEventQueue();
+
+    expect(vm.error, same(failure));
+    offline = false;
+    await vm.retry();
+    expect(vm.state, GuideState.ready);
+    expect(vm.programsForChannel('c0').single.id, 'p-c0');
+  });
+
   for (final narrowSearch in [false, true]) {
     test('opening Favorites only fetches the current Search (narrow: $narrowSearch)', () async {
       _stubChannels(liveTv, _numberedChannels(60, allFavorites: true));

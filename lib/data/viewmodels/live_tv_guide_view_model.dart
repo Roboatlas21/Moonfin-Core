@@ -293,6 +293,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       {};
 
   bool _loadingMore = false;
+  (int, int)? _queuedListingErrorScope;
 
   // Category filters walk the lineup in larger server-filtered batches so a
   // sparse genre can surface channels beyond the first All-view page.
@@ -1665,7 +1666,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// Loads the next batch of channels (in list order) as the guide is scrolled
   /// toward the loaded edge. No-op once every channel has been requested.
   Future<void> loadMorePrograms({bool reportListingError = false}) async {
-    if (_loadingMore || !hasMorePrograms) return;
+    if (_loadingMore) {
+      if (reportListingError) _queuedListingErrorScope = _listingScope;
+      return;
+    }
+    if (!hasMorePrograms) return;
     if (_categoryBrowseInterruptedBySearch &&
         _filter.isProgrammeCategory &&
         _channelQuery.isNotEmpty) {
@@ -1691,12 +1696,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     } finally {
       _loadingMore = false;
+      final reportReplacementError =
+          reportListingError || _queuedListingErrorScope == _listingScope;
+      _queuedListingErrorScope = null;
       // A reload owns the first batch until the guide is ready.
       if (!_disposed &&
           _state == GuideState.ready &&
           revision != _listingScope &&
           hasMorePrograms) {
-        unawaited(loadMorePrograms(reportListingError: reportListingError));
+        unawaited(loadMorePrograms(reportListingError: reportReplacementError));
       }
     }
     _notifyListeners();

@@ -1633,6 +1633,11 @@ void main() {
     expect(retry, findsNothing);
     expect(find.byType(EpgChannelCell), findsWidgets);
     expect(find.widgetWithText(FilledButton, group), findsOneWidget);
+    final currentFocus = FocusManager.instance.primaryFocus;
+    expect(currentFocus, isNot(isA<FocusScopeNode>()));
+    expect(currentFocus?.context?.mounted, isTrue);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focusedLabel(), startsWith('GuideChannel:'));
     verify(() => liveTvApi.getChannelGroups(userId: 'user')).called(1);
   });
 
