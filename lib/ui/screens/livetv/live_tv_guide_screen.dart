@@ -502,9 +502,47 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     setState(() {});
     unawaited(_initializeMiniPlayerMode());
     if (lineupChanged) {
+      final programSelection = _selection;
+      final programFocus = FocusManager.instance.primaryFocus;
+      final restoreProgram =
+          widget.miniPlayerMode &&
+          programSelection != null &&
+          _rowStates.values.any((row) => row.hasPrimaryFocus) &&
+          channelIds.contains(programSelection.channelId);
+      // Rebuilding and scrolling can send focus to the old rail row or preview.
+      final oldRailFocus = restoreProgram
+          ? _channelFocusNodes[previousIds.indexOf(programSelection.channelId)]
+          : null;
+      final navigation = _navigationRevision;
+      final filter = _vm.filterChoice;
+      bool canRestoreProgram() {
+        final focus = FocusManager.instance.primaryFocus;
+        return _mayTakeFocus &&
+            !_pickerOpen &&
+            _pendingVerticalMove == null &&
+            navigation == _navigationRevision &&
+            filter == _vm.filterChoice &&
+            (focus == programFocus ||
+                focus == oldRailFocus ||
+                _miniPlayerFocusNode.hasFocus ||
+                focus is FocusScopeNode ||
+                focus == null);
+      }
+
       _refreshFocusedChannelAfterLineupChange(previousIds);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _rebindSelectionAfterLineupChange();
+        if (!mounted) return;
+        if (restoreProgram && canRestoreProgram()) {
+          unawaited(
+            _restoreChannelFocus(
+              programSelection.channelId,
+              canRestoreProgram,
+              programSelection: programSelection,
+            ),
+          );
+        } else {
+          _rebindSelectionAfterLineupChange();
+        }
       });
     }
     _scheduleInitialChannelFocus();

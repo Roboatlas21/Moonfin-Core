@@ -283,6 +283,25 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('an earlier carousel failure leaves a wider scheduled load in place', (tester) async {
+    final vm = await pumpOverlay(tester);
+    final pending = Completer<void>();
+    vm.requests.clear();
+    vm.onEnsurePrograms = (_) => pending.isCompleted ? Future<void>.value() : pending.future;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(vm.requests, hasLength(1));
+
+    await tester.binding.setSurfaceSize(const Size(1600, 600));
+    await tester.pump();
+    pending.completeError(TimeoutException('original neighborhood'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(vm.requests, hasLength(2));
+    expect(vm.requests.last.length, greaterThan(vm.requests.first.length));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('the television canvas shows three whole cards and two half ones', () {
     final layout = ChannelCarouselCard.layoutFor(kTvDesignWidth);
 

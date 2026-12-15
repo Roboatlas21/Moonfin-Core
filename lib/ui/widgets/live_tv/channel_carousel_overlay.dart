@@ -690,6 +690,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _loadingVisible = true;
     final revision = widget.selectionRevision;
     final center = _centeredId;
+    final scheduledLoad = _loadTimer;
     bool isCurrent() =>
         mounted &&
         !_dismissed &&
@@ -712,7 +713,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         if (mounted) _vm.scheduleBoundaryRefresh();
       }
     } catch (_) {
-      if (retry && isVisible() && !_loadAgain) {
+      if (retry &&
+          isVisible() &&
+          !_loadAgain &&
+          identical(scheduledLoad, _loadTimer)) {
         _loadTimer?.cancel();
         _loadTimer = Timer(const Duration(seconds: 1), () {
           if (isVisible()) unawaited(_loadVisible(retry: false));

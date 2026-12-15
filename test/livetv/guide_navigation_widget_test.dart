@@ -749,6 +749,44 @@ void main() {
     });
   }
 
+  testWidgets('mini-player keeps programme focus when a category page inserts earlier stations', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    channelCount = 450;
+    final page = Completer<void>();
+    var paging = false;
+    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      if (ids.contains('ch200')) {
+        paging = true;
+        await page.future;
+      }
+      return {'Items': [
+        for (final id in ids)
+          if (id == 'ch449' || int.parse(id.substring(2)) < 24 ||
+              (int.parse(id.substring(2)) >= 200 && int.parse(id.substring(2)) < 224))
+            ..._programsFor(id, flag: 'IsSports'),
+      ]};
+    });
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(449)),
+      initialFilter: (GuideFilter.sports, null),
+      settle: false,
+    );
+    await _pumpFrames(tester);
+    expect(paging, isTrue);
+    expect(_focusedLabel(), 'GuideChannel:24');
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    final programme = _focusedCell()!;
+    expect(programme.row, 24);
+
+    page.complete();
+    await _pumpFrames(tester);
+
+    expect(_focusedCell(), (row: 48, index: programme.index));
+  });
+
   for (final hasGroups in [true, false]) {
     testWidgets('Groups mode resolves initial Sports (groups: $hasGroups)', (
       tester,
