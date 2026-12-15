@@ -510,6 +510,12 @@ void main() {
     ready.complete();
     await tester.pumpAndSettle();
     expect(lineup(), ['zdf', 'news24']);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ChannelCarousel>(strip).channels.last.programLoading,
+      isFalse,
+    );
     await press(tester, LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(strip, findsNothing);

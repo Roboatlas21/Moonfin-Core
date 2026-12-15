@@ -346,6 +346,8 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     fontSize: AppTypography.fontSizeLg,
     height: 1.25,
   );
+  // Keep the prewarm holder paired with the view model while the overlay is open.
+  late final ChannelCarouselPrewarm? _prewarm;
   late final LiveTvGuideViewModel _vm;
 
   /// False when the view model came from a prewarm holder, which owns it.
@@ -380,7 +382,8 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   @override
   void initState() {
     super.initState();
-    final warm = widget.prewarm;
+    _prewarm = widget.prewarm;
+    final warm = _prewarm;
     _ownsViewModel = warm == null;
     _vm =
         warm?.viewModel ??
@@ -530,7 +533,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   Future<void> _load() async {
-    final prewarm = widget.prewarm;
+    final prewarm = _prewarm;
     if (prewarm != null) {
       await prewarm.ensureReady();
     } else {
@@ -687,7 +690,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         revision == widget.selectionRevision;
     bool isVisible() => isCurrent() && center == _centeredId;
     try {
-      final prewarm = widget.prewarm;
+      final prewarm = _prewarm;
       if (prewarm != null) {
         await prewarm.ensureVisibleChannels(
           _neighborhood(),

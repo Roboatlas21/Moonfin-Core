@@ -22,11 +22,13 @@ class JellyfinLiveTvApi implements LiveTvApi, ChannelGroupApi {
     final request = _fetchChannelGroups();
     _latestGroupRequests[account] = request;
     try {
-      final lineup = await request;
-      if (!lineup.endpointAvailable && identical(_latestGroupRequests[account], request)) {
+      return await request;
+    } on DioException catch (error) {
+      if (error.response?.statusCode != 404) rethrow;
+      if (identical(_latestGroupRequests[account], request)) {
         _missingGroupEndpoints[account] = _now().add(_missingEndpointTtl);
       }
-      return lineup;
+      return ChannelGroupLineup.unavailable;
     } finally {
       if (identical(_latestGroupRequests[account], request)) {
         _latestGroupRequests.remove(account);
@@ -77,7 +79,7 @@ class JellyfinLiveTvApi implements LiveTvApi, ChannelGroupApi {
       );
     } on DioException catch (error) {
       final status = error.response?.statusCode;
-      if (status == 404 || (status != null && status >= 300 && status < 400)) {
+      if (status != null && status >= 300 && status < 400) {
         return ChannelGroupLineup.unavailable;
       }
       rethrow;

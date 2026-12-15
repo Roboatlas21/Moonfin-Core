@@ -38,12 +38,12 @@ class _Capture extends Interceptor {
 }
 
 void main() {
-  test('the guide retries missing groups per viewer and server, including after a late 404', () async {
+  test('the guide caches only a current 404 per viewer and server', () async {
     final dio = Dio(BaseOptions(baseUrl: 'https://one.test'));
     final late404 = Completer<int>();
     final started = Completer<void>();
     final requests = <Uri>[];
-    final replies = <FutureOr<int>>[404, 503, 200, 200, 200, late404.future, 200, 200];
+    final replies = <FutureOr<int>>[404, 503, 307, 200, 200, 200, late404.future, 200, 200];
     dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) async {
       requests.add(request.uri);
       final next = replies.removeAt(0);
@@ -59,6 +59,7 @@ void main() {
     expect(await available('one'), isFalse);
     expect(await available('one'), isFalse);
     await expectLater(available('two'), throwsA(isA<DioException>()));
+    expect(await available('two'), isFalse);
     expect(await available('two'), isTrue);
     dio.options.baseUrl = 'https://two.test';
     expect(await available('one'), isTrue);
@@ -75,7 +76,7 @@ void main() {
     expect(replies, isEmpty);
     expect(requests.map((uri) => uri.path).toSet(), {'/Moonfin/LiveTv/ChannelGroups'});
     expect(requests.map((uri) => uri.host), [
-      'one.test', 'one.test', 'one.test', 'two.test',
+      'one.test', 'one.test', 'one.test', 'one.test', 'two.test',
       'one.test', 'one.test', 'one.test', 'one.test',
     ]);
   }, testOn: 'vm');
