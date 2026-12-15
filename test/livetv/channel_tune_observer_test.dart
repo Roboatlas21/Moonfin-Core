@@ -90,7 +90,7 @@ void main() {
   });
 
   test('a start failure does not report an observer timeout', () async {
-    final states = StreamController<PlaybackBringupState>.broadcast();
+    final states = StreamController<PlaybackBringupState>.broadcast(sync: true);
     addTearDown(states.close);
     int? timedOut;
     final result = await observeChannelTune(
