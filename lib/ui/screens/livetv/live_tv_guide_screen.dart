@@ -2139,6 +2139,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       final target = next?.context?.mounted == true
           ? next!
           : _channelSearchFocus;
+      _onNavigationKey();
       target.requestFocus();
       return KeyEventResult.handled;
     }
@@ -2166,6 +2167,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!_mayTakeFocus || target.context?.mounted != true) {
       return KeyEventResult.ignored;
     }
+    _onNavigationKey();
     target.requestFocus();
     return KeyEventResult.handled;
   }

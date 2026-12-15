@@ -1031,6 +1031,24 @@ void main() {
     expect(search.controller.text, isEmpty);
   });
 
+  testTvGuide('a delayed playback return keeps the chosen toolbar focus', (tester) async {
+    await setDisplay(LiveTvCategoryDisplay.both);
+    stubLocalGroup();
+    final router = await pumpRoutedGuide(tester, filter: (GuideFilter.all, 'Local'));
+    await playRow(tester, 0);
+
+    final releaseRefresh = holdNextRefresh();
+    notifyLiveTvRecordingsChanged();
+    router.pop<String>('ch0');
+    await _pumpFrames(tester);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideBrowse');
+    expect(_focusedLabel(), 'GuideShortcut:category:favorites');
+
+    releaseRefresh();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideShortcut:category:favorites');
+  });
+
   testTvGuide('playback return leaves Search alone after the display mode changes', (tester) async {
     stubLocalGroup();
     await setDisplay(LiveTvCategoryDisplay.both);
