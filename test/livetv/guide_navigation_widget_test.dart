@@ -1975,11 +1975,12 @@ void main() {
     tester,
   ) async {
     _useLayout(InterfaceLayout.tv);
-    channelCount = _deferredChannelCount;
+    const localChannelCount = _deferredChannelCount;
+    channelCount = localChannelCount + 1;
     const group = 'Local';
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
       (_) async => ChannelGroupLineup({
-        for (var i = 0; i < channelCount; i++) 'ch$i': {group},
+        for (var i = 0; i < localChannelCount; i++) 'ch$i': {group},
       }),
     );
     final secondPage = Completer<Map<String, dynamic>>();
@@ -1998,7 +1999,7 @@ void main() {
     );
     await establishAnchor(tester);
     await pressDown(tester, 49);
-    final failedPage = [for (var i = 50; i < channelCount; i++) 'ch$i'];
+    final failedPage = [for (var i = 50; i < localChannelCount; i++) 'ch$i'];
     expect(requests, hasLength(2));
     expect(requests.last, failedPage);
     secondPage.completeError(TimeoutException('later group listings'));
@@ -2015,6 +2016,7 @@ void main() {
     expect(requests.skip(2), [failedPage]);
     expect(retry, findsNothing);
     expect(find.byType(EpgChannelCell), findsWidgets);
+    expect(find.widgetWithText(FilledButton, group), findsOneWidget);
     verify(() => liveTvApi.getChannelGroups(userId: 'user')).called(1);
   });
 
