@@ -183,6 +183,38 @@ void main() {
     );
   });
 
+  testWidgets('Now returns a narrow desktop guide to the live window', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+    late DateTime requestedWindow;
+    when(() => liveTvApi.getGuide(
+      startDate: any(named: 'startDate'),
+      endDate: any(named: 'endDate'),
+      channelIds: any(named: 'channelIds'),
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      enableImages: any(named: 'enableImages'),
+      enableUserData: any(named: 'enableUserData'),
+      userId: any(named: 'userId'),
+    )).thenAnswer((call) async {
+      requestedWindow = call.namedArguments[#startDate] as DateTime;
+      return {'Items': programs};
+    });
+    final l10n = await pumpGuide(tester, surface: const Size(580, 700));
+    final yesterday = DateTime.now().subtract(const Duration(days: 1));
+    await tester.tap(find.byIcon(Icons.calendar_today));
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(yesterday);
+    await tester.pumpAndSettle();
+    expect(DateUtils.isSameDay(requestedWindow, yesterday), isTrue);
+
+    await tester.tap(find.text(l10n.now));
+    await tester.pumpAndSettle();
+    expect(requestedWindow, guideLeftEdge(DateTime.now()));
+  });
+
   testWidgets('the window range text moves down with the Now control', (
     tester,
   ) async {

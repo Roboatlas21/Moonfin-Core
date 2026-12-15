@@ -2409,6 +2409,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             runSpacing: 4,
             children: [
               _GuidePillButton(icon: Icons.sort, onPressed: _openSortDialog),
+              if (PlatformDetection.useDesktopUi)
+                _GuidePillButton(label: l10n.now, onPressed: _goToNow),
               _GuidePillButton(
                 icon: Icons.calendar_today,
                 onPressed: _openDatePicker,
