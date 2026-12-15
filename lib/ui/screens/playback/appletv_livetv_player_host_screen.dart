@@ -63,7 +63,6 @@ class _AppleTvLiveTvPlayerHostScreenState
   String? _deviceLabel;
 
   StreamSubscription<void>? _exitSub;
-  StreamSubscription<void>? _presentationSub;
   StreamSubscription<Map<String, dynamic>>? _actionSub;
   StreamSubscription<PlaybackBringupState>? _bringupSub;
   StreamSubscription<bool>? _screensaverPlayingSub;
@@ -121,7 +120,6 @@ class _AppleTvLiveTvPlayerHostScreenState
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideSelection;
   ({int requestRevision, int minimumSessionToken})? _timedOutTune;
-  VoidCallback? _dismissNativeTuneFailure;
   String? _flutterTuneFailure;
 
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
@@ -162,23 +160,6 @@ class _AppleTvLiveTvPlayerHostScreenState
       );
     }
     _exitSub = _backend?.userExitStream.listen((_) => _handleExit());
-    _presentationSub = _backend?.playerPresentedStream.listen((_) {
-      final tune = _timedOutTune;
-      if (!mounted ||
-          _exiting ||
-          _flutterTuneFailure == null ||
-          _backend?.isPlayerOnScreen != true ||
-          tune == null ||
-          tune.requestRevision != _manager.playbackRequestRevision ||
-          _finishTimedOutTune()) {
-        return;
-      }
-      setState(() => _flutterTuneFailure = null);
-      _showChannelFailed(
-        (_pendingGuideSelection?.channel ?? _currentChannel).name,
-        messageId: tune.requestRevision,
-      );
-    });
     _actionSub = _backend?.uiActionStream.listen(_handleUiAction);
     _tracksChangedSub = _backend?.tracksChangedStream.listen(
       (_) => _onPlayerTracksChanged(),
@@ -298,7 +279,6 @@ class _AppleTvLiveTvPlayerHostScreenState
   void dispose() {
     userDataSync.removeListener(_onChannelUserDataChanged);
     _exitSub?.cancel();
-    _presentationSub?.cancel();
     _actionSub?.cancel();
     _bringupSub?.cancel();
     _tracksChangedSub?.cancel();
@@ -443,10 +423,7 @@ class _AppleTvLiveTvPlayerHostScreenState
         if (_finishTimedOutTune()) return;
       }
       if (selection != null) _pushMetadata();
-      _showChannelFailed(
-        channel.name,
-        messageId: _timedOutTune?.requestRevision,
-      );
+      _showChannelFailed(channel.name, timedOut: _timedOutTune != null);
       return;
     }
     _finishChannelTune(selection);
@@ -491,8 +468,6 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   void _clearTuneTimeout() {
     _timedOutTune = null;
-    _dismissNativeTuneFailure?.call();
-    _dismissNativeTuneFailure = null;
     if (_flutterTuneFailure != null) {
       setState(() => _flutterTuneFailure = null);
     }
@@ -501,7 +476,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   /// The Flutter player's failure card, as an alert over the native player
   /// with the same Retry. Before the player is up, there's only Flutter to
   /// show it on.
-  void _showChannelFailed(String channelName, {int? messageId}) {
+  void _showChannelFailed(String channelName, {bool timedOut = false}) {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context);
     final message = l10n.failedToPlayChannel(channelName);
@@ -512,16 +487,11 @@ class _AppleTvLiveTvPlayerHostScreenState
           message,
           actionLabel: l10n.retry,
           closeLabel: l10n.close,
-          messageId: messageId,
         ),
       );
-      if (messageId != null) {
-        _dismissNativeTuneFailure = () =>
-            unawaited(backend.dismissMessage(messageId));
-      }
       return;
     }
-    if (messageId != null) {
+    if (timedOut) {
       setState(() => _flutterTuneFailure = message);
       return;
     }
@@ -755,10 +725,6 @@ class _AppleTvLiveTvPlayerHostScreenState
   List<Map<String, dynamic>> _channelListPayload() {
     final viewModel = _carouselPrewarm?.viewModel;
     final currentId = _currentChannel.id;
-    final pendingId = _pendingGuideSelection?.channel.id;
-    final stepOrigin = pendingId != null && _syncedChannels.length == 1
-        ? currentId
-        : pendingId;
     final l10n = AppLocalizations.of(context);
     final now = DateTime.now();
     return [
@@ -770,7 +736,6 @@ class _AppleTvLiveTvPlayerHostScreenState
           'logoUrl': _channelLogoUrl(channel),
           'isFavorite': channel.isFavorite,
           'selected': channel.id == currentId,
-          if (channel.id == stepOrigin) 'stepOrigin': true,
           ..._programPayload(
             _nowPlayingByChannel[channel.id],
             viewModel?.loadStateFor(channel.id) == GuideChannelLoadState.loaded,

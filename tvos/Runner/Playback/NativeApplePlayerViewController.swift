@@ -28,8 +28,6 @@ final class NativeApplePlayerViewController: UIViewController {
     /// A message that arrived while the player was on its way onto the screen,
     /// which UIKit won't present over yet.
     private var pendingMessage: (() -> Void)?
-    private var taggedMessageId: Int?
-    private weak var taggedMessageController: UIViewController?
     private var updateTimer: Timer?
     private var lastShowAt: TimeInterval = 0
     private var osdDismissed = false
@@ -155,7 +153,6 @@ final class NativeApplePlayerViewController: UIViewController {
     private var liveChannelNumber = ""
     private var channelList: [ChannelCarouselEntry] = []
     private var selectedChannelIndex = 0
-    private var channelStepIndex: Int?
     private weak var channelCarousel: ChannelCarouselOverlayViewController?
     private var streamStats: [(label: String, value: String)] = []
 
@@ -1478,8 +1475,6 @@ final class NativeApplePlayerViewController: UIViewController {
         {
             selectedChannelIndex = index
         }
-        let stepOrigin = rawChannels.first(where: { ($0["stepOrigin"] as? Bool) == true })?["id"] as? String
-        channelStepIndex = channelList.firstIndex(where: { $0.channelId == stepOrigin })
         channelCarousel?.update(entries: channelList, theme: carouselTheme)
 
         streamStats = ((args["streamStats"] as? [[String: Any]]) ?? []).compactMap {
@@ -2013,10 +2008,9 @@ final class NativeApplePlayerViewController: UIViewController {
         case .pageUp, .pageDown:
             // A remote's channel buttons arrive as page presses. They follow the
             // guide's order like the carousel and wrap at the ends.
-            guard isLive, channelList.count > 1 || channelStepIndex != nil else { return false }
+            guard isLive, channelList.count > 1 else { return false }
             let step = type == .pageUp ? 1 : -1
-            let origin = channelStepIndex ?? selectedChannelIndex
-            let next = (origin + step + channelList.count) % channelList.count
+            let next = (selectedChannelIndex + step + channelList.count) % channelList.count
             send(["event": "selectChannel", "channelId": channelList[next].channelId])
             return true
         #endif
@@ -2078,7 +2072,6 @@ final class NativeApplePlayerViewController: UIViewController {
     }
 
     private func presentRemoteMenu(for alert: UIAlertController) {
-        let messageId = taggedMessageController === alert ? taggedMessageId : nil
         let entries = alert.actions.map { action in
             RemotePlayerMenu.Entry(action: action, invoke: remoteMenuActions[ObjectIdentifier(action)] ?? { _ in })
         }
@@ -2086,13 +2079,11 @@ final class NativeApplePlayerViewController: UIViewController {
         remoteMenuTransition = true
         alert.dismiss(animated: false) { [weak self] in
             guard let self else { return }
-            guard self.viewIfLoaded?.window != nil, !self.isBeingDismissed,
-                  messageId == nil || self.taggedMessageId == messageId else {
+            guard self.viewIfLoaded?.window != nil, !self.isBeingDismissed else {
                 self.remoteMenuTransition = false
                 self.pendingRemoteMenuCommands.removeAll()
                 return
             }
-            if messageId != nil { self.taggedMessageController = menu }
             self.present(menu, animated: false) {
                 self.remoteMenuTransition = false
                 // The tap that opened this menu only shows it, since the action
@@ -2100,7 +2091,6 @@ final class NativeApplePlayerViewController: UIViewController {
                 // swap run here.
                 let commands = self.pendingRemoteMenuCommands
                 self.pendingRemoteMenuCommands.removeAll()
-                guard messageId == nil || self.taggedMessageController === menu else { return }
                 for queued in commands { menu.handleRemoteNavigation(queued) }
             }
             // UIKit refuses the menu if something else got presented first, and
@@ -3171,7 +3161,6 @@ final class NativeApplePlayerViewController: UIViewController {
     /// It goes over whatever is already up, like the channel strip.
     func presentMessage(
         _ message: String, title: String? = nil, actionLabel: String?, closeLabel: String,
-        messageId: Int? = nil,
         onAction: @escaping () -> Void
     ) {
         // A titled message (a server's) shows its title above the text;
@@ -3186,36 +3175,13 @@ final class NativeApplePlayerViewController: UIViewController {
             alert.addAction(makePlayerAction(title: actionLabel, style: .default) { _ in onAction() })
         }
         alert.addAction(makePlayerAction(title: closeLabel, style: .cancel))
-        if let messageId {
-            taggedMessageId = messageId
-            taggedMessageController = alert
-        }
         let show = { [weak self] in
-            guard let self, messageId == nil || self.taggedMessageId == messageId else { return }
+            guard let self else { return }
             var top: UIViewController = self
             while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
             top.present(alert, animated: true)
         }
         if isOnScreen { show() } else { pendingMessage = show }
-    }
-
-    func dismissMessage(id: Int) {
-        guard taggedMessageId == id else { return }
-        taggedMessageId = nil
-        guard let controller = taggedMessageController else { return }
-        taggedMessageController = nil
-        guard !controller.isBeingDismissed else { return }
-        if controller.isBeingPresented, let transition = controller.transitionCoordinator,
-           transition.animate(alongsideTransition: nil, completion: { _ in
-                guard controller.presentingViewController != nil,
-                      controller.presentedViewController == nil else { return }
-                controller.dismiss(animated: true)
-           }) {
-            return
-        }
-        guard controller.presentingViewController != nil,
-              controller.presentedViewController == nil else { return }
-        controller.dismiss(animated: true)
     }
 
     /// Dismissal is asynchronous, so whatever comes next has to wait for the

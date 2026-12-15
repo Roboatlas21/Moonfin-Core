@@ -858,52 +858,53 @@ void main() {
     if (presented) await sendNativeAction(tester, {'event': 'presented'});
   }
 
-  for (final action in ['Retry', 'Close', 'native presentation']) {
-    testWidgets('initial Apple TV timeout keeps Retry reachable ($action)', (tester) async {
-      final firstTune = Completer<void>();
-      manager.nextTuneReady = firstTune.future;
-      final messages = <Map>[];
-      await pumpNativePlayer(tester, (call) {
-        if (call.method == 'showMessage') messages.add(call.arguments as Map);
-      }, presented: false);
-      final token = manager.bringupState.sessionToken;
-      await tester.pump(const Duration(seconds: 36));
-      await tester.pump();
-      expect(find.text(l10n.retry), findsOneWidget);
-      expect(messages, isEmpty);
-      String? focusedAction() =>
-          (FocusManager.instance.primaryFocus?.context
-                  ?.findAncestorWidgetOfExactType<TextButton>()?.child as Text?)
-              ?.data;
-      expect(focusedAction(), l10n.retry);
-      await press(tester, LogicalKeyboardKey.arrowLeft);
-      expect(focusedAction(), l10n.close);
+  testWidgets('initial Apple TV timeout keeps Retry focused before presentation', (tester) async {
+    final firstTune = Completer<void>();
+    manager.nextTuneReady = firstTune.future;
+    await pumpNativePlayer(tester, (_) {}, presented: false);
+    await tester.pump(const Duration(seconds: 36));
+    await tester.pumpAndSettle();
 
-      if (action == 'native presentation') {
-        await sendNativeAction(tester, {'event': 'presented'});
-        manager.publishBringup(PlaybackBringupState(
-          phase: PlaybackBringupPhase.failed,
-          sessionToken: token,
-          itemId: 'ard',
-        ));
-        await tester.pump();
-        expect(messages.single['actionLabel'], l10n.retry);
-        expect(messages.single['closeLabel'], l10n.close);
-        await sendNativeAction(tester, {'event': 'messageAction'});
-      } else {
-        if (action == 'Retry') {
-          await press(tester, LogicalKeyboardKey.arrowRight);
-          expect(focusedAction(), l10n.retry);
-        }
-        await press(tester, LogicalKeyboardKey.select);
-      }
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.retry), findsNothing);
-      expect(manager.playedChannelIds, ['ard', if (action != 'Close') 'ard']);
-      await tester.pumpWidget(const SizedBox());
-      firstTune.complete();
-    });
-  }
+    final retry = find.widgetWithText(TextButton, l10n.retry);
+    expect(retry, findsOneWidget);
+    String? focusedAction() =>
+        (FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<TextButton>()?.child as Text?)
+            ?.data;
+    expect(focusedAction(), l10n.retry);
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(focusedAction(), l10n.close);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(focusedAction(), l10n.retry);
+    await press(tester, LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+
+    expect(manager.playedChannelIds, ['ard', 'ard']);
+    expect(retry, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    firstTune.complete();
+  });
+
+  testWidgets('Apple TV presentation leaves the existing timeout prompt in Flutter', (tester) async {
+    final firstTune = Completer<void>();
+    manager.nextTuneReady = firstTune.future;
+    final messages = <MethodCall>[];
+    await pumpNativePlayer(tester, (call) {
+      if (call.method == 'showMessage') messages.add(call);
+    }, presented: false);
+    await tester.pump(const Duration(seconds: 36));
+    await tester.pump();
+    final retry = find.widgetWithText(TextButton, l10n.retry);
+    expect(retry, findsOneWidget);
+
+    await sendNativeAction(tester, {'event': 'presented'});
+    expect(messages, isEmpty);
+    expect(retry, findsOneWidget);
+    firstTune.complete();
+    await tester.pumpAndSettle();
+    expect(retry, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('native carousel keeps named group order when a favorite changes', (tester) async {
     const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
@@ -1144,42 +1145,34 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  for (final single in [false, true]) {
-    testWidgets('native Guide failure can step within the old lineup (one station: $single)', (
-      tester,
-    ) async {
-      const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
-      var cards = <Map>[];
-      await pumpNativePlayer(
-        tester,
-        (call) {
-          if (call.method != 'setUiMetadata') return;
-          cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
-        },
-        channels: single ? const [ard] : const [ard, zdf, news24],
-      );
-      manager.failedChannel = zdf.id;
-      await sendNativeAction(tester, {'event': 'openGuide'});
-      await tester.pumpAndSettle();
-      await selectNewsGroup(tester);
-      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
-      await tester.pumpAndSettle();
+  testWidgets('after a failed Guide tune the native carousel uses the old lineup', (tester) async {
+    const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
+    var cards = <Map>[];
+    await pumpNativePlayer(tester, (call) {
+      if (call.method == 'setUiMetadata') {
+        cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
+      }
+    }, channels: const [ard, zdf, news24]);
+    manager.failedChannel = zdf.id;
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    await selectNewsGroup(tester);
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tester.pumpAndSettle();
 
-      expect(cards.map((card) => card['id']), single ? ['ard'] : ['ard', 'zdf', 'news24']);
-      expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'ard');
-      expect(cards.singleWhere((card) => card['stepOrigin'] == true)['id'], single ? 'ard' : 'zdf');
-      final target = single ? ard : news24;
-      await sendNativeAction(tester, {
-        'event': 'selectChannel',
-        'channelId': target.id,
-      });
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(manager.playedChannelIds, ['ard', 'zdf', target.id]);
-      expect(cards.singleWhere((card) => card['selected'] == true)['id'], target.id);
-      expect(cards.any((card) => card['stepOrigin'] == true), isFalse);
-      await tester.pumpWidget(const SizedBox());
+    expect(cards.map((card) => card['id']), ['ard', 'zdf', 'news24']);
+    expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'ard');
+    await sendNativeAction(tester, {
+      'event': 'selectChannel',
+      'channelId': news24.id,
     });
-  }
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
+    expect(cards.map((card) => card['id']), ['ard', 'zdf', 'news24']);
+    expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'news24');
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final outcome in [
     'same session',
@@ -1192,14 +1185,10 @@ void main() {
     testWidgets('native Guide adopts only its own late tune ($outcome)', (tester) async {
       var metadata = <dynamic, dynamic>{};
       final messages = <Object?>[];
-      final dismissals = <Object?>[];
       await pumpNativePlayer(tester, (call) {
         if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
         if (call.method == 'showMessage') {
-          messages.add((call.arguments as Map)['messageId']);
-        }
-        if (call.method == 'dismissMessage') {
-          dismissals.add((call.arguments as Map)['messageId']);
+          messages.add((call.arguments as Map)['actionLabel']);
         }
       });
       final prefs = GetIt.instance<UserPreferences>();
@@ -1213,7 +1202,6 @@ void main() {
       expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
       final token = manager.bringupState.sessionToken!;
-      final request = manager.playbackRequestRevision;
       final queuedMessage = outcome == 'queued Flutter message';
       final messenger = ScaffoldMessenger.of(tester.element(find.byType(AppleTvLiveTvPlayerHostScreen)));
       if (queuedMessage) {
@@ -1223,19 +1211,8 @@ void main() {
       }
       await tester.pump(const Duration(seconds: 36));
       await tester.pump();
-      expect(messages, queuedMessage ? isEmpty : [request]);
-      if (queuedMessage) {
-        String? focusedAction() =>
-            (FocusManager.instance.primaryFocus?.context
-                    ?.findAncestorWidgetOfExactType<TextButton>()
-                    ?.child as Text?)
-                ?.data;
-        expect(focusedAction(), l10n.retry);
-        await press(tester, LogicalKeyboardKey.arrowLeft);
-        expect(focusedAction(), l10n.close);
-        await press(tester, LogicalKeyboardKey.arrowRight);
-        expect(focusedAction(), l10n.retry);
-      }
+      expect(messages, queuedMessage ? isEmpty : [l10n.retry]);
+      if (queuedMessage) expect(find.widgetWithText(TextButton, l10n.retry), findsOneWidget);
 
       manager.publishBringup(PlaybackBringupState(
         phase: PlaybackBringupPhase.ready,
@@ -1244,7 +1221,6 @@ void main() {
       ));
       await tester.pump();
       expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
-      expect(dismissals, isEmpty);
 
       switch (outcome) {
         case 'same session':
@@ -1267,7 +1243,6 @@ void main() {
           ));
           await tester.pump();
           expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
-          expect(dismissals, isEmpty);
           ready.complete();
         case 'queued failure':
           for (final (phase, session) in [
@@ -1288,15 +1263,8 @@ void main() {
       }
       await tester.pumpAndSettle();
       if (queuedMessage) {
-        expect(tester.takeException(), isNull);
         expect(find.text('Other message'), findsOneWidget);
-        expect(find.text(l10n.retry), findsNothing);
-        messenger.hideCurrentSnackBar();
-        for (var frame = 0; frame < 40; frame++) {
-          await tester.pump(const Duration(milliseconds: 16));
-          expect(find.text(l10n.retry), findsNothing);
-        }
-        expect(find.text(l10n.retry), findsNothing);
+        expect(find.widgetWithText(TextButton, l10n.retry), findsNothing);
       }
       final matched = outcome != 'unrelated tune';
       expect(
@@ -1304,8 +1272,7 @@ void main() {
         matched ? ['zdf', 'news24'] : ['ard'],
       );
       expect(prefs.get(UserPreferences.liveTvLastChannelId), matched ? 'zdf' : 'ard');
-      expect(dismissals, matched && !queuedMessage ? [request] : isEmpty);
-      expect(messages, queuedMessage ? isEmpty : [request]);
+      expect(messages, queuedMessage ? isEmpty : [l10n.retry]);
       if (matched) {
         await sendNativeAction(tester, {'event': 'messageAction'});
         expect(manager.playedChannelIds, ['ard', 'zdf']);
@@ -1320,14 +1287,10 @@ void main() {
   ) async {
     var metadata = <dynamic, dynamic>{};
     final messages = <Object?>[];
-    final dismissals = <Object?>[];
     await pumpNativePlayer(tester, (call) {
       if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
       if (call.method == 'showMessage') {
-        messages.add((call.arguments as Map)['messageId']);
-      }
-      if (call.method == 'dismissMessage') {
-        dismissals.add((call.arguments as Map)['messageId']);
+        messages.add((call.arguments as Map)['actionLabel']);
       }
     });
     final previousToken = manager.bringupState.sessionToken;
@@ -1352,7 +1315,6 @@ void main() {
     );
     await tester.pump();
     expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
-    expect(dismissals, isEmpty);
 
     teardown.complete();
     await tester.pumpAndSettle();
@@ -1361,8 +1323,7 @@ void main() {
       (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
       ['zdf', 'news24'],
     );
-    expect(messages.single, isA<int>());
-    expect(dismissals, messages);
+    expect(messages, [l10n.retry]);
     await sendNativeAction(tester, {'event': 'messageAction'});
     expect(manager.playedChannelIds, ['ard', 'zdf']);
     await tester.pumpWidget(const SizedBox());

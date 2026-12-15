@@ -150,14 +150,9 @@ final class NativeApplePlayerChannel: NSObject, FlutterStreamHandler {
                 (args["message"] as? String) ?? "",
                 title: args["title"] as? String,
                 actionLabel: args["actionLabel"] as? String,
-                closeLabel: (args["closeLabel"] as? String) ?? "OK",
-                messageId: (args["messageId"] as? NSNumber)?.intValue
+                closeLabel: (args["closeLabel"] as? String) ?? "OK"
             ) { [weak self] in
                 self?.send(["event": "messageAction"])
-            }
-        case "dismissMessage":
-            if let id = (args["messageId"] as? NSNumber)?.intValue {
-                playerVC?.dismissMessage(id: id)
             }
         case "remoteNavigation":
             if let command = args["command"] as? String {
