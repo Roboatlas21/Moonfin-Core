@@ -321,6 +321,29 @@ PlaybackManager _manager(
   ..setPlayerService(service);
 
 void main() {
+  test('Stop clears the queue when it joins a Next teardown', () async {
+    final backend = _TestBackend();
+    final manager = _manager(backend, _TestResolver(), _TestService());
+    addTearDown(manager.dispose);
+    await manager.playItems([
+      {'Id': 'a', 'Type': 'TvChannel'},
+      {'Id': 'a2', 'Type': 'TvChannel'},
+    ]);
+    final teardown = Completer<void>();
+    backend.stopGate = teardown;
+    final next = manager.nextInQueue();
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.stopCalls, 1);
+    final stop = manager.stop(userInitiated: false);
+    teardown.complete();
+    await Future.wait([next, stop]);
+
+    expect(backend.stopCalls, 1);
+    expect(backend.playedUrls, hasLength(1));
+    expect(manager.queueService.items, isEmpty);
+    expect(manager.bringupState.phase, PlaybackBringupPhase.idle);
+  });
+
   for (final pressStop in [false, true]) {
     test('an outgoing queue command during replacement (Stop: $pressStop)', () async {
       final backend = _TestBackend();

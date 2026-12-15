@@ -863,8 +863,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _guideFilter = selection.filter;
     _carouselSelectionRevision++;
     _pendingGuideTune = null;
-    _channelTuneRequest = null;
-    _channelTuneSession = null;
   }
 
   @override
@@ -973,13 +971,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     return true;
   }
 
-  bool _isCurrentTuneReady(PlaybackBringupState state) =>
-      state.phase == PlaybackBringupPhase.ready &&
+  bool _ownsChannelTune(PlaybackBringupState state) =>
       _channelTuneRequest == _manager.playbackRequestRevision &&
       _channelTuneSession != null &&
       state.sessionToken == _channelTuneSession &&
       state.sessionToken == _manager.playbackSessionToken &&
       state.itemId == _currentChannel.id;
+
+  bool _isCurrentTuneReady(PlaybackBringupState state) =>
+      state.phase == PlaybackBringupPhase.ready && _ownsChannelTune(state);
 
   void _finishChannelTune() {
     _channelIsUp = true;
@@ -1016,6 +1016,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     if (!_channelIsUp ||
         state.phase != PlaybackBringupPhase.failed ||
+        !_ownsChannelTune(state) ||
         !identical(state, _manager.bringupState)) {
       return;
     }
@@ -1028,7 +1029,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   /// the failure card up while the stream is genuinely playing again, drop
   /// it rather than leave the viewer looking at a stale Retry card.
   void _reconcileFailureCardWithPlayback() {
-    if (!mounted || !_channelFailed || _pendingGuideTune != null) return;
+    if (!mounted ||
+        _isStopping ||
+        !_channelFailed ||
+        _pendingGuideTune != null ||
+        !_ownsChannelTune(_manager.bringupState)) {
+      return;
+    }
     if (!_state.isPlaying || _state.isBuffering) return;
     _channelIsUp = true;
     _clearChannelFailedCard();
@@ -1789,8 +1796,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         selectedIndex: selected >= 0 ? selected : null,
         closeKeys: {LogicalKeyboardKey.mediaAudioTrack},
       );
+      if (!mounted || _isStopping) return;
       _suppressBackNavigation();
-      if (result == null || !mounted) return;
+      if (result == null) return;
       final index = streams[result]['Index'] as int?;
       if (index != null) unawaited(_manager.changeAudioTrack(index));
     }());
@@ -1842,8 +1850,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         ),
         closeKeys: {LogicalKeyboardKey.closedCaptionToggle},
       );
+      if (!mounted || _isStopping) return;
       _suppressBackNavigation();
-      if (result == null || !mounted) return;
+      if (result == null) return;
 
       final target = subtitleMenuRowTarget(
         row: result,
@@ -1892,8 +1901,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         options: trackOptions,
         selectedIndex: currentIdx >= 0 ? currentIdx : null,
       );
+      if (!mounted || _isStopping) return;
       _suppressBackNavigation();
-      if (result == null || !mounted) return;
+      if (result == null) return;
       unawaited(_manager.changeBitrate(options[result]));
     }());
     _showInfo();
@@ -1977,7 +1987,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<void> _exitPlayback({String? destination}) async {
     if (_isStopping) return;
-    final confirmedChannelId = _channelIsUp ? _currentChannel.id : null;
+    final confirmedChannelId =
+        _channelIsUp && _ownsChannelTune(_manager.bringupState)
+        ? _currentChannel.id
+        : null;
     setState(() {
       _isStopping = true;
       _isGuidePickerOpen = false;

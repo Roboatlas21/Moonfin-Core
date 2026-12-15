@@ -692,6 +692,7 @@ class PlaybackManager implements AudioOwnable {
   /// reads it to tell whether to close. Bumped through
   /// [_requestReplacement].
   int _replacementRequests = 0;
+  // Replacements and full stops invalidate queued work waiting on teardown.
   int _queueStartRevision = 0;
 
   /// Counts a request to play [target] instead of the current item. The
@@ -4632,10 +4633,7 @@ class PlaybackManager implements AudioOwnable {
 
   Future<void> stop({bool userInitiated = true}) async {
     if (userInitiated && await _maybeIntercept(TransportAction.stop)) return;
-    _queueStartRevision++;
-    _abandonLiveRecovery('the viewer stopped playback');
-    _viewerPaused = false;
-    await _stopAndReportCurrent();
+    await _stopPlayback();
   }
 
   /// Stops like `stop(userInitiated: false)`, but reports the stop at the end
@@ -4643,10 +4641,27 @@ class PlaybackManager implements AudioOwnable {
   /// For a viewer who skipped what was left, its credits: the server then
   /// counts the item played and keeps no resume point.
   Future<void> stopAsFinished() async {
-    _queueStartRevision++;
+    await _stopPlayback(finished: true);
+  }
+
+  Future<void> _stopPlayback({bool finished = false}) async {
+    final queueStop = ++_queueStartRevision;
     _abandonLiveRecovery('the viewer stopped playback');
     _viewerPaused = false;
-    await _stopAndReportCurrent(finished: true);
+    if (await _stopAndReportCurrent(finished: finished) ||
+        queueStop != _queueStartRevision ||
+        queueService.currentItem == null) {
+      return;
+    }
+    // A joined teardown can stop the backend while keeping the old queue.
+    if (_isOfflinePlayback) {
+      await _onOfflineStop?.call();
+      if (queueStop != _queueStartRevision) return;
+      _isOfflinePlayback = false;
+      _onOfflineStop = null;
+      _onOfflineAutoNext = null;
+    }
+    _releaseQueue();
   }
 
   /// Ends the server/backend ownership of a backgrounded video while keeping
@@ -4795,8 +4810,10 @@ class PlaybackManager implements AudioOwnable {
     _requestReplacement(_queuedNextItem);
     _isManualNexting = true;
     _forgetMediaSource();
+    final queueStart = _queueStartRevision;
     try {
       await _stopAndReportCurrent(skipQueueChange: true, finished: finished);
+      if (queueStart != _queueStartRevision) return;
       _resetBackendSelectionLock();
       final hadNext = queueService.next();
       if (hadNext) {
@@ -4828,7 +4845,9 @@ class PlaybackManager implements AudioOwnable {
       index > 0 ? queued[index - 1] : (queued.isEmpty ? null : queued.last),
     );
     _forgetMediaSource();
+    final queueStart = _queueStartRevision;
     await _stopAndReportCurrent(skipQueueChange: true);
+    if (queueStart != _queueStartRevision) return;
     _resetBackendSelectionLock();
     queueService.previous();
     await _playCurrentItem();
@@ -4841,7 +4860,9 @@ class PlaybackManager implements AudioOwnable {
       index >= 0 && index < queued.length ? queued[index] : null,
     );
     _forgetMediaSource();
+    final queueStart = _queueStartRevision;
     await _stopAndReportCurrent(skipQueueChange: true);
+    if (queueStart != _queueStartRevision) return;
     _resetBackendSelectionLock();
     queueService.jumpTo(index);
     await _playCurrentItem();

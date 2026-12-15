@@ -96,6 +96,7 @@ class _Manager extends PlaybackManager {
   final seeks = <Duration>[];
   final playedChannelIds = <String>[];
   final resumes = <bool>[];
+  final bitrates = <int?>[];
   var stops = 0;
   String? failedChannel;
   Future<void>? nextTuneReady;
@@ -211,6 +212,9 @@ class _Manager extends PlaybackManager {
 
   @override
   Future<void> pause() async => state.setPlaying(false);
+
+  @override
+  Future<void> changeBitrate(int? mbps) async => bitrates.add(mbps);
 
   @override
   Future<void> stop({bool userInitiated = true}) async {
@@ -1486,11 +1490,17 @@ void main() {
   });
 
   for (final native in [false, true]) {
-    for (final outcome in ['ready', 'failed', 'ready then failed', 'late ready']) {
+    for (final outcome in [
+      'ready', 'failed', 'ready then failed', 'late ready',
+      if (!native) ...['replaced after ready', 'replaced after failure'],
+    ]) {
       testWidgets(
         'Back reports the current tune result (native: $native, $outcome)',
         (tester) async {
-          final failed = outcome == 'failed' || outcome == 'ready then failed';
+          final failed = outcome == 'failed' ||
+              outcome == 'ready then failed' ||
+              outcome == 'replaced after failure';
+          final replaced = outcome.startsWith('replaced');
           final late = outcome == 'late ready';
           if (native) stubNativeBackend(tester, (_) {});
           final returned = <String?>[];
@@ -1531,6 +1541,13 @@ void main() {
             manager.bringupState.phase,
             failed ? PlaybackBringupPhase.failed : PlaybackBringupPhase.ready,
           );
+          if (replaced) {
+            await manager.playItems([
+              AggregatedItem(id: 'new', serverId: 'test', rawData: {}),
+            ]);
+            await tester.pumpAndSettle();
+            if (failed) expect(find.text(l10n.retry), findsOneWidget);
+          }
 
           if (native) {
             await sendNativeAction(tester, {'event': 'userExited'});
@@ -1543,11 +1560,36 @@ void main() {
           }
           await tester.pumpAndSettle();
           expect(topLocation(router), Destinations.liveTvGuide);
-          expect(returned, [failed ? null : 'zdf']);
+          expect(returned, [failed || replaced ? null : 'zdf']);
         },
       );
     }
   }
+
+  testWidgets('a bitrate selection is ignored while the player is leaving', (tester) async {
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    await tester.tap(find.byTooltip(l10n.guide));
+    await tester.pumpAndSettle();
+    final guide = tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen));
+    guide.onClose!();
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await tester.tap(find.byTooltip(l10n.bitrate));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    final bitrate = find.text(l10n.bitrateValueMbps(20));
+    final teardown = Completer<void>();
+    manager.stopTeardown = teardown.future;
+    unawaited(guide.onOpenRecordings!());
+    await tester.pump();
+    Navigator.of(tester.element(bitrate)).pop<int>(2);
+    await tester.pump();
+    teardown.complete();
+    await tester.pumpAndSettle();
+
+    expect(manager.bitrates, isEmpty);
+    expect(topLocation(router), Destinations.liveTvRecordings);
+  });
 
   testWidgets('Stop can be retried after teardown fails', (tester) async {
     final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
