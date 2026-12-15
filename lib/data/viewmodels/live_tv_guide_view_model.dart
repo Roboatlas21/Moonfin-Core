@@ -334,25 +334,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   bool get atLivePosition => _atLivePosition;
 
   /// True while more channels remain to lazily load in scroll order.
-  bool get hasMorePrograms => _isCategory(_filter)
+  bool get hasMorePrograms => _filter.isProgrammeCategory
       ? _categoryHighWater < _channels.length
       : _programsHighWater < _listingChannels.length;
 
   /// How many channels (in list order) have been requested so far.
-  int get programsHighWater =>
-      _isCategory(_filter) ? _categoryPrograms.length : _programsHighWater;
+  int get programsHighWater => _filter.isProgrammeCategory
+      ? _categoryPrograms.length
+      : _programsHighWater;
 
   /// The fetch state for a single channel's programs. Programs are fetched in
   /// batches whose failure surfaces as the guide-wide [GuideState.error], so
   /// this never reports [GuideChannelLoadState.failed] today.
   GuideChannelLoadState loadStateFor(String channelId) =>
-      (_isCategory(_filter)
-          ? _categoryPrograms.containsKey(channelId)
-          : _programsLoadedWindows.containsKey(channelId))
+      hasProgramsFor(channelId)
       ? GuideChannelLoadState.loaded
       : GuideChannelLoadState.loading;
 
-  bool hasProgramsFor(String channelId) => _isCategory(_filter)
+  bool hasProgramsFor(String channelId) => _filter.isProgrammeCategory
       ? _categoryPrograms.containsKey(channelId)
       : hasUnfilteredListingsFor(channelId);
 
@@ -403,7 +402,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _categoryBrowseInterruptedBySearch;
     final hasCategoryLookup =
         _pendingCategorySearch?.scope.$1 == _categoryRequest;
-    if (_isCategory(_filter) &&
+    if (_filter.isProgrammeCategory &&
         (_channelQuery.isNotEmpty || resumingCategory || hasCategoryLookup)) {
       if (_programReloadGeneration == _loadGeneration) {
         unawaited(_reloadPrograms());
@@ -422,7 +421,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     _categoryRequest++;
     final searchingCategory = _channelQuery.isNotEmpty &&
-        _isCategory(_filter) &&
+        _filter.isProgrammeCategory &&
         _state == GuideState.ready;
     if (searchingCategory) _listingLoadError = null;
     _notifyListeners();
@@ -532,14 +531,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         (_programmeCategories?.contains(filter.name) ?? true),
   );
 
+  static int _compareGroups(String a, String b) {
+    final order = a.toLowerCase().compareTo(b.toLowerCase());
+    return order == 0 ? a.compareTo(b) : order;
+  }
+
   List<String> groupsForChannel(String channelId) {
     final groups = _channelGroups[channelId] ?? const <String>{};
     final selected = _selectedGroup;
     final sorted = groups.where((group) => group != selected).toList()
-      ..sort((a, b) {
-        final order = a.toLowerCase().compareTo(b.toLowerCase());
-        return order == 0 ? a.compareTo(b) : order;
-      });
+      ..sort(_compareGroups);
     if (selected != null && groups.contains(selected)) {
       sorted.insert(0, selected);
     }
@@ -572,19 +573,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     return identical(rows, _channels) ? _channels : rows.toList();
   }
 
+  bool get _hasListingFilter =>
+      _selectedGroup != null || _channelQuery.isNotEmpty;
   List<GuideChannel> get _listingChannels =>
-      _selectedGroup == null && _channelQuery.isEmpty
-      ? _channels
-      : _channelRows(_channelQuery);
+      _hasListingFilter ? _channelRows(_channelQuery) : _channels;
+  (int, int) get _listingScope => (_programGeneration, _listingRevision);
 
   bool get _searchingFavorites =>
       _filter == GuideFilter.favorites && _channelQuery.isNotEmpty;
 
   bool get _favoriteChangeReordersListings =>
       _searchingFavorites ||
-      (_sortReadsFavorite &&
-          (_selectedGroup != null || _channelQuery.isNotEmpty) &&
-          !_isCategory(_filter));
+      (_sortReadsFavorite && _hasListingFilter && !_filter.isProgrammeCategory);
 
   void setChannelQuery(String text) {
     final query = foldForSearch(text.trim());
@@ -654,19 +654,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> _loadLatestFavoritesSearchMatches() async {
     final generation = _loadGeneration;
-    while (!_disposed &&
+    bool current() =>
+        !_disposed &&
         generation == _loadGeneration &&
-        _filter == GuideFilter.favorites) {
-      final scope = (_programGeneration, _listingRevision);
+        _filter == GuideFilter.favorites;
+    while (current()) {
+      final scope = _listingScope;
       await _ensureProgramsForChannels(
         filteredChannels.map((c) => c.id).toList(),
-        isCurrent: () =>
-            !_disposed &&
-            generation == _loadGeneration &&
-            _filter == GuideFilter.favorites &&
-            scope == (_programGeneration, _listingRevision),
+        isCurrent: () => current() && scope == _listingScope,
       );
-      if (scope == (_programGeneration, _listingRevision)) return;
+      if (scope == _listingScope) return;
     }
   }
 
@@ -724,14 +722,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .toList();
   }
 
-  List<GuideProgram> programsForChannel(String channelId) {
-    if (_isCategory(_filter)) return _categoryPrograms[channelId] ?? const [];
-    final all = _programsByChannel[channelId] ?? [];
-    if (_filter == GuideFilter.all || _filter == GuideFilter.favorites) {
-      return all;
-    }
-    return all.where(_matchesFilter).toList();
-  }
+  List<GuideProgram> programsForChannel(String channelId) =>
+      _filter.isProgrammeCategory
+      ? _categoryPrograms[channelId] ?? const []
+      : _programsByChannel[channelId] ?? [];
 
   /// The raw cached programs for a channel, unfiltered, so a hole can be told
   /// apart as filtered rather than missing.
@@ -768,20 +762,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     return (now: now, next: next);
   }
-
-  bool _matchesFilter(GuideProgram p) => switch (_filter) {
-    GuideFilter.all => true,
-    GuideFilter.movies => p.isMovie,
-    GuideFilter.series => p.isSeries,
-    GuideFilter.sports => p.isSports,
-    GuideFilter.news => p.isNews,
-    GuideFilter.kids => p.isKids,
-    GuideFilter.premiere => p.isPremiere,
-    GuideFilter.favorites => true,
-  };
-
-  static bool _isCategory(GuideFilter filter) =>
-      filter != GuideFilter.all && filter != GuideFilter.favorites;
 
   static bool _matches(GuideFilter filter, GuideProgram p) => switch (filter) {
     GuideFilter.all => true,
@@ -933,7 +913,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final recordingRevision = liveTvRecordingRevision.value;
     final scope = _categoryWindowScope;
     try {
-      if (_isCategory(_filter)) await _refreshCategoryRows();
+      if (_filter.isProgrammeCategory) await _refreshCategoryRows();
       await _refreshLoadedChannels(_now());
       if (!_disposed && scope == _categoryWindowScope) {
         _loadedRecordingRevision = recordingRevision;
@@ -1008,27 +988,21 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> retry({DateTime? windowStart}) async {
     if (_disposed || _state == GuideState.loading) return;
     final start = windowStart ?? _windowStart;
-    if (_state == GuideState.ready &&
-        _isCategory(_filter) &&
-        _channelQuery.isNotEmpty &&
-        _lineupSession == userDataSync.session &&
-        start == _windowStart) {
+    final sameWindow = _state == GuideState.ready && start == _windowStart;
+    final retrySearch = sameWindow && _channelQuery.isNotEmpty;
+    final sameSession = _lineupSession == userDataSync.session;
+    if (retrySearch && _filter.isProgrammeCategory && sameSession) {
       _listingLoadError = null;
       await _loadLatestCategorySearchMatches();
       return;
     }
-    final retrySearchedPage =
-        _state == GuideState.ready &&
-        _channelQuery.isNotEmpty &&
-        start == _windowStart;
-    if ((_selectedGroup == null && !retrySearchedPage) ||
-        _lineupSession != userDataSync.session ||
+    if ((_selectedGroup == null && !retrySearch) ||
+        !sameSession ||
         state != GuideState.error) {
       await load(windowStart: start, livePosition: _atLivePosition);
       return;
     }
-
-    if (_state == GuideState.ready && start == _windowStart) {
+    if (sameWindow) {
       await loadMorePrograms();
       return;
     }
@@ -1052,7 +1026,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         loadGeneration == _loadGeneration &&
         (openingCategoryActivation == null ||
             openingCategoryActivation == _categoryActivation ||
-            !_isCategory(_filter));
+            !_filter.isProgrammeCategory);
     if (window != null) _guideWindow = window;
     _windowStart =
         windowStart ??
@@ -1067,7 +1041,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (!await _fetchChannels(loadGeneration)) return;
 
       // Let the Guide clear an unavailable category before requesting listings.
-      if (_isCategory(_filter) &&
+      if (_filter.isProgrammeCategory &&
           (_groupCounts.isNotEmpty || _programmeCategories != null)) {
         _notifyListeners();
         if (!ownsLoad()) return;
@@ -1086,7 +1060,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           fromPlaybackLineup: true,
         );
       }
-      if (_isCategory(_filter)) {
+      if (_filter.isProgrammeCategory) {
         openingCategoryActivation = _categoryActivation;
         await _walkCategory();
         if (!ownsLoad()) return;
@@ -1131,7 +1105,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final filterChanged = _filter != value;
     final groupChanged = _selectedGroup != group;
     if (!queryChanged && !filterChanged && !groupChanged) return;
-    final fromCategory = _isCategory(_filter);
+    final fromCategory = _filter.isProgrammeCategory;
 
     if (queryChanged) {
       _channelQuery = '';
@@ -1164,14 +1138,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       unawaited(_reloadPrograms());
       return;
     }
-    if (_isCategory(value) && _categoryLoadedFor != value) {
+    if (value.isProgrammeCategory && _categoryLoadedFor != value) {
       unawaited(_loadCategoryPrograms());
       return;
     }
     _notifyListeners();
     if (_state != GuideState.ready) return;
     if (queryChanged &&
-        _isCategory(value) &&
+        value.isProgrammeCategory &&
         _categoryBrowseInterruptedBySearch) {
       unawaited(_loadCategoryPrograms(keepListings: true));
       return;
@@ -1187,7 +1161,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
                 filteredChannels.map((c) => c.id).toList(),
               ),
       );
-    } else if (!_isCategory(value) &&
+    } else if (!value.isProgrammeCategory &&
         (groupChanged || queryChanged || _channelQuery.isNotEmpty)) {
       unawaited(loadMorePrograms(reportListingError: true));
     }
@@ -1254,7 +1228,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     int? searchRevision,
   }) async {
     final filter = _filter;
-    if (!_isCategory(filter) || _categoryLoadedFor != filter) return;
+    if (!filter.isProgrammeCategory || _categoryLoadedFor != filter) return;
     final missing = channels
         .where((c) => !_categoryReadsByChannel.containsKey(c.id))
         .toList();
@@ -1424,7 +1398,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _lineupSession == userDataSync.session &&
         _categoryLoadedFor == _filter &&
         _categoryPrograms.isEmpty;
-    if (_isCategory(_filter) &&
+    if (_filter.isProgrammeCategory &&
         (_channelQuery.isNotEmpty || waitingForFirstCategoryPage)) {
       await _reloadPrograms();
       return;
@@ -1487,7 +1461,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           ? _categoryHighWater
           : 0;
       _resetPrograms();
-      if (_isCategory(_filter)) {
+      if (_filter.isProgrammeCategory) {
         await _walkCategory(minHighWater: categoryTarget);
         if (_disposed || loadGeneration != _loadGeneration) return;
         await _loadLatestCategorySearchMatches(
@@ -1655,11 +1629,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     _groupCounts = counts;
-    _availableGroups = counts.keys.toList()
-      ..sort((a, b) {
-        final order = a.toLowerCase().compareTo(b.toLowerCase());
-        return order == 0 ? a.compareTo(b) : order;
-      });
+    _availableGroups = counts.keys.toList()..sort(_compareGroups);
     if (!counts.containsKey(_selectedGroup)) _selectedGroup = null;
   }
 
@@ -1685,7 +1655,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final generation = _programGeneration;
       await _loadNextBatch();
       final filteredPageSuperseded =
-          (_selectedGroup != null || _channelQuery.isNotEmpty) &&
+          _hasListingFilter &&
           _programsHighWater == 0 &&
           generation != _programGeneration;
       if (revision == _listingRevision && !filteredPageSuperseded) return;
@@ -1697,25 +1667,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> loadMorePrograms({bool reportListingError = false}) async {
     if (_loadingMore || !hasMorePrograms) return;
     if (_categoryBrowseInterruptedBySearch &&
-        _isCategory(_filter) &&
+        _filter.isProgrammeCategory &&
         _channelQuery.isNotEmpty) {
       return;
     }
-    final revision = (_programGeneration, _listingRevision);
+    final revision = _listingScope;
     final categoryRequest = _categoryRequest;
     final reportError = reportListingError ||
-        (!_isCategory(_filter) &&
-            (_selectedGroup != null || _channelQuery.isNotEmpty));
+        (!_filter.isProgrammeCategory && _hasListingFilter);
     _loadingMore = true;
     try {
-      if (_isCategory(_filter)) {
+      if (_filter.isProgrammeCategory) {
         await _walkCategory();
       } else {
         await _loadNextBatch();
       }
     } catch (error) {
       if (!_disposed &&
-          revision == (_programGeneration, _listingRevision) &&
+          revision == _listingScope &&
           categoryRequest == _categoryRequest) {
         if (!reportError) rethrow;
         _listingLoadError = error;
@@ -1725,7 +1694,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // A reload owns the first batch until the guide is ready.
       if (!_disposed &&
           _state == GuideState.ready &&
-          revision != (_programGeneration, _listingRevision) &&
+          revision != _listingScope &&
           hasMorePrograms) {
         unawaited(loadMorePrograms(reportListingError: reportListingError));
       }
@@ -1736,7 +1705,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _loadNextBatch() async {
     final channels = _listingChannels;
     if (_programsHighWater >= channels.length) return;
-    final revision = (_programGeneration, _listingRevision);
+    final revision = _listingScope;
     final end = min(_programsHighWater + _programBatchSize, channels.length);
     // A re-sort can move already-fetched channels back into the unwalked
     // suffix. Fetching them again would append duplicate programs.
@@ -1745,13 +1714,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .map((channel) => channel.id)
         .where((id) => !_programsLoadedWindows.containsKey(id))
         .toList();
-    bool ownsPage() =>
-        !_disposed && revision == (_programGeneration, _listingRevision);
+    bool ownsPage() => !_disposed && revision == _listingScope;
     bool pageLoaded() => batch.every(_programsLoadedWindows.containsKey);
 
     if (!await _loadProgramsBatch(batch) || !ownsPage()) return;
     // A shared request can finish without loading its channels.
-    if ((_selectedGroup != null || _channelQuery.isNotEmpty) && !pageLoaded()) {
+    if (_hasListingFilter && !pageLoaded()) {
       if (!await _loadProgramsBatch(batch) || !ownsPage()) return;
       if (!pageLoaded()) {
         throw StateError('Guide listings did not finish loading');
@@ -1761,7 +1729,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _programsHighWater = end;
       // An ordinary page can finish alongside the Favorites restoration.
       if (_listingLoadError != null &&
-          !_isCategory(_filter) &&
+          !_filter.isProgrammeCategory &&
           (_filter != GuideFilter.favorites ||
               _channelQuery.isNotEmpty ||
               filteredChannels.every(
@@ -2484,9 +2452,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool Function()? canCommit,
   ) async {
     final generation = _programGeneration;
-    final revision = _listingRevision;
-    final searchRevision = _searchRevision;
-    final filter = _filter;
+    final selection = (_listingRevision, _searchRevision, _filter);
+    bool current() =>
+        !_disposed &&
+        generation == _programGeneration &&
+        canCommit?.call() != false;
     final at = window == null ? null : _now();
     final (from, to) = window ?? (_windowStart, _windowEnd);
     // Share overlapping requests for the same channel.
@@ -2508,11 +2478,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       try {
         final response = await _fetchGuide(channelIds: ids, from: from, to: to);
-        if (_disposed ||
-            generation != _programGeneration ||
-            canCommit?.call() == false) {
-          return false;
-        }
+        if (!current()) return false;
 
         final parsed = _parsePrograms(response);
         for (final id in ids) {
@@ -2520,12 +2486,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           _programsLoadedWindows[id] = (from, to);
         }
       } catch (_) {
-        if (_disposed ||
-            generation != _programGeneration ||
-            canCommit?.call() == false ||
-            revision != _listingRevision ||
-            searchRevision != _searchRevision ||
-            filter != _filter) {
+        if (!current() ||
+            selection != (_listingRevision, _searchRevision, _filter)) {
           return false;
         }
         rethrow;

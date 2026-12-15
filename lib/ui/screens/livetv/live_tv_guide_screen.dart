@@ -482,9 +482,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _onChanged() {
     if (!mounted) return;
     if (_vm.filter.isProgrammeCategory &&
-        (!_vm.availableProgrammeCategories.contains(_vm.filter) ||
-            (_showGroups &&
-                _categoryDisplay == LiveTvCategoryDisplay.groups))) {
+        (!_showProgrammeCategories ||
+            !_vm.availableProgrammeCategories.contains(_vm.filter))) {
       _vm.setFilter(GuideFilter.all);
       return;
     }
@@ -517,11 +516,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       final filter = _vm.filterChoice;
       bool canRestoreProgram() {
         final focus = FocusManager.instance.primaryFocus;
-        return _mayTakeFocus &&
-            !_pickerOpen &&
+        return _canRestoreFocus(navigation, filter) &&
             _pendingVerticalMove == null &&
-            navigation == _navigationRevision &&
-            filter == _vm.filterChoice &&
             (focus == programFocus ||
                 focus == oldRailFocus ||
                 _miniPlayerFocusNode.hasFocus ||
@@ -555,19 +551,23 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _scheduleApplyPendingVerticalMove();
   }
 
+  String? _channelLogoUrl(GuideChannel? channel, {int? maxHeight}) {
+    if (channel == null || channel.imageTag == null) return null;
+    return _vm.imageApi.getPrimaryImageUrl(
+      channel.id,
+      maxHeight: maxHeight ?? _layoutProfile.rowHeight.toInt(),
+      tag: channel.imageTag,
+    );
+  }
+
   void _precacheGuideLogos(Iterable<GuideChannel> channels) {
     if (!mounted) return;
     if (_precachedGuideLogoUrls.length > 512) {
       _precachedGuideLogoUrls.clear();
     }
     for (final channel in channels.take(_kGuideLogoPrecacheRows)) {
-      final tag = channel.imageTag;
-      if (tag == null) continue;
-      final url = _vm.imageApi.getPrimaryImageUrl(
-        channel.id,
-        maxHeight: _layoutProfile.rowHeight.toInt(),
-        tag: tag,
-      );
+      final url = _channelLogoUrl(channel);
+      if (url == null) continue;
       _precacheGuideLogoUrl(url, layoutWidth: 34, maxWidth: 128);
     }
   }
@@ -655,57 +655,60 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         focus != _miniPlayerFocusNode;
   }
 
+  int? get _focusedChannelRow => _channelFocusNodes.entries
+      .where((entry) => entry.value.hasFocus)
+      .firstOrNull
+      ?.key;
+
+  void _trackChannelFocus(GuideChannel channel) {
+    _channelRailFocused.value = true;
+    _focusedProgram.value = null;
+    _focusedChannel.value = channel;
+  }
+
   /// Focus nodes use row indices, but category paging can insert new rows
   /// before the focused channel. Rebind by ID rather than selecting a different
   /// channel when its old index is reused.
   void _refreshFocusedChannelAfterLineupChange(List<String> previousIds) {
-    final pending = _pendingChannelRebindId;
+    final index = _focusedChannelRow;
+    if (index == null) return;
     final channels = _vm.filteredChannels;
-    for (final entry in _channelFocusNodes.entries) {
-      if (!entry.value.hasFocus) continue;
-      final index = entry.key;
-      final previousId = pending ?? previousIds.elementAtOrNull(index);
-      if (previousId != null &&
-          _pendingPickerRestore == null &&
-          !_pickerOpen &&
-          _mayTakeFocus) {
-        var newIndex = channels.indexWhere(
-          (channel) => channel.id == previousId,
-        );
-        final replaceHiddenSearchRow = newIndex < 0 &&
-            PlatformDetection.isTV &&
-            _vm.state == GuideState.ready &&
-            _channelSearch.text.trim().isNotEmpty;
-        if (replaceHiddenSearchRow) {
-          if (channels.isEmpty) {
-            _channelSearchFocus.requestFocus();
-            return;
-          }
-          newIndex = 0;
-        }
-        if (newIndex >= 0 && newIndex != index) {
-          final channel = channels[newIndex];
-          if (pending == channel.id) return;
-          _channelRailFocused.value = true;
-          _focusedProgram.value = null;
-          _focusedChannel.value = channel;
-          unawaited(
-            _rebindChannelFocus(
-              channel.id,
-              replaceHiddenSearchRow: replaceHiddenSearchRow,
-            ),
-          );
+    final pending = _pendingChannelRebindId;
+    final previousId = pending ?? previousIds.elementAtOrNull(index);
+    if (previousId != null &&
+        _pendingPickerRestore == null &&
+        !_pickerOpen &&
+        _mayTakeFocus) {
+      var newIndex = channels.indexWhere((channel) => channel.id == previousId);
+      final replaceHiddenSearchRow =
+          newIndex < 0 &&
+          PlatformDetection.isTV &&
+          _vm.state == GuideState.ready &&
+          _channelSearch.text.trim().isNotEmpty;
+      if (replaceHiddenSearchRow) {
+        if (channels.isEmpty) {
+          _channelSearchFocus.requestFocus();
           return;
         }
+        newIndex = 0;
       }
-      _pendingChannelRebind = null;
-      if (index >= channels.length) return;
-      final channel = channels[index];
-      if (_focusedChannel.value?.id == channel.id) return;
-      _channelRailFocused.value = true;
-      _focusedProgram.value = null;
-      _focusedChannel.value = channel;
-      return;
+      if (newIndex >= 0 && newIndex != index) {
+        final channel = channels[newIndex];
+        if (pending == channel.id) return;
+        _trackChannelFocus(channel);
+        unawaited(
+          _rebindChannelFocus(
+            channel.id,
+            replaceHiddenSearchRow: replaceHiddenSearchRow,
+          ),
+        );
+        return;
+      }
+    }
+    _pendingChannelRebind = null;
+    final channel = channels.elementAtOrNull(index);
+    if (channel != null && _focusedChannel.value?.id != channel.id) {
+      _trackChannelFocus(channel);
     }
   }
 
@@ -718,15 +721,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _pendingChannelRebind = request;
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
-    final originalRow = _channelFocusNodes.values
-        .where((node) => node.hasFocus)
-        .firstOrNull;
+    final originalRow = _channelFocusNodes[_focusedChannelRow];
     bool canRestore() {
-      if (!_mayTakeFocus ||
-          _pickerOpen ||
-          _pendingChannelRebind != request ||
-          _navigationRevision != navigation ||
-          _vm.filterChoice != choice) {
+      if (!_canRestoreFocus(navigation, choice) ||
+          _pendingChannelRebind != request) {
         return false;
       }
       if (fromControl != null) return fromControl.hasFocus;
@@ -874,8 +872,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     // Keep program selection up to date, but don't scroll or take focus from
     // a channel column being rebound by ID as category pages arrive.
     if (_pendingChannelRebindId != null ||
-        (_channelRailFocused.value &&
-            _channelFocusNodes.values.any((node) => node.hasFocus))) {
+        (_channelRailFocused.value && _focusedChannelRow != null)) {
       return;
     }
     _scrollToRow(rowIndex);
@@ -893,12 +890,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (channels.isEmpty) return;
 
     final currentChannelId = widget.currentChannel?.id;
-    final channel = currentChannelId == null
-        ? channels.first
-        : channels.firstWhere(
-            (channel) => channel.id == currentChannelId,
-            orElse: () => channels.first,
-          );
+    final channel = channels.firstWhere(
+      (channel) => channel.id == currentChannelId,
+      orElse: () => channels.first,
+    );
 
     _didInitializeMiniPlayerMode = true;
     _focusedChannel.value = channel;
@@ -907,11 +902,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
     bool canRestore() =>
-        _mayTakeFocus &&
-        !_pickerOpen &&
+        _canRestoreFocus(navigation) &&
         !_browseFocus.hasFocus &&
         !_channelSearchFocus.hasFocus &&
-        _navigationRevision == navigation &&
         _vm.state == GuideState.ready;
 
     if (currentChannelId != null &&
@@ -956,10 +949,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _prefs.get(UserPreferences.liveTvLastChannelId).trim(),
         () {
           final canRestore =
-              _mayTakeFocus &&
-              !_pickerOpen &&
-              _navigationRevision == navigation &&
-              _vm.filterChoice == choice &&
+              _canRestoreFocus(navigation, choice) &&
               !_usedChannelSearch &&
               !_browseFocus.hasFocus &&
               !_channelSearchFocus.hasFocus;
@@ -1043,6 +1033,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final route = ModalRoute.of(context);
     return route == null || route.isCurrent;
   }
+
+  bool _canRestoreFocus(int navigation, [GuideFilterChoice? choice]) =>
+      _mayTakeFocus &&
+      !_pickerOpen &&
+      _navigationRevision == navigation &&
+      (choice == null || _vm.filterChoice == choice);
 
   void _focusChannelRow(int index, {bool animate = true}) {
     if (!_mayTakeFocus) return;
@@ -1688,13 +1684,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final focused = _channelRailFocused.value ? null : _focusedProgram.value;
     final trackedId = focused?.channelId ?? _focusedChannel.value?.id;
     final playing = widget.miniPlayerMode ? widget.currentChannel : null;
-    final hasTrackedChannel = trackedId != null &&
-        _vm.filteredChannels.any((channel) => channel.id == trackedId);
-    final channel = hasTrackedChannel ? _vm.channelForId(trackedId) : playing;
+    final tracked = trackedId == null
+        ? null
+        : _vm.filteredChannels
+              .where((channel) => channel.id == trackedId)
+              .firstOrNull;
+    final channel = tracked ?? playing;
     if (channel == null) return (channel: null, program: null);
-    if (hasTrackedChannel &&
-        focused != null &&
-        focused.channelId == channel.id) {
+    if (tracked != null && focused != null && focused.channelId == channel.id) {
       final programs = _vm.programsForChannel(channel.id);
       final match = programs.where((p) => p.id == focused.id).firstOrNull;
       if (match != null) return (channel: channel, program: match);
@@ -1752,15 +1749,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             preview != null &&
             now.isAfter(preview.startDate) &&
             now.isBefore(preview.endDate);
-        final channelWithLogo = channel;
-        final channelLogoUrl =
-            channelWithLogo != null && channelWithLogo.imageTag != null
-            ? _vm.imageApi.getPrimaryImageUrl(
-                channelWithLogo.id,
-                maxHeight: EpgHeroPreview.compactHeight.toInt(),
-                tag: channelWithLogo.imageTag,
-              )
-            : null;
+        final channelLogoUrl = _channelLogoUrl(
+          channel,
+          maxHeight: EpgHeroPreview.compactHeight.toInt(),
+        );
         final artwork = preview == null
             ? null
             : preview.artworkSource ?? _vm.cachedArtworkFor(preview.id);
@@ -1896,16 +1888,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final channelId = pending.channelId;
     final isCategory = pending.choice.$1.isProgrammeCategory;
     bool canRestore() =>
-        _mayTakeFocus &&
-        !_pickerOpen &&
-        _navigationRevision == pending.navigation &&
-        (!_usesPicker || _browseFocus.hasFocus) &&
-        _vm.filterChoice == pending.choice;
-    if (!canRestore()) {
+        _canRestoreFocus(pending.navigation, pending.choice) &&
+        (!_usesPicker || _browseFocus.hasFocus);
+    bool validateRestore() {
+      if (canRestore()) return true;
       _pendingPickerRestore = null;
       _suppressPickerRestorePrefetch = false;
-      return;
+      return false;
     }
+
+    if (!validateRestore()) return;
     if (_vm.state == GuideState.loading) {
       if (channelId != null) _suppressPickerRestorePrefetch = true;
       return;
@@ -1935,12 +1927,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (_pendingPickerRestore != null) await _restorePendingPickerFocus();
         return;
       }
-      if (!canRestore()) {
-        _pendingPickerRestore = null;
-        _suppressPickerRestorePrefetch = false;
-        return;
-      }
-      if (_vm.state == GuideState.loading) return;
+      if (!validateRestore() || _vm.state == GuideState.loading) return;
       rows = _vm.filteredChannels;
       index = rows.indexWhere((channel) => channel.id == channelId);
     }
@@ -1964,10 +1951,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _suppressPickerRestorePrefetch = false;
     final panel = _sidePanel;
     final previousFocus = FocusManager.instance.primaryFocus;
-    final previousRow = _channelFocusNodes.entries
-        .where((entry) => entry.value.hasFocus)
-        .firstOrNull
-        ?.key;
+    final previousRow = _focusedChannelRow;
     final channels = _vm.filteredChannels;
     final previousChannelId = previousRow == null
         ? null
@@ -2019,28 +2003,23 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted) return;
     setState(() => _pickerSidePanel = null);
     if (panel) widget.onFilterPanelChanged?.call(false);
-    if (choice == null) {
-      if (closedWithArrow || previousChannelId != null) {
-        final navigation = _navigationRevision;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!_mayTakeFocus ||
-              _pickerOpen ||
-              _navigationRevision != navigation) {
-            return;
-          }
-          if (previousRow != null) {
-            _queuePickerRestore(previousRow, channelId: previousChannelId);
-          } else if (previousFocus?.context?.mounted == true) {
-            previousFocus?.requestFocus();
-          } else {
-            _focusFilterRail();
-          }
-        });
-      }
+    if (choice != null) {
+      _applyPickerChoice(choice);
+      if (!_usesPicker) _focusFilterRail();
       return;
     }
-    _applyPickerChoice(choice);
-    if (!_usesPicker) _focusFilterRail();
+    if (!closedWithArrow && previousChannelId == null) return;
+    final navigation = _navigationRevision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_canRestoreFocus(navigation)) return;
+      if (previousRow != null) {
+        _queuePickerRestore(previousRow, channelId: previousChannelId);
+      } else if (previousFocus?.context?.mounted == true) {
+        previousFocus?.requestFocus();
+      } else {
+        _focusFilterRail();
+      }
+    });
   }
 
   void _applyPickerChoice(GuideFilterChoice choice, {bool restoreFocus = true}) {
@@ -2067,13 +2046,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     final navigation = _navigationRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_mayTakeFocus ||
-          _pickerOpen ||
-          _navigationRevision != navigation ||
-          _vm.filterChoice != choice) {
-        return;
-      }
-      _queuePickerRestore(0);
+      if (_canRestoreFocus(navigation, choice)) _queuePickerRestore(0);
     });
   }
 
@@ -2197,62 +2170,57 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return KeyEventResult.handled;
   }
 
-  Widget _shortcutStrip(
-    List<GuideFilterChoice> choices,
+  Widget _filterButton(
+    List<GuideFilterChoice> shortcuts,
     ButtonStyle style,
-    double width,
-  ) {
-    Widget chip(int index) {
-      final choice = choices[index];
-      final active = choice == _vm.filterChoice;
-      final node = _shortcutNode(choice);
-      final label = _filterLabel(choice.$1);
-      return Focus(
-        key: ValueKey(choice),
-        canRequestFocus: false,
-        onKeyEvent: (_, event) => _headerKey(event, choices, index),
-        onFocusChange: (focused) {
-          final target = node.context;
-          if (focused && target != null && target.mounted) {
-            Scrollable.ensureVisible(target);
-          }
-        },
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: width),
-          child: FilledButton.icon(
-            focusNode: node,
-            style: active
-                ? style.copyWith(
-                    side: WidgetStatePropertyAll(
-                      BorderSide(
-                        color: Colors.white.withValues(alpha: 0.4),
-                        width: 1.25,
-                      ),
-                    ),
-                  )
-                : style,
-            onPressed: () => _applyPickerChoice(choice, restoreFocus: false),
-            icon: choice.$1 == GuideFilter.favorites
-                ? const Icon(Icons.favorite_border)
-                : null,
-            label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
+    double maxWidth, {
+    int index = -1,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    final choice = index < 0 ? null : shortcuts[index];
+    final node = choice == null ? _browseFocus : _shortcutNode(choice);
+    final label = guideFilterChoiceLabel(choice ?? _vm.filterChoice, l10n);
+    if (choice == _vm.filterChoice) {
+      style = style.copyWith(
+        side: WidgetStatePropertyAll(
+          BorderSide(color: Colors.white.withValues(alpha: 0.4), width: 1.25),
         ),
       );
     }
-
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        spacing: 4,
-        children: [for (var i = 0; i < choices.length; i++) chip(i)],
+    final button = FilledButton.icon(
+      focusNode: node,
+      style: style,
+      onPressed: choice == null
+          ? _openFilterPicker
+          : () => _applyPickerChoice(choice, restoreFocus: false),
+      icon: switch (choice) {
+        null => const Icon(Icons.filter_list),
+        (GuideFilter.favorites, _) => const Icon(Icons.favorite_border),
+        _ => null,
+      },
+      label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+    return Focus(
+      key: choice == null ? null : ValueKey(choice),
+      canRequestFocus: false,
+      onKeyEvent: (_, event) => _headerKey(event, shortcuts, index),
+      onFocusChange: (focused) {
+        final target = node.context;
+        if (choice != null && focused && target != null && target.mounted) {
+          Scrollable.ensureVisible(target);
+        }
+      },
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: choice == null
+            ? Tooltip(message: l10n.filters, child: button)
+            : button,
       ),
     );
   }
 
   Widget _buildBrowseControls({bool compact = false}) {
-    final l10n = AppLocalizations.of(context);
-    final filterLabel = guideFilterChoiceLabel(_vm.filterChoice, l10n);
+    final search = _buildChannelSearchField(compact: compact);
     final compactBrowse = compact && !PlatformDetection.useMobileUi;
     final browseHeight = compactBrowse
         ? _kCompactToolbarHeight
@@ -2260,7 +2228,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final minSearchWidth = compact
         ? 2 * kMinInteractiveDimension + 16
         : 3 * kMinInteractiveDimension + 8;
-    final filterButtonStyle =
+    final style =
         FilledButton.styleFrom(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
@@ -2272,102 +2240,76 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           iconSize: 18,
           textStyle: const TextStyle(fontSize: 17),
         ).copyWith(
-          backgroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.focused)
-                ? _guidePillFill(true)
-                : AppColorScheme.surface.withValues(alpha: 0.72),
-          ),
-          foregroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.focused)
-                ? _guidePillInk(true)
-                : AppColorScheme.onSurface,
-          ),
+          backgroundColor: WidgetStateProperty.fromMap({
+            WidgetState.focused: _guidePillFill(true),
+            WidgetState.any: AppColorScheme.surface.withValues(alpha: 0.72),
+          }),
+          foregroundColor: WidgetStateProperty.fromMap({
+            WidgetState.focused: _guidePillInk(true),
+            WidgetState.any: AppColorScheme.onSurface,
+          }),
           overlayColor: const WidgetStateProperty.fromMap({
             WidgetState.pressed: Colors.white12,
             WidgetState.hovered: Colors.white10,
             WidgetState.any: Colors.transparent,
           }),
         );
+    final desktop = PlatformDetection.useDesktopUi;
+    final minStripWidth = desktop
+        ? 280.0 * max(1.0, MediaQuery.textScalerOf(context).scale(1))
+        : 100.0;
+    final reservedWidth = _kMaxChannelSearchWidth + minStripWidth + 16;
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Leave room for the filter, a full search field and a scrollable
-        // strip of chips even when a long group name fills the filter.
-        final desktop = PlatformDetection.useDesktopUi;
-        const minDesktopFilterWidth = 200.0;
-        final minStripWidth = desktop
-            ? 280.0 * max(1.0, MediaQuery.textScalerOf(context).scale(1))
-            : 100.0;
-        final reservedWidth = _kMaxChannelSearchWidth + minStripWidth + 2 * 8;
+        // Desktop needs room for a 200px filter, shortcuts and a full search field.
+        final width = constraints.maxWidth;
         final showChips =
-            PlatformDetection.isTV ||
-            (desktop &&
-                constraints.maxWidth >= minDesktopFilterWidth + reservedWidth);
+            PlatformDetection.isTV || (desktop && width >= 200 + reservedWidth);
         final shortcuts = showChips ? _shortcuts : const <GuideFilterChoice>[];
-        return Row(
-          children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: shortcuts.isEmpty
-                    ? min(
-                        constraints.maxWidth * 0.48,
-                        max(72.0, constraints.maxWidth - 8 - minSearchWidth),
-                      )
-                    : min(
-                        constraints.maxWidth * 0.48,
-                        max(96.0, constraints.maxWidth - reservedWidth),
-                      ),
-              ),
-              child: Focus(
-                canRequestFocus: false,
-                onKeyEvent: (_, event) => _headerKey(event, shortcuts, -1),
-                child: Tooltip(
-                  message: l10n.filters,
-                  child: FilledButton.icon(
-                    focusNode: _browseFocus,
-                    onPressed: _openFilterPicker,
-                    style: filterButtonStyle,
-                    icon: const Icon(Icons.filter_list),
-                    label: Text(
-                      filterLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+        final filterWidth = shortcuts.isEmpty
+            ? max(72.0, width - 8 - minSearchWidth)
+            : max(96.0, width - reservedWidth);
+
+        Widget buildStrip(BuildContext context, BoxConstraints remaining) {
+          final available = max(0.0, remaining.maxWidth - 8);
+          final searchWidth = min(
+            _kMaxChannelSearchWidth,
+            available - min(minStripWidth, available * 0.35),
+          );
+          final stripWidth = available - searchWidth;
+          final chips = Row(
+            spacing: 4,
+            children: [
+              for (var i = 0; i < shortcuts.length; i++)
+                _filterButton(shortcuts, style, stripWidth, index: i),
+            ],
+          );
+          return Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: chips,
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
+              SizedBox(width: searchWidth, child: search),
+            ],
+          );
+        }
+
+        return Row(
+          spacing: 8,
+          children: [
+            _filterButton(shortcuts, style, min(width * 0.48, filterWidth)),
             Expanded(
               child: shortcuts.isEmpty
                   ? Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: _buildChannelSearchField(compact: compact),
+                      child: search,
                     )
-                  : LayoutBuilder(
-                      builder: (context, remaining) {
-                        final available = max(0.0, remaining.maxWidth - 8);
-                        final searchWidth = min(
-                          _kMaxChannelSearchWidth,
-                          available - min(minStripWidth, available * 0.35),
-                        );
-                        return Row(
-                          children: [
-                            Expanded(
-                              child: _shortcutStrip(
-                                shortcuts,
-                                filterButtonStyle,
-                                available - searchWidth,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              width: searchWidth,
-                              child: _buildChannelSearchField(compact: compact),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
+                  : LayoutBuilder(builder: buildStrip),
             ),
           ],
         );
@@ -2523,29 +2465,38 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _prefs.set(UserPreferences.epgMobileView, next);
   }
 
-  String _guideErrorMessage(AppLocalizations l10n) =>
-      l10n.failedToLoadGuide(describeError(_vm.error!, l10n));
-
   Widget _buildGuideError() {
     final l10n = AppLocalizations.of(context);
-    return _buildGuideFailure(
-      _guideErrorMessage(l10n),
-      Focus(
-        canRequestFocus: false,
-        onKeyEvent: (_, event) {
-          if (event.isActionable && event.logicalKey.isUpKey) {
-            _focusAboveGrid();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: OutlinedButton.icon(
-          autofocus: true,
-          focusNode: _guideErrorRetryFocus,
-          onPressed: _retryGuideLoad,
-          icon: const Icon(Icons.refresh),
-          label: Text(l10n.retry),
-        ),
+    final message = l10n.failedToLoadGuide(describeError(_vm.error!, l10n));
+    final retry = Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) {
+        if (event.isActionable && event.logicalKey.isUpKey) {
+          _focusAboveGrid();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: OutlinedButton.icon(
+        autofocus: true,
+        focusNode: _guideErrorRetryFocus,
+        onPressed: _retryGuideLoad,
+        icon: const Icon(Icons.refresh),
+        label: Text(l10n.retry),
+      ),
+    );
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white.withAlpha(179)),
+          ),
+          const SizedBox(height: 16),
+          retry,
+        ],
       ),
     );
   }
@@ -2558,21 +2509,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     child: Text(
       AppLocalizations.of(context).noChannelsFound,
       style: const TextStyle(color: Colors.white70),
-    ),
-  );
-
-  Widget _buildGuideFailure(String message, Widget detail) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          message,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white.withAlpha(179)),
-        ),
-        const SizedBox(height: 16),
-        detail,
-      ],
     ),
   );
 
@@ -2616,20 +2552,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final now = nowNext.now;
         final next = nowNext.next;
         final t = widget.now();
-        final logoUrl = channel.imageTag == null
-            ? null
-            : _vm.imageApi.getPrimaryImageUrl(
-                channel.id,
-                maxHeight: 112,
-                tag: channel.imageTag,
-              );
         final isLive =
             now != null && t.isAfter(now.startDate) && t.isBefore(now.endDate);
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: EpgNowNextCard(
             key: ValueKey(channel.id),
-            logoUrl: logoUrl,
+            logoUrl: _channelLogoUrl(channel, maxHeight: 112),
             channelName: channel.name,
             channelNumber: channel.number,
             nowTitle: now?.titleWithEpisode,
@@ -2828,16 +2757,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final currentProgram = currentChannel == null
         ? null
         : _airingMiniPlayerProgram(currentChannel.id);
-    final imageUrl = currentChannel?.imageTag == null
-        ? null
-        : _vm.imageApi.getPrimaryImageUrl(
-            currentChannel!.id,
-            maxHeight: 80,
-            tag: currentChannel.imageTag,
-          );
 
     return LiveTvMiniPlayer(
-      imageUrl: imageUrl,
+      imageUrl: _channelLogoUrl(currentChannel, maxHeight: 80),
       channelName: currentChannel?.name ?? l10n.channels,
       channelNumber: currentChannel?.number,
       programTitle: currentProgram?.name,
@@ -3250,13 +3172,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Widget _buildChannelCell(GuideChannel channel, int index) {
-    final imageUrl = channel.imageTag != null
-        ? _vm.imageApi.getPrimaryImageUrl(
-            channel.id,
-            maxHeight: _layoutProfile.rowHeight.toInt(),
-            tag: channel.imageTag,
-          )
-        : null;
+    final imageUrl = _channelLogoUrl(channel);
     if (imageUrl != null) {
       _precacheGuideLogoUrl(imageUrl, layoutWidth: 34);
     }
@@ -3336,9 +3252,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final focusedChannel = _vm.filteredChannels.elementAtOrNull(index);
         if (focusedChannel == null) return;
         _scrollToRow(index);
-        _channelRailFocused.value = true;
-        _focusedProgram.value = null;
-        _focusedChannel.value = focusedChannel;
+        _trackChannelFocus(focusedChannel);
       },
       builder: (focused) => Container(
         height: _layoutProfile.rowHeight,
@@ -3859,9 +3773,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     // focused channel after a "reset" that never visually landed, so every
     // later back press re-triggered the same no-op reset instead of ever
     // exiting.
-    _channelRailFocused.value = true;
-    _focusedProgram.value = null;
-    _focusedChannel.value = channels[index];
+    _trackChannelFocus(channels[index]);
     // Neither the field assignments above nor the reload behind _goToNow()
     // are guaranteed to have scheduled a frame, and addPostFrameCallback
     // only runs on a frame that actually happens -- so without an explicit
