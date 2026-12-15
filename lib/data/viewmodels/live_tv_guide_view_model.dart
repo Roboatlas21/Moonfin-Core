@@ -126,12 +126,10 @@ class GuideProgram {
   String? get imageTag => (rawData['ImageTags'] as Map?)?['Primary'] as String?;
 
   String? get seriesId => rawData['SeriesId']?.toString();
-  String? get seriesPrimaryImageTag =>
-      rawData['SeriesPrimaryImageTag'] as String?;
+  String? get seriesPrimaryImageTag => rawData['SeriesPrimaryImageTag'] as String?;
   String? get parentPrimaryImageItemId =>
       rawData['ParentPrimaryImageItemId']?.toString();
-  String? get parentPrimaryImageTag =>
-      rawData['ParentPrimaryImageTag'] as String?;
+  String? get parentPrimaryImageTag => rawData['ParentPrimaryImageTag'] as String?;
   String? get parentThumbItemId => rawData['ParentThumbItemId']?.toString();
   String? get parentThumbImageTag => rawData['ParentThumbImageTag'] as String?;
 
@@ -167,8 +165,7 @@ class GuideProgram {
     return null;
   }
 
-  double? get communityRating =>
-      (rawData['CommunityRating'] as num?)?.toDouble();
+  double? get communityRating => (rawData['CommunityRating'] as num?)?.toDouble();
 
   bool get isRepeat => rawData['IsRepeat'] == true;
 
@@ -686,7 +683,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// The filters the guide offers
   /// ([FeatureDetector.supportsGuideCategoryFilters]).
-  List<GuideFilter> get filters => _client.features.supportsGuideCategoryFilters
+  List<GuideFilter> get filters =>
+      _client.features.supportsGuideCategoryFilters
       ? GuideFilter.values
       : const [
           GuideFilter.all,
@@ -2303,8 +2301,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// the same program share one request instead of issuing duplicates.
   final Map<String, Future<GuideArtworkSource?>> _artworkInFlight = {};
 
-  bool hasArtworkResult(String programId) =>
-      _artworkCache.containsKey(programId);
+  bool hasArtworkResult(String programId) => _artworkCache.containsKey(programId);
 
   GuideArtworkSource? cachedArtworkFor(String programId) =>
       _artworkCache[programId];
