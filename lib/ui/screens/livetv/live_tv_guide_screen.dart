@@ -289,6 +289,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// a fling doesn't resubmit on every frame.
   Timer? _artworkPrefetchScrollDebounce;
   bool _didInitializeMiniPlayerMode = false;
+  ({Object token, int navigation})? _pendingMiniPlayerLookup;
   bool _didRestoreInitialChannelFocus = false;
   bool _usedChannelSearch = false;
 
@@ -860,7 +861,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         choice.$1.isProgrammeCategory &&
         canRestore()) {
       final display = _categoryDisplay;
+      final lookup = (token: Object(), navigation: navigation);
+      _pendingMiniPlayerLookup = lookup;
       await _vm.ensureCategoryChannel(currentChannelId);
+      if (_pendingMiniPlayerLookup != lookup) return;
+      _pendingMiniPlayerLookup = null;
       if (_vm.filterChoice != choice &&
           (_categoryDisplay == display ||
               !_vm.filteredChannels.any((row) => row.id == currentChannelId))) {
@@ -1788,6 +1793,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         (_showGroups &&
             mode == LiveTvCategoryDisplay.groups &&
             _vm.filter.isProgrammeCategory)) {
+      if (_vm.filter.isProgrammeCategory &&
+          _pendingMiniPlayerLookup?.navigation == _navigationRevision) {
+        _pendingMiniPlayerLookup = null;
+        _didInitializeMiniPlayerMode = false;
+      }
       _vm.setFilter(GuideFilter.all);
     }
     _syncFilterControlFocus();

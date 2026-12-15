@@ -394,6 +394,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void setSortBy(ChannelSortBy value) {
     if (_sortBy == value) return;
+    final restoreFavorites = _hasCurrentFavoritesRestore;
     _programGeneration++;
     _sortBy = value;
     _channels = List<GuideChannel>.from(_channels)..sort(comparatorFor(value));
@@ -431,6 +432,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
     if (searchingCategory) {
       unawaited(_loadCategorySearchMatches());
+    } else if (restoreFavorites) {
+      unawaited(_restoreFavoriteListings());
     } else {
       unawaited(loadMorePrograms());
     }
@@ -606,6 +609,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       unawaited(loadMorePrograms(reportListingError: true));
     }
   }
+
+  bool get _hasCurrentFavoritesRestore => _favoritesRestoreScope ==
+      (_programGeneration, _listingRevision, _categoryRequest);
 
   Future<void> _restoreFavoriteListings() async {
     final scope = (_programGeneration, _listingRevision, _categoryRequest);
@@ -1391,8 +1397,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     if (_categoryLoadedFor != null) _categorySearchNeedsRefresh = true;
     final ids = _programsLoadedIds.toList();
-    final restoreFavorites = _favoritesRestoreScope ==
-        (_programGeneration, _listingRevision, _categoryRequest);
+    final restoreFavorites = _hasCurrentFavoritesRestore;
     final generation = ++_programGeneration;
     if (restoreFavorites) unawaited(_restoreFavoriteListings());
     _notifyListeners();

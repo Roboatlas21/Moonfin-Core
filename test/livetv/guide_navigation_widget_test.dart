@@ -695,7 +695,6 @@ void main() {
           UserPreferences.liveTvCategoryDisplay,
           LiveTvCategoryDisplay.groups,
         );
-        lookup.complete({'Items': _programsFor('ch250', flag: 'IsSports')});
         await _pumpFrames(tester);
       }
       final expected = outcome == 'failure' ? 'Channel 0' : 'Channel 250';
@@ -711,6 +710,11 @@ void main() {
         ),
       );
       expect(tester.widget<Focus>(rowFocus).focusNode!.hasPrimaryFocus, isTrue);
+      if (outcome == 'display change') {
+        lookup.complete({'Items': _programsFor('ch250', flag: 'IsSports')});
+        await _pumpFrames(tester);
+        expect(tester.widget<Focus>(rowFocus).focusNode!.hasPrimaryFocus, isTrue);
+      }
     });
   }
 

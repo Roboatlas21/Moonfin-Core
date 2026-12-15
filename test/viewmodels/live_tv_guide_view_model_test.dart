@@ -599,45 +599,53 @@ void main() {
     });
   }
 
-  test('Favorites Search restoration follows a live window move', () async {
-    final channels = _numberedChannels(120);
-    for (final channel in channels.skip(118)) {
-      channel['UserData'] = {'IsFavorite': true};
-    }
-    _stubChannels(liveTv, channels);
-    final first = DateTime.utc(2026, 9, 11, 10);
-    final next = first.add(const Duration(minutes: 30));
-    final stale = Completer<void>();
-    var oldRestoreStarted = false;
-    when(() => _guide(liveTv)).thenAnswer((call) async {
-      final start = call.namedArguments[#startDate] as DateTime;
-      final ids = _requestedIds(call);
-      if (start == first && ids.contains('c118')) {
-        oldRestoreStarted = true;
-        await stale.future;
+  for (final sortDuringRestore in [false, true]) {
+    test('Favorites Search restoration follows a window move or sort (sort: $sortDuringRestore)', () async {
+      final channels = _numberedChannels(120);
+      for (final channel in channels.skip(118)) {
+        channel['UserData'] = {'IsFavorite': true};
       }
-      return _listings(ids, start: start);
-    });
-    final vm = LiveTvGuideViewModel(
-      client,
-      initialFilter: (GuideFilter.favorites, null),
-    );
-    addTearDown(vm.dispose);
-    vm.setChannelQuery('Ch c119');
-    await vm.load(windowStart: first);
-    vm.setChannelQuery('');
-    await pumpEventQueue();
-    expect(oldRestoreStarted, isTrue);
+      _stubChannels(liveTv, channels);
+      final first = DateTime.utc(2026, 9, 11, 10);
+      final next = first.add(const Duration(minutes: 30));
+      final stale = Completer<void>();
+      var oldRestoreStarted = false;
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final start = call.namedArguments[#startDate] as DateTime;
+        final ids = _requestedIds(call);
+        if (start == first && ids.contains('c118') && !oldRestoreStarted) {
+          oldRestoreStarted = true;
+          await stale.future;
+        }
+        return _listings(ids, start: start);
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: (GuideFilter.favorites, null),
+        initialSortBy: ChannelSortBy.name,
+      );
+      addTearDown(vm.dispose);
+      vm.setChannelQuery('Ch c119');
+      await vm.load(windowStart: first);
+      vm.setChannelQuery('');
+      await pumpEventQueue();
+      expect(oldRestoreStarted, isTrue);
 
-    await vm.setWindowStart(next, livePosition: true);
-    await pumpEventQueue();
-    expect(vm.programsForChannel('c118').single.startDate.toUtc(), next);
-    expect(vm.programsForChannel('c119').single.startDate.toUtc(), next);
-    stale.completeError(TimeoutException('old Favorites listings'));
-    await pumpEventQueue();
-    expect(vm.state, GuideState.ready);
-    expect(vm.programsForChannel('c118').single.startDate.toUtc(), next);
-  });
+      if (sortDuringRestore) {
+        vm.setSortBy(ChannelSortBy.number);
+      } else {
+        await vm.setWindowStart(next, livePosition: true);
+      }
+      await pumpEventQueue();
+      final window = sortDuringRestore ? first : next;
+      expect(vm.programsForChannel('c118').single.startDate.toUtc(), window);
+      expect(vm.programsForChannel('c119').single.startDate.toUtc(), window);
+      stale.completeError(TimeoutException('old Favorites listings'));
+      await pumpEventQueue();
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c118').single.startDate.toUtc(), window);
+    });
+  }
 
   const local = (GuideFilter.all, 'Local');
   test('Favorites offers Retry for a station unloaded by the previous group', () async {
