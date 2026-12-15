@@ -1520,7 +1520,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
 
     final previousIndex = _currentIndex;
-    final previousProgram = _currentProgram;
+    final previousProgram = _currentProgram?.channelId == _syncedChannels[previousIndex].id
+        ? _currentProgram
+        : null;
     _isSwitching = true;
     try {
       setState(() {

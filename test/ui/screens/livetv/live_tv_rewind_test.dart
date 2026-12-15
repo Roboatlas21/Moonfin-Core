@@ -429,6 +429,84 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('recovering from a failed carousel tune clears stale programme metadata', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+    stubGuideGroups();
+    final api = GetIt.instance<MediaServerClient>().liveTvApi;
+    const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
+    const rows = [
+      {'Id': 'ard', 'Name': 'Das Erste', 'ChannelNumber': '1'},
+      {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
+      {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
+    ];
+    when(() => (api as ChannelGroupApi).getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => const ChannelGroupLineup({
+        'ard': {'Sports'}, 'zdf': {'News'}, 'news24': {'News', 'Sports'},
+      }, channels: rows),
+    );
+    when(() => api.getChannels(
+      sortBy: any(named: 'sortBy'),
+      sortOrder: any(named: 'sortOrder'),
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      userId: any(named: 'userId'),
+    )).thenAnswer((_) async => const {'Items': rows});
+    final resumedProgramme = Completer<void>();
+    var holdRestoredProgramme = false;
+    var requestedFailedProgramme = false;
+    when(() => api.getGuide(
+      fields: 'Overview',
+      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      channelIds: any(named: 'channelIds'),
+      startDate: any(named: 'startDate'),
+      endDate: any(named: 'endDate'),
+      userId: any(named: 'userId'),
+    )).thenAnswer((call) async {
+      final id = (call.namedArguments[#channelIds] as List<String>).single;
+      if (id == 'zdf') requestedFailedProgramme = true;
+      if (id == 'ard' && holdRestoredProgramme) await resumedProgramme.future;
+      final time = DateTime.now();
+      return {'Items': [{
+        'Id': 'programme-$id',
+        'ChannelId': id,
+        'Name': 'programme for $id',
+        'StartDate': time.subtract(const Duration(minutes: 1)).toIso8601String(),
+        'EndDate': time.add(const Duration(hours: 1)).toIso8601String(),
+      }]};
+    });
+    await pumpPlayer(tester, channels: const [ard, news24], guideFilter: sports);
+    await openSportsGuide(tester);
+    manager.failedChannel = 'zdf';
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, ['ard', 'zdf']);
+    await tester.pump(const Duration(minutes: 1, seconds: 1));
+    await tester.pumpAndSettle();
+    expect(requestedFailedProgramme, isTrue);
+
+    manager.failedChannel = 'news24';
+    holdRestoredProgramme = true;
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelCarousel), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, ['ard', 'zdf', 'news24', 'ard']);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelCarousel), findsNothing);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(find.text('Das Erste'), findsWidgets);
+    expect(find.text('programme for zdf'), findsNothing);
+    resumedProgramme.complete();
+    await tester.pumpAndSettle();
+  });
+
   for (final attempt in [
     'success',
     'failure',
