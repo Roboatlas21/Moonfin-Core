@@ -1084,7 +1084,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         // A targeted open (the carousel) fetches only its neighbourhood. The
         // guide's default still walks the ordered batches.
         _resetPrograms();
-        await ensureProgramsForChannels(initialChannelIds);
+        await ensureProgramsForChannels(
+          initialChannelIds,
+          fromPlaybackLineup: true,
+        );
       }
       if (_isCategory(_filter)) {
         openingCategoryActivation = _categoryActivation;

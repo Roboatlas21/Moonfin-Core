@@ -177,6 +177,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       // A failure once the channel is playing means the manager's recovery
       // couldn't save the stream. The tune never sees it.
       if (state.phase == PlaybackBringupPhase.failed &&
+          identical(state, _manager.bringupState) &&
           _channelIsUp &&
           !_exiting) {
         _channelIsUp = false;

@@ -1966,7 +1966,9 @@ void main() {
       });
       final vm = LiveTvGuideViewModel(client, now: () => now);
       addTearDown(vm.dispose);
-      await vm.load(windowStart: now, initialChannelIds: ['c0']);
+      await vm.load(windowStart: now, initialChannelIds: ['c0', 'cold']);
+      expect(requests.single.$2, ['c0', 'cold']);
+      expect(vm.unfilteredProgramsForChannel('cold').single.id, 'p-cold');
       requests.clear();
       now = now.add(const Duration(hours: 8));
 

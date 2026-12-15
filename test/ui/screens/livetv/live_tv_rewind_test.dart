@@ -957,6 +957,7 @@ void main() {
     'same session',
     'automatic fallback',
     'intermediate failure',
+    'queued failure',
     'unrelated tune',
     'queued Flutter message',
   ]) {
@@ -1028,6 +1029,18 @@ void main() {
           expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
           expect(dismissals, isEmpty);
           ready.complete();
+        case 'queued failure':
+          for (final (phase, session) in [
+            (PlaybackBringupPhase.ready, token),
+            (PlaybackBringupPhase.failed, token),
+            (PlaybackBringupPhase.ready, token + 1),
+          ]) {
+            manager.publishBringup(PlaybackBringupState(
+              phase: phase,
+              sessionToken: session,
+              itemId: 'zdf',
+            ));
+          }
         case 'unrelated tune':
           await manager.playItems([
             AggregatedItem(id: 'zdf', serverId: 'test', rawData: {}),
@@ -1048,6 +1061,7 @@ void main() {
       );
       expect(prefs.get(UserPreferences.liveTvLastChannelId), matched ? 'zdf' : 'ard');
       expect(dismissals, matched && !queuedMessage ? [request] : isEmpty);
+      expect(messages, queuedMessage ? isEmpty : [request]);
       if (matched) {
         await sendNativeAction(tester, {'event': 'messageAction'});
         expect(manager.playedChannelIds, ['ard', 'zdf']);

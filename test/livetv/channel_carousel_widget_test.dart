@@ -25,6 +25,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   int refreshCalls = 0;
   int programLookups = 0;
   Future<void> Function(List<String>)? onEnsurePrograms;
+  bool usedPlaybackLineup = false;
   bool ready = false;
   bool get listening => hasListeners;
   String titleSuffix = '';
@@ -84,6 +85,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
     bool Function()? isCurrent,
   }) async {
     requests.add(channelIds);
+    usedPlaybackLineup = fromPlaybackLineup;
     await onEnsurePrograms?.call(channelIds);
   }
 
@@ -406,6 +408,11 @@ void main() {
     expect(vm.requests.single, channels.map((channel) => channel.id));
     expect(vm.schedules, greaterThanOrEqualTo(1));
     expect(prewarm.hourlyDueAt, now.add(const Duration(seconds: 2)));
+    const newStation = GuideChannel(id: 'new', name: 'New', rawData: {});
+    prewarm.tuned([newStation], newStation.id);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    expect(vm.requests.last, ['new']);
+    expect(vm.usedPlaybackLineup, isTrue);
     prewarm.dispose();
   });
 

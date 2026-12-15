@@ -2770,13 +2770,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     bool isAiring(GuideProgram program) =>
         !now.isBefore(program.startDate) && now.isBefore(program.endDate);
 
-    final playing = widget.currentProgram;
-    if (playing != null && playing.channelId == channelId && isAiring(playing)) {
-      return playing;
-    }
-    final unfiltered = _vm.unfilteredProgramsForChannel(channelId);
-    return unfiltered.where(isAiring).firstOrNull ??
+    final listed =
+        _vm.unfilteredProgramsForChannel(channelId).where(isAiring).firstOrNull ??
         _vm.programsForChannel(channelId).where(isAiring).firstOrNull;
+    if (listed != null) return listed;
+    final playing = widget.currentProgram;
+    return playing != null && playing.channelId == channelId && isAiring(playing)
+        ? playing
+        : null;
   }
 
   Widget _buildMiniPlayerCard() {

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:playback_core/playback_core.dart';
+import 'package:moonfin/data/models/live_tv_recording_state.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
@@ -17,6 +18,7 @@ import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
+import 'package:moonfin/ui/widgets/live_tv/live_tv_recording_icon.dart';
 import 'package:moonfin/ui/widgets/local_search_field.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_hero_preview.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
@@ -820,10 +822,16 @@ void main() {
         'ch0': {originalGroup},
         'ch1': {'Caf\u00e9 Sports'},
         'ch2': {'Cafe'},
+        'ch3': {'Local News'},
       }),
     );
     await pumpGuide(tester);
     final vm = await openPicker(tester);
+    final newsGroup = find.descendant(
+      of: picker,
+      matching: find.widgetWithText(ListTile, 'Local News'),
+    );
+    expect(newsGroup, findsOneWidget);
     final search = tester.widget<LocalSearchField>(
       find.descendant(of: picker, matching: find.byType(LocalSearchField)),
     );
@@ -833,6 +841,7 @@ void main() {
       expect(find.widgetWithText(ListTile, originalGroup), findsOneWidget);
       expect(find.widgetWithText(ListTile, 'Caf\u00e9 Sports'), findsOneWidget);
       expect(find.widgetWithText(ListTile, 'Cafe'), findsOneWidget);
+      expect(newsGroup, findsNothing);
     }
     await tester.tap(find.widgetWithText(ListTile, originalGroup));
     await _pumpFrames(tester);
@@ -855,12 +864,18 @@ void main() {
     await pumpGuide(tester);
     await tester.tap(find.byTooltip('Filters'));
     await _pumpFrames(tester);
+    final localGroup = find.descendant(
+      of: picker,
+      matching: find.widgetWithText(ListTile, 'Local'),
+    );
+    expect(localGroup, findsOneWidget);
 
     await prefs.set(
       UserPreferences.liveTvCategoryDisplay,
       LiveTvCategoryDisplay.programmes,
     );
     await _pumpFrames(tester);
+    expect(localGroup, findsNothing);
     await tester.tap(find.widgetWithText(ListTile, 'Favorites'));
     await _pumpFrames(tester);
 
@@ -1117,10 +1132,28 @@ void main() {
         _fixtureWindowStart = guideLeftEdge(now);
         final initialPage = Completer<Map<String, dynamic>>();
         final resumedPage = Completer<void>();
+        final datePage = Completer<void>();
+        final nextDay = now.add(const Duration(days: 1));
         var browsing = 0;
         when(() => _guideRequest(liveTvApi, isMovie: true))
             .thenAnswer((call) async {
               final ids = call.namedArguments[#channelIds] as List<String>;
+              final start = call.namedArguments[#startDate] as DateTime;
+              final forNewDate = DateUtils.isSameDay(start, nextDay);
+              if (forNewDate) {
+                await datePage.future;
+                return {
+                  'Items': [
+                    for (final id in ids)
+                      {
+                        ..._programsFor(id, flag: 'IsMovie').first,
+                        'Name': 'Tomorrow on $id',
+                        'StartDate': start.toIso8601String(),
+                        'EndDate': start.add(const Duration(minutes: 30)).toIso8601String(),
+                      },
+                  ],
+                };
+              }
               if (ids.contains('ch0')) {
                 if (++browsing == 1) return initialPage.future;
                 await resumedPage.future;
@@ -1188,14 +1221,19 @@ void main() {
           await press(tester, LogicalKeyboardKey.select);
           await _pumpFrames(tester);
           final dateDialog = tester.element(find.byType(DatePickerDialog));
-          Navigator.of(dateDialog).pop(now.add(const Duration(days: 1)));
+          Navigator.of(dateDialog).pop(nextDay);
           await _pumpFrames(tester);
           expectedFocus = 'GuideWindowBar:4';
+          datePage.complete();
+          await _pumpFrames(tester);
+          expect(find.text('Tomorrow on ch0'), findsOneWidget);
+          expect(_focusedLabel(), expectedFocus);
         }
         resumedPage.complete();
         await _pumpFrames(tester);
 
         expect(_focusedLabel(), expectedFocus);
+        if (changeDate) expect(find.text('Tomorrow on ch0'), findsOneWidget);
       },
     );
   }
@@ -1333,8 +1371,23 @@ void main() {
       endDate: now.add(const Duration(minutes: 5)),
       rawData: const {},
     );
+    var recorded = false;
     when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer(
-      (_) async => {'Items': programmes.skip(1).toList()},
+      (_) async => {
+        'Items': [
+          if (recorded)
+            {
+              'Id': airing.id,
+              'ChannelId': airing.channelId,
+              'Name': airing.name,
+              'StartDate': airing.startDate.toIso8601String(),
+              'EndDate': airing.endDate.toIso8601String(),
+              'IsSports': true,
+              'TimerId': 'recording',
+            },
+          ...programmes.skip(1),
+        ],
+      },
     );
     await pumpGuide(
       tester,
@@ -1346,6 +1399,14 @@ void main() {
     );
     await focus(tester, 'GuideChannel:0');
     expect(find.text('Airing News'), findsNWidgets(2));
+    expect(find.byType(LiveTvRecordingIcon), findsNothing);
+
+    recorded = true;
+    notifyLiveTvRecordingsChanged();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _pumpFrames(tester);
+    expect(find.byType(LiveTvRecordingIcon), findsOneWidget);
   });
 
   testWidgets('search preserves the focused preview when rows are unchanged', (

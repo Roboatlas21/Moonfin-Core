@@ -139,7 +139,7 @@ class ChannelCarouselPrewarm {
 
   Future<void> _warmPrograms(List<String> ids) async {
     if (isWarm) {
-      await viewModel.ensureProgramsForChannels(ids);
+      await viewModel.ensureProgramsForChannels(ids, fromPlaybackLineup: true);
       return;
     }
     await viewModel.load(
