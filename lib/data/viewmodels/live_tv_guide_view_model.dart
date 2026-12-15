@@ -1715,11 +1715,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .sublist(_programsHighWater, end)
         .where((c) => !_programsLoadedIds.contains(c.id))
         .toList();
-    // A channel whose earlier request failed stays below the mark, so the
-    // next pass asks for it again.
-    if (await _loadProgramsBatch(batch) &&
-        revision == (_programGeneration, _listingRevision) &&
-        batch.every((c) => _programsLoadedIds.contains(c.id))) {
+    bool ownsPage() =>
+        !_disposed && revision == (_programGeneration, _listingRevision);
+    bool pageLoaded() => batch.every((c) => _programsLoadedIds.contains(c.id));
+
+    if (!await _loadProgramsBatch(batch) || !ownsPage()) return;
+    // A shared request can finish without loading its channels.
+    if ((_selectedGroup != null || _searchingFavorites) && !pageLoaded()) {
+      if (!await _loadProgramsBatch(batch) || !ownsPage()) return;
+      if (!pageLoaded()) {
+        throw StateError('Guide listings did not finish loading');
+      }
+    }
+    if (pageLoaded()) {
       _programsHighWater = end;
       // An ordinary page can finish alongside the Favorites restoration.
       if (_listingLoadError != null &&

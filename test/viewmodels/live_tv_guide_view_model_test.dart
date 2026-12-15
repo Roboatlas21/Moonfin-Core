@@ -660,6 +660,65 @@ void main() {
   }
 
   const local = (GuideFilter.all, 'Local');
+  for (final useGroup in [true, false]) {
+    final selection = useGroup ? 'a named group' : 'Favorites Search';
+    for (final retryFails in [false, true]) {
+      test('shared listings recover in $selection (retry fails: $retryFails)', () async {
+        final api = _useGroupedApi(client);
+        final channels = _numberedChannels(51);
+        channels.last['UserData'] = {'IsFavorite': true};
+        when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+          (_) async => ChannelGroupLineup(const {
+            'c50': {'Local'},
+          }, channels: channels),
+        );
+        final pending = Completer<Map<String, dynamic>>();
+        final replacementError = TimeoutException('current listings');
+        var requests = 0;
+        when(() => _guide(api)).thenAnswer((call) async {
+          final ids = _requestedIds(call);
+          if (ids.contains('c50')) {
+            if (++requests == 1) return pending.future;
+            if (retryFails && requests == 2) throw replacementError;
+          }
+          return _listings(ids);
+        });
+        final vm = LiveTvGuideViewModel(
+          client,
+          includeChannelGroups: true,
+          initialSortBy: ChannelSortBy.number,
+        );
+        addTearDown(vm.dispose);
+        await vm.load();
+        vm.setFilter(GuideFilter.favorites);
+        if (useGroup) {
+          vm.setFilter(GuideFilter.all, group: 'Local');
+        } else {
+          vm.setChannelQuery('Ch c50');
+        }
+        await pumpEventQueue();
+        expect(requests, 1);
+
+        pending.completeError(TimeoutException('old Favorites listings'));
+        await pumpEventQueue();
+        final choice = useGroup ? local : (GuideFilter.favorites, null);
+        expect(vm.filterChoice, choice);
+        expect(vm.filteredChannels.single.id, 'c50');
+        expect(requests, 2);
+        if (retryFails) {
+          expect(vm.state, GuideState.error);
+          expect(vm.error, same(replacementError));
+          await vm.retry();
+          expect(requests, 3);
+        }
+        expect(vm.state, GuideState.ready);
+        expect(vm.filterChoice, choice);
+        expect(vm.filteredChannels.single.id, 'c50');
+        expect(vm.programsForChannel('c50').single.id, 'p-c50');
+      });
+    }
+  }
+
   test('Favorites offers Retry for a station unloaded by the previous group', () async {
     final api = _useGroupedApi(client);
     final channels = _numberedChannels(2);
