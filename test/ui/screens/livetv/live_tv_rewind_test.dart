@@ -100,6 +100,7 @@ class _Manager extends PlaybackManager {
   String? failedChannel;
   Future<void>? nextTuneReady;
   Future<void>? nextTuneTeardown;
+  bool fallbackOpensNewSession = false;
   bool readyBeforeFailure = false;
   int _session = 0;
   int _requestRevision = 0;
@@ -162,7 +163,7 @@ class _Manager extends PlaybackManager {
       );
       await teardown;
     }
-    final session = ++_session;
+    var session = ++_session;
     void publish(PlaybackBringupPhase phase) => publishBringup(
       PlaybackBringupState(phase: phase, sessionToken: session, itemId: id),
     );
@@ -170,6 +171,11 @@ class _Manager extends PlaybackManager {
     final ready = nextTuneReady;
     nextTuneReady = null;
     if (ready != null) await ready;
+    if (fallbackOpensNewSession) {
+      fallbackOpensNewSession = false;
+      session = ++_session;
+      publish(PlaybackBringupPhase.opening);
+    }
     if (id != failedChannel || readyBeforeFailure) {
       publish(PlaybackBringupPhase.ready);
     }
@@ -743,48 +749,53 @@ void main() {
     await sendNativeAction(tester, {'event': 'presented'});
   }
 
-  testWidgets(
-    'native in-player Guide commits the group after a startup fallback',
-    (tester) async {
-      var metadata = <dynamic, dynamic>{};
-      await pumpNativePlayer(tester, (call) {
-        if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
-      });
-      await sendNativeAction(tester, {'event': 'openGuide'});
-      await tester.pumpAndSettle();
-      final guide = find.byType(LiveTvGuideScreen);
-      expect(tester.widget<LiveTvGuideScreen>(guide).initialFilter, sports);
-      await selectNewsGroup(tester);
-      expect(manager.playedChannelIds, ['ard']);
-      final ready = Completer<void>();
-      manager.nextTuneReady = ready.future;
-      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
-      await tester.pump();
-      manager.publishBringup(
-        PlaybackBringupState(
-          phase: PlaybackBringupPhase.failed,
-          itemId: 'zdf',
-          sessionToken: manager.bringupState.sessionToken,
-        ),
-      );
-      await tester.pump();
-      ready.complete();
-      await tester.pumpAndSettle();
-      expect(manager.playedChannelIds, ['ard', 'zdf']);
-      expect(
-        (metadata['channelList'] as List).cast<Map>().map((card) => card['id']),
-        ['zdf', 'news24'],
-      );
-      await sendNativeAction(tester, {
-        'event': 'selectChannel',
-        'channelId': 'news24',
-      });
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-      expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
-      await tester.pumpWidget(const SizedBox());
-    },
-  );
+  for (final newSession in [false, true]) {
+    testWidgets(
+      'native in-player Guide commits the group after a startup fallback (new session: $newSession)',
+      (tester) async {
+        var metadata = <dynamic, dynamic>{};
+        await pumpNativePlayer(tester, (call) {
+          if (call.method == 'setUiMetadata') metadata = call.arguments as Map;
+        });
+        await sendNativeAction(tester, {'event': 'openGuide'});
+        await tester.pumpAndSettle();
+        final guide = find.byType(LiveTvGuideScreen);
+        expect(tester.widget<LiveTvGuideScreen>(guide).initialFilter, sports);
+        await selectNewsGroup(tester);
+        expect(manager.playedChannelIds, ['ard']);
+        final ready = Completer<void>();
+        manager.nextTuneReady = ready.future;
+        await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+        await tester.pump();
+        manager.publishBringup(
+          PlaybackBringupState(
+            phase: PlaybackBringupPhase.failed,
+            itemId: 'zdf',
+            sessionToken: manager.bringupState.sessionToken,
+          ),
+        );
+        await tester.pump();
+        manager.fallbackOpensNewSession = newSession;
+        ready.complete();
+        await tester.pumpAndSettle();
+        expect(manager.playedChannelIds, ['ard', 'zdf']);
+        expect(
+          (metadata['channelList'] as List).cast<Map>().map(
+            (card) => card['id'],
+          ),
+          ['zdf', 'news24'],
+        );
+        await sendNativeAction(tester, {
+          'event': 'selectChannel',
+          'channelId': 'news24',
+        });
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   for (final readyBeforeFailure in [false, true]) {
     testWidgets('native Guide keeps the active group after a failed tune (saw Ready: $readyBeforeFailure)', (

@@ -1068,6 +1068,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     } else if (_nowNextScrollController.hasClients) {
       final first = _vm.filteredChannels.firstOrNull;
       if (first != null) _focusChannelListRow(first.id);
+    } else if (_channelScrollController.hasClients) {
+      _focusLastChannelRow();
     }
   }
 

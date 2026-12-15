@@ -1212,6 +1212,21 @@ void main() {
     expect(_focusedLabel(), 'GuideSearch');
   });
 
+  testWidgets('Down from TV Search reaches the grid with the keyboard inset', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    await pumpGuide(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+    addTearDown(tester.view.resetViewInsets);
+    await _pumpFrames(tester);
+    expect(find.byType(EpgChannelCell), findsWidgets);
+    await focus(tester, 'GuideSearch');
+    expect(_focusedLabel(), 'GuideSearch');
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focusedLabel(), startsWith('GuideChannel:'));
+  });
+
   testWidgets('search preserves the focused preview when rows are unchanged', (
     tester,
   ) async {

@@ -402,13 +402,16 @@ class _AppleTvLiveTvPlayerHostScreenState
       return;
     }
     final latest = _manager.bringupState;
-    // A startup fallback can reach Ready within the same session after the
-    // observer sees its first terminal event.
+    final readySession = latest.sessionToken;
+    final observedSession = terminalState?.sessionToken;
+    // A startup fallback can open a newer session within this same request.
     final isReady =
-        terminalState != null &&
+        observedSession != null &&
+        readySession != null &&
         latest.phase == PlaybackBringupPhase.ready &&
         latest.itemId == channel.id &&
-        latest.sessionToken == terminalState.sessionToken &&
+        readySession >= observedSession &&
+        requestRevision != previousRequest &&
         requestRevision == _manager.playbackRequestRevision;
     if (!isReady) {
       final session = minimumSession;
