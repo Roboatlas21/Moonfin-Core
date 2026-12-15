@@ -1682,10 +1682,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (reportListingError) _queuedListingErrorScope = _listingScope;
       return;
     }
-    if (!hasMorePrograms) return;
-    if (_categoryBrowseInterruptedBySearch &&
-        _filter.isProgrammeCategory &&
-        _channelQuery.isNotEmpty) {
+    // Category Search already loads listings for every matching station.
+    if (!hasMorePrograms ||
+        (_filter.isProgrammeCategory && _channelQuery.isNotEmpty)) {
       return;
     }
     final revision = _listingScope;

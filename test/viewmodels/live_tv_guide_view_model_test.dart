@@ -1084,6 +1084,22 @@ void main() {
     );
   }
 
+  test('category Search does not request ordinary pages until cleared', () async {
+    _stubChannels(liveTv, _numberedChannels(401));
+    final requests = stubListings((ids, _) {
+      return _listings(ids.where((id) => int.parse(id.substring(1)) < 24), sports: true);
+    }, category: GuideFilter.sports);
+    final vm = await loadGuide(filter: sportsFilter);
+    await searchFor(vm, 'Ch c1');
+    expect(vm.filteredChannels.map((row) => row.id), contains('c1'));
+
+    await vm.loadMorePrograms();
+    expect(requests.map((ids) => ids.first), ['c0']);
+    await searchFor(vm, '');
+    await vm.loadMorePrograms();
+    expect(requests.map((ids) => ids.first), ['c0', 'c200', 'c400']);
+  });
+
   // The first page fills the Guide before station 350 is requested by Search.
   List<List<String>> holdSportsSearch(Completer<Map<String, dynamic>> search, {bool holdRetries = false}) {
     _stubChannels(liveTv, _numberedChannels(400));
