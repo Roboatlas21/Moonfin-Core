@@ -397,12 +397,12 @@ class _AppleTvLiveTvPlayerHostScreenState
         (selection == null && _currentChannel.id != channel.id)) {
       return;
     }
-    final latest = selection == null ? terminalState : _manager.bringupState;
+    final latest = _manager.bringupState;
     final isReady =
         terminalState?.phase == PlaybackBringupPhase.ready &&
-        latest?.phase == PlaybackBringupPhase.ready &&
-        latest?.itemId == channel.id &&
-        latest?.sessionToken == terminalState?.sessionToken;
+        latest.phase == PlaybackBringupPhase.ready &&
+        latest.itemId == channel.id &&
+        latest.sessionToken == terminalState?.sessionToken;
     if (!isReady) {
       final session = timedOutSession;
       final request = requestRevision;
@@ -410,7 +410,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       if (session != null &&
           request != null &&
           request == _manager.playbackRequestRevision &&
-          latest?.phase != PlaybackBringupPhase.failed) {
+          latest.phase != PlaybackBringupPhase.failed) {
         _timedOutGuideTune = (requestRevision: request, sessionToken: session);
         if (_finishTimedOutGuideTune()) return;
       }

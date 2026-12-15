@@ -871,10 +871,11 @@ void main() {
   });
 
   for (final native in [false, true]) {
-    for (final failed in [false, true]) {
+    for (final outcome in ['ready', 'failed', 'ready then failed']) {
       testWidgets(
-        'Back reports the current tune result (native: $native, failed: $failed)',
+        'Back reports the current tune result (native: $native, $outcome)',
         (tester) async {
+          final failed = outcome != 'ready';
           if (native) stubNativeBackend(tester, (_) {});
           final returned = <String?>[];
           final router = await pumpRoutedPlayer(
@@ -884,7 +885,10 @@ void main() {
             onReturn: returned.add,
             native: native,
           );
-          if (failed) manager.failedChannel = 'zdf';
+          if (failed) {
+            manager.failedChannel = 'zdf';
+            manager.readyBeforeFailure = outcome == 'ready then failed';
+          }
           if (native) {
             await sendNativeAction(tester, {'event': 'presented'});
             await sendNativeAction(tester, {

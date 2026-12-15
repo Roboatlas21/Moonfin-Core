@@ -952,7 +952,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     final latest = _manager.bringupState;
     final ready = _pendingGuideTune == null
-        ? terminalState?.phase == PlaybackBringupPhase.ready
+        ? terminalState?.phase == PlaybackBringupPhase.ready &&
+              latest.phase == PlaybackBringupPhase.ready &&
+              latest.itemId == channel.id &&
+              latest.sessionToken == terminalState?.sessionToken
         : _isPendingGuideTuneReady(latest);
     if (!ready) {
       _showChannelFailedCard(channel.name);

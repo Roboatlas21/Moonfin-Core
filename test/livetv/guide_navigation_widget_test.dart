@@ -931,6 +931,69 @@ void main() {
     },
   );
 
+  testWidgets('Watch tunes the station after searched Sports rolls forward', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    channelCount = 2;
+    var now = DateTime(2026, 1, 10, 10, 29, 50);
+    _fixtureWindowStart = guideLeftEdge(now);
+    final sportsWindows = <DateTime>[];
+    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
+      final start = call.namedArguments[#startDate] as DateTime;
+      sportsWindows.add(start);
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      return {
+        'Items': [
+          for (final id in ids)
+            if (id == 'ch1' || start == _fixtureWindowStart)
+              ..._programsFor(id, flag: 'IsSports'),
+        ],
+      };
+    });
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(
+        now: () => now, initialFilter: (GuideFilter.sports, null),
+      )),
+      GoRoute(path: Destinations.liveTvPlayer, builder: (_, state) {
+        final extra = state.extra as Map<String, dynamic>;
+        final channels = extra['channels'] as List<GuideChannel>;
+        expect(channels.map((channel) => channel.id), ['ch0', 'ch1']);
+        expect(channels[extra['startIndex'] as int].id, 'ch0');
+        expect(extra['guideFilter'], (GuideFilter.sports, null));
+        return const Scaffold(body: Text('Player'));
+      }),
+    ]);
+    addTearDown(router.dispose);
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp.router(
+      routerConfig: router,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+    ));
+    await _pumpFrames(tester);
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    search.controller.text = 'Channel 0';
+    await _pumpFrames(tester);
+    await focus(tester, 'GuideProgramRow0:1');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(_alertDialog, findsOneWidget);
+
+    now = now.add(const Duration(seconds: 12));
+    await tester.pump(const Duration(seconds: 12));
+    await _pumpFrames(tester);
+    expect(sportsWindows, contains(guideLeftEdge(now)));
+    final watch = find.descendant(
+      of: _alertDialog,
+      matching: find.textContaining(RegExp(r'^Watch')),
+    );
+    await tester.tap(watch);
+    await _pumpFrames(tester);
+    expect(find.text('Player'), findsOneWidget);
+  });
+
   testWidgets('return from playback restores focus after category Search clears', (tester) async {
     _useLayout(InterfaceLayout.tv);
     channelCount = 2;

@@ -3950,9 +3950,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         !_vm.filteredChannels.any((channel) => channel.id == channelId)) {
       return;
     }
-    final channels = _vm.surfingChannels;
-    final index = channels.indexWhere((channel) => channel.id == channelId);
-    if (index < 0) return;
+    var channels = _vm.surfingChannels;
+    var index = channels.indexWhere((channel) => channel.id == channelId);
+    if (index < 0) {
+      // A live window move can remove the match while details are still open.
+      if (!fromDetails || !_hasProgrammeSearch) return;
+      final channel = _vm.channelForId(channelId);
+      if (channel == null) return;
+      channels = [...channels, channel]
+        ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
+      index = channels.indexOf(channel);
+    }
     final filter = _vm.filterChoice;
     if (widget.embedded || widget.miniPlayerMode) {
       final selection = GuidePlaybackSelection(
