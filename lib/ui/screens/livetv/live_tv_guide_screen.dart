@@ -4011,7 +4011,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       );
     }
     if (!mounted || _navigationRevision != navigation) return;
-    final returnFilter = _vm.filterChoice;
     final search = _channelSearch.text;
     await _vm.reloadIfStale(
       window: _layoutProfile.guideWindow,
@@ -4024,7 +4023,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         mounted &&
         !_pickerOpen &&
         _navigationRevision == navigation &&
-        _vm.filterChoice == returnFilter;
+        _vm.filterChoice == filter;
     if (!sameGuideSelection() || _channelSearch.text != search) return;
 
     if (confirmedChannelId != null) _clearChannelSearch();
@@ -4041,7 +4040,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
       final home = confirmedChannelId ?? (search.isEmpty ? _homeChannelId : null);
       if (confirmedChannelId != null &&
-          returnFilter.$1.isProgrammeCategory &&
+          filter.$1.isProgrammeCategory &&
           _vm.hasMorePrograms &&
           canRestore() &&
           !isVisible(confirmedChannelId)) {

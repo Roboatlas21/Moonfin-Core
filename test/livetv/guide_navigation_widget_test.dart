@@ -1047,6 +1047,22 @@ void main() {
     expect(search.controller.text, isEmpty);
   });
 
+  testTvGuide('playback return leaves Search alone after the display mode changes', (tester) async {
+    stubLocalGroup();
+    await setDisplay(LiveTvCategoryDisplay.both);
+    final router = await pumpRoutedGuide(tester, filter: (GuideFilter.all, 'Local'));
+    final search = await searchFor(tester, 'Channel 0');
+    await playRow(tester, 0);
+    expect(playerSelection(tester).filter, (GuideFilter.all, 'Local'));
+
+    await setDisplay(LiveTvCategoryDisplay.programmes);
+    router.pop<String>('ch0');
+    await _pumpFrames(tester);
+
+    expect(search.controller.text, 'Channel 0');
+    expect(find.byType(EpgFilterRail), findsOneWidget);
+  });
+
   testTvGuide('playback return checks the confirmed station beyond the first category page', (tester) async {
     stubLocalGroup();
     channelCount = 205;
