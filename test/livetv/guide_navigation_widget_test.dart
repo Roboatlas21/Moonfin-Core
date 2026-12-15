@@ -1115,6 +1115,28 @@ void main() {
     expect(_focusedLabel(), 'GuideShortcut:category:favorites');
   });
 
+  testTvGuide('Search Down wins over a delayed playback focus restore', (tester) async {
+    final router = await pumpRoutedGuide(tester);
+    final search = await searchFor(tester, 'Channel 1');
+    await focus(tester, 'GuideSearch');
+    await tester.tap(find.byWidgetPredicate(
+      (widget) => widget is GestureDetector && widget.key == const ValueKey('ch1'),
+    ));
+    await _pumpFrames(tester);
+    expect(find.text('Player'), findsOneWidget);
+
+    final releaseRefresh = holdNextRefresh();
+    notifyLiveTvRecordingsChanged();
+    await returnToGuide(tester, router, 'ch1');
+    await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideSearch');
+    expect(_focusedLabel(), 'GuideWindowBar:0');
+
+    releaseRefresh();
+    await _pumpFrames(tester);
+    expect(search.controller.text, isEmpty);
+    expect(_focusedLabel(), 'GuideWindowBar:0');
+  });
+
   testTvGuide('playback return leaves Search alone after the display mode changes', (tester) async {
     stubLocalGroup();
     await setDisplay(LiveTvCategoryDisplay.both);
@@ -1378,6 +1400,37 @@ void main() {
     await _pumpFrames(tester);
     expect(_focusedLabel(), 'GuideChannel:0');
     expect(find.widgetWithText(ListTile, 'Channel 0'), findsOneWidget);
+  });
+
+  testTvGuide('Search keeps focus during a noncompact Back reset', (tester) async {
+    channelCount = 3;
+    final now = guideTime(15);
+    final live = guideLeftEdge(now);
+    final returning = Completer<void>();
+    var holdLive = false;
+    var requestedLive = false;
+    stubListings((ids, start) async {
+      if (holdLive && start == live) {
+        requestedLive = true;
+        await returning.future;
+      }
+      _fixtureWindowStart = start;
+      return _schedule(ids, flag: 'IsSports');
+    }, filter: sports);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch0');
+    await pumpRoutedGuide(tester, filter: sports, now: () => now);
+    await searchFor(tester, 'Channel');
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:2');
+    await focus(tester, 'GuideChannel:1');
+
+    holdLive = true;
+    await tester.binding.handlePopRoute();
+    await _pumpFrames(tester);
+    expect(requestedLive, isTrue);
+    await focus(tester, 'GuideSearch');
+
+    await releasePage(tester, returning);
+    expect(_focusedLabel(), 'GuideSearch');
   });
 
   testTvGuide('compact Back restores the saved result after returning to live', (tester) async {

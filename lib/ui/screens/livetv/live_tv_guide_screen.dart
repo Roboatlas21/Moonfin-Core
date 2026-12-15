@@ -325,6 +325,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// When the last d-pad event arrived, or null before the first one.
   DateTime? _lastDpadEventAt;
   int _navigationRevision = 0;
+  int _playbackReturnRevision = 0;
 
   /// Mounted program rows by row index, so the screen can focus a cell in a
   /// row whose focus nodes are private to that row's state.
@@ -2357,6 +2358,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (event.logicalKey.isDownKey) {
+          _onNavigationKey();
           _focusBelowToolbar();
           return KeyEventResult.handled;
         }
@@ -2870,7 +2872,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                             child: _buildFilterRail(
                               padding: EdgeInsets.zero,
                               onNavigateDown: _focusBelowToolbar,
-                              onNavigateEnd: _channelSearchFocus.requestFocus,
+                              onNavigateEnd: () {
+                                _onNavigationKey();
+                                _channelSearchFocus.requestFocus();
+                              },
                               tallerChips: !PlatformDetection.useMobileUi,
                             ),
                           ),
@@ -3731,7 +3736,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _onNavigationKey();
     await _vm.goToNow(windowStart: guideLeftEdge(widget.now()));
     if (!mounted) return;
-    _anchorInWindow();
+    _anchorInWindow(focusGrid: !_channelSearchFocus.hasFocus);
   }
 
   /// The channel the guide considers "home": the last one the user actually
@@ -3782,12 +3787,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       // rows up and only refetches programs when the window was paged away.
       _cancelPendingVerticalMove();
       await _vm.setWindowStart(guideLeftEdge(widget.now()), livePosition: true);
-      if (mounted) _anchorInWindow();
+      if (mounted) _anchorInWindow(focusGrid: !_channelSearchFocus.hasFocus);
     } catch (_) {
       // Fall back to the full reload, which shows its own error state.
       if (mounted) await _goToNow();
     }
-    if (!mounted) {
+    if (!mounted || _channelSearchFocus.hasFocus) {
       _resettingToEntryState = false;
       return;
     }
@@ -3840,7 +3845,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       binding.scheduleFrame();
       binding.addPostFrameCallback((_) {
-        if (mounted) _focusChannelRow(index, animate: false);
+        if (mounted && !_channelSearchFocus.hasFocus) {
+          _focusChannelRow(index, animate: false);
+        }
         _resettingToEntryState = false;
       });
     });
@@ -4050,6 +4057,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ExternalPlayerPolicy.isEnabled &&
         await queueChannelForExternalPlayer(channels[index]);
     if (!mounted) return;
+    final playbackReturn = ++_playbackReturnRevision;
     final navigation = ++_navigationRevision;
     String? confirmedChannelId;
     if (external) {
@@ -4071,20 +4079,22 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     bool sameGuideSelection() =>
         mounted &&
+        _playbackReturnRevision == playbackReturn &&
         !_pickerOpen &&
-        _navigationRevision == navigation &&
         _vm.filterChoice == filter;
     if (!sameGuideSelection() || _channelSearch.text != search) return;
 
     if (confirmedChannelId != null) _clearChannelSearch();
-    if (!_mayTakeFocus || _channelSearchFocus.hasFocus) return;
     final restoredSearch = _channelSearch.text;
+    bool canRestore() =>
+        sameGuideSelection() &&
+        _navigationRevision == navigation &&
+        _mayTakeFocus &&
+        !_channelSearchFocus.hasFocus &&
+        _channelSearch.text == restoredSearch;
+    if (!canRestore()) return;
+
     Future<void> restoreFocus() async {
-      bool canRestore() =>
-          _mayTakeFocus &&
-          sameGuideSelection() &&
-          !_channelSearchFocus.hasFocus &&
-          _channelSearch.text == restoredSearch;
       bool isVisible(String? id) =>
           _vm.filteredChannels.any((channel) => channel.id == id);
 
