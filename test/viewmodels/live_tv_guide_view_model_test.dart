@@ -711,26 +711,34 @@ void main() {
   }
 
   const local = (GuideFilter.all, 'Local');
-  test('carousel listings retry if a refresh supersedes the visible batch', () async {
+  test('carousel listings retry in the current range if a refresh supersedes the batch', () async {
+    var now = DateTime.utc(2026, 9, 11, 10);
     _stubChannels(liveTv, [_channel('c0')]);
     final pending = Completer<Map<String, dynamic>>();
-    var requests = 0;
+    final requestedStarts = <DateTime>[];
     when(() => _guide(liveTv)).thenAnswer((call) async {
       final ids = _requestedIds(call);
-      if (ids.contains('outside') && ++requests == 1) return pending.future;
-      return _listings(ids);
+      final start = call.namedArguments[#startDate] as DateTime;
+      if (ids.contains('outside')) {
+        requestedStarts.add(start.toUtc());
+        if (requestedStarts.length == 1) return pending.future;
+      }
+      return _listings(ids, start: start);
     });
-    final vm = LiveTvGuideViewModel(client);
+    final vm = LiveTvGuideViewModel(client, now: () => now);
     addTearDown(vm.dispose);
-    await vm.load();
+    final first = now;
+    await vm.load(windowStart: first);
     final visible = vm.ensureProgramsForChannels(['outside'], fromPlaybackLineup: true);
     await pumpEventQueue();
+    now = vm.windowEnd.add(const Duration(minutes: 1));
     await vm.refreshCarouselPrograms();
     pending.complete(_listings(['outside']));
     await visible;
 
-    expect(requests, 2);
-    expect(vm.hasUnfilteredListingsFor('outside'), isTrue);
+    final liveStart = now.subtract(LiveTvGuideViewModel.rollingRefreshLookback);
+    expect(requestedStarts, [first, liveStart]);
+    expect(vm.unfilteredProgramsForChannel('outside').single.startDate.toUtc(), liveStart);
   });
 
   for (final (selection, choice) in [
@@ -1949,24 +1957,25 @@ void main() {
     () async {
       var now = DateTime.utc(2026, 9, 11, 10);
       _stubChannels(liveTv, [_channel('c0')]);
-      final starts = <DateTime>[];
+      final requests = <(DateTime, List<String>)>[];
       when(() => _guide(liveTv)).thenAnswer((call) async {
         final from = call.namedArguments[#startDate] as DateTime;
-        starts.add(from);
-        return _listings(_requestedIds(call), start: from);
+        final ids = _requestedIds(call);
+        requests.add((from, ids));
+        return _listings(ids, start: from);
       });
       final vm = LiveTvGuideViewModel(client, now: () => now);
       addTearDown(vm.dispose);
       await vm.load(windowStart: now, initialChannelIds: ['c0']);
-      starts.clear();
+      requests.clear();
       now = now.add(const Duration(hours: 8));
 
       await vm.ensureProgramsForChannels(['new'], fromPlaybackLineup: true);
 
-      expect(
-        starts.single,
-        now.subtract(LiveTvGuideViewModel.rollingRefreshLookback),
-      );
+      final (from, ids) = requests.single;
+      expect(from, now.subtract(LiveTvGuideViewModel.rollingRefreshLookback));
+      expect(ids, ['new']);
+      expect(vm.unfilteredProgramsForChannel('new').single.id, 'p-new');
     },
   );
 

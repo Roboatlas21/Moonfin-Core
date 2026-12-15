@@ -1789,10 +1789,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .where((id) => !_programsLoadedIds.contains(id))
         .toList();
     if (missing.isEmpty) return;
-    final now = fromPlaybackLineup ? _now() : null;
-    final rollingWindow = now != null && !now.isBefore(_windowEnd)
-        ? (now.subtract(rollingRefreshLookback), now.add(rollingRefreshHorizon))
-        : null;
+    (DateTime, DateTime)? rollingWindow() {
+      if (!fromPlaybackLineup) return null;
+      final now = _now();
+      if (now.isBefore(_windowEnd)) return null;
+      return (now.subtract(rollingRefreshLookback), now.add(rollingRefreshHorizon));
+    }
     for (var i = 0; i < missing.length; i += _programBatchSize) {
       if (isCurrent?.call() == false) return;
       final chunkIds = missing.sublist(
@@ -1802,12 +1804,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final chunk = fromPlaybackLineup
           ? chunkIds
           : chunkIds.where((id) => channelForId(id) != null).toList();
-      if (await _loadProgramsBatch(chunk, window: rollingWindow)) continue;
+      if (await _loadProgramsBatch(chunk, window: rollingWindow())) continue;
       // A boundary refresh can retire the request without loading this row.
       if (!fromPlaybackLineup ||
           _disposed ||
           isCurrent?.call() == false ||
-          !await _loadProgramsBatch(chunk, window: rollingWindow)) {
+          !await _loadProgramsBatch(chunk, window: rollingWindow())) {
         return;
       }
     }

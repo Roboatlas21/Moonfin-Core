@@ -999,14 +999,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _miniPlayerFocusNode.requestFocus();
   }
 
-  /// Back returns to the video in the player or the filter rail in the full guide.
+  /// Returns focus to the video, the filter control, or Search in compact view.
   bool _focusGuideHeader() {
     if (!_mayTakeFocus) return false;
-    if (widget.miniPlayerMode) {
-      _focusMiniPlayer();
-    } else {
-      _focusFilterRail();
+    var target = _usesPicker ? _browseFocus : _filterFocusNodes[_vm.filter];
+    if (widget.miniPlayerMode) target = _miniPlayerFocusNode;
+    if (target == null || target.context?.mounted != true) {
+      target = _channelSearchFocus;
     }
+    if (target.context?.mounted != true) return false;
+    _onNavigationKey();
+    target.requestFocus();
     return true;
   }
 
@@ -2989,6 +2992,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (key.isDownKey) {
+          _onNavigationKey();
           _focusLastChannelRow();
           return KeyEventResult.handled;
         }

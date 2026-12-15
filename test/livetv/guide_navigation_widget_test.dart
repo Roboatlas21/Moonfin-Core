@@ -1105,6 +1105,7 @@ void main() {
     (null, false),
     (LogicalKeyboardKey.arrowRight, false),
     (LogicalKeyboardKey.tab, false),
+    (LogicalKeyboardKey.arrowUp, false),
     (null, true),
   ]) {
     testWidgets(
@@ -1173,10 +1174,14 @@ void main() {
         expect(search.controller.text, isEmpty);
         expect(browsing, 2);
         expect(find.byType(EpgChannelCell), findsNothing);
+        var expectedFocus = 'GuideChannel:1';
         if (navigationKey != null) {
           await focus(tester, 'GuideWindowBar:2');
           await press(tester, navigationKey);
-          expect(_focusedLabel(), 'GuideWindowBar:3');
+          expectedFocus = navigationKey == LogicalKeyboardKey.arrowUp
+              ? 'GuideFilter:${GuideFilter.movies.index}'
+              : 'GuideWindowBar:3';
+          expect(_focusedLabel(), expectedFocus);
         }
         if (changeDate) {
           await focus(tester, 'GuideWindowBar:4');
@@ -1185,15 +1190,11 @@ void main() {
           final dateDialog = tester.element(find.byType(DatePickerDialog));
           Navigator.of(dateDialog).pop(now.add(const Duration(days: 1)));
           await _pumpFrames(tester);
+          expectedFocus = 'GuideWindowBar:4';
         }
         resumedPage.complete();
         await _pumpFrames(tester);
 
-        final expectedFocus = changeDate
-            ? 'GuideWindowBar:4'
-            : navigationKey != null
-            ? 'GuideWindowBar:3'
-            : 'GuideChannel:1';
         expect(_focusedLabel(), expectedFocus);
       },
     );
@@ -1310,6 +1311,10 @@ void main() {
       timeStamp: Duration.zero,
     ));
     expect(left, KeyEventResult.ignored);
+    await focus(tester, 'GuideChannel:0');
+    await tester.binding.handlePopRoute();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideSearch');
   });
 
   testWidgets('the tuned station rail shows its airing programme in a category', (
