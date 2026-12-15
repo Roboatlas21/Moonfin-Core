@@ -1239,6 +1239,60 @@ void main() {
     );
   }
 
+  testWidgets('the older of two playback returns cannot steal Guide focus', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    channelCount = 2;
+    final now = DateTime(2026, 1, 10, 10, 15);
+    _fixtureWindowStart = guideLeftEdge(now);
+    final firstReturn = Completer<void>();
+    var holdNextRequest = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      if (holdNextRequest) {
+        holdNextRequest = false;
+        await firstReturn.future;
+      }
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      return {'Items': [for (final id in ids) ..._programsFor(id)]};
+    });
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(now: () => now)),
+      GoRoute(
+        path: Destinations.liveTvPlayer,
+        builder: (_, _) => const Scaffold(body: Text('Player')),
+      ),
+    ]);
+    addTearDown(router.dispose);
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp.router(
+      routerConfig: router,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+    ));
+    await _pumpFrames(tester);
+
+    await focus(tester, 'GuideChannel:0');
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('Player'), findsOneWidget);
+    holdNextRequest = true;
+    notifyLiveTvRecordingsChanged();
+    router.pop<String>('ch0');
+    await _pumpFrames(tester);
+    expect(holdNextRequest, isFalse);
+
+    await focus(tester, 'GuideChannel:1');
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('Player'), findsOneWidget);
+    router.pop<String>('ch1');
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:1');
+
+    firstReturn.complete();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:1');
+  });
+
   testWidgets('a searched time-header shift updates the anchor without moving focus', (
     tester,
   ) async {

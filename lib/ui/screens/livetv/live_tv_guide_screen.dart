@@ -3430,7 +3430,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     _pendingVerticalMove = null;
-    rowState.focusCellAt(resolveCellIndexAt(cells, pending.anchorTime));
+    final cellIndex = resolveCellIndexAt(cells, pending.anchorTime);
+    if (pending.fromChannelRail) {
+      _selection = GuideSelection.inCell(
+        pending.channelId,
+        cells[cellIndex],
+        pending.anchorTime,
+      );
+    }
+    rowState.focusCellAt(cellIndex);
   }
 
   /// Defers the apply to after the current frame. Rows report themselves while
@@ -4045,6 +4053,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ExternalPlayerPolicy.isEnabled &&
         await queueChannelForExternalPlayer(channels[index]);
     if (!mounted) return;
+    final navigation = ++_navigationRevision;
     String? confirmedChannelId;
     if (external) {
       await context.push<void>(Destinations.externalPlayer);
@@ -4054,8 +4063,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         extra: {'channels': channels, 'startIndex': index, 'guideFilter': filter},
       );
     }
-    if (!mounted) return;
-    final navigation = _navigationRevision;
+    if (!mounted || _navigationRevision != navigation) return;
     final returnFilter = _vm.filterChoice;
     final search = _channelSearch.text;
     await _vm.reloadIfStale(

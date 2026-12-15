@@ -1792,11 +1792,21 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .where((id) => !_programsLoadedIds.contains(id))
         .toList();
     if (missing.isEmpty) return;
-    (DateTime, DateTime)? rollingWindow() {
-      if (!fromPlaybackLineup) return null;
+    Future<bool> loadChunk(List<String> chunk) {
+      if (!fromPlaybackLineup) return _loadProgramsBatch(chunk);
       final now = _now();
-      if (now.isBefore(_windowEnd)) return null;
-      return (now.subtract(rollingRefreshLookback), now.add(rollingRefreshHorizon));
+      final window = now.isBefore(_windowEnd)
+          ? (_windowStart, _windowEnd)
+          : (
+              now.subtract(rollingRefreshLookback),
+              now.add(rollingRefreshHorizon),
+            );
+      return _loadProgramsBatch(
+        chunk,
+        window: window,
+        canCommit: () =>
+            isCurrent?.call() != false && _now().isBefore(window.$2),
+      );
     }
     for (var i = 0; i < missing.length; i += _programBatchSize) {
       if (isCurrent?.call() == false) return;
@@ -1807,12 +1817,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final chunk = fromPlaybackLineup
           ? chunkIds
           : chunkIds.where((id) => channelForId(id) != null).toList();
-      if (await _loadProgramsBatch(chunk, window: rollingWindow())) continue;
-      // A boundary refresh can retire the request without loading this row.
+      if (await loadChunk(chunk)) continue;
+      // A boundary refresh or an expired window can retire this request.
       if (!fromPlaybackLineup ||
           _disposed ||
           isCurrent?.call() == false ||
-          !await _loadProgramsBatch(chunk, window: rollingWindow())) {
+          !await loadChunk(chunk)) {
         return;
       }
     }
@@ -2468,14 +2478,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<bool> _loadProgramsBatch(
     List<String> batch, {
     (DateTime, DateTime)? window,
+    bool Function()? canCommit,
   }) => traceAsync(
     'mf.guide.loadPrograms',
-    () => _fetchProgramsBatch(batch, window),
+    () => _fetchProgramsBatch(batch, window, canCommit),
   );
 
   Future<bool> _fetchProgramsBatch(
     List<String> batch,
     (DateTime, DateTime)? window,
+    bool Function()? canCommit,
   ) async {
     final generation = _programGeneration;
     final revision = _listingRevision;
@@ -2505,7 +2517,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           from: window?.$1 ?? _windowStart,
           to: window?.$2 ?? _windowEnd,
         );
-        if (_disposed || generation != _programGeneration) return false;
+        if (_disposed ||
+            generation != _programGeneration ||
+            canCommit?.call() == false) {
+          return false;
+        }
 
         final parsed = _parsePrograms(response);
         for (final id in ids) {
@@ -2526,6 +2542,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       } catch (_) {
         if (_disposed ||
             generation != _programGeneration ||
+            canCommit?.call() == false ||
             revision != _listingRevision ||
             searchRevision != _searchRevision ||
             filter != _filter) {
@@ -2542,7 +2559,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     await Future.wait(inFlight);
-    return true;
+    return canCommit == null ||
+        (canCommit() && batch.every(_programsLoadedIds.contains));
   }
 
   void _notifyListeners() {

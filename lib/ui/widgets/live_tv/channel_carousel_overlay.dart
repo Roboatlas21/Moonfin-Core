@@ -670,12 +670,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       return;
     }
     _loadingVisible = true;
-    final center = _centeredId;
     final revision = widget.selectionRevision;
     bool isCurrent() =>
         mounted &&
         !_dismissed &&
-        center == _centeredId &&
         revision == widget.selectionRevision;
     try {
       final prewarm = widget.prewarm;
