@@ -726,11 +726,15 @@ void main() {
 
   Future<void> pumpNativePlayer(
     WidgetTester tester,
-    void Function(MethodCall) onControl,
-  ) async {
+    void Function(MethodCall) onControl, {
+    GuideFilterChoice guideFilter = sports,
+    List<Map<String, dynamic>>? carouselChannels,
+  }) async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
-    stubGuideGroups();
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    stubGuideGroups(carouselChannels: carouselChannels);
     stubNativeBackend(tester, onControl);
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
@@ -738,16 +742,67 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: const AppleTvLiveTvPlayerHostScreen(
-          channels: [ard],
+        home: AppleTvLiveTvPlayerHostScreen(
+          channels: const [ard],
           startIndex: 0,
-          guideFilter: sports,
+          guideFilter: guideFilter,
         ),
       ),
     );
     await tester.pump();
     await sendNativeAction(tester, {'event': 'presented'});
   }
+
+  testWidgets('native category Guide shows the playing programme', (
+    tester,
+  ) async {
+    await pumpNativePlayer(
+      tester,
+      (_) {},
+      guideFilter: (GuideFilter.sports, null),
+      carouselChannels: const [
+        {'Id': 'ard', 'Name': 'Das Erste'},
+      ],
+    );
+    final api = GetIt.instance<MediaServerClient>().liveTvApi;
+    final now = DateTime.now();
+    when(
+      () => api.getGuide(
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        channelIds: any(named: 'channelIds'),
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenAnswer(
+      (_) async => {
+        'Items': [
+          {
+            'Id': 'local-news',
+            'ChannelId': 'ard',
+            'Name': 'Local News',
+            'StartDate': now
+                .subtract(const Duration(minutes: 10))
+                .toIso8601String(),
+            'EndDate': now.add(const Duration(minutes: 20)).toIso8601String(),
+          },
+        ],
+      },
+    );
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    await tester.pump(const Duration(seconds: 1));
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    final guide = tester.widget<LiveTvGuideScreen>(
+      find.byType(LiveTvGuideScreen),
+    );
+    expect(guide.currentProgram?.name, 'Local News');
+    expect(find.text('Local News'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final newSession in [false, true]) {
     testWidgets(

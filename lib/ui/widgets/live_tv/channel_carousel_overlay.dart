@@ -208,7 +208,11 @@ class ChannelCarouselPrewarm {
     while (!_disposed) {
       final inFlight = _inFlight;
       if (inFlight == null) return;
-      await inFlight;
+      try {
+        await inFlight;
+      } catch (_) {
+        // A failed batch has already released its slot for the next load.
+      }
     }
   }
 
@@ -470,6 +474,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         selectionChanged && oldWidget.channels != widget.channels;
     if (lineupChanged) {
       _channels = _playbackLineup();
+      if (_channels.length <= _visibleCards) _scrolling = false;
       _invalidateEntries();
     }
     if (!_channels.any((channel) => channel.id == widget.currentChannelId)) {

@@ -1814,6 +1814,84 @@ void main() {
     expect(vm.programsHighWater, 0);
   });
 
+  test(
+    'a window move during searched re-entry waits for the new lineup',
+    () async {
+      final start = DateTime.utc(2026, 9, 11, 10);
+      final returning = start.add(const Duration(hours: 1));
+      final next = returning.add(const Duration(minutes: 30));
+      var clock = start;
+      _stubChannels(liveTv, [_channel('c0')]);
+      final requests = <(DateTime, List<String>)>[];
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final window = call.namedArguments[#startDate] as DateTime;
+        final ids = _requestedIds(call);
+        requests.add((window, ids));
+        return _listings(ids, sports: true, start: window);
+      });
+      final vm = LiveTvGuideViewModel(
+        client,
+        now: () => clock,
+        initialFilter: (GuideFilter.sports, null),
+      );
+      addTearDown(vm.dispose);
+      vm.setChannelQuery('Ch');
+      await vm.load(windowStart: start);
+      requests.clear();
+
+      final lineup = Completer<Map<String, dynamic>>();
+      when(
+        () => liveTv.getChannels(
+          sortBy: any(named: 'sortBy'),
+          sortOrder: any(named: 'sortOrder'),
+          fields: any(named: 'fields'),
+          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+          userId: any(named: 'userId'),
+        ),
+      ).thenAnswer((_) => lineup.future);
+      clock = returning;
+      final reentry = vm.reloadIfStale(windowStart: returning);
+      await pumpEventQueue();
+      await vm.setWindowStart(next, livePosition: true);
+      final earlyRequests = List.of(requests);
+      lineup.complete({
+        'Items': [_channel('c9')],
+      });
+      await reentry;
+
+      expect(earlyRequests, isEmpty);
+      expect(requests.map((request) => request.$1), everyElement(next));
+      expect(requests.expand((request) => request.$2).toSet(), {'c9'});
+      expect(vm.filteredChannels.single.id, 'c9');
+    },
+  );
+
+  test(
+    'a playback-only station loads listings in the current carousel window',
+    () async {
+      var now = DateTime.utc(2026, 9, 11, 10);
+      _stubChannels(liveTv, [_channel('c0')]);
+      final starts = <DateTime>[];
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final from = call.namedArguments[#startDate] as DateTime;
+        starts.add(from);
+        return _listings(_requestedIds(call), start: from);
+      });
+      final vm = LiveTvGuideViewModel(client, now: () => now);
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: now, initialChannelIds: ['c0']);
+      starts.clear();
+      now = now.add(const Duration(hours: 8));
+
+      await vm.ensureProgramsForChannels(['new'], fromPlaybackLineup: true);
+
+      expect(
+        starts.single,
+        now.subtract(LiveTvGuideViewModel.rollingRefreshLookback),
+      );
+    },
+  );
+
   test('moving the live window replaces a pending first category page', () async {
     final start = DateTime.utc(2026, 9, 11, 10);
     final next = start.add(const Duration(hours: 1));

@@ -1058,23 +1058,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             openingCategoryActivation == _categoryActivation ||
             !_isCategory(_filter));
     if (window != null) _guideWindow = window;
+    _windowStart =
+        windowStart ??
+        DateTime(_guideDate.year, _guideDate.month, _guideDate.day, _now().hour);
+    _windowEnd = _windowStart.add(_guideWindow);
+    _atLivePosition = livePosition;
     _lineupSession = null;
     _state = GuideState.loading;
     _notifyListeners();
 
     try {
       if (!await _fetchChannels(loadGeneration)) return;
-
-      _windowStart =
-          windowStart ??
-          DateTime(
-            _guideDate.year,
-            _guideDate.month,
-            _guideDate.day,
-            _now().hour,
-          );
-      _windowEnd = _windowStart.add(_guideWindow);
-      _atLivePosition = livePosition;
 
       // Let the Guide clear an unavailable category before requesting listings.
       if (_isCategory(_filter) &&
@@ -1414,6 +1408,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _windowEnd = start.add(_guideWindow);
     _guideDate = start;
     _atLivePosition = livePosition;
+    // The full load will use this window after receiving the new lineup.
+    if (_state == GuideState.loading && _lineupSession == null) return;
     final waitingForFirstCategoryPage =
         _state == GuideState.loading &&
         _lineupSession == userDataSync.session &&
@@ -1788,6 +1784,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .where((id) => !_programsLoadedIds.contains(id))
         .toList();
     if (missing.isEmpty) return;
+    final now = fromPlaybackLineup ? _now() : null;
+    final rollingWindow = now != null && !now.isBefore(_windowEnd)
+        ? (now.subtract(rollingRefreshLookback), now.add(rollingRefreshHorizon))
+        : null;
     for (var i = 0; i < missing.length; i += _programBatchSize) {
       if (isCurrent?.call() == false) return;
       final chunkIds = missing.sublist(
@@ -1797,7 +1797,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final chunk = fromPlaybackLineup
           ? chunkIds
           : chunkIds.where((id) => channelForId(id) != null).toList();
-      if (!await _loadProgramsBatch(chunk)) return;
+      if (!await _loadProgramsBatch(chunk, window: rollingWindow)) return;
     }
     _notifyListeners();
   }
@@ -2448,10 +2448,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Fetches programs for one batch of channels over the current window and
   /// merges them into the cache.
-  Future<bool> _loadProgramsBatch(List<String> batch) =>
-      traceAsync('mf.guide.loadPrograms', () => _fetchProgramsBatch(batch));
+  Future<bool> _loadProgramsBatch(
+    List<String> batch, {
+    (DateTime, DateTime)? window,
+  }) => traceAsync(
+    'mf.guide.loadPrograms',
+    () => _fetchProgramsBatch(batch, window),
+  );
 
-  Future<bool> _fetchProgramsBatch(List<String> batch) async {
+  Future<bool> _fetchProgramsBatch(
+    List<String> batch,
+    (DateTime, DateTime)? window,
+  ) async {
     final generation = _programGeneration;
     final revision = _listingRevision;
     final searchRevision = _searchRevision;
@@ -2477,8 +2485,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       try {
         final response = await _fetchGuide(
           channelIds: ids,
-          from: _windowStart,
-          to: _windowEnd,
+          from: window?.$1 ?? _windowStart,
+          to: window?.$2 ?? _windowEnd,
         );
         if (_disposed || generation != _programGeneration) return false;
 

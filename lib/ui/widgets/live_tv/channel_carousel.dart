@@ -227,11 +227,11 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
       );
       if (selectionChanged) _resetToInitialIndex();
       _reportEmptyIfNeeded();
-    } else if ((oldWidget.initialIndex != widget.initialIndex ||
-            selectionChanged) &&
-        widget.initialIndex != _centredChannelIndex) {
+    } else if (selectionChanged ||
+        (oldWidget.initialIndex != widget.initialIndex &&
+            widget.initialIndex != _centredChannelIndex)) {
       _endHold();
-      _resetToInitialIndex();
+      if (widget.initialIndex != _centredChannelIndex) _resetToInitialIndex();
     }
   }
 

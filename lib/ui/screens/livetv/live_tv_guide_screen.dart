@@ -2963,6 +2963,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (!event.isActionable) return KeyEventResult.ignored;
         final key = event.logicalKey;
         if (key.isTowardStart(_timelineDirection)) {
+          _onNavigationKey();
           if (index == _kWindowBarPrevious &&
               _usesPicker &&
               PlatformDetection.isTV) {
@@ -2973,6 +2974,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (key.isTowardEnd(_timelineDirection)) {
+          _onNavigationKey();
           _focusWindowBar(index + 1);
           return KeyEventResult.handled;
         }
