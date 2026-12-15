@@ -744,7 +744,7 @@ void main() {
   }
 
   testWidgets(
-    'native in-player guide and channel strip follow the selected group',
+    'native in-player Guide commits the group after a startup fallback',
     (tester) async {
       var metadata = <dynamic, dynamic>{};
       await pumpNativePlayer(tester, (call) {
@@ -756,7 +756,19 @@ void main() {
       expect(tester.widget<LiveTvGuideScreen>(guide).initialFilter, sports);
       await selectNewsGroup(tester);
       expect(manager.playedChannelIds, ['ard']);
+      final ready = Completer<void>();
+      manager.nextTuneReady = ready.future;
       await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pump();
+      manager.publishBringup(
+        PlaybackBringupState(
+          phase: PlaybackBringupPhase.failed,
+          itemId: 'zdf',
+          sessionToken: manager.bringupState.sessionToken,
+        ),
+      );
+      await tester.pump();
+      ready.complete();
       await tester.pumpAndSettle();
       expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(
