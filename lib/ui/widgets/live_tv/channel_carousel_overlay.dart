@@ -452,8 +452,8 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   List<GuideChannel> _playbackLineup() {
     if (widget.preservePlaybackOrder) {
       return [
-        for (final channel in widget.channels)
-          (_vm.channelForId(channel.id) ?? channel).withSyncedUserData(),
+        for (final channel in _vm.channelsWithCachedMetadata(widget.channels))
+          channel.withSyncedUserData(),
       ];
     }
     final missingIds = {for (final channel in widget.channels) channel.id};

@@ -404,6 +404,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     final isReady =
         observedSession != null &&
         readySession != null &&
+        readySession == _manager.playbackSessionToken &&
         latest.phase == PlaybackBringupPhase.ready &&
         latest.itemId == channel.id &&
         readySession >= observedSession &&
@@ -441,6 +442,7 @@ class _AppleTvLiveTvPlayerHostScreenState
         channelId != null &&
         state.itemId == channelId &&
         session != null &&
+        session == _manager.playbackSessionToken &&
         session >= tune.minimumSessionToken &&
         tune.requestRevision == _manager.playbackRequestRevision;
   }

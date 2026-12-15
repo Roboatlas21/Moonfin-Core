@@ -100,6 +100,8 @@ class _Manager extends PlaybackManager {
   String? failedChannel;
   Future<void>? nextTuneReady;
   Future<void>? nextTuneTeardown;
+  Future<void>? stopTeardown;
+  void Function()? onReadyPublished;
   bool fallbackOpensNewSession = false;
   bool failedBeforeReady = false;
   bool readyBeforeFailure = false;
@@ -115,9 +117,14 @@ class _Manager extends PlaybackManager {
   PlaybackBringupState get bringupState => _latest;
 
   @override
+  int get playbackSessionToken => _session;
+
+  @override
   int get playbackRequestRevision => _requestRevision;
 
   void publishBringup(PlaybackBringupState state) {
+    final token = state.sessionToken;
+    if (token != null && token > _session) _session = token;
     _latest = state;
     _bringup.add(state);
   }
@@ -183,6 +190,7 @@ class _Manager extends PlaybackManager {
     }
     if (id != failedChannel || readyBeforeFailure) {
       publish(PlaybackBringupPhase.ready);
+      onReadyPublished?.call();
     }
     if (id == failedChannel) publish(PlaybackBringupPhase.failed);
     state.setPlaying(id != failedChannel);
@@ -206,6 +214,8 @@ class _Manager extends PlaybackManager {
   @override
   Future<void> stop({bool userInitiated = true}) async {
     stops++;
+    _session++;
+    await stopTeardown;
   }
 }
 
@@ -796,6 +806,51 @@ void main() {
     );
     await tester.pump();
     await sendNativeAction(tester, {'event': 'presented'});
+  }
+
+  for (final native in [false, true]) {
+    for (final late in [false, true]) {
+      testWidgets('Guide ignores a ready event during stop (native: $native, late: $late)', (
+        tester,
+      ) async {
+        if (native) {
+          await pumpNativePlayer(tester, (_) {});
+        } else {
+          PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+          addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+          stubGuideGroups();
+          await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
+        }
+        final play = Completer<void>();
+        manager.nextTuneReady = play.future;
+        if (native) {
+          await sendNativeAction(tester, {'event': 'openGuide'});
+          await tester.pumpAndSettle();
+          await selectNewsGroup(tester);
+        } else {
+          await openSportsGuide(tester);
+        }
+        await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+        await tester.pump();
+        expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+        if (late) await tester.pump(const Duration(seconds: 36));
+
+        final teardown = Completer<void>();
+        manager.stopTeardown = teardown.future;
+        late Future<void> stopped;
+        manager.onReadyPublished = () => stopped = manager.stop(userInitiated: false);
+        play.complete();
+        await tester.pumpAndSettle();
+        expect(
+          GetIt.instance<UserPreferences>().get(UserPreferences.liveTvLastChannelId),
+          'ard',
+        );
+
+        await tester.pumpWidget(const SizedBox());
+        teardown.complete();
+        await stopped;
+      });
+    }
   }
 
   testWidgets('native category Guide shows the playing programme', (

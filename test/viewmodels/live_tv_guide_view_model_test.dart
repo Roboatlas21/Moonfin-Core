@@ -765,6 +765,27 @@ void main() {
     expect(vm.unfilteredProgramsForChannel('new').single.startDate.toUtc(), liveStart);
   });
 
+  test('cached lineup metadata keeps playback order and uncached stations', () async {
+    _stubChannels(liveTv, [
+      _channel('a')..['Name'] = 'Cached A',
+      _channel('b')..['Name'] = 'Cached B',
+    ]);
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+
+    final lineup = vm.channelsWithCachedMetadata(const [
+      GuideChannel(id: 'b', name: 'Old B', rawData: {}),
+      GuideChannel(id: 'outside', name: 'Uncached', rawData: {}),
+      GuideChannel(id: 'a', name: 'Old A', rawData: {}),
+    ]);
+    expect(lineup.map((channel) => channel.name), [
+      'Cached B',
+      'Uncached',
+      'Cached A',
+    ]);
+  });
+
   for (final refresh in [true, false]) {
     test('carousel retries a batch that expires during its request (refresh: $refresh)', () async {
       var now = DateTime.utc(2026, 9, 11, 10);

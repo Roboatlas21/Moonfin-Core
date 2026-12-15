@@ -754,6 +754,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     return null;
   }
 
+  List<GuideChannel> channelsWithCachedMetadata(List<GuideChannel> channels) {
+    final cached = {for (final channel in _channels) channel.id: channel};
+    return [for (final channel in channels) cached[channel.id] ?? channel];
+  }
+
   /// The currently-airing program and the next upcoming one for a channel,
   /// for the mobile Now/Next cards. Derived from the sorted program list.
   ({GuideProgram? now, GuideProgram? next}) nowNextForChannel(

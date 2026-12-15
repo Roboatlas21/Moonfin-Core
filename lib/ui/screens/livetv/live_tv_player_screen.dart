@@ -957,6 +957,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final ready = _pendingGuideTune == null
         ? observedSession != null &&
               readySession != null &&
+              readySession == _manager.playbackSessionToken &&
               readySession >= observedSession &&
               requestRevision != previousRequest &&
               requestRevision == _manager.playbackRequestRevision &&
@@ -975,6 +976,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       state.phase == PlaybackBringupPhase.ready &&
       _pendingGuideTuneSession != null &&
       state.sessionToken == _pendingGuideTuneSession &&
+      state.sessionToken == _manager.playbackSessionToken &&
       state.itemId == _pendingGuideTune?.channel.id;
 
   void _finishChannelTune() {
