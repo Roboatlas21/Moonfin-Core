@@ -149,29 +149,25 @@ class ChannelCarouselPrewarm {
     );
   }
 
-  Future<void> _runExclusive(
-    Future<void> Function() work, {
-    bool reportFailure = false,
-  }) async {
+  Future<void> _runExclusive(Future<void> Function() work) async {
     final inFlight = _inFlight;
     if (inFlight != null) {
       await inFlight;
       return;
     }
     late Future<void> tracked;
-    tracked = Future<void>.sync(work).whenComplete(() {
-      if (identical(_inFlight, tracked)) {
-        _inFlight = null;
-        _drainPending();
-      }
-    });
+    tracked = Future<void>.sync(work)
+        .catchError((Object _) {
+          // Failed listings requests leave the last good cache in place.
+        })
+        .whenComplete(() {
+          if (identical(_inFlight, tracked)) {
+            _inFlight = null;
+            _drainPending();
+          }
+        });
     _inFlight = tracked;
-    try {
-      await tracked;
-    } catch (_) {
-      if (reportFailure) rethrow;
-      // A failed warm/refresh leaves the last good cache in place.
-    }
+    await tracked;
   }
 
   void _drainPending() {
@@ -212,11 +208,7 @@ class ChannelCarouselPrewarm {
     while (!_disposed) {
       final inFlight = _inFlight;
       if (inFlight == null) return;
-      try {
-        await inFlight;
-      } catch (_) {
-        // A failed batch has already released its slot for the next load.
-      }
+      await inFlight;
     }
   }
 
@@ -250,7 +242,6 @@ class ChannelCarouselPrewarm {
         isCurrent: isCurrent,
         fromPlaybackLineup: true,
       ),
-      reportFailure: true,
     );
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
@@ -681,7 +672,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _loadTimer = Timer(_debounce, () => unawaited(_loadVisible()));
   }
 
-  Future<void> _loadVisible({bool retry = true}) async {
+  Future<void> _loadVisible() async {
     if (!_ready || !mounted || _dismissed) return;
     if (_loadingVisible) {
       _loadAgain = true;
@@ -690,7 +681,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _loadingVisible = true;
     final revision = widget.selectionRevision;
     final center = _centeredId;
-    final scheduledLoad = _loadTimer;
     bool isCurrent() =>
         mounted &&
         !_dismissed &&
@@ -713,15 +703,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         if (mounted) _vm.scheduleBoundaryRefresh();
       }
     } catch (_) {
-      if (retry &&
-          isVisible() &&
-          !_loadAgain &&
-          identical(scheduledLoad, _loadTimer)) {
-        _loadTimer?.cancel();
-        _loadTimer = Timer(const Duration(seconds: 1), () {
-          if (isVisible()) unawaited(_loadVisible(retry: false));
-        });
-      }
+      // Keep cached cards until the next visible load or scheduled refresh.
     } finally {
       _loadingVisible = false;
       if (mounted && !_dismissed && _loadAgain) {

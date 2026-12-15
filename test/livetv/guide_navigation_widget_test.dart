@@ -1971,7 +1971,7 @@ void main() {
     await _pumpFrames(tester);
   }
 
-  testWidgets('a later named group failure keeps the grid and retries only its page', (
+  testWidgets('the Guide Retry restores the selected named group', (
     tester,
   ) async {
     _useLayout(InterfaceLayout.tv);
@@ -2004,18 +2004,17 @@ void main() {
     secondPage.completeError(TimeoutException('later group listings'));
     await _pumpFrames(tester);
 
-    expect(_focusedCell()?.row, 49);
-    expect(find.widgetWithText(EpgChannelCell, 'Channel 49'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, 'Retry'), findsOneWidget);
+    final retry = find.widgetWithText(OutlinedButton, 'Retry');
+    expect(retry, findsOneWidget);
+    expect(find.widgetWithText(EpgChannelCell, 'Channel 49'), findsNothing);
     expect(requests, hasLength(2));
     await focus(tester, 'GuideWindowBar:0');
     await press(tester, LogicalKeyboardKey.arrowDown);
     expect(_focusedLabel(), 'GuideErrorRetry');
     await press(tester, LogicalKeyboardKey.enter);
-    expect(requests, hasLength(3));
-    expect(requests.last, failedPage);
-    expect(find.widgetWithText(OutlinedButton, 'Retry'), findsNothing);
-    expect(_focusedLabel(), 'GuideChannel:49');
+    expect(requests.skip(2), [failedPage]);
+    expect(retry, findsNothing);
+    expect(find.byType(EpgChannelCell), findsWidgets);
     verify(() => liveTvApi.getChannelGroups(userId: 'user')).called(1);
   });
 

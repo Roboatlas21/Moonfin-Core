@@ -394,7 +394,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   void setSortBy(ChannelSortBy value) {
     if (_sortBy == value) return;
     final restoreFavorites = _hasCurrentFavoritesRestore;
-    if (hasGroupPageError) _listingLoadError = null;
     _programGeneration++;
     _sortBy = value;
     _channels = List<GuideChannel>.from(_channels)..sort(comparatorFor(value));
@@ -493,17 +492,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   GuideState _state = GuideState.loading;
   GuideState get state =>
-      _state == GuideState.ready &&
-          _listingLoadError != null &&
-          !hasGroupPageError
+      _state == GuideState.ready && _listingLoadError != null
       ? GuideState.error
       : _state;
-
-  bool get hasGroupPageError =>
-      _state == GuideState.ready &&
-      _selectedGroup != null &&
-      _programsHighWater > 0 &&
-      _listingLoadError != null;
 
   Object? _error;
   Object? _listingLoadError;
@@ -683,7 +674,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   void _resetListingCursor() {
-    if (hasGroupPageError) _listingLoadError = null;
     _listingRevision++;
     _programsHighWater = 0;
   }
@@ -1014,10 +1004,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> retry({DateTime? windowStart}) async {
     if (_disposed || _state == GuideState.loading) return;
-    if (hasGroupPageError && _lineupSession == userDataSync.session) {
-      await loadMorePrograms(retryGroupPage: true);
-      return;
-    }
     final start = windowStart ?? _windowStart;
     if (_state == GuideState.ready &&
         _isCategory(_filter) &&
@@ -1700,15 +1686,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Loads the next batch of channels (in list order) as the guide is scrolled
   /// toward the loaded edge. No-op once every channel has been requested.
-  Future<void> loadMorePrograms({
-    bool reportListingError = false,
-    bool retryGroupPage = false,
-  }) async {
-    if (_loadingMore ||
-        !hasMorePrograms ||
-        (hasGroupPageError && !retryGroupPage)) {
-      return;
-    }
+  Future<void> loadMorePrograms({bool reportListingError = false}) async {
+    if (_loadingMore || !hasMorePrograms) return;
     if (_categoryBrowseInterruptedBySearch &&
         _isCategory(_filter) &&
         _channelQuery.isNotEmpty) {
@@ -1803,65 +1782,31 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool Function()? isCurrent,
     bool fromPlaybackLineup = false,
   }) async {
-    Future<bool> loadChunk(List<String> chunk) {
-      if (!fromPlaybackLineup) return _loadProgramsBatch(chunk);
-      final now = _now();
-      final window = !now.isBefore(_windowStart) && now.isBefore(_windowEnd)
-          ? (_windowStart, _windowEnd)
-          : (
-              now.subtract(rollingRefreshLookback),
-              now.add(rollingRefreshHorizon),
-            );
-      return _loadProgramsBatch(
+    final now = fromPlaybackLineup ? _now() : null;
+    final window = now == null
+        ? null
+        : !now.isBefore(_windowStart) && now.isBefore(_windowEnd)
+        ? (_windowStart, _windowEnd)
+        : (now.subtract(rollingRefreshLookback), now.add(rollingRefreshHorizon));
+    final missing = channelIds
+        .where((id) => !_hasLoadedPrograms(id, now))
+        .toList();
+    if (missing.isEmpty) return;
+    for (var i = 0; i < missing.length; i += _programBatchSize) {
+      if (_disposed || isCurrent?.call() == false) return;
+      final ids = missing.sublist(i, min(i + _programBatchSize, missing.length));
+      final chunk = fromPlaybackLineup
+          ? ids
+          : ids.where((id) => channelForId(id) != null).toList();
+      if (!await _loadProgramsBatch(
         chunk,
         window: window,
-        canCommit: () {
-          final currentTime = _now();
-          return isCurrent?.call() != false &&
-              !currentTime.isBefore(window.$1) &&
-              currentTime.isBefore(window.$2);
-        },
-      );
-    }
-    // While one chunk loads, coverage held for other stations can expire.
-    final passes = fromPlaybackLineup ? 2 : 1;
-    var requested = false;
-    for (var pass = 0; pass < passes; pass++) {
-      final now = fromPlaybackLineup ? _now() : null;
-      final missing = channelIds
-          .where((id) => !_hasLoadedPrograms(id, now))
-          .toList();
-      if (missing.isEmpty) break;
-      requested = true;
-      for (var i = 0; i < missing.length; i += _programBatchSize) {
-        if (isCurrent?.call() == false) return;
-        final chunkIds = missing.sublist(
-          i,
-          min(i + _programBatchSize, missing.length),
-        );
-        final chunk = fromPlaybackLineup
-            ? chunkIds
-            : chunkIds.where((id) => channelForId(id) != null).toList();
-        if (await loadChunk(chunk)) continue;
-        // A boundary refresh or an expired window can retire this request.
-        if (!fromPlaybackLineup ||
-            _disposed ||
-            isCurrent?.call() == false) {
-          return;
-        }
-        if (!await loadChunk(chunk)) {
-          if (_disposed || isCurrent?.call() == false) return;
-          throw StateError('Carousel listings did not finish loading');
-        }
+        canCommit: fromPlaybackLineup ? isCurrent : null,
+      )) {
+        return;
       }
     }
-    if (fromPlaybackLineup && !_disposed && isCurrent?.call() != false) {
-      final now = _now();
-      if (channelIds.any((id) => !_hasLoadedPrograms(id, now))) {
-        throw StateError('Carousel listings no longer cover the live window');
-      }
-    }
-    if (requested) _notifyListeners();
+    _notifyListeners();
   }
 
   bool _hasLoadedPrograms(String id, DateTime? at) {
@@ -2587,9 +2532,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     await Future.wait(inFlight);
-    final now = window == null ? null : _now();
-    return canCommit == null ||
-        (canCommit() && batch.every((id) => _hasLoadedPrograms(id, now)));
+    return canCommit?.call() != false;
   }
 
   void _notifyListeners() {

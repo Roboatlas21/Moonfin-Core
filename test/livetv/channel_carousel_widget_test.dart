@@ -268,7 +268,7 @@ void main() {
     expect(tester.widget<ChannelCarouselCard>(card).isFavorite, isFalse);
   });
 
-  testWidgets('a failed visible page retries once for the current carousel', (tester) async {
+  testWidgets('the next carousel move can load after a listings failure', (tester) async {
     final vm = await pumpOverlay(tester);
     vm.requests.clear();
     vm.onEnsurePrograms = (_) async => throw TimeoutException('listings');
@@ -276,9 +276,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(vm.requests, hasLength(1));
 
-    await tester.pump(const Duration(seconds: 1));
-    expect(vm.requests, [vm.requests.first, vm.requests.first]);
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 2));
+    expect(vm.requests, hasLength(1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump(const Duration(milliseconds: 200));
     expect(vm.requests, hasLength(2));
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -491,15 +492,9 @@ void main() {
     vm.onEnsurePrograms = (ids) async {
       if (ids.single == 'old') await failing.future;
     };
-    final preceding = expectLater(
-      prewarm.ensureVisibleChannels(['old']),
-      throwsA(isA<TimeoutException>()),
-    );
+    final preceding = prewarm.ensureVisibleChannels(['old']);
     await tester.pump();
-    final visible = expectLater(
-      prewarm.ensureVisibleChannels(['new']),
-      completes,
-    );
+    final visible = prewarm.ensureVisibleChannels(['new']);
     final reopened = prewarm.ensureVisibleChannels(['reopened']);
     var open = true;
     final closing = prewarm.ensureVisibleChannels(

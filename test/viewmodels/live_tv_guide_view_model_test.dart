@@ -822,38 +822,38 @@ void main() {
     ]);
   });
 
-  for (final refresh in [true, false]) {
-    test('carousel retries a batch that expires during its request (refresh: $refresh)', () async {
-      var now = DateTime.utc(2026, 9, 11, 10);
-      _stubChannels(liveTv, [_channel('c0')]);
-      final pending = Completer<Map<String, dynamic>>();
-      final requestedStarts = <DateTime>[];
-      when(() => _guide(liveTv)).thenAnswer((call) async {
-        final ids = _requestedIds(call);
-        final start = call.namedArguments[#startDate] as DateTime;
-        if (ids.contains('outside')) {
-          requestedStarts.add(start.toUtc());
-          if (requestedStarts.length == 1) return pending.future;
-        }
-        return _listings(ids, start: start);
-      });
-      final vm = LiveTvGuideViewModel(client, now: () => now);
-      addTearDown(vm.dispose);
-      final first = now;
-      await vm.load(windowStart: first);
-      final visible = vm.ensureProgramsForChannels(['c0', 'outside'], fromPlaybackLineup: true);
-      await pumpEventQueue();
-      now = vm.windowEnd.add(const Duration(minutes: 1));
-      if (refresh) await vm.refreshCarouselPrograms();
-      pending.complete(_listings(['outside']));
-      await visible;
-
-      final liveStart = now.subtract(LiveTvGuideViewModel.rollingRefreshLookback);
-      expect(requestedStarts, [first, liveStart]);
-      expect(vm.unfilteredProgramsForChannel('c0').single.startDate.toUtc(), liveStart);
-      expect(vm.unfilteredProgramsForChannel('outside').single.startDate.toUtc(), liveStart);
+  test('a refresh retires a carousel batch until the next visible load', () async {
+    var now = DateTime.utc(2026, 9, 11, 10);
+    final first = now;
+    _stubChannels(liveTv, [_channel('c0')]);
+    final pending = Completer<Map<String, dynamic>>();
+    final requestedStarts = <DateTime>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      final start = call.namedArguments[#startDate] as DateTime;
+      if (ids.contains('outside')) {
+        requestedStarts.add(start.toUtc());
+        if (requestedStarts.length == 1) return pending.future;
+      }
+      return _listings(ids, start: start);
     });
-  }
+    final vm = LiveTvGuideViewModel(client, now: () => now);
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: first);
+    final visible = vm.ensureProgramsForChannels(['outside'], fromPlaybackLineup: true);
+    await pumpEventQueue();
+    now = vm.windowEnd.add(const Duration(minutes: 1));
+    await vm.refreshCarouselPrograms();
+    pending.complete(_listings(['outside']));
+    await visible;
+
+    expect(requestedStarts, [first]);
+    expect(vm.hasUnfilteredListingsFor('outside'), isFalse);
+    await vm.ensureProgramsForChannels(['outside'], fromPlaybackLineup: true);
+    final liveStart = now.subtract(LiveTvGuideViewModel.rollingRefreshLookback);
+    expect(requestedStarts, [first, liveStart]);
+    expect(vm.unfilteredProgramsForChannel('outside').single.startDate.toUtc(), liveStart);
+  });
 
   test('superseded carousel listings are not kept for later refreshes', () async {
     _stubChannels(liveTv, [_channel('c0')]);
@@ -879,33 +879,7 @@ void main() {
     expect(vm.hasUnfilteredListingsFor('left'), isFalse);
   });
 
-  test('a visible carousel load reports when both attempts lose their window', () async {
-    _stubChannels(liveTv, [_channel('c0')]);
-    final pending = [Completer<Map<String, dynamic>>(), Completer<Map<String, dynamic>>()];
-    var attempts = 0;
-    when(() => _guide(liveTv)).thenAnswer((call) async {
-      final ids = _requestedIds(call);
-      return ids.contains('outside') ? pending[attempts++].future : _listings(ids);
-    });
-    final vm = LiveTvGuideViewModel(client);
-    addTearDown(vm.dispose);
-    await vm.load();
-
-    final visible = expectLater(
-      vm.ensureProgramsForChannels(['outside'], fromPlaybackLineup: true),
-      throwsStateError,
-    );
-    for (final request in pending) {
-      await pumpEventQueue();
-      await vm.refreshCarouselPrograms();
-      request.complete(_listings(['outside']));
-    }
-    await visible;
-    expect(attempts, 2);
-    expect(vm.hasUnfilteredListingsFor('outside'), isFalse);
-  });
-
-  test('a superseded targeted open cannot retry into the current lineup', () async {
+  test('a superseded targeted open cannot update the current lineup', () async {
     _stubChannels(liveTv, [_channel('c0')]);
     final retired = Completer<Map<String, dynamic>>();
     final requests = <String>[];
@@ -1014,7 +988,7 @@ void main() {
     addTearDown(vm.dispose);
     await vm.load();
     await vm.loadMorePrograms();
-    expect(vm.hasGroupPageError, isTrue);
+    expect(vm.state, GuideState.error);
 
     userDataSync.reset();
     when(() => client.userId).thenReturn('next');
@@ -1024,7 +998,6 @@ void main() {
     expect(vm.filteredChannels.map((channel) => channel.id), ['new']);
     expect(vm.filterChoice, local);
     expect(requests.skip(1), [['c50'], ['new']]);
-    expect(vm.hasGroupPageError, isFalse);
   });
 
   test('Favorites offers Retry for a station unloaded by the previous group', () async {
