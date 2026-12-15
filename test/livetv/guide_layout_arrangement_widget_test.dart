@@ -190,9 +190,10 @@ void main() {
       () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
     );
 
-    testWidgets('Now returns to the live window', (tester) async {
+    testWidgets('Now returns to live after resizing', (tester) async {
       final now = DateTime(2026, 1, 10, 10, 15);
       late DateTime requestedWindow;
+      late DateTime requestedEnd;
       when(() => liveTvApi.getGuide(
         startDate: any(named: 'startDate'),
         endDate: any(named: 'endDate'),
@@ -204,6 +205,7 @@ void main() {
         userId: any(named: 'userId'),
       )).thenAnswer((call) async {
         requestedWindow = call.namedArguments[#startDate] as DateTime;
+        requestedEnd = call.namedArguments[#endDate] as DateTime;
         return {'Items': []};
       });
       final l10n = await pumpGuide(
@@ -211,6 +213,14 @@ void main() {
         surface: const Size(580, 700),
         now: () => now,
       );
+      final narrowEnd = requestedEnd;
+      tester.view.physicalSize = const Size(1400, 700);
+      await tester.pumpAndSettle();
+      expect(requestedEnd.isAfter(narrowEnd), isTrue);
+      tester.view.physicalSize = const Size(580, 700);
+      await tester.pumpAndSettle();
+      expect(requestedEnd, narrowEnd);
+
       final yesterday = now.subtract(const Duration(days: 1));
       await tester.tap(find.byIcon(Icons.calendar_today));
       await tester.pumpAndSettle();
@@ -376,10 +386,11 @@ void main() {
     // The parent row reserves one pixel for its bottom divider.
     expect(visibleRows[4].height, closeTo(profile.rowHeight - 1, 0.1));
 
-    final firstCells = RegExp(r'^GuideProgramRow[0-4]:0$');
+    final firstRowKeys = {
+      for (final channel in channels.take(5)) ValueKey(channel['Id'] as String),
+    };
     final programRows = find.byWidgetPredicate(
-      (widget) =>
-          widget is Focus && firstCells.hasMatch(widget.focusNode?.debugLabel ?? ''),
+      (widget) => widget is SizedBox && firstRowKeys.contains(widget.key),
     );
     expect(programRows, findsNWidgets(5));
     final programViewport = find.ancestor(

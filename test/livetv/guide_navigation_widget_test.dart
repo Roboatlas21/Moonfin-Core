@@ -477,6 +477,7 @@ void main() {
       stubLocalGroup();
       await pumpGuide(tester);
       await focus(tester, 'GuideShortcut:category:movies');
+      expect(_focusedLabel(), 'GuideShortcut:category:movies');
 
       await prefs.set(UserPreferences.liveTvCategoryDisplay, mode);
       await _pumpFrames(tester);

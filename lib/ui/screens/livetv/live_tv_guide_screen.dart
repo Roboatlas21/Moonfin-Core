@@ -1441,7 +1441,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             }
           });
         }
-        if (landscape) {
+        if (landscape || PlatformDetection.useDesktopUi) {
           _scheduleGuideWindowUpdate(profile.guideWindow);
         }
         // Portrait puts the title and date controls above Search. The
