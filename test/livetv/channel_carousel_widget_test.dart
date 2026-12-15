@@ -216,6 +216,8 @@ void main() {
     VoidCallback? onDismiss,
     VoidCallback? onShowControls,
     Duration inactivity = const Duration(seconds: 5),
+    bool centerCached = true,
+    VoidCallback? duringLoad,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1000, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -229,7 +231,10 @@ void main() {
         rawData: const {},
       ),
     );
-    final vm = _CarouselGuide(client, channels);
+    final vm = _CarouselGuide(client, [
+      for (final channel in channels)
+        if (centerCached || channel.id != 'ch10') channel,
+    ])..duringLoad = duringLoad;
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.buildTheme(ThemeRegistry.active),
@@ -266,6 +271,20 @@ void main() {
     userDataSync.publish('ch10', {'IsFavorite': false});
     await tester.pump();
     expect(tester.widget<ChannelCarouselCard>(card).isFavorite, isFalse);
+  });
+
+  testWidgets('an uncached carousel station retains a favorite update during loading', (tester) async {
+    userDataSync.reset();
+    addTearDown(userDataSync.reset);
+    await pumpOverlay(
+      tester,
+      centerCached: false,
+      duringLoad: () => userDataSync.publish('ch10', {'IsFavorite': true}),
+    );
+    final card = find.byWidgetPredicate(
+      (widget) => widget is ChannelCarouselCard && widget.channelName == 'Channel 10',
+    );
+    expect(tester.widget<ChannelCarouselCard>(card).isFavorite, isTrue);
   });
 
   testWidgets('the next carousel move can load after a listings failure', (tester) async {

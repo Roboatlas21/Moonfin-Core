@@ -467,7 +467,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
     // A schedule cache can be older than the Guide's selected lineup.
     for (final channel in widget.channels) {
-      if (missingIds.remove(channel.id)) channels.add(channel);
+      if (missingIds.remove(channel.id)) {
+        channels.add(channel.withSyncedUserData());
+      }
     }
     return channels..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
   }
