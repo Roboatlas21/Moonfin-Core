@@ -935,6 +935,62 @@ void main() {
     expectSelection(tester, 'ch0', sports);
   });
 
+  testTvGuide('in-player details can tune after a category resize', (tester) async {
+    channelCount = 2;
+    final selections = <GuidePlaybackSelection>[];
+    final now = guideTime(15);
+    final windows = <DateTime>[];
+    DateTime? programStart;
+    when(() => _guideRequest(liveTvApi, GuideFilter.sports)).thenAnswer((call) async {
+      final end = call.namedArguments[#endDate] as DateTime;
+      windows.add(end);
+      final start = programStart ??= end.subtract(const Duration(minutes: 30));
+      return {
+        'Items': [
+          ..._programsFor('ch1', flag: 'IsSports'),
+          if (start.isBefore(end)) {
+            'Id': 'late-sports',
+            'ChannelId': 'ch0',
+            'Name': 'Late Sports',
+            'StartDate': start.toIso8601String(),
+            'EndDate': start.add(const Duration(minutes: 15)).toIso8601String(),
+            'IsSports': true,
+          },
+        ],
+      };
+    });
+    await pumpGuide(
+      tester,
+      size: const Size(1920, 860),
+      miniPlayerMode: true,
+      initialFilter: sports,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(1)),
+      onChannelSelected: selections.add,
+      now: () => now,
+    );
+    final program = find.text('Late Sports');
+    expect(program, findsWidgets);
+    await tester.ensureVisible(program.first);
+    await tester.tap(program.first);
+    await _pumpFrames(tester);
+    expect(_alertDialog, findsOneWidget);
+
+    tester.view.physicalSize = const Size(710, 620);
+    await _pumpFrames(tester);
+    expect(windows.last.isBefore(programStart!), isTrue);
+    expect(find.widgetWithText(EpgChannelCell, 'Channel 0', skipOffstage: false), findsNothing);
+    final watch = find.descendant(
+      of: _alertDialog,
+      matching: find.textContaining(RegExp(r'^Watch')),
+    );
+    await tester.tap(watch);
+    await _pumpFrames(tester);
+    final selection = selections.single;
+    expect(selection.channel.id, 'ch0');
+    expect(selection.filter, sports);
+    expect(selection.channels.map((channel) => channel.id), ['ch0', 'ch1']);
+  });
+
   for (final (navigationKey, changeDate, timeButton) in [
     (null, false, null),
     for (final key in [LogicalKeyboardKey.arrowRight, LogicalKeyboardKey.tab, LogicalKeyboardKey.arrowUp])

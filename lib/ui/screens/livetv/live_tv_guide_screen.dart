@@ -4010,8 +4010,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     var channels = _vm.surfingChannels;
     var index = channels.indexWhere((channel) => channel.id == channelId);
     if (index < 0) {
-      // A live window move can remove the match while details are still open.
-      if (!fromDetails || !_hasProgrammeSearch) return;
+      // A window change can remove a category row while details are open.
+      if (!fromDetails || !_vm.filter.isProgrammeCategory) return;
       final channel = _vm.channelForId(channelId);
       if (channel == null) return;
       channels = [...channels, channel]
