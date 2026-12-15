@@ -268,6 +268,21 @@ void main() {
     expect(tester.widget<ChannelCarouselCard>(card).isFavorite, isFalse);
   });
 
+  testWidgets('a failed visible page retries once for the current carousel', (tester) async {
+    final vm = await pumpOverlay(tester);
+    vm.requests.clear();
+    vm.onEnsurePrograms = (_) async => throw TimeoutException('listings');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(vm.requests, hasLength(1));
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(vm.requests, [vm.requests.first, vm.requests.first]);
+    await tester.pump(const Duration(seconds: 1));
+    expect(vm.requests, hasLength(2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('the television canvas shows three whole cards and two half ones', () {
     final layout = ChannelCarouselCard.layoutFor(kTvDesignWidth);
 
@@ -457,7 +472,10 @@ void main() {
     vm.onEnsurePrograms = (ids) async {
       if (ids.single == 'old') await failing.future;
     };
-    final preceding = prewarm.ensureVisibleChannels(['old']);
+    final preceding = expectLater(
+      prewarm.ensureVisibleChannels(['old']),
+      throwsA(isA<TimeoutException>()),
+    );
     await tester.pump();
     final visible = expectLater(
       prewarm.ensureVisibleChannels(['new']),
@@ -469,12 +487,19 @@ void main() {
       ['closed'],
       isCurrent: () => open,
     );
+    var stillVisible = true;
+    final scrolledAway = prewarm.ensureVisibleChannels(
+      ['scrolled-away'],
+      isVisible: () => stillVisible,
+    );
     open = false;
+    stillVisible = false;
     failing.completeError(TimeoutException('the previous station failed'));
     await preceding;
     await visible;
     await reopened;
     await closing;
+    await scrolledAway;
     expect(vm.requests, [
       ['old'],
       ['new'],

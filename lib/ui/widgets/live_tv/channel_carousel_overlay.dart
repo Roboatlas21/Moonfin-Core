@@ -149,7 +149,10 @@ class ChannelCarouselPrewarm {
     );
   }
 
-  Future<void> _runExclusive(Future<void> Function() work) async {
+  Future<void> _runExclusive(
+    Future<void> Function() work, {
+    bool reportFailure = false,
+  }) async {
     final inFlight = _inFlight;
     if (inFlight != null) {
       await inFlight;
@@ -166,6 +169,7 @@ class ChannelCarouselPrewarm {
     try {
       await tracked;
     } catch (_) {
+      if (reportFailure) rethrow;
       // A failed warm/refresh leaves the last good cache in place.
     }
   }
@@ -232,17 +236,21 @@ class ChannelCarouselPrewarm {
   Future<void> ensureVisibleChannels(
     List<String> channelIds, {
     bool Function()? isCurrent,
+    bool Function()? isVisible,
   }) async {
     while (_inFlight != null && !_disposed) {
       await _waitForExclusiveWork();
     }
-    if (_disposed || isCurrent?.call() == false) return;
+    if (_disposed || isCurrent?.call() == false || isVisible?.call() == false) {
+      return;
+    }
     await _runExclusive(
       () => viewModel.ensureProgramsForChannels(
         channelIds,
         isCurrent: isCurrent,
         fromPlaybackLineup: true,
       ),
+      reportFailure: true,
     );
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
@@ -673,7 +681,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _loadTimer = Timer(_debounce, () => unawaited(_loadVisible()));
   }
 
-  Future<void> _loadVisible() async {
+  Future<void> _loadVisible({bool retry = true}) async {
     if (!_ready || !mounted || _dismissed) return;
     if (_loadingVisible) {
       _loadAgain = true;
@@ -681,16 +689,19 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     }
     _loadingVisible = true;
     final revision = widget.selectionRevision;
+    final center = _centeredId;
     bool isCurrent() =>
         mounted &&
         !_dismissed &&
         revision == widget.selectionRevision;
+    bool isVisible() => isCurrent() && center == _centeredId;
     try {
       final prewarm = widget.prewarm;
       if (prewarm != null) {
         await prewarm.ensureVisibleChannels(
           _neighborhood(),
           isCurrent: isCurrent,
+          isVisible: isVisible,
         );
       } else {
         await _vm.ensureProgramsForChannels(
@@ -701,7 +712,12 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         if (mounted) _vm.scheduleBoundaryRefresh();
       }
     } catch (_) {
-      // Keep cached cards when a newly visible channel can't be loaded.
+      if (retry && isVisible() && !_loadAgain) {
+        _loadTimer?.cancel();
+        _loadTimer = Timer(const Duration(seconds: 1), () {
+          if (isVisible()) unawaited(_loadVisible(retry: false));
+        });
+      }
     } finally {
       _loadingVisible = false;
       if (mounted && !_dismissed && _loadAgain) {

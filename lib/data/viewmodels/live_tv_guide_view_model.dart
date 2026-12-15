@@ -1797,9 +1797,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool Function()? isCurrent,
     bool fromPlaybackLineup = false,
   }) async {
-    final now = fromPlaybackLineup ? _now() : null;
-    final missing = channelIds.where((id) => !_hasLoadedPrograms(id, now)).toList();
-    if (missing.isEmpty) return;
     Future<bool> loadChunk(List<String> chunk) {
       if (!fromPlaybackLineup) return _loadProgramsBatch(chunk);
       final now = _now();
@@ -1820,25 +1817,36 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         },
       );
     }
-    for (var i = 0; i < missing.length; i += _programBatchSize) {
-      if (isCurrent?.call() == false) return;
-      final chunkIds = missing.sublist(
-        i,
-        min(i + _programBatchSize, missing.length),
-      );
-      final chunk = fromPlaybackLineup
-          ? chunkIds
-          : chunkIds.where((id) => channelForId(id) != null).toList();
-      if (await loadChunk(chunk)) continue;
-      // A boundary refresh or an expired window can retire this request.
-      if (!fromPlaybackLineup ||
-          _disposed ||
-          isCurrent?.call() == false ||
-          !await loadChunk(chunk)) {
-        return;
+    // While one chunk loads, coverage held for other stations can expire.
+    final passes = fromPlaybackLineup ? 2 : 1;
+    var requested = false;
+    for (var pass = 0; pass < passes; pass++) {
+      final now = fromPlaybackLineup ? _now() : null;
+      final missing = channelIds
+          .where((id) => !_hasLoadedPrograms(id, now))
+          .toList();
+      if (missing.isEmpty) break;
+      requested = true;
+      for (var i = 0; i < missing.length; i += _programBatchSize) {
+        if (isCurrent?.call() == false) return;
+        final chunkIds = missing.sublist(
+          i,
+          min(i + _programBatchSize, missing.length),
+        );
+        final chunk = fromPlaybackLineup
+            ? chunkIds
+            : chunkIds.where((id) => channelForId(id) != null).toList();
+        if (await loadChunk(chunk)) continue;
+        // A boundary refresh or an expired window can retire this request.
+        if (!fromPlaybackLineup ||
+            _disposed ||
+            isCurrent?.call() == false ||
+            !await loadChunk(chunk)) {
+          return;
+        }
       }
     }
-    _notifyListeners();
+    if (requested) _notifyListeners();
   }
 
   bool _hasLoadedPrograms(String id, DateTime? at) {

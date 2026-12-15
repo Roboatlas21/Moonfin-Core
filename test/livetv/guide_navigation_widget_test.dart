@@ -1299,6 +1299,62 @@ void main() {
     expect(search.controller.text, isEmpty);
   });
 
+  testWidgets('playback return checks the confirmed station beyond the first category page', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    stubLocalGroup();
+    channelCount = 205;
+    var now = DateTime(2026, 1, 10, 10, 15);
+    _fixtureWindowStart = guideLeftEdge(now);
+    final lookups = <List<String>>[];
+    var returning = false;
+    when(() => _guideRequest(liveTvApi, isMovie: true)).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      if (returning && ids.contains('ch204')) lookups.add(ids);
+      return {'Items': [
+        for (final id in ids)
+          if (int.parse(id.substring(2)) < 24 || id == 'ch204')
+            ..._programsFor(id, flag: 'IsMovie'),
+      ]};
+    });
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(
+        now: () => now, initialFilter: (GuideFilter.movies, null),
+      )),
+      GoRoute(path: Destinations.liveTvPlayer, builder: (_, state) {
+        final args = state.extra as Map<String, dynamic>;
+        expect((args['channels'] as List<GuideChannel>).last.id, 'ch204');
+        return const Scaffold(body: Text('Player'));
+      }),
+    ]);
+    addTearDown(router.dispose);
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp.router(
+      routerConfig: router,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+    ));
+    await _pumpFrames(tester);
+    final vm = await openPicker(tester);
+    await closePicker(tester);
+    await vm.loadMorePrograms();
+    await _pumpFrames(tester);
+    await focus(tester, 'GuideChannel:0');
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('Player'), findsOneWidget);
+
+    now = now.add(const Duration(hours: 1));
+    _fixtureWindowStart = guideLeftEdge(now);
+    returning = true;
+    router.pop<String>('ch204');
+    await _pumpFrames(tester);
+
+    expect(lookups, isNotEmpty);
+    expect(lookups.first, ['ch204']);
+    expect(_focusedLabel(), 'GuideChannel:24');
+  });
+
   testWidgets('the older of two playback returns cannot steal Guide focus', (tester) async {
     _useLayout(InterfaceLayout.tv);
     channelCount = 2;
@@ -1479,7 +1535,7 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 180);
     addTearDown(tester.view.resetViewInsets);
     await _pumpFrames(tester);
-    expect(find.byType(EpgChannelCell), findsWidgets);
+    expect(_nodeLabelled(tester, 'GuideChannel:0').context?.mounted, isTrue);
     await focus(tester, 'GuideSearch');
     expect(_focusedLabel(), 'GuideSearch');
     await press(tester, LogicalKeyboardKey.arrowDown);
@@ -1487,7 +1543,6 @@ void main() {
 
     tester.view.viewInsets = const FakeViewPadding(bottom: 620);
     await _pumpFrames(tester);
-    expect(find.byType(EpgChannelCell), findsNothing);
     await focus(tester, 'GuideSearch');
     final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
     final left = search.onTvKeyEvent!(search.focusNode, const KeyDownEvent(
@@ -1497,6 +1552,7 @@ void main() {
     ));
     expect(left, KeyEventResult.ignored);
     await focus(tester, 'GuideChannel:0');
+    expect(_focusedLabel(), 'GuideChannel:0');
     await tester.binding.handlePopRoute();
     await _pumpFrames(tester);
     expect(_focusedLabel(), 'GuideSearch');

@@ -814,7 +814,7 @@ void main() {
       addTearDown(vm.dispose);
       final first = now;
       await vm.load(windowStart: first);
-      final visible = vm.ensureProgramsForChannels(['outside'], fromPlaybackLineup: true);
+      final visible = vm.ensureProgramsForChannels(['c0', 'outside'], fromPlaybackLineup: true);
       await pumpEventQueue();
       now = vm.windowEnd.add(const Duration(minutes: 1));
       if (refresh) await vm.refreshCarouselPrograms();
@@ -823,6 +823,7 @@ void main() {
 
       final liveStart = now.subtract(LiveTvGuideViewModel.rollingRefreshLookback);
       expect(requestedStarts, [first, liveStart]);
+      expect(vm.unfilteredProgramsForChannel('c0').single.startDate.toUtc(), liveStart);
       expect(vm.unfilteredProgramsForChannel('outside').single.startDate.toUtc(), liveStart);
     });
   }

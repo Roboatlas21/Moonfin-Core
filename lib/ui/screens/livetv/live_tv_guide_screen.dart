@@ -4085,18 +4085,28 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!_mayTakeFocus || _channelSearchFocus.hasFocus) return;
     final restoredSearch = _channelSearch.text;
     Future<void> restoreFocus() async {
+      bool canRestore() =>
+          _mayTakeFocus &&
+          sameGuideSelection() &&
+          !_channelSearchFocus.hasFocus &&
+          _channelSearch.text == restoredSearch;
+      bool isVisible(String? id) =>
+          _vm.filteredChannels.any((channel) => channel.id == id);
+
       final home = confirmedChannelId ?? (search.isEmpty ? _homeChannelId : null);
-      final target = _vm.filteredChannels.any((channel) => channel.id == home)
-          ? home
-          : channelId;
-      await _restoreChannelFocus(
-        target,
-        () =>
-            _mayTakeFocus &&
-            sameGuideSelection() &&
-            !_channelSearchFocus.hasFocus &&
-            _channelSearch.text == restoredSearch,
-      );
+      if (confirmedChannelId != null &&
+          returnFilter.$1.isProgrammeCategory &&
+          _vm.hasMorePrograms &&
+          canRestore() &&
+          !isVisible(confirmedChannelId)) {
+        try {
+          await _vm.ensureCategoryChannel(confirmedChannelId);
+        } catch (_) {
+          // The launch channel remains the fallback if the lookup fails.
+        }
+      }
+      if (!canRestore()) return;
+      await _restoreChannelFocus(isVisible(home) ? home : channelId, canRestore);
     }
 
     if (_vm.state == GuideState.loading) {
