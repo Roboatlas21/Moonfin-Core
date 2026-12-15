@@ -901,11 +901,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
-    bool canRestore() =>
-        _canRestoreFocus(navigation) &&
-        !_browseFocus.hasFocus &&
-        !_channelSearchFocus.hasFocus &&
-        _vm.state == GuideState.ready;
+    bool canRestore() {
+      final ownsFocus =
+          _canRestoreFocus(navigation) &&
+          !_browseFocus.hasFocus &&
+          !_channelSearchFocus.hasFocus;
+      if (ownsFocus &&
+          _vm.state == GuideState.loading &&
+          _pendingGuideWindow != null) {
+        _didInitializeMiniPlayerMode = false;
+      }
+      return ownsFocus && _vm.state == GuideState.ready;
+    }
 
     if (currentChannelId != null &&
         currentChannelId != channel.id &&
@@ -2530,24 +2537,26 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _maybeLoadMore(index);
         final channel = channels[index];
         if (compactSearch) {
-          return Focus(
-            canRequestFocus: false,
-            onKeyEvent: _selectPendingChannel,
-            child: ListTile(
-              key: ValueKey(channel.id),
-              focusNode: _channelFocusNodeFor(index),
-              leading: channel.isFavorite
-                  ? Icon(
-                      Icons.favorite,
-                      size: 16,
-                      color: AppColors.red500,
-                      semanticLabel: AppLocalizations.of(context).favorited,
-                    )
-                  : null,
-              title: Text(channel.name),
-              trailing: channel.number == null ? null : Text(channel.number!),
-              onTap: () => _watchChannel(channel.id),
-            ),
+          // This row can reuse a focus node from the full grid.
+          final focusNode = _channelFocusNodeFor(index)
+            ..onKeyEvent = _compactSearchRowKey;
+          return ListTile(
+            key: ValueKey(channel.id),
+            focusNode: focusNode,
+            onFocusChange: (focused) {
+              if (focused) _trackChannelFocus(channel);
+            },
+            leading: channel.isFavorite
+                ? Icon(
+                    Icons.favorite,
+                    size: 16,
+                    color: AppColors.red500,
+                    semanticLabel: AppLocalizations.of(context).favorited,
+                  )
+                : null,
+            title: Text(channel.name),
+            trailing: channel.number == null ? null : Text(channel.number!),
+            onTap: () => _watchChannel(channel.id),
           );
         }
         final nowNext = _vm.nowNextForChannel(channel.id);
@@ -2588,6 +2597,19 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         );
       },
     );
+  }
+
+  KeyEventResult _compactSearchRowKey(FocusNode node, KeyEvent event) {
+    if (PlatformDetection.isTV &&
+        event.isActionable &&
+        event.logicalKey.isTowardStart(Directionality.of(context)) &&
+        _mayTakeFocus &&
+        _channelSearchFocus.context?.mounted == true) {
+      _onNavigationKey();
+      _channelSearchFocus.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return _selectPendingChannel(node, event);
   }
 
   KeyEventResult _selectPendingChannel(FocusNode _, KeyEvent event) {
@@ -2743,9 +2765,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     bool isAiring(GuideProgram program) =>
         !now.isBefore(program.startDate) && now.isBefore(program.endDate);
 
-    final listed =
-        _vm.unfilteredProgramsForChannel(channelId).where(isAiring).firstOrNull ??
-        _vm.programsForChannel(channelId).where(isAiring).firstOrNull;
+    final unfiltered =
+        _vm.unfilteredProgramsForChannel(channelId).where(isAiring).firstOrNull;
+    final filtered = _vm.programsForChannel(channelId).where(isAiring);
+    final listed = unfiltered == null
+        ? filtered.firstOrNull
+        : filtered.where((program) => program.id == unfiltered.id).firstOrNull ??
+            unfiltered;
     if (listed != null) return listed;
     final playing = widget.currentProgram;
     return playing != null && playing.channelId == channelId && isAiring(playing)
@@ -3766,6 +3792,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         return;
       }
       index = 0;
+    }
+    if (PlatformDetection.isTV &&
+        _nowNextScrollController.hasClients &&
+        MediaQuery.viewInsetsOf(context).bottom > 0) {
+      final navigation = _navigationRevision;
+      final choice = _vm.filterChoice;
+      await _restoreChannelFocus(
+        channels[index].id,
+        () => _canRestoreFocus(navigation, choice) && _gridHasFocus,
+      );
+      _resettingToEntryState = false;
+      return;
     }
     // Set the tracked focus target directly instead of waiting on the
     // channel row's own focus-change callback: the row can be scrolled many

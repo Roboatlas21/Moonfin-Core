@@ -1245,6 +1245,105 @@ void main() {
     expect(_focusedLabel(), 'GuideSearch');
   });
 
+  testTvGuide('mini-player focus survives a held resize', (tester) async {
+    stubGroups({for (var i = 0; i < channelCount; i++) 'ch$i': {'Local'}});
+    final first = Completer<void>();
+    final resized = Completer<void>();
+    final windows = <DateTime>[];
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      windows.add(call.namedArguments[#endDate] as DateTime);
+      if (windows.length == 1) await first.future;
+      if (windows.length == 2) await resized.future;
+      return _schedule(_ids(call));
+    });
+    await pumpGuide(tester,
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(5)),
+      initialFilter: (GuideFilter.all, 'Local'),
+      size: const Size(710, 620),
+      settle: false,
+    );
+    tester.view.physicalSize = const Size(1480, 860);
+    await _pumpFrames(tester);
+    expect(windows, hasLength(1));
+    await releasePage(tester, first);
+    expect(windows, hasLength(2));
+    expect(windows[1], isNot(windows[0]));
+    await releasePage(tester, resized);
+    expect(_focusedLabel(), 'GuideChannel:5');
+  });
+
+  testTvGuide('compact Search supports moving out and activating', (tester) async {
+    channelCount = 12;
+    await pumpRoutedGuide(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 620);
+    addTearDown(tester.view.resetViewInsets);
+    await _pumpFrames(tester);
+    await searchFor(tester, 'Channel 1');
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideSearch');
+    expect(_focusedLabel(), 'GuideChannel:0', reason: 'Search moves to the list');
+    expect(find.widgetWithText(ListTile, 'Channel 1'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(_focusedLabel(), 'GuideSearch', reason: 'results move back to Search');
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.select);
+    expect(playerSelection(tester).channel.id, 'ch1');
+  });
+
+  testTvGuide('compact Back can restore an offscreen home result', (tester) async {
+    channelCount = 24;
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch0');
+    await pumpRoutedGuide(tester);
+    await focus(tester, 'GuideChannel:3');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 620);
+    addTearDown(tester.view.resetViewInsets);
+    await _pumpFrames(tester);
+    await searchFor(tester, 'Channel');
+    final list = find.byType(ListView);
+    expect(list, findsOneWidget);
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(of: list, matching: find.byType(Scrollable)),
+    );
+    scroll.position.jumpTo(scroll.position.maxScrollExtent);
+    await _pumpFrames(tester);
+    expect(find.widgetWithText(ListTile, 'Channel 0'), findsNothing);
+    await focus(tester, 'GuideChannel:23');
+    await tester.binding.handlePopRoute();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:0');
+    expect(find.widgetWithText(ListTile, 'Channel 0'), findsOneWidget);
+  });
+
+  testTvGuide('the mini-player rail uses current recording status', (tester) async {
+    final now = guideTime(7);
+    final channel = GuideChannel.fromRawItem(_channelRaw(0));
+    Map<String, dynamic> listings({required bool withRecording}) => {
+      'Items': [{
+        'Id': 'same-airing',
+        'ChannelId': 'ch0',
+        'Name': 'Airing Sports',
+        'StartDate': now.subtract(const Duration(minutes: 5)).toIso8601String(),
+        'EndDate': now.add(const Duration(minutes: 5)).toIso8601String(),
+        'IsSports': true,
+        if (withRecording) 'TimerId': 'recording',
+      }],
+    };
+    stubListings((_, _) => listings(withRecording: false));
+    stubListings((_, _) => listings(withRecording: true), filter: sports);
+    await pumpGuide(tester, miniPlayerMode: true, currentChannel: channel, now: () => now);
+    final vm = await openPicker(tester);
+    await tester.tap(pickerOption('Sports'));
+    await _pumpFrames(tester);
+    await focus(tester, 'GuideChannel:0');
+    expect(vm.unfilteredProgramsForChannel('ch0').single.hasTimer, isFalse);
+    expect(vm.programsForChannel('ch0').single.hasTimer, isTrue);
+    final previewRecordingIcon = find.byElementPredicate(
+      (element) => element.widget is LiveTvRecordingIcon &&
+          element.findAncestorWidgetOfExactType<EpgProgramCell>() == null,
+    );
+    expect(previewRecordingIcon, findsOneWidget);
+  });
+
   testTvGuide('the tuned station rail shows its airing programme in a category', (tester) async {
     final now = guideTime(7);
     final channel = GuideChannel.fromRawItem(_channelRaw(0));
