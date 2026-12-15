@@ -377,7 +377,53 @@ void main() {
     expect(vm.filteredChannels.map((c) => c.id), ['1', '2', '3']);
     await vm.load();
     expect(vm.availableGroups, ['Local', 'Other']);
+    expectGuide(vm, local, ids: ['1', '3']);
   });
+
+  for (final outcome in ['restored', 'cancelled', 'removed', 'new viewer']) {
+    test('group recovery after a partial reply: $outcome', () async {
+      final api = _useGroupedApi(client);
+      final channels = [_channel('one'), _channel('two')];
+      final complete = ChannelGroupLineup(const {
+        'one': {'Local'},
+        'two': {'Other'},
+      }, channels: channels);
+      var reply = complete;
+      when(() => api.getChannelGroups(userId: any(named: 'userId')))
+          .thenAnswer((_) async => reply);
+      _stubChannels(api, channels);
+      stubPages((_, _) {});
+
+      final vm = await loadGuide(filter: local);
+      expectGuide(vm, local, ids: ['one']);
+      reply = ChannelGroupLineup(
+        const {'two': {'Other'}},
+        partial: true,
+        unresolvedChannelIds: const {'one'},
+      );
+      await vm.load();
+      expectGuide(vm, all, ids: ['one', 'two']);
+      expect(vm.availableGroups, ['Other']);
+
+      switch (outcome) {
+        case 'cancelled':
+          vm.setFilter(GuideFilter.all);
+        case 'removed':
+          reply = ChannelGroupLineup(const {}, channels: channels);
+          await vm.load();
+        case 'new viewer':
+          userDataSync.reset();
+          when(() => client.userId).thenReturn('next');
+      }
+      reply = complete;
+      await vm.load();
+      if (outcome == 'restored') {
+        expectGuide(vm, local, ids: ['one']);
+      } else {
+        expectGuide(vm, all, ids: ['one', 'two']);
+      }
+    });
+  }
 
   for (final filter in [GuideFilter.sports, GuideFilter.favorites]) {
     test('opening $filter requests only the selected filter', () async {

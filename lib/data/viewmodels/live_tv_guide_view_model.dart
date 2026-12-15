@@ -506,6 +506,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   List<String> _availableGroups = const [];
   Set<String>? _programmeCategories;
   String? _selectedGroup;
+  String? _groupToRestore;
+  (int, String?)? _groupViewer;
   String _channelQuery = '';
   int _searchRevision = 0;
 
@@ -1102,6 +1104,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void setFilter(GuideFilter value, {String? group, bool clearSearch = false}) {
     if (group != null && !_groupCounts.containsKey(group)) return;
+    _groupToRestore = null;
     final queryChanged = clearSearch && _channelQuery.isNotEmpty;
     final filterChanged = _filter != value;
     final groupChanged = _selectedGroup != group;
@@ -1594,7 +1597,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             .map((channel) => channel.withSyncedUserData())
             .toList()
           ..sort(comparatorFor(_sortBy));
-    _applyChannelGroups(groups);
+    _applyChannelGroups(groups, (session, userId));
     _lineupSession = session;
     return true;
   }
@@ -1617,7 +1620,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  void _applyChannelGroups(ChannelGroupLineup? lineup) {
+  void _applyChannelGroups(ChannelGroupLineup? lineup, (int, String?) viewer) {
     _channelGroups = lineup?.groupsByChannelId ?? const {};
     _programmeCategories =
         lineup != null && !lineup.partial && lineup.channelsComplete
@@ -1631,7 +1634,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     _groupCounts = counts;
     _availableGroups = counts.keys.toList()..sort(_compareGroups);
-    if (!counts.containsKey(_selectedGroup)) _selectedGroup = null;
+    // Only show confirmed memberships, but retain intent across an outage.
+    final sameViewer = _groupViewer == null || _groupViewer == viewer;
+    final group = _selectedGroup ?? (sameViewer ? _groupToRestore : null);
+    _selectedGroup = counts.containsKey(group) ? group : null;
+    final incomplete =
+        lineup == null || lineup.partial || !lineup.channelsComplete;
+    _groupToRestore = sameViewer && incomplete && _selectedGroup == null
+        ? group
+        : null;
+    _groupViewer = viewer;
   }
 
   void _resetPrograms() {
