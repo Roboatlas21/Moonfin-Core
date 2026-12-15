@@ -895,6 +895,7 @@ void main() {
     int channelCount, {
     int initialIndex = 0,
     int selectionRevision = 0,
+    bool trackSelection = true,
     double width = _stripWidth,
   }) async {
     await tester.binding.setSurfaceSize(const Size(_surfaceWidth, 600));
@@ -911,7 +912,7 @@ void main() {
                 channels: _lineup(channelCount),
                 initialIndex: initialIndex,
                 selectionRevision: selectionRevision,
-                onChannelCentered: centred.add,
+                onChannelCentered: trackSelection ? centred.add : null,
               ),
             ),
           ),
@@ -922,58 +923,25 @@ void main() {
     return centred;
   }
 
-  testWidgets('changed initial index restores the centered channel', (
-    tester,
-  ) async {
-    await pumpCarousel(tester, 20, initialIndex: 7);
-    Finder selected() => find.byWidgetPredicate(
-      (widget) => widget is ChannelCarouselCard && widget.centered,
-    );
-    expect(
-      tester.widget<ChannelCarouselCard>(selected()).channelName,
-      'Channel 7',
-    );
+  for (final (name, count, index, revision) in [
+    ('changed initial index restores the centered channel', 20, 3, 0),
+    ('a new scrolling lineup centers the playing station on screen', 24, 17, 1),
+  ]) {
+    testWidgets(name, (tester) async {
+      final selected = find.byWidgetPredicate((widget) => widget is ChannelCarouselCard && widget.centered);
+      String selectedName() => tester.widget<ChannelCarouselCard>(selected).channelName;
+      await pumpCarousel(tester, 20, initialIndex: 7);
+      expect(selectedName(), 'Channel 7');
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(ThemeRegistry.active),
-        home: Scaffold(
-          body: Center(
-            child: SizedBox(
-              width: _stripWidth,
-              child: ChannelCarousel(channels: _lineup(20), initialIndex: 3),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(
-      tester.widget<ChannelCarouselCard>(selected()).channelName,
-      'Channel 3',
-    );
-  });
-
-  testWidgets('a new scrolling lineup centers the playing station on screen', (
-    tester,
-  ) async {
-    await pumpCarousel(tester, 20, initialIndex: 7);
-    await pumpCarousel(tester, 24, initialIndex: 17, selectionRevision: 1);
-    await tester.pumpAndSettle();
-    final selected = find.byWidgetPredicate(
-      (widget) => widget is ChannelCarouselCard && widget.centered,
-    );
-    expect(selected, findsOneWidget);
-    expect(
-      tester.widget<ChannelCarouselCard>(selected).channelName,
-      'Channel 17',
-    );
-    expect(
-      tester.getCenter(selected).dx,
-      closeTo(tester.getCenter(find.byType(ChannelCarousel)).dx, 2),
-    );
-  });
+      await pumpCarousel(tester, count, initialIndex: index, selectionRevision: revision, trackSelection: revision != 0);
+      if (revision != 0) await tester.pumpAndSettle();
+      expect(selected, findsOneWidget);
+      expect(selectedName(), 'Channel $index');
+      if (revision != 0) {
+        expect(tester.getCenter(selected).dx, closeTo(tester.getCenter(find.byType(ChannelCarousel)).dx, 2));
+      }
+    });
+  }
 
   for (final expired in [false, true]) {
     testWidgets('a selection revision blocks repeats (watchdog expired: $expired)', (

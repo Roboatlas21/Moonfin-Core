@@ -115,42 +115,39 @@ void main() {
       expect(requested(), hasLength(1));
     });
 
-    test('a guarded GET keeps its timeout and checks each redirect', () async {
-      final dio = dioFor(
-        '/elsewhere?step=1',
-        sameOriginOnly: false,
-        nextRedirect: '/final?step=2',
-      )..options.followRedirects = true;
-      const timeout = Duration(seconds: 6);
-      final response = await dio.get(
-        '/start',
-        queryParameters: {'original': '1'},
-        options: Options(
-          followRedirects: false,
-          receiveTimeout: timeout,
-          extra: {sameOriginRedirectsOnly: true},
-        ),
-      );
-      expect(response.statusCode, 200);
-      expect(requested().map((uri) => uri.path), [
-        '/start',
-        '/elsewhere',
-        '/final',
-      ]);
-      expect(requested().map((uri) => uri.queryParameters), [
-        {'original': '1'},
-        {'step': '1'},
-        {'step': '2'},
-      ]);
-      expect(
-        requests.map((request) => request.followRedirects),
-        everyElement(isFalse),
-      );
-      expect(
-        requests.map((request) => request.receiveTimeout),
-        everyElement(timeout),
-      );
-    });
+    for (final (name, destination, allowed) in [
+      ('a guarded GET keeps its timeout and checks each redirect', '/final?step=2', true),
+      ('a guarded request blocks a later redirect to another origin', 'https://other.example/next', false),
+    ]) {
+      test(name, () async {
+        const timeout = Duration(seconds: 6);
+        final dio = dioFor('/elsewhere?step=1', sameOriginOnly: false, nextRedirect: destination)
+          ..options.followRedirects = true;
+        final response = dio.get(
+          '/start',
+          queryParameters: {'original': '1'},
+          options: Options(
+            followRedirects: false,
+            receiveTimeout: timeout,
+            extra: {sameOriginRedirectsOnly: true},
+          ),
+        );
+        if (allowed) {
+          expect((await response).statusCode, 200);
+        } else {
+          await expectLater(response, throwsA(
+            isA<DioException>().having((e) => e.response?.statusCode, 'status', 307),
+          ));
+        }
+        expect(requested().map((uri) => uri.toString()), [
+          'https://silo.example/start?original=1',
+          'https://silo.example/elsewhere?step=1',
+          if (allowed) 'https://silo.example/final?step=2',
+        ]);
+        expect(requests.map((r) => r.followRedirects), everyElement(isFalse));
+        expect(requests.map((r) => r.receiveTimeout), everyElement(timeout));
+      });
+    }
 
     test('an ordinary redirect uses the client receive timeout', () async {
       const clientTimeout = Duration(seconds: 30);
@@ -168,30 +165,6 @@ void main() {
       final dio = dioFor('https://other.example/next', sameOriginOnly: false);
       expect(await send(dio), 200);
       expect(requested().last.host, 'other.example');
-    });
-
-    test('a guarded request blocks a later redirect to another origin', () async {
-      final dio = dioFor(
-        '/elsewhere',
-        sameOriginOnly: false,
-        nextRedirect: 'https://other.example/next',
-      );
-      await expectLater(
-        dio.get(
-          '/start',
-          options: Options(
-            followRedirects: false,
-            extra: {sameOriginRedirectsOnly: true},
-          ),
-        ),
-        throwsA(
-          isA<DioException>().having((e) => e.response?.statusCode, 'status', 307),
-        ),
-      );
-      expect(requested().map((uri) => uri.toString()), [
-        'https://silo.example/start',
-        'https://silo.example/elsewhere',
-      ]);
     });
   });
 }

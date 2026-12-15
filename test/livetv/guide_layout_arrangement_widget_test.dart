@@ -303,13 +303,10 @@ void main() {
 
   Future<void> checkCompactGuide(WidgetTester tester, {required bool tv}) async {
     const surface = Size(960, 540);
-    await pumpGuide(tester, surface: surface);
+    final l10n = await pumpGuide(tester, surface: surface);
 
     final rail = tester.getRect(find.byType(EpgFilterRail));
     final hero = tester.getRect(find.byType(EpgHeroPreview));
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(LiveTvGuideScreen)),
-    );
     final now = tester.getRect(find.text(l10n.now));
     final channelCells = find.byType(EpgChannelCell);
     final area = guideAvailableArea(
@@ -352,52 +349,27 @@ void main() {
     );
     expect(hero.top - toolbar.bottom, inInclusiveRange(0, 8));
     expect(now.top - hero.bottom, lessThanOrEqualTo(8));
-    final mountedRows = channelCells.evaluate().length;
-    expect(mountedRows, greaterThanOrEqualTo(5));
-    final viewport = tester.getRect(
-      find.ancestor(of: channelCells.first, matching: find.byType(Viewport)),
-    );
-    final visibleArea = viewport.intersect(Offset.zero & surface);
-    final visibleRows = <Rect>[];
-    for (var i = 0; i < mountedRows; i++) {
-      final cell = channelCells.at(i);
-      final row = find
-          .ancestor(of: cell, matching: find.byType(Container))
-          .first;
+    Rect visibleRow(Finder row) {
+      final viewport = find.ancestor(of: row, matching: find.byType(Viewport)).first;
+      final area = tester.getRect(viewport).intersect(Offset.zero & surface);
       final bounds = tester.getRect(row);
-      if (bounds.top >= visibleArea.top &&
-          bounds.bottom <= visibleArea.bottom) {
-        visibleRows.add(tester.getRect(cell));
-      }
+      expect(bounds.top, greaterThanOrEqualTo(area.top));
+      expect(bounds.bottom, lessThanOrEqualTo(area.bottom));
+      return bounds;
     }
-    expect(visibleRows, hasLength(greaterThanOrEqualTo(5)));
-    // The parent row reserves one pixel for its bottom divider.
-    expect(visibleRows[4].height, closeTo(profile.rowHeight - 1, 0.1));
 
-    final firstRowKeys = {
-      for (final channel in channels.take(5)) ValueKey(channel['Id'] as String),
-    };
-    final programRows = find.byWidgetPredicate(
-      (widget) => widget is SizedBox && firstRowKeys.contains(widget.key),
-    );
-    expect(programRows, findsNWidgets(5));
-    final programViewport = find.ancestor(
-      of: programRows.first,
-      matching: find.byType(Viewport),
-    ).first;
-    final visiblePrograms = tester.getRect(programViewport).intersect(Offset.zero & surface);
-    for (var i = 0; i < 5; i++) {
-      final id = ValueKey(channels[i]['Id'] as String);
-      final programRow = find.byWidgetPredicate(
-        (widget) => widget is SizedBox && widget.key == id,
+    expect(channelCells, findsAtLeastNWidgets(5));
+    for (final channel in channels.take(5)) {
+      final cell = find.byWidgetPredicate(
+        (widget) => widget is EpgChannelCell && widget.name == channel['Name'],
       );
-      final bounds = tester.getRect(programRow);
-      final channelCell = find.byWidgetPredicate(
-        (widget) => widget is EpgChannelCell && widget.name == channels[i]['Name'],
-      );
-      expect(bounds.top, closeTo(tester.getRect(channelCell).top, 0.1));
-      expect(bounds.top, greaterThanOrEqualTo(visiblePrograms.top));
-      expect(bounds.bottom, lessThanOrEqualTo(visiblePrograms.bottom));
+      final id = ValueKey(channel['Id'] as String);
+      final program = find.byWidgetPredicate((widget) => widget is SizedBox && widget.key == id);
+      visibleRow(find.ancestor(of: cell, matching: find.byType(Container)).first);
+      final bounds = tester.getRect(cell);
+      // The parent row reserves one pixel for its bottom divider.
+      expect(bounds.height, closeTo(profile.rowHeight - 1, 0.1));
+      expect(visibleRow(program).top, closeTo(bounds.top, 0.1));
     }
   }
 
