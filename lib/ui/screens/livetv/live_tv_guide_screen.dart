@@ -4014,7 +4014,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_channelSearchFocus.hasFocus) return;
     final restoredSearch = _channelSearch.text;
     Future<void> restoreFocus() async {
-      final home = search.isEmpty ? _homeChannelId : confirmedChannelId;
+      final home = confirmedChannelId ?? (search.isEmpty ? _homeChannelId : null);
       final target = _vm.filteredChannels.any((channel) => channel.id == home)
           ? home
           : channelId;

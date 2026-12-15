@@ -874,10 +874,16 @@ void main() {
         await _pumpFrames(tester);
         expect(find.text('Player'), findsNothing);
 
-        for (final confirmed in [null, 'ch1', 'ch0']) {
-          search.controller.text = 'Channel 1';
+        for (final (query, confirmed) in [
+          ('Channel 1', null),
+          ('Channel 1', 'ch1'),
+          ('Channel 1', 'ch0'),
+          ('', 'ch1'),
+        ]) {
+          search.controller.text = query;
           await _pumpFrames(tester);
-          final tapFromSearch = label == 'Movies' && confirmed == 'ch1';
+          final tapFromSearch =
+              query.isNotEmpty && label == 'Movies' && confirmed == 'ch1';
           if (tapFromSearch) {
             search.focusNode.requestFocus();
             await tester.pump();
@@ -890,7 +896,10 @@ void main() {
             );
             await _pumpFrames(tester);
           } else {
-            await focus(tester, 'GuideChannel:0');
+            await focus(
+              tester,
+              query.isEmpty ? 'GuideChannel:1' : 'GuideChannel:0',
+            );
             await press(tester, LogicalKeyboardKey.select);
           }
           expect(find.text('Player'), findsOneWidget);
