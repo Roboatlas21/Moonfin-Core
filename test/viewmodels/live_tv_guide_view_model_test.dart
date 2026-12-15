@@ -599,8 +599,8 @@ void main() {
     });
   }
 
-  for (final sortDuringRestore in [false, true]) {
-    test('Favorites Search restoration follows a window move or sort (sort: $sortDuringRestore)', () async {
+  for (final change in ['window move', 'sort', 'refresh', 'refresh then leave']) {
+    test('Favorites Search restoration follows a $change', () async {
       final channels = _numberedChannels(120);
       for (final channel in channels.skip(118)) {
         channel['UserData'] = {'IsFavorite': true};
@@ -631,17 +631,29 @@ void main() {
       await pumpEventQueue();
       expect(oldRestoreStarted, isTrue);
 
-      if (sortDuringRestore) {
+      if (change == 'sort') {
         vm.setSortBy(ChannelSortBy.number);
-      } else {
+      } else if (change == 'window move') {
         await vm.setWindowStart(next, livePosition: true);
+      } else {
+        await vm.replacePrograms(channelIds: ['c119'], from: first, to: next);
+        if (change == 'refresh then leave') vm.setFilter(GuideFilter.all);
+        stale.completeError(TimeoutException('old Favorites listings'));
       }
       await pumpEventQueue();
-      final window = sortDuringRestore ? first : next;
+      if (change == 'refresh then leave') {
+        expect(vm.filter, GuideFilter.all);
+        expect(vm.hasProgramsFor('c118'), isFalse);
+        expect(vm.state, GuideState.ready);
+        return;
+      }
+      final window = change == 'window move' ? next : first;
       expect(vm.programsForChannel('c118').single.startDate.toUtc(), window);
       expect(vm.programsForChannel('c119').single.startDate.toUtc(), window);
-      stale.completeError(TimeoutException('old Favorites listings'));
-      await pumpEventQueue();
+      if (!stale.isCompleted) {
+        stale.completeError(TimeoutException('old Favorites listings'));
+        await pumpEventQueue();
+      }
       expect(vm.state, GuideState.ready);
       expect(vm.programsForChannel('c118').single.startDate.toUtc(), window);
     });

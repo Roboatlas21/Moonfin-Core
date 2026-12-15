@@ -614,11 +614,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       (_programGeneration, _listingRevision, _categoryRequest);
 
   Future<void> _restoreFavoriteListings() async {
+    final load = _loadGeneration;
     final scope = (_programGeneration, _listingRevision, _categoryRequest);
     _favoritesRestoreScope = scope;
-    bool ownsRestore() =>
+    bool sameSelection() =>
         !_disposed &&
-        scope == (_programGeneration, _listingRevision, _categoryRequest);
+        load == _loadGeneration &&
+        scope.$2 == _listingRevision &&
+        scope.$3 == _categoryRequest;
+    bool ownsRestore() => sameSelection() && scope.$1 == _programGeneration;
     List<String> missingFavorites() => [
       for (final channel in filteredChannels)
         if (!_programsLoadedIds.contains(channel.id)) channel.id,
@@ -638,7 +642,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _listingLoadError = error;
       _notifyListeners();
     } finally {
-      if (_favoritesRestoreScope == scope) _favoritesRestoreScope = null;
+      if (_favoritesRestoreScope == scope) {
+        _favoritesRestoreScope = null;
+        // Refreshes can retire a batch without replacing the Favorites selection.
+        if (sameSelection() && scope.$1 != _programGeneration) {
+          unawaited(_restoreFavoriteListings());
+        }
+      }
     }
   }
 
