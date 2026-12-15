@@ -176,6 +176,33 @@ void main() {
     }
   });
 
+  test('category Search rechecks a listing when a recording changes during lookup', () async {
+    _stubChannels(liveTv, _numberedChannels(201));
+    final beforeRecording = Completer<Map<String, dynamic>>();
+    var lookups = 0;
+    when(() => _guide(liveTv, category: GuideFilter.sports)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      if (!ids.contains('c200')) return _listings(ids, sports: true);
+      if (++lookups == 1) return beforeRecording.future;
+      return {'Items': [
+        _program('p-c200', 'c200', isSports: true)..['TimerId'] = 'recording',
+      ]};
+    });
+    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+    addTearDown(vm.dispose);
+    await vm.load();
+    vm.setChannelQuery('c200');
+    await pumpEventQueue();
+    expect(lookups, 1);
+
+    await vm.recordingChanged();
+    beforeRecording.complete(_listings(['c200'], sports: true));
+    await pumpEventQueue();
+
+    expect(lookups, 2);
+    expect(vm.programsForChannel('c200').single.hasTimer, isTrue);
+  });
+
   test('group search keeps the surfing lineup and partial replies retain confirmed groups', () async {
     final api = _useGroupedApi(client);
     final channels = [
@@ -850,6 +877,32 @@ void main() {
     await request;
 
     expect(vm.hasUnfilteredListingsFor('left'), isFalse);
+  });
+
+  test('a visible carousel load reports when both attempts lose their window', () async {
+    _stubChannels(liveTv, [_channel('c0')]);
+    final pending = [Completer<Map<String, dynamic>>(), Completer<Map<String, dynamic>>()];
+    var attempts = 0;
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      return ids.contains('outside') ? pending[attempts++].future : _listings(ids);
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+
+    final visible = expectLater(
+      vm.ensureProgramsForChannels(['outside'], fromPlaybackLineup: true),
+      throwsStateError,
+    );
+    for (final request in pending) {
+      await pumpEventQueue();
+      await vm.refreshCarouselPrograms();
+      request.complete(_listings(['outside']));
+    }
+    await visible;
+    expect(attempts, 2);
+    expect(vm.hasUnfilteredListingsFor('outside'), isFalse);
   });
 
   for (final (selection, choice) in [

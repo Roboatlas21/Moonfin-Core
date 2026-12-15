@@ -78,6 +78,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideTune;
+  int? _pendingGuideTuneRequest;
   int? _pendingGuideTuneSession;
   final _manager = GetIt.instance<PlaybackManager>();
   // media_kit isn't registered on platforms that run a different backend, so
@@ -854,6 +855,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _guideFilter = selection.filter;
     _carouselSelectionRevision++;
     _pendingGuideTune = null;
+    _pendingGuideTuneRequest = null;
     _pendingGuideTuneSession = null;
   }
 
@@ -913,6 +915,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _clearChannelFailedCard();
     _seekCommitTimer?.cancel();
     _seekTarget = null;
+    _pendingGuideTuneRequest = null;
     _pendingGuideTuneSession = null;
     final channel = _currentChannel;
     if (_pendingGuideTune == null) {
@@ -942,6 +945,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           enableTranscoding: true,
         );
         requestRevision = _manager.playbackRequestRevision;
+        if (_pendingGuideTune != null && requestRevision != previousRequest) {
+          _pendingGuideTuneRequest = requestRevision;
+        }
         return playback;
       },
     );
@@ -974,6 +980,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   bool _isPendingGuideTuneReady(PlaybackBringupState state) =>
       state.phase == PlaybackBringupPhase.ready &&
+      _pendingGuideTuneRequest == _manager.playbackRequestRevision &&
       _pendingGuideTuneSession != null &&
       state.sessionToken == _pendingGuideTuneSession &&
       state.sessionToken == _manager.playbackSessionToken &&
@@ -1001,6 +1008,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final token = state.sessionToken;
     if (state.phase.isInProgress &&
         token != null &&
+        _pendingGuideTuneRequest == _manager.playbackRequestRevision &&
         state.itemId == _pendingGuideTune?.channel.id &&
         _pendingGuideTune != null &&
         token > (_pendingGuideTuneSession ?? -1)) {
@@ -1545,6 +1553,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         _dismissChannelCarousel();
         return;
       }
+      if (selectedIndex == previousIndex) return;
 
       // Keep the carousel open while restoring the previously working stream
       // and its metadata. The overlay owns the visible centered selection.
@@ -1694,12 +1703,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _showPlaybackInfo() {
+    if (_isStopping) return;
     unawaited(() async {
       final (transcodingInfo, device) = await (
         fetchOwnTranscodingInfo(_client, _manager.currentResolution),
         playbackDeviceLabel(),
       ).wait;
-      if (!mounted) return;
+      if (!mounted || _isStopping) return;
       await showStreamInfoDialog(
         context: context,
         title: AppLocalizations.of(context).playbackInformation,
@@ -1744,6 +1754,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _showAudioSelector() {
+    if (_isStopping) return;
     final l10n = AppLocalizations.of(context);
     final streams = _streamsOfType('Audio');
     if (streams.isEmpty) return;
@@ -1788,6 +1799,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _showSubtitleSelector() {
+    if (_isStopping) return;
     final l10n = AppLocalizations.of(context);
     final streams = _streamsOfType('Subtitle');
     final captions = _captions.tracks;
@@ -1860,6 +1872,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _showBitrateSelector() {
+    if (_isStopping) return;
     final l10n = AppLocalizations.of(context);
     final options = <int?>[null, 40, 20, 12, 8, 4, 2];
     final current = _manager.maxBitrateOverrideMbps;

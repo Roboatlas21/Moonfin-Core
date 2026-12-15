@@ -1527,6 +1527,21 @@ void main() {
     expect(_focusedLabel(), 'GuideSearch');
   });
 
+  for (final query in ['Channel 0', 'No station']) {
+    testWidgets('TV Search retains a navigation target when its focused row disappears ($query)', (tester) async {
+      _useLayout(InterfaceLayout.tv);
+      await pumpGuide(tester);
+      await focus(tester, 'GuideSearch');
+      tester.widget<LocalSearchField>(find.byType(LocalSearchField)).controller.text = query;
+      await focus(tester, 'GuideChannel:3');
+      expect(_focusedLabel(), 'GuideChannel:3');
+
+      await _pumpFrames(tester);
+
+      expect(_focusedLabel(), query == 'Channel 0' ? 'GuideChannel:0' : 'GuideSearch');
+    });
+  }
+
   testWidgets('TV Search points only to mounted controls with the keyboard inset', (
     tester,
   ) async {

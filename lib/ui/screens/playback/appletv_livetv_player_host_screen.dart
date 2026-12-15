@@ -1127,9 +1127,8 @@ class _AppleTvLiveTvPlayerHostScreenState
     if (!mounted) return;
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
     if (updated == null) return;
-    // The native carousel and channel buttons follow this order, so it sorts
-    // the way the guide and the Flutter carousel do.
-    if (_carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst) {
+    if (_guideFilter.$2 == null &&
+        _carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst) {
       final currentId = _currentChannel.id;
       updated.sort(
         LiveTvGuideViewModel.comparatorFor(ChannelSortBy.favoritesFirst),
@@ -1215,6 +1214,7 @@ class _AppleTvLiveTvPlayerHostScreenState
                     child: Text(l10n.close),
                   ),
                   TextButton(
+                    autofocus: true,
                     onPressed: _retryCurrentChannel,
                     child: Text(l10n.retry),
                   ),

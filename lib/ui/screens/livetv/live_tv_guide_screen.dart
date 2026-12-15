@@ -631,15 +631,33 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           _pendingPickerRestore == null &&
           !_pickerOpen &&
           _mayTakeFocus) {
-        final newIndex = channels.indexWhere(
+        var newIndex = channels.indexWhere(
           (channel) => channel.id == previousId,
         );
+        final replaceHiddenSearchRow = newIndex < 0 &&
+            index >= channels.length &&
+            PlatformDetection.isTV &&
+            _vm.state == GuideState.ready &&
+            _channelSearch.text.trim().isNotEmpty;
+        if (replaceHiddenSearchRow) {
+          if (channels.isEmpty) {
+            _channelSearchFocus.requestFocus();
+            return;
+          }
+          newIndex = 0;
+        }
         if (newIndex >= 0 && newIndex != index) {
-          if (pending != null) return; // The scheduled rebind follows this ID.
+          final channel = channels[newIndex];
+          if (pending == channel.id) return;
           _channelRailFocused.value = true;
           _focusedProgram.value = null;
-          _focusedChannel.value = channels[newIndex];
-          unawaited(_rebindChannelFocus(previousId));
+          _focusedChannel.value = channel;
+          unawaited(
+            _rebindChannelFocus(
+              channel.id,
+              replaceHiddenSearchRow: replaceHiddenSearchRow,
+            ),
+          );
           return;
         }
       }
@@ -657,6 +675,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Future<void> _rebindChannelFocus(
     String channelId, {
     FocusNode? fromControl,
+    bool replaceHiddenSearchRow = false,
   }) async {
     final request = (token: Object(), channelId: channelId);
     _pendingChannelRebind = request;
@@ -681,7 +700,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return !movedToAnotherRow &&
           _focusedChannel.value?.id == channelId &&
           _channelRailFocused.value &&
-          (FocusManager.instance.primaryFocus == null || _gridHasFocus);
+          (FocusManager.instance.primaryFocus == null ||
+              _gridHasFocus ||
+              (replaceHiddenSearchRow && _channelSearchFocus.hasPrimaryFocus));
     }
 
     await _restoreChannelFocus(channelId, canRestore);

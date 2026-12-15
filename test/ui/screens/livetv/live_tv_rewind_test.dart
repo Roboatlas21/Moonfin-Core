@@ -533,6 +533,10 @@ void main() {
     final carousel = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
     expect(carousel.channels.map((card) => card.channelId), ['ard', 'news24']);
     expect(carousel.channels[carousel.initialIndex].channelId, 'news24');
+    manager.failedChannel = 'news24';
+    await press(tester, LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, ['news24', 'zdf', 'news24']);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -658,6 +662,7 @@ void main() {
     'failure',
     'retry',
     'late ready',
+    'replacement ready',
     'ready before failure',
   ]) {
     testWidgets(
@@ -724,13 +729,23 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 100));
         }
+        if (attempt == 'replacement ready') {
+          manager.failedChannel = null;
+          await manager.playItems([
+            AggregatedItem(id: 'zdf', serverId: 'test', rawData: {}),
+          ]);
+          await tester.pump();
+          expect(currentChannel(), 'ard');
+        }
         final keptSports =
-            attempt == 'failure' || attempt == 'ready before failure';
+            attempt == 'failure' ||
+            attempt == 'ready before failure' ||
+            attempt == 'replacement ready';
         await press(tester, LogicalKeyboardKey.channelUp);
         expect(manager.playedChannelIds, [
           'ard',
           'zdf',
-          if (attempt == 'retry') 'zdf',
+          if (attempt == 'retry' || attempt == 'replacement ready') 'zdf',
           keptSports ? 'ard' : 'news24',
         ]);
         await tester.tap(find.byTooltip(l10n.guide));
@@ -807,6 +822,28 @@ void main() {
     await tester.pump();
     await sendNativeAction(tester, {'event': 'presented'});
   }
+
+  testWidgets('native carousel keeps named group order when a favorite changes', (tester) async {
+    const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvChannelSortBy,
+      ChannelSortBy.favoritesFirst,
+    );
+    var cards = <Map>[];
+    await pumpNativePlayer(tester, (call) {
+      if (call.method == 'setUiMetadata') {
+        cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
+      }
+    }, channels: const [news24, zdf], guideFilter: news);
+    expect(cards.map((card) => card['id']), ['news24', 'zdf']);
+
+    userDataSync.publish('zdf', {'IsFavorite': true});
+    await tester.pumpAndSettle();
+
+    expect(cards.map((card) => card['id']), ['news24', 'zdf']);
+    expect(cards.last['isFavorite'], isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final native in [false, true]) {
     for (final late in [false, true]) {
@@ -1105,6 +1142,18 @@ void main() {
       await tester.pump(const Duration(seconds: 36));
       await tester.pump();
       expect(messages, queuedMessage ? isEmpty : [request]);
+      if (queuedMessage) {
+        String? focusedAction() =>
+            (FocusManager.instance.primaryFocus?.context
+                    ?.findAncestorWidgetOfExactType<TextButton>()
+                    ?.child as Text?)
+                ?.data;
+        expect(focusedAction(), l10n.retry);
+        await press(tester, LogicalKeyboardKey.arrowLeft);
+        expect(focusedAction(), l10n.close);
+        await press(tester, LogicalKeyboardKey.arrowRight);
+        expect(focusedAction(), l10n.retry);
+      }
 
       manager.publishBringup(PlaybackBringupState(
         phase: PlaybackBringupPhase.ready,
@@ -1334,14 +1383,25 @@ void main() {
   testWidgets('Stop ends the stream and goes back to the guide', (
     tester,
   ) async {
-    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    final returned = <String?>[];
+    final router = await pumpRoutedPlayer(
+      tester,
+      Destinations.liveTvGuide,
+      onReturn: returned.add,
+    );
     expect(topLocation(router), Destinations.liveTvPlayer);
 
+    final teardown = Completer<void>();
+    manager.stopTeardown = teardown.future;
     await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+    await tester.tap(find.byTooltip(l10n.bitrate));
+    await tester.pump();
+    teardown.complete();
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(manager.stops, 1);
     expect(topLocation(router), Destinations.liveTvGuide);
+    expect(returned, ['ard']);
   });
 
   for (final native in [false, true]) {

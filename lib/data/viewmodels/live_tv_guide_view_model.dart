@@ -1265,17 +1265,22 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .toList();
     if (missing.isEmpty) return;
     final scope = _categoryWindowScope;
-    final read = ++_categoryRead;
     bool current() =>
         !_disposed &&
         scope == _categoryWindowScope &&
         (searchRevision == null || searchRevision == _searchRevision);
 
     try {
-      final fetched = await _fetchPrograms(missing, category: filter);
-      if (!current()) return;
-      _storeCategoryBatch(missing, fetched, read);
-      _notifyListeners();
+      while (current()) {
+        final recordingRevision = liveTvRecordingRevision.value;
+        final read = ++_categoryRead;
+        final fetched = await _fetchPrograms(missing, category: filter);
+        if (!current()) return;
+        if (recordingRevision != liveTvRecordingRevision.value) continue;
+        _storeCategoryBatch(missing, fetched, read);
+        _notifyListeners();
+        return;
+      }
     } catch (error) {
       if (searchRevision != null &&
           current() &&
@@ -1840,10 +1845,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         // A boundary refresh or an expired window can retire this request.
         if (!fromPlaybackLineup ||
             _disposed ||
-            isCurrent?.call() == false ||
-            !await loadChunk(chunk)) {
+            isCurrent?.call() == false) {
           return;
         }
+        if (!await loadChunk(chunk)) {
+          if (_disposed || isCurrent?.call() == false) return;
+          throw StateError('Carousel listings did not finish loading');
+        }
+      }
+    }
+    if (fromPlaybackLineup && !_disposed && isCurrent?.call() != false) {
+      final now = _now();
+      if (channelIds.any((id) => !_hasLoadedPrograms(id, now))) {
+        throw StateError('Carousel listings no longer cover the live window');
       }
     }
     if (requested) _notifyListeners();
