@@ -1441,13 +1441,14 @@ void main() {
     expect(_focusedCell()!.index, greaterThan(0));
   });
 
-  for (final (removeFirst, moveToSearch) in [
-    (false, false),
-    (true, false),
-    (false, true),
+  for (final (removeFirst, moveToSearch, failWindow) in [
+    (false, false, false),
+    (true, false, false),
+    (false, true, false),
+    (false, false, true),
   ]) {
     testWidgets('category search keeps focus when a page changes rows '
-        '(remove: $removeFirst, move to Search: $moveToSearch)', (
+        '(remove: $removeFirst, move to Search: $moveToSearch, failure: $failWindow)', (
       tester,
     ) async {
       _useLayout(InterfaceLayout.tv);
@@ -1456,6 +1457,7 @@ void main() {
       channelCount = 251;
       final nextPage = Completer<void>();
       var waitingForPage = false;
+      var failListings = failWindow;
       when(() => _guideRequest(liveTvApi, isMovie: true))
           .thenAnswer((call) async {
             final ids = call.namedArguments[#channelIds] as List<String>;
@@ -1464,6 +1466,7 @@ void main() {
             if (shifted && ids.contains('ch250')) {
               waitingForPage = true;
               await nextPage.future;
+              if (failListings) throw TimeoutException('category listings');
             }
             return {
               'Items': [
@@ -1506,11 +1509,27 @@ void main() {
       nextPage.complete();
       await _pumpFrames(tester);
 
+      if (failWindow) {
+        expect(_focusedLabel(), 'GuideErrorRetry');
+        failListings = false;
+        await press(tester, LogicalKeyboardKey.select);
+        expect(find.widgetWithText(EpgChannelCell, 'Channel 250'), findsWidgets);
+        return;
+      }
       expect(find.widgetWithText(EpgChannelCell, 'Channel 250'), findsWidgets);
       if (moveToSearch) {
         expect(search.focusNode.hasPrimaryFocus, isTrue);
       } else {
         expect(_focusedCell()?.row, removeFirst ? 0 : 1);
+        final context = FocusManager.instance.primaryFocus!.context!;
+        final cell = context.findRenderObject()! as RenderBox;
+        final viewport = Scrollable.of(context, axis: Axis.horizontal)
+            .context.findRenderObject()! as RenderBox;
+        expect(
+          (viewport.localToGlobal(Offset.zero) & viewport.size)
+              .overlaps(cell.localToGlobal(Offset.zero) & cell.size),
+          isTrue,
+        );
       }
     });
   }

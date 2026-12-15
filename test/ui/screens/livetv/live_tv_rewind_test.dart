@@ -1591,6 +1591,22 @@ void main() {
     expect(topLocation(router), Destinations.liveTvRecordings);
   });
 
+  testWidgets('terminal live recovery displays Retry after retiring its session', (tester) async {
+    await pumpPlayer(tester);
+    await manager.stop(userInitiated: false);
+    manager.publishBringup(PlaybackBringupState(
+      phase: PlaybackBringupPhase.failed,
+      itemId: 'ard',
+      sessionToken: manager.playbackSessionToken,
+    ));
+    await tester.pump();
+    expect(find.text(l10n.retry), findsOneWidget);
+    await tester.tap(find.text(l10n.retry));
+    await tester.pumpAndSettle();
+    expect(manager.playedChannelIds, ['ard', 'ard']);
+    expect(find.text(l10n.retry), findsNothing);
+  });
+
   testWidgets('Stop can be retried after teardown fails', (tester) async {
     final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
     manager.failNextStop = true;

@@ -971,12 +971,14 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     return true;
   }
 
-  bool _ownsChannelTune(PlaybackBringupState state) =>
+  bool _ownsTuneRequest(PlaybackBringupState state) =>
       _channelTuneRequest == _manager.playbackRequestRevision &&
-      _channelTuneSession != null &&
-      state.sessionToken == _channelTuneSession &&
-      state.sessionToken == _manager.playbackSessionToken &&
       state.itemId == _currentChannel.id;
+
+  bool _ownsChannelTune(PlaybackBringupState state) =>
+      _ownsTuneRequest(state) &&
+      state.sessionToken == _channelTuneSession &&
+      state.sessionToken == _manager.playbackSessionToken;
 
   bool _isCurrentTuneReady(PlaybackBringupState state) =>
       state.phase == PlaybackBringupPhase.ready && _ownsChannelTune(state);
@@ -1003,8 +1005,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final token = state.sessionToken;
     if (state.phase.isInProgress &&
         token != null &&
-        _channelTuneRequest == _manager.playbackRequestRevision &&
-        state.itemId == _currentChannel.id &&
+        _ownsTuneRequest(state) &&
         token > (_channelTuneSession ?? -1)) {
       _channelTuneSession = token;
     }
@@ -1016,7 +1017,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     if (!_channelIsUp ||
         state.phase != PlaybackBringupPhase.failed ||
-        !_ownsChannelTune(state) ||
+        !_ownsTuneRequest(state) ||
+        state.sessionToken != _manager.playbackSessionToken ||
         !identical(state, _manager.bringupState)) {
       return;
     }

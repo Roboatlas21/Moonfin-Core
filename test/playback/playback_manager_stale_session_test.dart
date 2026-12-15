@@ -344,29 +344,35 @@ void main() {
     expect(manager.bringupState.phase, PlaybackBringupPhase.idle);
   });
 
-  for (final pressStop in [false, true]) {
-    test('an outgoing queue command during replacement (Stop: $pressStop)', () async {
+  for (final action in ['Next', 'Previous', 'Queue pick', 'Stop']) {
+    test('an outgoing queue command during replacement ($action)', () async {
       final backend = _TestBackend();
       final manager = _manager(backend, _TestResolver(), _TestService());
       addTearDown(manager.dispose);
       await manager.playItems([
         {'Id': 'a', 'Type': 'TvChannel'},
         {'Id': 'a2', 'Type': 'TvChannel'},
-      ]);
+      ], startIndex: action == 'Previous' ? 1 : 0);
       final teardown = Completer<void>();
       backend.stopGate = teardown;
-      final replacement = manager.playItems([{'Id': 'b', 'Type': 'TvChannel'}]);
+      final replacement = manager.playItems([
+        {'Id': 'b', 'Type': 'TvChannel'},
+        {'Id': 'b2', 'Type': 'TvChannel'},
+      ]);
       final revision = manager.playbackRequestRevision;
-      final command = pressStop
-          ? manager.stop(userInitiated: false)
-          : manager.nextInQueue();
+      final command = switch (action) {
+        'Stop' => manager.stop(userInitiated: false),
+        'Next' => manager.nextInQueue(),
+        'Previous' => manager.previous(),
+        _ => manager.playFromQueue(1),
+      };
       await Future<void>.delayed(Duration.zero);
       teardown.complete();
       await Future.wait([replacement, command]);
 
       expect(manager.playbackRequestRevision, revision);
-      expect(backend.playedUrls, hasLength(pressStop ? 1 : 2));
-      expect(manager.bringupState.itemId, pressStop ? isNull : 'b');
+      expect(backend.playedUrls, hasLength(action == 'Stop' ? 1 : 2));
+      expect(manager.bringupState.itemId, action == 'Stop' ? isNull : 'b');
     });
   }
 

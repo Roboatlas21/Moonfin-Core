@@ -4793,11 +4793,12 @@ class PlaybackManager implements AudioOwnable {
     await _advanceQueue(finished: true);
   }
 
+  bool get _isReplacingQueue =>
+      _stopInFlight != null &&
+      _bringupState.phase == PlaybackBringupPhase.stoppingPrevious;
+
   Future<void> _advanceQueue({bool finished = false}) async {
-    if (_stopInFlight != null &&
-        _bringupState.phase == PlaybackBringupPhase.stoppingPrevious) {
-      return;
-    }
+    if (_isReplacingQueue) return;
     // Nothing queued after this, so run it to the end and let the ordinary
     // finish handle watched state and whatever follows, rather than stopping
     // on a dead player.
@@ -4826,6 +4827,7 @@ class PlaybackManager implements AudioOwnable {
 
   Future<void> previous() async {
     if (await _maybeIntercept(TransportAction.previous)) return;
+    if (_isReplacingQueue) return;
     final chapter =
         previousChapterStart(_currentChapterStarts, state.position);
     if (chapter != null) {
@@ -4854,6 +4856,7 @@ class PlaybackManager implements AudioOwnable {
   }
 
   Future<void> playFromQueue(int index) async {
+    if (_isReplacingQueue) return;
     _beginNewPlaybackSource('the viewer selected another queued item');
     final queued = queueService.items;
     _requestReplacement(
