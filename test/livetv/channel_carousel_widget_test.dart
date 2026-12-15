@@ -494,39 +494,27 @@ void main() {
     };
     final preceding = prewarm.ensureVisibleChannels(['old']);
     await tester.pump();
-    final visible = prewarm.ensureVisibleChannels(['new']);
-    final reopened = prewarm.ensureVisibleChannels(['reopened']);
     var open = true;
-    final closing = prewarm.ensureVisibleChannels(
-      ['closed'],
-      isCurrent: () => open,
-    );
     var stillVisible = true;
-    final scrolledAway = prewarm.ensureVisibleChannels(
-      ['scrolled-away'],
-      isVisible: () => stillVisible,
-    );
+    final queued = Future.wait([
+      preceding,
+      prewarm.ensureVisibleChannels(['new']),
+      prewarm.ensureVisibleChannels(['reopened']),
+      prewarm.ensureVisibleChannels(['closed'], isCurrent: () => open),
+      prewarm.ensureVisibleChannels(['scrolled-away'], isVisible: () => stillVisible),
+    ]);
     open = false;
     stillVisible = false;
     failing.completeError(TimeoutException('the previous station failed'));
-    await preceding;
-    await visible;
-    await reopened;
-    await closing;
-    await scrolledAway;
-    expect(vm.requests, [
-      ['old'],
-      ['new'],
-      ['reopened'],
-    ]);
+    await queued;
+    final requests = vm.requests.map((ids) => ids.single);
+    expect(requests, ['old', 'new', 'reopened']);
+
     await Future.wait([
       prewarm.ensureVisibleChannels(['left']),
       prewarm.ensureVisibleChannels(['right']),
     ]);
-    expect(vm.requests.skip(3), [
-      ['left'],
-      ['right'],
-    ]);
+    expect(requests.skip(3), ['left', 'right']);
   });
 
   testWidgets('prewarm refreshes hourly and catches a missed resume', (
@@ -706,9 +694,11 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('overlay follows a restored current channel after tune failure', (
-    tester,
-  ) async {
+  Future<VoidCallback> pumpRevisableOverlay(
+    WidgetTester tester, {
+    required String currentChannelId,
+    int? nextSize,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(1000, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = _CarouselClient();
@@ -723,7 +713,7 @@ void main() {
     );
     final vm = _CarouselGuide(client, channels);
     late StateSetter setHostState;
-    const currentChannelId = 'ch10';
+    var lineup = channels;
     var selectionRevision = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -733,7 +723,7 @@ void main() {
             setHostState = setState;
             return ChannelCarouselOverlay(
               client: client,
-              channels: channels,
+              channels: lineup,
               currentChannelId: currentChannelId,
               selectionRevision: selectionRevision,
               onChannelSelected: (_) {},
@@ -745,11 +735,21 @@ void main() {
         ),
       ),
     );
+    return () => setHostState(() {
+      if (nextSize != null) lineup = channels.take(nextSize).toList();
+      selectionRevision++;
+    });
+  }
+
+  testWidgets('overlay follows a restored current channel after tune failure', (
+    tester,
+  ) async {
+    final restore = await pumpRevisableOverlay(tester, currentChannelId: 'ch10');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
-    setHostState(() => selectionRevision++);
+    restore();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
@@ -766,47 +766,14 @@ void main() {
   testWidgets('a smaller lineup restores the header after scrolling stops', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(1000, 600));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final client = _CarouselClient();
-    final channels = List.generate(
-      20,
-      (i) => GuideChannel(id: 'ch$i', name: 'Channel $i', rawData: const {}),
-    );
-    final vm = _CarouselGuide(client, channels);
-    late StateSetter update;
-    var lineup = channels;
-    var revision = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.buildTheme(ThemeRegistry.active),
-        home: StatefulBuilder(
-          builder: (_, setState) {
-            update = setState;
-            return ChannelCarouselOverlay(
-              client: client,
-              channels: lineup,
-              currentChannelId: 'ch0',
-              selectionRevision: revision,
-              onChannelSelected: (_) {},
-              onDismiss: () {},
-              onShowControls: () {},
-              viewModelFactory: (_) => vm,
-            );
-          },
-        ),
-      ),
-    );
+    final shrink = await pumpRevisableOverlay(tester, currentChannelId: 'ch0', nextSize: 6);
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump(const Duration(milliseconds: 24));
     const expanded = Size(1920, 600);
     expect(ChannelCarouselCard.layoutFor(1000 - 66).count, lessThan(6));
     expect(ChannelCarouselCard.layoutFor(expanded.width - 66).count, greaterThanOrEqualTo(6));
-    update(() {
-      lineup = channels.take(6).toList();
-      revision++;
-    });
+    shrink();
     await tester.binding.setSurfaceSize(expanded);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);

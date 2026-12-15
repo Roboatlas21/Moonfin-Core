@@ -145,6 +145,12 @@ List<double> _horizontalOffsets(WidgetTester tester) => tester
     .map((state) => state.position.pixels)
     .toList();
 
+List<String> _ids(Invocation call) => call.namedArguments[#channelIds] as List<String>;
+
+Map<String, dynamic> _schedule(Iterable<String> ids, {String? flag}) => {
+  'Items': [for (final id in ids) ..._programsFor(id, flag: flag)],
+};
+
 void _useLayout(InterfaceLayout layout) {
   PlatformDetection.setInterfaceLayout(layout);
   addTearDown(
@@ -175,13 +181,12 @@ void main() {
   late _MockMediaServerClient client;
   late _MockLiveTvApi liveTvApi;
 
-  void stubLocalGroup() {
-    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
-      (_) async => const ChannelGroupLineup({
-        'ch0': {'Local'},
-      }),
-    );
+  void stubGroups(Map<String, Set<String>> groups) {
+    when(() => liveTvApi.getChannelGroups(userId: 'user'))
+        .thenAnswer((_) async => ChannelGroupLineup(groups));
   }
+
+  void stubLocalGroup() => stubGroups(const {'ch0': {'Local'}});
 
   /// Overridable per test so a lineup can outgrow a single program batch.
   late int channelCount;
@@ -355,6 +360,52 @@ void main() {
   }
 
   final picker = find.byType(GuideFilterPicker);
+  const sports = (GuideFilter.sports, null);
+  const movies = (GuideFilter.movies, null);
+
+  void stubCategory(
+    GuideFilterChoice filter,
+    FutureOr<Map<String, dynamic>> Function(List<String> ids, DateTime start) reply,
+  ) {
+    when(() => _guideRequest(
+      liveTvApi,
+      isMovie: filter == movies ? true : null,
+      isSports: filter == sports ? true : null,
+    )).thenAnswer((call) async => reply(_ids(call), call.namedArguments[#startDate] as DateTime));
+  }
+
+  Future<void> useNowNext() {
+    _useLayout(InterfaceLayout.phone);
+    channelCount = 2;
+    return GetIt.instance<UserPreferences>().set(UserPreferences.epgMobileView, EpgMobileView.list);
+  }
+
+  DateTime guideTime(int minute, [int second = 0]) {
+    final now = DateTime(2026, 1, 10, 10, minute, second);
+    _fixtureWindowStart = guideLeftEdge(now);
+    return now;
+  }
+
+  LocalSearchField searchField(WidgetTester tester) =>
+      tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+
+  Future<LocalSearchField> searchFor(WidgetTester tester, String query) async {
+    final field = searchField(tester);
+    field.controller.text = query;
+    await _pumpFrames(tester);
+    return field;
+  }
+
+  Future<void> setDisplay(LiveTvCategoryDisplay mode) =>
+      GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, mode);
+
+  Future<void> pumpMiniSports(WidgetTester tester, int station) => pumpGuide(
+    tester,
+    miniPlayerMode: true,
+    currentChannel: GuideChannel.fromRawItem(_channelRaw(station)),
+    initialFilter: sports,
+    settle: false,
+  );
 
   Future<void> focus(WidgetTester tester, String label) async {
     _nodeLabelled(tester, label).requestFocus();
@@ -372,13 +423,11 @@ void main() {
     await _pumpFrames(tester);
   }
 
-  testWidgets('a side picker with a hidden selection focuses Search', (
-    tester,
-  ) async {
+  testWidgets('a side picker with a hidden selection focuses Search', (tester) async {
     _useLayout(InterfaceLayout.tv);
     final vm = LiveTvGuideViewModel(
       client,
-      initialFilter: (GuideFilter.sports, null),
+      initialFilter: sports,
     );
     addTearDown(vm.dispose);
     await tester.pumpWidget(MaterialApp(
@@ -392,7 +441,7 @@ void main() {
     ));
     await _pumpFrames(tester);
     expect(
-      tester.widget<LocalSearchField>(find.byType(LocalSearchField)).focusNode.hasFocus,
+      searchField(tester).focusNode.hasFocus,
       isTrue,
     );
   });
@@ -402,21 +451,14 @@ void main() {
     await _pumpFrames(tester);
   }
 
-  testWidgets('Now/Next reserves No program data for an empty schedule', (
-    tester,
-  ) async {
-    _useLayout(InterfaceLayout.phone);
+  testWidgets('Now/Next reserves No program data for an empty schedule', (tester) async {
+    await useNowNext();
     final now = DateTime(2026, 1, 10, 10, 30);
     final past = DateTime(2026, 1, 9);
-    channelCount = 2;
-    await GetIt.instance<UserPreferences>().set(
-      UserPreferences.epgMobileView,
-      EpgMobileView.list,
-    );
     when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
       final start = call.namedArguments[#startDate] as DateTime;
       _fixtureWindowStart = start;
-      final ids = call.namedArguments[#channelIds] as List<String>;
+      final ids = _ids(call);
       return {'Items': ids.contains('ch0') ? _programsFor('ch0') : []};
     });
     await pumpGuide(tester, now: () => now, size: const Size(420, 740));
@@ -435,33 +477,23 @@ void main() {
     expect(find.descendant(of: empty, matching: label), findsOneWidget);
   });
 
-  testWidgets('Now/Next keeps station focus when a searched window rolls forward', (
-    tester,
-  ) async {
-    _useLayout(InterfaceLayout.phone);
-    channelCount = 2;
+  testWidgets('Now/Next keeps station focus when a searched window rolls forward', (tester) async {
+    await useNowNext();
     var now = DateTime(2026, 1, 10, 10, 29, 50);
     final initialWindow = guideLeftEdge(now);
     final nextWindow = Completer<void>();
-    await GetIt.instance<UserPreferences>().set(
-      UserPreferences.epgMobileView,
-      EpgMobileView.list,
-    );
-    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
-      _fixtureWindowStart = call.namedArguments[#startDate] as DateTime;
+    stubCategory(sports, (ids, start) async {
+      _fixtureWindowStart = start;
       if (_fixtureWindowStart != initialWindow) await nextWindow.future;
-      final ids = call.namedArguments[#channelIds] as List<String>;
-      return {'Items': [for (final id in ids) ..._programsFor(id, flag: 'IsSports')]};
+      return _schedule(ids, flag: 'IsSports');
     });
     await pumpGuide(
       tester,
       now: () => now,
       size: const Size(420, 740),
-      initialFilter: (GuideFilter.sports, null),
+      initialFilter: sports,
     );
-    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
-    search.controller.text = 'Channel';
-    await _pumpFrames(tester);
+    await searchFor(tester, 'Channel');
     expect(find.widgetWithText(EpgNowNextCard, 'Channel 1'), findsOneWidget);
     await focus(tester, 'GuideChannel:1');
     expect(_focusedLabel(), 'GuideChannel:1');
@@ -476,46 +508,26 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:1');
   });
 
-  testWidgets('TV focus follows Browse back to the categories rail', (
-    tester,
-  ) async {
-    _useLayout(InterfaceLayout.tv);
-    final prefs = GetIt.instance<UserPreferences>();
-    stubLocalGroup();
-    await pumpGuide(tester);
-    await focus(tester, 'GuideBrowse');
-    expect(_focusedLabel(), 'GuideBrowse');
-
-    await prefs.set(
-      UserPreferences.liveTvCategoryDisplay,
-      LiveTvCategoryDisplay.programmes,
-    );
-    await _pumpFrames(tester);
-
-    expect(find.byTooltip('Filters'), findsNothing);
-    final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
-    expect(rail.focusNodeFor(rail.selectedIndex).hasPrimaryFocus, isTrue);
-  });
-
-  for (final mode in [
-    LiveTvCategoryDisplay.programmes,
-    LiveTvCategoryDisplay.groups,
+  const shortcut = 'GuideShortcut:category:movies';
+  for (final (label, mode) in [
+    ('GuideBrowse', LiveTvCategoryDisplay.programmes),
+    (shortcut, LiveTvCategoryDisplay.programmes),
+    (shortcut, LiveTvCategoryDisplay.groups),
   ]) {
-    testWidgets('TV focus leaves a removed category shortcut ($mode)', (tester) async {
+    testWidgets('TV focus leaves $label when switching to $mode', (tester) async {
       _useLayout(InterfaceLayout.tv);
-      final prefs = GetIt.instance<UserPreferences>();
-      await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.both);
+      await setDisplay(LiveTvCategoryDisplay.both);
       stubLocalGroup();
       await pumpGuide(tester);
-      await focus(tester, 'GuideShortcut:category:movies');
-      expect(_focusedLabel(), 'GuideShortcut:category:movies');
+      await focus(tester, label);
+      expect(_focusedLabel(), label);
 
-      await prefs.set(UserPreferences.liveTvCategoryDisplay, mode);
+      await setDisplay(mode);
       await _pumpFrames(tester);
-
       if (mode == LiveTvCategoryDisplay.groups) {
         expect(_focusedLabel(), 'GuideBrowse');
       } else {
+        expect(find.byTooltip('Filters'), findsNothing);
         final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
         expect(rail.focusNodeFor(rail.selectedIndex).hasPrimaryFocus, isTrue);
       }
@@ -542,28 +554,19 @@ void main() {
     expect(_focusedLabel(), 'GuideErrorRetry');
   });
 
-  testWidgets('Down retries a category page that failed after closing Browse', (
-    tester,
-  ) async {
+  testWidgets('Down retries a category page that failed after closing Browse', (tester) async {
     _useLayout(InterfaceLayout.tv);
     channelCount = 251;
     stubLocalGroup();
     var nextPageAttempts = 0;
-    when(() => _guideRequest(liveTvApi, isMovie: true))
-        .thenAnswer((call) async {
-          final ids = call.namedArguments[#channelIds] as List<String>;
-          final nextPage = ids.contains('ch250');
-          if (nextPage && ++nextPageAttempts == 1) {
-            throw TimeoutException('category page timed out');
-          }
-          return {
-            'Items': [
-              for (final id in nextPage ? ['ch250'] : ids.take(50))
-                ..._programsFor(id, flag: 'IsMovie'),
-            ],
-          };
-        });
-    await pumpGuide(tester, initialFilter: (GuideFilter.movies, null));
+    stubCategory(movies, (ids, _) {
+      final nextPage = ids.contains('ch250');
+      if (nextPage && ++nextPageAttempts == 1) {
+        throw TimeoutException('category page timed out');
+      }
+      return _schedule(nextPage ? ['ch250'] : ids.take(50), flag: 'IsMovie');
+    });
+    await pumpGuide(tester, initialFilter: movies);
     await focus(tester, 'GuideChannel:0');
     await press(tester, LogicalKeyboardKey.arrowLeft);
     final vm = tester.widget<GuideFilterPicker>(picker).vm;
@@ -583,9 +586,7 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:2');
   });
 
-  testWidgets('Browse Down keeps focus while the saved channel restores', (
-    tester,
-  ) async {
+  testWidgets('Browse Down keeps focus while the saved channel restores', (tester) async {
     _useLayout(InterfaceLayout.tv);
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(UserPreferences.liveTvLastChannelId, 'ch49');
@@ -614,15 +615,13 @@ void main() {
       '${lateCategoryResult ? 'a late category result' : 'a display change'}',
       (tester) async {
         _useLayout(InterfaceLayout.tv);
-        final prefs = GetIt.instance<UserPreferences>();
         channelCount = 3;
         stubLocalGroup();
         final firstPage = Completer<Map<String, dynamic>>();
         final lateStation = Completer<Map<String, dynamic>>();
         var firstPageStarted = false;
         var lookupStarted = false;
-        when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) {
-          final ids = call.namedArguments[#channelIds] as List<String>;
+        stubCategory(sports, (ids, _) {
           if (ids.length == 1 && ids.single == 'ch0') {
             lookupStarted = true;
             return lateStation.future;
@@ -630,13 +629,7 @@ void main() {
           firstPageStarted = true;
           return firstPage.future;
         });
-        await pumpGuide(
-          tester,
-          miniPlayerMode: true,
-          currentChannel: GuideChannel.fromRawItem(_channelRaw(1)),
-          initialFilter: (GuideFilter.sports, null),
-          settle: false,
-        );
+        await pumpMiniSports(tester, 1);
         expect(firstPageStarted, isTrue);
         final vm = await openPicker(tester);
         await closePicker(tester);
@@ -671,10 +664,7 @@ void main() {
           });
           await lookup;
         } else {
-          await prefs.set(
-            UserPreferences.liveTvCategoryDisplay,
-            LiveTvCategoryDisplay.groups,
-          );
+          await setDisplay(LiveTvCategoryDisplay.groups);
           expect(vm.filter, GuideFilter.all);
         }
         expect(vm.filteredChannels.map((channel) => channel.id), [
@@ -690,43 +680,27 @@ void main() {
   }
 
   for (final outcome in ['success', 'failure', 'display change']) {
-    testWidgets('mini-player restores focus after a tuned station lookup ($outcome)', (
-      tester,
-    ) async {
+    testWidgets('mini-player restores focus after a tuned station lookup ($outcome)', (tester) async {
       _useLayout(InterfaceLayout.tv);
       channelCount = 251;
       stubLocalGroup();
       final lookup = Completer<Map<String, dynamic>>();
       var requestedTunedStation = false;
-      when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
-        final ids = call.namedArguments[#channelIds] as List<String>;
+      stubCategory(sports, (ids, _) {
         if (ids.singleOrNull == 'ch250') {
           requestedTunedStation = true;
           if (outcome == 'failure') throw TimeoutException('tuned station listings');
           if (outcome == 'display change') return lookup.future;
         }
-        return {
-          'Items': [
-            for (final id in ids.take(24)) ..._programsFor(id, flag: 'IsSports'),
-          ],
-        };
+        return _schedule(ids.take(24), flag: 'IsSports');
       });
 
-      await pumpGuide(
-        tester,
-        miniPlayerMode: true,
-        currentChannel: GuideChannel.fromRawItem(_channelRaw(250)),
-        initialFilter: (GuideFilter.sports, null),
-        settle: false,
-      );
+      await pumpMiniSports(tester, 250);
       await _pumpFrames(tester);
 
       expect(requestedTunedStation, isTrue);
       if (outcome == 'display change') {
-        await GetIt.instance<UserPreferences>().set(
-          UserPreferences.liveTvCategoryDisplay,
-          LiveTvCategoryDisplay.groups,
-        );
+        await setDisplay(LiveTvCategoryDisplay.groups);
         await _pumpFrames(tester);
       }
       final expected = outcome == 'failure' ? 'Channel 0' : 'Channel 250';
@@ -755,26 +729,18 @@ void main() {
     channelCount = 450;
     final page = Completer<void>();
     var paging = false;
-    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
-      final ids = call.namedArguments[#channelIds] as List<String>;
+    stubCategory(sports, (ids, _) async {
       if (ids.contains('ch200')) {
         paging = true;
         await page.future;
       }
-      return {'Items': [
-        for (final id in ids)
-          if (id == 'ch449' || int.parse(id.substring(2)) < 24 ||
-              (int.parse(id.substring(2)) >= 200 && int.parse(id.substring(2)) < 224))
-            ..._programsFor(id, flag: 'IsSports'),
-      ]};
+      final visible = ids.where((id) {
+        final index = int.parse(id.substring(2));
+        return index == 449 || index < 24 || (index >= 200 && index < 224);
+      });
+      return _schedule(visible, flag: 'IsSports');
     });
-    await pumpGuide(
-      tester,
-      miniPlayerMode: true,
-      currentChannel: GuideChannel.fromRawItem(_channelRaw(449)),
-      initialFilter: (GuideFilter.sports, null),
-      settle: false,
-    );
+    await pumpMiniSports(tester, 449);
     await _pumpFrames(tester);
     expect(paging, isTrue);
     expect(_focusedLabel(), 'GuideChannel:24');
@@ -789,17 +755,12 @@ void main() {
   });
 
   for (final hasGroups in [true, false]) {
-    testWidgets('Groups mode resolves initial Sports (groups: $hasGroups)', (
-      tester,
-    ) async {
+    testWidgets('Groups mode resolves initial Sports (groups: $hasGroups)', (tester) async {
       _useLayout(InterfaceLayout.tv);
       if (hasGroups) stubLocalGroup();
-      await GetIt.instance<UserPreferences>().set(
-        UserPreferences.liveTvCategoryDisplay,
-        LiveTvCategoryDisplay.groups,
-      );
+      await setDisplay(LiveTvCategoryDisplay.groups);
       var sportsRequests = 0;
-      when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
+      stubCategory(sports, (_, _) {
         sportsRequests++;
         if (hasGroups) throw TimeoutException('hidden category');
         return {'Items': _programsFor('ch0', flag: 'IsSports')};
@@ -808,22 +769,18 @@ void main() {
       await pumpGuide(
         tester,
         miniPlayerMode: true,
-        initialFilter: (GuideFilter.sports, null),
+        initialFilter: sports,
       );
       expect(sportsRequests, hasGroups ? 0 : 1);
       expect(find.text('Retry'), findsNothing);
-      await tester.tap(find.byTooltip('Filters'));
-      await _pumpFrames(tester);
-      final vm = tester.widget<GuideFilterPicker>(picker).vm;
+      final vm = await openPicker(tester);
       final expectedFilter = hasGroups ? GuideFilter.all : GuideFilter.sports;
       expect(vm.filterChoice, (expectedFilter, null));
       expect(vm.filteredChannels.first.id, 'ch0');
     });
   }
 
-  testWidgets('initial Guide focus survives a resize during the first load', (
-    tester,
-  ) async {
+  testWidgets('initial Guide focus survives a resize during the first load', (tester) async {
     _useLayout(InterfaceLayout.tv);
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.liveTvLastChannelId,
@@ -836,8 +793,8 @@ void main() {
       windows.add(call.namedArguments[#endDate] as DateTime);
       if (windows.length == 1) await first.future;
       if (windows.length == 2) await resized.future;
-      final ids = call.namedArguments[#channelIds] as List<String>;
-      return {'Items': [for (final id in ids) ..._programsFor(id)]};
+      final ids = _ids(call);
+      return _schedule(ids);
     });
     await pumpGuide(tester, size: const Size(710, 620), settle: false);
     tester.view.physicalSize = const Size(1480, 860);
@@ -852,9 +809,7 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:5');
   });
 
-  testWidgets('Browse Search folds accents and selects the original group', (
-    tester,
-  ) async {
+  testWidgets('Browse Search folds accents and selects the original group', (tester) async {
     _useLayout(InterfaceLayout.tv);
     const originalGroup = 'Cafe\u0301';
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
@@ -889,31 +844,19 @@ void main() {
     expect(vm.filteredChannels.single.id, 'ch0');
   });
 
-  testWidgets('an open picker can select Favorites after groups are hidden', (
-    tester,
-  ) async {
+  testWidgets('an open picker can select Favorites after groups are hidden', (tester) async {
     _useLayout(InterfaceLayout.tv);
-    final prefs = GetIt.instance<UserPreferences>();
-    await prefs.set(
-      UserPreferences.liveTvCategoryDisplay,
-      LiveTvCategoryDisplay.both,
-    );
-    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
-      (_) async => const ChannelGroupLineup({'ch0': {'Local'}}),
-    );
+    await setDisplay(LiveTvCategoryDisplay.both);
+    stubLocalGroup();
     await pumpGuide(tester);
-    await tester.tap(find.byTooltip('Filters'));
-    await _pumpFrames(tester);
+    await openPicker(tester);
     final localGroup = find.descendant(
       of: picker,
       matching: find.widgetWithText(ListTile, 'Local'),
     );
     expect(localGroup, findsOneWidget);
 
-    await prefs.set(
-      UserPreferences.liveTvCategoryDisplay,
-      LiveTvCategoryDisplay.programmes,
-    );
+    await setDisplay(LiveTvCategoryDisplay.programmes);
     await _pumpFrames(tester);
     expect(localGroup, findsNothing);
     await tester.tap(find.widgetWithText(ListTile, 'Favorites'));
@@ -933,11 +876,7 @@ void main() {
       const local = (GuideFilter.all, 'Local');
       await pumpGuide(tester, initialFilter: local);
 
-      final search = tester.widget<LocalSearchField>(
-        find.byType(LocalSearchField),
-      );
-      search.controller.text = 'Channel 2';
-      await _pumpFrames(tester);
+      final search = await searchFor(tester, 'Channel 2');
       expect(find.byType(EpgChannelCell), findsNothing);
 
       final vm = await openPicker(tester);
@@ -950,75 +889,71 @@ void main() {
     },
   );
 
+  Future<GoRouter> pumpRoutedGuide(
+    WidgetTester tester, {
+    GuideFilterChoice filter = (GuideFilter.all, null),
+    DateTime Function() now = DateTime.now,
+  }) async {
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(now: now, initialFilter: filter)),
+      GoRoute(
+        path: Destinations.liveTvPlayer,
+        builder: (_, _) => const Scaffold(body: Text('Player')),
+      ),
+      GoRoute(
+        path: Destinations.liveTvRecordings,
+        builder: (_, _) => const Scaffold(body: Text('Recording list')),
+      ),
+    ]);
+    addTearDown(router.dispose);
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp.router(
+      routerConfig: router,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+    ));
+    await _pumpFrames(tester);
+    return router;
+  }
+
+  GuidePlaybackSelection playerSelection(WidgetTester tester) {
+    final context = tester.element(find.text('Player'));
+    final args = GoRouterState.of(context).extra as Map<String, dynamic>;
+    return GuidePlaybackSelection(
+      channels: args['channels'] as List<GuideChannel>,
+      index: args['startIndex'] as int,
+      filter: args['guideFilter'] as GuideFilterChoice,
+    );
+  }
+
+  Future<void> playRow(WidgetTester tester, int row) async {
+    await focus(tester, 'GuideChannel:$row');
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('Player'), findsOneWidget);
+  }
+
   testWidgets(
     'Search preserves the lineup and clears after successful playback',
     (tester) async {
       final prefs = GetIt.instance<UserPreferences>();
-      await prefs.set(
-        UserPreferences.liveTvCategoryDisplay,
-        LiveTvCategoryDisplay.both,
-      );
+      await setDisplay(LiveTvCategoryDisplay.both);
       _useLayout(InterfaceLayout.tv);
       channelCount = 4;
-      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
-        (_) async => const ChannelGroupLineup({
-          'ch0': {'Local'},
-          'ch1': {'Local'},
-          'ch2': {'Other'},
-        }),
-      );
-      when(() => _guideRequest(liveTvApi, isMovie: true)).thenAnswer((
-        call,
-      ) async {
-        final ids = call.namedArguments[#channelIds] as List<String>;
-        return {
-          'Items': [
-            for (final id in ids.where(['ch0', 'ch1'].contains))
-              ..._programsFor(id, flag: 'IsMovie'),
-          ],
-        };
+      stubGroups(const {
+        'ch0': {'Local'},
+        'ch1': {'Local'},
+        'ch2': {'Other'},
       });
-      List<String>? playbackIds;
-      String? station;
-      GuideFilterChoice? playbackFilter;
-      final router = GoRouter(
-        routes: [
-          GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
-          GoRoute(
-            path: Destinations.liveTvPlayer,
-            builder: (_, state) {
-              final args = state.extra as Map;
-              final channels = args['channels'] as List<GuideChannel>;
-              playbackIds = channels.map((channel) => channel.id).toList();
-              station = channels[args['startIndex'] as int].id;
-              playbackFilter = args['guideFilter'] as GuideFilterChoice;
-              return const Scaffold(body: Text('Player'));
-            },
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
-      tester.view.physicalSize = const Size(900, 700);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        MaterialApp.router(
-          routerConfig: router,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-        ),
-      );
-      await _pumpFrames(tester);
-
-      final search = tester.widget<LocalSearchField>(
-        find.byType(LocalSearchField),
-      );
+      stubCategory(movies, (ids, _) => _schedule(ids.where(['ch0', 'ch1'].contains), flag: 'IsMovie'));
+      final router = await pumpRoutedGuide(tester);
+      final search = searchField(tester);
       for (final (label, filter) in [
         ('Local', (GuideFilter.all, 'Local')),
         ('Movies', (GuideFilter.movies, null)),
       ]) {
-        await tester.tap(find.byTooltip('Filters'));
-        await _pumpFrames(tester);
+        await openPicker(tester);
         final option = tester.widget<ListTile>(
           find.widgetWithText(ListTile, label),
         );
@@ -1054,16 +989,12 @@ void main() {
             );
             await _pumpFrames(tester);
           } else {
-            await focus(
-              tester,
-              query.isEmpty ? 'GuideChannel:1' : 'GuideChannel:0',
-            );
-            await press(tester, LogicalKeyboardKey.select);
+            await playRow(tester, query.isEmpty ? 1 : 0);
           }
-          expect(find.text('Player'), findsOneWidget);
-          expect(station, 'ch1');
-          expect(playbackIds, ['ch0', 'ch1']);
-          expect(playbackFilter, filter);
+          final selection = playerSelection(tester);
+          expect(selection.channel.id, 'ch1');
+          expect(selection.channels.map((channel) => channel.id), ['ch0', 'ch1']);
+          expect(selection.filter, filter);
 
           // A failed surf can leave the attempted station in preferences.
           await prefs.set(UserPreferences.liveTvLastChannelId, 'ch0');
@@ -1089,52 +1020,18 @@ void main() {
     },
   );
 
-  testWidgets('Watch tunes the station after searched Sports rolls forward', (
-    tester,
-  ) async {
+  testWidgets('Watch tunes the station after searched Sports rolls forward', (tester) async {
     _useLayout(InterfaceLayout.tv);
     channelCount = 2;
-    var now = DateTime(2026, 1, 10, 10, 29, 50);
-    _fixtureWindowStart = guideLeftEdge(now);
+    var now = guideTime(29, 50);
     final sportsWindows = <DateTime>[];
-    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
-      final start = call.namedArguments[#startDate] as DateTime;
+    stubCategory(sports, (ids, start) {
       sportsWindows.add(start);
-      final ids = call.namedArguments[#channelIds] as List<String>;
-      return {
-        'Items': [
-          for (final id in ids)
-            if (id == 'ch1' || start == _fixtureWindowStart)
-              ..._programsFor(id, flag: 'IsSports'),
-        ],
-      };
+      final visible = start == _fixtureWindowStart ? ids : ids.where((id) => id == 'ch1');
+      return _schedule(visible, flag: 'IsSports');
     });
-    final router = GoRouter(routes: [
-      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(
-        now: () => now, initialFilter: (GuideFilter.sports, null),
-      )),
-      GoRoute(path: Destinations.liveTvPlayer, builder: (_, state) {
-        final extra = state.extra as Map<String, dynamic>;
-        final channels = extra['channels'] as List<GuideChannel>;
-        expect(channels.map((channel) => channel.id), ['ch0', 'ch1']);
-        expect(channels[extra['startIndex'] as int].id, 'ch0');
-        expect(extra['guideFilter'], (GuideFilter.sports, null));
-        return const Scaffold(body: Text('Player'));
-      }),
-    ]);
-    addTearDown(router.dispose);
-    tester.view.physicalSize = const Size(900, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp.router(
-      routerConfig: router,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-    ));
-    await _pumpFrames(tester);
-    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
-    search.controller.text = 'Channel 0';
-    await _pumpFrames(tester);
+    await pumpRoutedGuide(tester, now: () => now, filter: sports);
+    await searchFor(tester, 'Channel 0');
     await focus(tester, 'GuideProgramRow0:1');
     await press(tester, LogicalKeyboardKey.enter);
     expect(_alertDialog, findsOneWidget);
@@ -1153,7 +1050,10 @@ void main() {
     );
     await tester.tap(watch);
     await _pumpFrames(tester);
-    expect(find.text('Player'), findsOneWidget);
+    final selection = playerSelection(tester);
+    expect(selection.channels.map((channel) => channel.id), ['ch0', 'ch1']);
+    expect(selection.channel.id, 'ch0');
+    expect(selection.filter, sports);
   });
 
   for (final (navigationKey, changeDate, timeButton) in [
@@ -1171,79 +1071,39 @@ void main() {
       (tester) async {
         _useLayout(InterfaceLayout.tv);
         channelCount = 2;
-        final now = DateTime(2026, 1, 10, 10, 15);
-        _fixtureWindowStart = guideLeftEdge(now);
+        final now = guideTime(15);
         final initialPage = Completer<Map<String, dynamic>>();
         final resumedPage = Completer<void>();
         final datePage = Completer<void>();
         final nextDay = now.add(const Duration(days: 1));
         var browsing = 0;
-        when(() => _guideRequest(liveTvApi, isMovie: true))
-            .thenAnswer((call) async {
-              final ids = call.namedArguments[#channelIds] as List<String>;
-              final start = call.namedArguments[#startDate] as DateTime;
-              final forNewDate = DateUtils.isSameDay(start, nextDay);
-              if (forNewDate) {
-                await datePage.future;
-                return {
-                  'Items': [
-                    for (final id in ids)
-                      {
-                        ..._programsFor(id, flag: 'IsMovie').first,
-                        'Name': 'Tomorrow on $id',
-                        'StartDate': start.toIso8601String(),
-                        'EndDate': start.add(const Duration(minutes: 30)).toIso8601String(),
-                      },
-                  ],
-                };
-              }
-              if (ids.contains('ch0')) {
-                if (++browsing == 1) return initialPage.future;
-                await resumedPage.future;
-              }
-              return {
-                'Items': [
-                  for (final id in ids) ..._programsFor(id, flag: 'IsMovie'),
-                ],
-              };
-            });
-        final router = GoRouter(
-          routes: [
-            GoRoute(
-              path: '/',
-              builder: (_, _) => LiveTvGuideScreen(
-                now: () => now,
-                initialFilter: (GuideFilter.movies, null),
-              ),
-            ),
-            GoRoute(
-              path: Destinations.liveTvPlayer,
-              builder: (_, _) => const Scaffold(body: Text('Player')),
-            ),
-          ],
-        );
-        addTearDown(router.dispose);
-        tester.view.physicalSize = const Size(900, 700);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(
-          MaterialApp.router(
-            routerConfig: router,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-          ),
-        );
-        await _pumpFrames(tester);
-        final search = tester.widget<LocalSearchField>(
-          find.byType(LocalSearchField),
-        );
-        search.controller.text = 'Channel 1';
-        await _pumpFrames(tester);
+        stubCategory(movies, (ids, start) async {
+          final forNewDate = DateUtils.isSameDay(start, nextDay);
+          if (forNewDate) {
+            await datePage.future;
+            return {
+              'Items': [
+                for (final id in ids)
+                  {
+                    ..._programsFor(id, flag: 'IsMovie').first,
+                    'Name': 'Tomorrow on $id',
+                    'StartDate': start.toIso8601String(),
+                    'EndDate': start.add(const Duration(minutes: 30)).toIso8601String(),
+                  },
+              ],
+            };
+          }
+          if (ids.contains('ch0')) {
+            if (++browsing == 1) return initialPage.future;
+            await resumedPage.future;
+          }
+          return _schedule(ids, flag: 'IsMovie');
+        });
+        final router = await pumpRoutedGuide(tester, now: () => now, filter: movies);
+        final search = await searchFor(tester, 'Channel 1');
         initialPage.completeError(TimeoutException('category page'));
         await _pumpFrames(tester);
-        await focus(tester, 'GuideChannel:0');
-        await press(tester, LogicalKeyboardKey.select);
-        expect(find.text('Player'), findsOneWidget);
+        await playRow(tester, 0);
 
         router.pop<String>('ch1');
         await _pumpFrames(tester);
@@ -1286,54 +1146,36 @@ void main() {
     );
   }
 
-  testWidgets('a confirmed tune clears Search under Recordings', (tester) async {
-    _useLayout(InterfaceLayout.tv);
+  // Hold only the first refresh so a second playback can finish independently.
+  VoidCallback holdNextRefresh() {
     final refresh = Completer<void>();
-    var holdRefresh = false;
+    var held = false;
     when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
-      if (holdRefresh) {
-        holdRefresh = false;
+      if (!held) {
+        held = true;
         await refresh.future;
       }
-      final ids = call.namedArguments[#channelIds] as List<String>;
-      return {'Items': [for (final id in ids) ..._programsFor(id)]};
+      return _schedule(_ids(call));
     });
-    final router = GoRouter(routes: [
-      GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
-      GoRoute(
-        path: Destinations.liveTvPlayer,
-        builder: (_, _) => const Scaffold(body: Text('Player')),
-      ),
-      GoRoute(
-        path: Destinations.liveTvRecordings,
-        builder: (_, _) => const Scaffold(body: Text('Recording list')),
-      ),
-    ]);
-    addTearDown(router.dispose);
-    tester.view.physicalSize = const Size(900, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp.router(
-      routerConfig: router,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-    ));
-    await _pumpFrames(tester);
-    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
-    search.controller.text = 'Channel 1';
-    await _pumpFrames(tester);
-    await focus(tester, 'GuideChannel:0');
-    await press(tester, LogicalKeyboardKey.select);
-    expect(find.text('Player'), findsOneWidget);
+    return () {
+      expect(held, isTrue);
+      refresh.complete();
+    };
+  }
 
-    holdRefresh = true;
+  testWidgets('a confirmed tune clears Search under Recordings', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    final router = await pumpRoutedGuide(tester);
+    final search = await searchFor(tester, 'Channel 1');
+    await playRow(tester, 0);
+
+    final releaseRefresh = holdNextRefresh();
     notifyLiveTvRecordingsChanged();
     router.pop<String>('ch1');
     unawaited(router.push(Destinations.liveTvRecordings));
     await _pumpFrames(tester);
     expect(find.text('Recording list'), findsOneWidget);
-    expect(holdRefresh, isFalse);
-    refresh.complete();
+    releaseRefresh();
     await _pumpFrames(tester);
     expect(search.controller.text, isEmpty);
   });
@@ -1342,46 +1184,21 @@ void main() {
     _useLayout(InterfaceLayout.tv);
     stubLocalGroup();
     channelCount = 205;
-    var now = DateTime(2026, 1, 10, 10, 15);
-    _fixtureWindowStart = guideLeftEdge(now);
+    var now = guideTime(15);
     final lookups = <List<String>>[];
     var returning = false;
-    when(() => _guideRequest(liveTvApi, isMovie: true)).thenAnswer((call) async {
-      final ids = call.namedArguments[#channelIds] as List<String>;
+    stubCategory(movies, (ids, _) {
       if (returning && ids.contains('ch204')) lookups.add(ids);
-      return {'Items': [
-        for (final id in ids)
-          if (int.parse(id.substring(2)) < 24 || id == 'ch204')
-            ..._programsFor(id, flag: 'IsMovie'),
-      ]};
+      final visible = ids.where((id) => int.parse(id.substring(2)) < 24 || id == 'ch204');
+      return _schedule(visible, flag: 'IsMovie');
     });
-    final router = GoRouter(routes: [
-      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(
-        now: () => now, initialFilter: (GuideFilter.movies, null),
-      )),
-      GoRoute(path: Destinations.liveTvPlayer, builder: (_, state) {
-        final args = state.extra as Map<String, dynamic>;
-        expect((args['channels'] as List<GuideChannel>).last.id, 'ch204');
-        return const Scaffold(body: Text('Player'));
-      }),
-    ]);
-    addTearDown(router.dispose);
-    tester.view.physicalSize = const Size(900, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp.router(
-      routerConfig: router,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-    ));
-    await _pumpFrames(tester);
+    final router = await pumpRoutedGuide(tester, now: () => now, filter: movies);
     final vm = await openPicker(tester);
     await closePicker(tester);
     await vm.loadMorePrograms();
     await _pumpFrames(tester);
-    await focus(tester, 'GuideChannel:0');
-    await press(tester, LogicalKeyboardKey.select);
-    expect(find.text('Player'), findsOneWidget);
+    await playRow(tester, 0);
+    expect(playerSelection(tester).channels.last.id, 'ch204');
 
     now = now.add(const Duration(hours: 1));
     _fixtureWindowStart = guideLeftEdge(now);
@@ -1397,76 +1214,35 @@ void main() {
   testWidgets('the older of two playback returns cannot steal Guide focus', (tester) async {
     _useLayout(InterfaceLayout.tv);
     channelCount = 2;
-    final now = DateTime(2026, 1, 10, 10, 15);
-    _fixtureWindowStart = guideLeftEdge(now);
-    final firstReturn = Completer<void>();
-    var holdNextRequest = false;
-    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
-      if (holdNextRequest) {
-        holdNextRequest = false;
-        await firstReturn.future;
-      }
-      final ids = call.namedArguments[#channelIds] as List<String>;
-      return {'Items': [for (final id in ids) ..._programsFor(id)]};
-    });
-    final router = GoRouter(routes: [
-      GoRoute(path: '/', builder: (_, _) => LiveTvGuideScreen(now: () => now)),
-      GoRoute(
-        path: Destinations.liveTvPlayer,
-        builder: (_, _) => const Scaffold(body: Text('Player')),
-      ),
-    ]);
-    addTearDown(router.dispose);
-    tester.view.physicalSize = const Size(900, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp.router(
-      routerConfig: router,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-    ));
-    await _pumpFrames(tester);
-
-    await focus(tester, 'GuideChannel:0');
-    await press(tester, LogicalKeyboardKey.select);
-    expect(find.text('Player'), findsOneWidget);
-    holdNextRequest = true;
+    final now = guideTime(15);
+    final router = await pumpRoutedGuide(tester, now: () => now);
+    await playRow(tester, 0);
+    final releaseFirstReturn = holdNextRefresh();
     notifyLiveTvRecordingsChanged();
     router.pop<String>('ch0');
     await _pumpFrames(tester);
-    expect(holdNextRequest, isFalse);
-
-    await focus(tester, 'GuideChannel:1');
-    await press(tester, LogicalKeyboardKey.select);
-    expect(find.text('Player'), findsOneWidget);
+    await playRow(tester, 1);
     router.pop<String>('ch1');
     await _pumpFrames(tester);
     expect(_focusedLabel(), 'GuideChannel:1');
 
-    firstReturn.complete();
+    releaseFirstReturn();
     await _pumpFrames(tester);
     expect(_focusedLabel(), 'GuideChannel:1');
   });
 
-  testWidgets('a searched time-header shift updates the anchor without moving focus', (
-    tester,
-  ) async {
-    _useLayout(InterfaceLayout.tv);
-    final now = DateTime(2026, 1, 10, 10, 5);
-    _fixtureWindowStart = guideLeftEdge(now);
-    channelCount = 1;
-    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer(
-      (_) async => {'Items': _programsFor('ch0', flag: 'IsSports')},
-    );
-    await pumpGuide(
-      tester,
-      now: () => now,
-      initialFilter: (GuideFilter.sports, null),
-    );
-    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
-    search.controller.text = 'Channel 0';
-    await _pumpFrames(tester);
+  Future<void> focusSearchedSports(WidgetTester tester, DateTime Function() now) async {
+    await pumpGuide(tester, now: now, initialFilter: sports);
+    await searchFor(tester, 'Channel 0');
     await focus(tester, 'GuideProgramRow0:0');
+  }
+
+  testWidgets('a searched time-header shift updates the anchor without moving focus', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    final now = guideTime(5);
+    channelCount = 1;
+    stubCategory(sports, (_, _) => _schedule(['ch0'], flag: 'IsSports'));
+    await focusSearchedSports(tester, () => now);
     await focus(tester, 'GuideWindowBar:2');
     final header = tester.widget<HorizontalScrollSection>(
       find.byType(HorizontalScrollSection),
@@ -1491,40 +1267,23 @@ void main() {
       tester,
     ) async {
       _useLayout(InterfaceLayout.tv);
-      final now = DateTime(2026, 1, 10, 10, 15);
-      _fixtureWindowStart = guideLeftEdge(now);
+      final now = guideTime(15);
       channelCount = 251;
       final nextPage = Completer<void>();
       var waitingForPage = false;
       var failListings = failWindow;
-      when(() => _guideRequest(liveTvApi, isMovie: true))
-          .thenAnswer((call) async {
-            final ids = call.namedArguments[#channelIds] as List<String>;
-            final start = call.namedArguments[#startDate] as DateTime;
-            final shifted = start.isAfter(_fixtureWindowStart);
-            if (shifted && ids.contains('ch250')) {
-              waitingForPage = true;
-              await nextPage.future;
-              if (failListings) throw TimeoutException('category listings');
-            }
-            return {
-              'Items': [
-                for (final id in ids)
-                  if (id == 'ch250' || (id == 'ch0' && shifted != removeFirst))
-                    ..._programsFor(id, flag: 'IsMovie'),
-              ],
-            };
-          });
-      await pumpGuide(
-        tester,
-        now: () => now,
-        initialFilter: (GuideFilter.movies, null),
-      );
-      final search = tester.widget<LocalSearchField>(
-        find.byType(LocalSearchField),
-      );
-      search.controller.text = 'Channel';
-      await _pumpFrames(tester);
+      stubCategory(movies, (ids, start) async {
+        final shifted = start.isAfter(_fixtureWindowStart);
+        if (shifted && ids.contains('ch250')) {
+          waitingForPage = true;
+          await nextPage.future;
+          if (failListings) throw TimeoutException('category listings');
+        }
+        final visible = ids.where((id) => id == 'ch250' || (id == 'ch0' && shifted != removeFirst));
+        return _schedule(visible, flag: 'IsMovie');
+      });
+      await pumpGuide(tester, now: () => now, initialFilter: movies);
+      final search = await searchFor(tester, 'Channel');
       final oldRow = removeFirst ? 1 : 0;
       final lastCell = tester
           .widgetList<Focus>(find.byType(Focus))
@@ -1552,10 +1311,9 @@ void main() {
         expect(_focusedLabel(), 'GuideErrorRetry');
         failListings = false;
         await press(tester, LogicalKeyboardKey.select);
-        expect(find.widgetWithText(EpgChannelCell, 'Channel 250'), findsWidgets);
-        return;
       }
       expect(find.widgetWithText(EpgChannelCell, 'Channel 250'), findsWidgets);
+      if (failWindow) return;
       if (moveToSearch) {
         expect(search.focusNode.hasPrimaryFocus, isTrue);
       } else {
@@ -1590,7 +1348,7 @@ void main() {
       _useLayout(InterfaceLayout.tv);
       await pumpGuide(tester);
       await focus(tester, 'GuideSearch');
-      tester.widget<LocalSearchField>(find.byType(LocalSearchField)).controller.text = query;
+      searchField(tester).controller.text = query;
       await focus(tester, 'GuideChannel:3');
       expect(_focusedLabel(), 'GuideChannel:3');
 
@@ -1600,9 +1358,7 @@ void main() {
     });
   }
 
-  testWidgets('TV Search points only to mounted controls with the keyboard inset', (
-    tester,
-  ) async {
+  testWidgets('TV Search points only to mounted controls with the keyboard inset', (tester) async {
     _useLayout(InterfaceLayout.tv);
     await pumpGuide(tester);
     tester.view.viewInsets = const FakeViewPadding(bottom: 180);
@@ -1617,7 +1373,7 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 620);
     await _pumpFrames(tester);
     await focus(tester, 'GuideSearch');
-    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    final search = searchField(tester);
     final left = search.onTvKeyEvent!(search.focusNode, const KeyDownEvent(
       physicalKey: PhysicalKeyboardKey.arrowLeft,
       logicalKey: LogicalKeyboardKey.arrowLeft,
@@ -1631,12 +1387,9 @@ void main() {
     expect(_focusedLabel(), 'GuideSearch');
   });
 
-  testWidgets('the tuned station rail shows its airing programme in a category', (
-    tester,
-  ) async {
+  testWidgets('the tuned station rail shows its airing programme in a category', (tester) async {
     _useLayout(InterfaceLayout.tv);
-    final now = DateTime(2026, 1, 10, 10, 7);
-    _fixtureWindowStart = guideLeftEdge(now);
+    final now = guideTime(7);
     final channel = GuideChannel.fromRawItem(_channelRaw(0));
     final programmes = _programsFor('ch0', flag: 'IsSports');
     final airing = GuideProgram(
@@ -1670,7 +1423,7 @@ void main() {
       miniPlayerMode: true,
       currentChannel: channel,
       currentProgram: airing,
-      initialFilter: (GuideFilter.sports, null),
+      initialFilter: sports,
       now: () => now,
     );
     await focus(tester, 'GuideChannel:0');
@@ -1690,13 +1443,11 @@ void main() {
     expect(previewRecordingIcon, findsOneWidget);
   });
 
-  testWidgets('search preserves the focused preview when rows are unchanged', (
-    tester,
-  ) async {
+  testWidgets('search preserves the focused preview when rows are unchanged', (tester) async {
     _useLayout(InterfaceLayout.tv);
     await pumpGuide(tester);
 
-    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    final search = searchField(tester);
     search.controller.text = 'Channel';
     _nodeLabelled(tester, 'GuideChannel:3').requestFocus();
     await tester.pump();
@@ -1709,12 +1460,9 @@ void main() {
     expect(tester.widget<EpgHeroPreview>(preview).title, 'Channel 3');
   });
 
-  testWidgets('a live window refresh keeps focus in channel search', (
-    tester,
-  ) async {
+  testWidgets('a live window refresh keeps focus in channel search', (tester) async {
     _useLayout(InterfaceLayout.desktop);
-    var now = DateTime(2026, 1, 10, 10, 29, 30);
-    _fixtureWindowStart = guideLeftEdge(now);
+    var now = guideTime(29, 30);
     await pumpGuide(tester, now: () => now);
 
     _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
@@ -1734,39 +1482,20 @@ void main() {
     expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
   });
 
-  testWidgets('live category search leaves focus on the channel rail', (
-    tester,
-  ) async {
+  testWidgets('live category search leaves focus on the channel rail', (tester) async {
     _useLayout(InterfaceLayout.desktop);
-    var now = DateTime(2026, 1, 10, 10, 29, 30);
-    _fixtureWindowStart = guideLeftEdge(now);
+    var now = guideTime(29, 30);
     channelCount = 2;
     final refresh = Completer<void>();
     var refreshing = false;
-    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((
-      call,
-    ) async {
-      if (call.namedArguments[#startDate] != _fixtureWindowStart) {
+    stubCategory(sports, (ids, start) async {
+      if (start != _fixtureWindowStart) {
         refreshing = true;
         await refresh.future;
       }
-      final ids = call.namedArguments[#channelIds] as List<String>;
-      return {
-        'Items': [for (final id in ids) ..._programsFor(id, flag: 'IsSports')],
-      };
+      return _schedule(ids, flag: 'IsSports');
     });
-    await pumpGuide(
-      tester,
-      now: () => now,
-      initialFilter: (GuideFilter.sports, null),
-    );
-    tester
-            .widget<LocalSearchField>(find.byType(LocalSearchField))
-            .controller
-            .text =
-        'Channel 0';
-    await _pumpFrames(tester);
-    await focus(tester, 'GuideProgramRow0:0');
+    await focusSearchedSports(tester, () => now);
     await focus(tester, 'GuideChannel:0');
     expect(_focusedLabel(), 'GuideChannel:0');
 
@@ -1786,26 +1515,18 @@ void main() {
       final oldSearch = Completer<Map<String, dynamic>>();
       final currentSearch = Completer<Map<String, dynamic>>();
       final lookups = <String>[];
-      when(() => _guideRequest(liveTvApi, isSports: true))
-          .thenAnswer((invocation) async {
-            final ids = invocation.namedArguments[#channelIds] as List<String>;
-            if (ids.length == 1 &&
-                (ids.single == 'ch200' || ids.single == 'ch201')) {
-              lookups.add(ids.single);
-              return ids.single == 'ch200'
-                  ? oldSearch.future
-                  : currentSearch.future;
-            }
-            return {
-              'Items': [
-                for (final id in ids) ..._programsFor(id, flag: 'IsSports'),
-              ],
-            };
-          });
-      await pumpGuide(tester, initialFilter: (GuideFilter.sports, null));
-      final search = tester.widget<LocalSearchField>(
-        find.byType(LocalSearchField),
-      );
+      stubCategory(sports, (ids, _) {
+        if (ids.length == 1 &&
+            (ids.single == 'ch200' || ids.single == 'ch201')) {
+          lookups.add(ids.single);
+          return ids.single == 'ch200'
+              ? oldSearch.future
+              : currentSearch.future;
+        }
+        return _schedule(ids, flag: 'IsSports');
+      });
+      await pumpGuide(tester, initialFilter: sports);
+      final search = searchField(tester);
       final spinner = find.byType(CircularProgressIndicator);
       final empty = find.text('No channels found');
 
@@ -1830,51 +1551,37 @@ void main() {
     },
   );
 
-  testWidgets('Page Down is safe when Search removes the focused row', (
-    tester,
-  ) async {
-    _useLayout(InterfaceLayout.tv);
-    stubLocalGroup();
-    await pumpGuide(tester);
-    final vm = await openPicker(tester);
-    await closePicker(tester);
-    final row = _nodeLabelled(tester, 'GuideChannel:0');
-    row.requestFocus();
-    await tester.pump();
-    expect(row.hasPrimaryFocus, isTrue);
+  for (final (name, key) in [
+    ('Page Down is safe when Search removes the focused row', LogicalKeyboardKey.pageDown),
+    ('Select cannot tune a row Search has removed', LogicalKeyboardKey.enter),
+  ]) {
+    testWidgets(name, (tester) async {
+      _useLayout(InterfaceLayout.tv);
+      stubLocalGroup();
+      final selections = <GuidePlaybackSelection>[];
+      await pumpGuide(
+        tester,
+        miniPlayerMode: key == LogicalKeyboardKey.enter,
+        onChannelSelected: selections.add,
+      );
+      final vm = await openPicker(tester);
+      await closePicker(tester);
+      final row = _nodeLabelled(tester, 'GuideChannel:0');
+      await focus(tester, 'GuideChannel:0');
+      expect(row.hasPrimaryFocus, isTrue);
 
-    vm.setChannelQuery('No channel has this name');
-    expect(vm.filteredChannels, isEmpty);
-    expect(row.hasPrimaryFocus, isTrue);
-    await press(tester, LogicalKeyboardKey.pageDown);
+      vm.setChannelQuery('No channel has this name');
+      expect(vm.filteredChannels, isEmpty);
+      expect(row.hasPrimaryFocus, isTrue);
+      await press(tester, key);
 
-    expect(tester.takeException(), isNull);
-    expect(find.text('No channels found'), findsOneWidget);
-  });
-
-  testWidgets('Select cannot tune a row Search has removed', (tester) async {
-    _useLayout(InterfaceLayout.tv);
-    stubLocalGroup();
-    final selections = <GuidePlaybackSelection>[];
-    await pumpGuide(
-      tester,
-      miniPlayerMode: true,
-      onChannelSelected: selections.add,
-    );
-    final vm = await openPicker(tester);
-    await closePicker(tester);
-    final row = _nodeLabelled(tester, 'GuideChannel:0');
-    row.requestFocus();
-    await tester.pump();
-    expect(row.hasPrimaryFocus, isTrue);
-
-    vm.setChannelQuery('No channel has this name');
-    expect(vm.filteredChannels, isEmpty);
-    expect(row.hasPrimaryFocus, isTrue);
-    await press(tester, LogicalKeyboardKey.enter);
-
-    expect(selections, isEmpty);
-  });
+      expect(tester.takeException(), isNull);
+      expect(selections, isEmpty);
+      if (key == LogicalKeyboardKey.pageDown) {
+        expect(find.text('No channels found'), findsOneWidget);
+      }
+    });
+  }
 
   testWidgets('six DOWN presses leave the horizontal offset untouched', (
     tester,

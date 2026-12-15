@@ -43,6 +43,8 @@ void main() {
   late _MockImageApi imageApi;
   late List<Map<String, dynamic>> channels;
   late List<Map<String, dynamic>> programs;
+  late DateTime requestedWindow;
+  late DateTime requestedEnd;
 
   setUp(() async {
     await GetIt.instance.reset();
@@ -119,7 +121,11 @@ void main() {
         enableUserData: any(named: 'enableUserData'),
         userId: any(named: 'userId'),
       ),
-    ).thenAnswer((_) async => <String, dynamic>{'Items': programs});
+    ).thenAnswer((call) async {
+      requestedWindow = call.namedArguments[#startDate] as DateTime;
+      requestedEnd = call.namedArguments[#endDate] as DateTime;
+      return <String, dynamic>{'Items': programs};
+    });
 
     GetIt.instance.registerSingleton<MediaServerClient>(client);
   });
@@ -192,22 +198,7 @@ void main() {
 
     testWidgets('Now returns to live after resizing', (tester) async {
       final now = DateTime(2026, 1, 10, 10, 15);
-      late DateTime requestedWindow;
-      late DateTime requestedEnd;
-      when(() => liveTvApi.getGuide(
-        startDate: any(named: 'startDate'),
-        endDate: any(named: 'endDate'),
-        channelIds: any(named: 'channelIds'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        enableImages: any(named: 'enableImages'),
-        enableUserData: any(named: 'enableUserData'),
-        userId: any(named: 'userId'),
-      )).thenAnswer((call) async {
-        requestedWindow = call.namedArguments[#startDate] as DateTime;
-        requestedEnd = call.namedArguments[#endDate] as DateTime;
-        return {'Items': []};
-      });
+      programs = [];
       final l10n = await pumpGuide(
         tester,
         surface: const Size(580, 700),
@@ -354,15 +345,12 @@ void main() {
     expect(search.top, greaterThanOrEqualTo(0));
     expect(search.bottom, lessThanOrEqualTo(hero.top));
     expect(search.height, greaterThanOrEqualTo(minimumSearchHeight));
-    final toolbarBottom = rail.bottom > search.bottom
-        ? rail.bottom
-        : search.bottom;
-    final toolbarTop = rail.top < search.top ? rail.top : search.top;
+    final toolbar = rail.expandToInclude(search);
     expect(
-      hero.height + toolbarBottom - toolbarTop,
+      hero.height + toolbar.height,
       closeTo(EpgHeroPreview.compactHeight + 36, 0.1),
     );
-    expect(hero.top - toolbarBottom, inInclusiveRange(0, 8));
+    expect(hero.top - toolbar.bottom, inInclusiveRange(0, 8));
     expect(now.top - hero.bottom, lessThanOrEqualTo(8));
     final mountedRows = channelCells.evaluate().length;
     expect(mountedRows, greaterThanOrEqualTo(5));
