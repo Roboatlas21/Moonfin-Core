@@ -101,6 +101,7 @@ class _Manager extends PlaybackManager {
   Future<void>? nextTuneReady;
   Future<void>? nextTuneTeardown;
   bool fallbackOpensNewSession = false;
+  bool failedBeforeReady = false;
   bool readyBeforeFailure = false;
   int _session = 0;
   int _requestRevision = 0;
@@ -171,6 +172,10 @@ class _Manager extends PlaybackManager {
     final ready = nextTuneReady;
     nextTuneReady = null;
     if (ready != null) await ready;
+    if (failedBeforeReady) {
+      failedBeforeReady = false;
+      publish(PlaybackBringupPhase.failed);
+    }
     if (fallbackOpensNewSession) {
       fallbackOpensNewSession = false;
       session = ++_session;
@@ -521,6 +526,27 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final newSession in [false, true]) {
+    testWidgets('carousel stays on a successful startup fallback (new session: $newSession)', (
+      tester,
+    ) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+      await pumpPlayer(tester, channels: const [ard, zdf]);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      manager.failedBeforeReady = true;
+      manager.fallbackOpensNewSession = newSession;
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+      expect(find.byType(ChannelCarousel), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('recovering from a failed carousel tune clears stale programme metadata', (tester) async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
     addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
@@ -767,6 +793,7 @@ void main() {
     );
     final api = GetIt.instance<MediaServerClient>().liveTvApi;
     final now = DateTime.now();
+    var requestedSports = false;
     when(
       () => api.getGuide(
         fields: any(named: 'fields'),
@@ -776,10 +803,15 @@ void main() {
         channelIds: any(named: 'channelIds'),
         startDate: any(named: 'startDate'),
         endDate: any(named: 'endDate'),
+        isSports: any(named: 'isSports'),
         userId: any(named: 'userId'),
       ),
-    ).thenAnswer(
-      (_) async => {
+    ).thenAnswer((call) async {
+      if (call.namedArguments[#isSports] == true) {
+        requestedSports = true;
+        return {'Items': []};
+      }
+      return {
         'Items': [
           {
             'Id': 'local-news',
@@ -791,8 +823,8 @@ void main() {
             'EndDate': now.add(const Duration(minutes: 20)).toIso8601String(),
           },
         ],
-      },
-    );
+      };
+    });
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
     await tester.pump(const Duration(seconds: 1));
     await sendNativeAction(tester, {'event': 'openGuide'});
@@ -800,6 +832,7 @@ void main() {
     final guide = tester.widget<LiveTvGuideScreen>(
       find.byType(LiveTvGuideScreen),
     );
+    expect(requestedSports, isTrue);
     expect(guide.currentProgram?.name, 'Local News');
     expect(find.text('Local News'), findsNWidgets(2));
     await tester.pumpWidget(const SizedBox());

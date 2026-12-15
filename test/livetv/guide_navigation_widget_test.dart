@@ -1239,6 +1239,58 @@ void main() {
     );
   }
 
+  testWidgets('a confirmed tune clears Search under Recordings', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    final refresh = Completer<void>();
+    var holdRefresh = false;
+    when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      if (holdRefresh) {
+        holdRefresh = false;
+        await refresh.future;
+      }
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      return {'Items': [for (final id in ids) ..._programsFor(id)]};
+    });
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
+      GoRoute(
+        path: Destinations.liveTvPlayer,
+        builder: (_, _) => const Scaffold(body: Text('Player')),
+      ),
+      GoRoute(
+        path: Destinations.liveTvRecordings,
+        builder: (_, _) => const Scaffold(body: Text('Recording list')),
+      ),
+    ]);
+    addTearDown(router.dispose);
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp.router(
+      routerConfig: router,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+    ));
+    await _pumpFrames(tester);
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    search.controller.text = 'Channel 1';
+    await _pumpFrames(tester);
+    await focus(tester, 'GuideChannel:0');
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('Player'), findsOneWidget);
+
+    holdRefresh = true;
+    notifyLiveTvRecordingsChanged();
+    router.pop<String>('ch1');
+    unawaited(router.push(Destinations.liveTvRecordings));
+    await _pumpFrames(tester);
+    expect(find.text('Recording list'), findsOneWidget);
+    expect(holdRefresh, isFalse);
+    refresh.complete();
+    await _pumpFrames(tester);
+    expect(search.controller.text, isEmpty);
+  });
+
   testWidgets('the older of two playback returns cannot steal Guide focus', (tester) async {
     _useLayout(InterfaceLayout.tv);
     channelCount = 2;

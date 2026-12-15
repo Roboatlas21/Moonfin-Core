@@ -924,26 +924,26 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       rawData: channel.rawData,
     );
     final allowDirect = _prefs.get(UserPreferences.liveTvDirectPlayEnabled);
+    final previousRequest = _manager.playbackRequestRevision;
+    int? requestRevision;
     final terminalState = await observeChannelTune(
       channelId: channel.id,
       states: _manager.bringupStateStream,
       timeout: channelTuneTimeout,
-      start: () => _manager.playItems(
-        [item],
-        subtitleStreamIndex: _captions.picked ? -1 : null,
-        subtitleSelectionExplicit: _captions.picked,
-        enableDirectPlay: allowDirect,
-        // Never withdrawn with direct play. A viewer who turns direct play off
-        // wants the server to serve the channel, not to re-encode it: the
-        // remux keeps the original codecs and arrives as HLS, which has the
-        // live window a raw transport stream never had. Withdrawing both left
-        // them with a transcode nobody asked for.
-        enableDirectStream: true,
-        // Keep transcoding available as a fallback so a failed direct-play
-        // of the upstream URL recovers to the server transcode instead of
-        // erroring.
-        enableTranscoding: true,
-      ),
+      start: () {
+        final playback = _manager.playItems(
+          [item],
+          subtitleStreamIndex: _captions.picked ? -1 : null,
+          subtitleSelectionExplicit: _captions.picked,
+          enableDirectPlay: allowDirect,
+          // The remux keeps the live window a raw transport stream lacks.
+          enableDirectStream: true,
+          // A failed direct play can recover through a server transcode.
+          enableTranscoding: true,
+        );
+        requestRevision = _manager.playbackRequestRevision;
+        return playback;
+      },
     );
     if (!mounted ||
         _isStopping ||
@@ -952,11 +952,16 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       return false;
     }
     final latest = _manager.bringupState;
+    final observedSession = terminalState?.sessionToken;
+    final readySession = latest.sessionToken;
     final ready = _pendingGuideTune == null
-        ? terminalState?.phase == PlaybackBringupPhase.ready &&
+        ? observedSession != null &&
+              readySession != null &&
+              readySession >= observedSession &&
+              requestRevision != previousRequest &&
+              requestRevision == _manager.playbackRequestRevision &&
               latest.phase == PlaybackBringupPhase.ready &&
-              latest.itemId == channel.id &&
-              latest.sessionToken == terminalState?.sessionToken
+              latest.itemId == channel.id
         : _isPendingGuideTuneReady(latest);
     if (!ready) {
       _showChannelFailedCard(channel.name);

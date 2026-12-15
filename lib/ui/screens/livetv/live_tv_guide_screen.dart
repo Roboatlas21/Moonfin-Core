@@ -4073,15 +4073,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted) return;
     _vm.scheduleBoundaryRefresh();
 
-    bool sameGuideView() =>
-        _mayTakeFocus &&
+    bool sameGuideSelection() =>
+        mounted &&
         !_pickerOpen &&
         _navigationRevision == navigation &&
         _vm.filterChoice == returnFilter;
-    if (!sameGuideView() || _channelSearch.text != search) return;
+    if (!sameGuideSelection() || _channelSearch.text != search) return;
 
     if (confirmedChannelId != null) _clearChannelSearch();
-    if (_channelSearchFocus.hasFocus) return;
+    if (!_mayTakeFocus || _channelSearchFocus.hasFocus) return;
     final restoredSearch = _channelSearch.text;
     Future<void> restoreFocus() async {
       final home = confirmedChannelId ?? (search.isEmpty ? _homeChannelId : null);
@@ -4091,7 +4091,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       await _restoreChannelFocus(
         target,
         () =>
-            sameGuideView() &&
+            _mayTakeFocus &&
+            sameGuideSelection() &&
             !_channelSearchFocus.hasFocus &&
             _channelSearch.text == restoredSearch,
       );
