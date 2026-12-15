@@ -1011,7 +1011,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> retry({DateTime? windowStart}) async {
     if (_disposed || _state == GuideState.loading) return;
-    if (hasGroupPageError) {
+    if (hasGroupPageError && _lineupSession == userDataSync.session) {
       await loadMorePrograms(retryGroupPage: true);
       return;
     }
@@ -1748,7 +1748,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
     if (!await _loadProgramsBatch(batch) || !ownsPage()) return;
     // A shared request can finish without loading its channels.
-    if ((_selectedGroup != null || _searchingFavorites) && !pageLoaded()) {
+    if ((_selectedGroup != null || _channelQuery.isNotEmpty) && !pageLoaded()) {
       if (!await _loadProgramsBatch(batch) || !ownsPage()) return;
       if (!pageLoaded()) {
         throw StateError('Guide listings did not finish loading');

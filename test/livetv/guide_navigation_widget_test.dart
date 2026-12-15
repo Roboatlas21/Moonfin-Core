@@ -1148,15 +1148,14 @@ void main() {
         if (navigationKey != null) {
           await focus(tester, 'GuideWindowBar:2');
           await press(tester, navigationKey);
-          expect(_focusedLabel(), isNot('GuideWindowBar:2'));
+          expect(_focusedLabel(), 'GuideWindowBar:3');
         }
-        final control = _focusedLabel();
         resumedPage.complete();
         await _pumpFrames(tester);
 
         expect(
           _focusedLabel(),
-          navigationKey != null ? control : 'GuideChannel:1',
+          navigationKey != null ? 'GuideWindowBar:3' : 'GuideChannel:1',
         );
       },
     );

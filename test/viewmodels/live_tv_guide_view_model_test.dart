@@ -711,8 +711,11 @@ void main() {
   }
 
   const local = (GuideFilter.all, 'Local');
-  for (final useGroup in [true, false]) {
-    final selection = useGroup ? 'a named group' : 'Favorites Search';
+  for (final (selection, choice) in [
+    ('a named group', local),
+    ('Favorites Search', (GuideFilter.favorites, null)),
+    ('All Channels Search', (GuideFilter.all, null)),
+  ]) {
     for (final retryFails in [false, true]) {
       test('shared listings recover in $selection (retry fails: $retryFails)', () async {
         final api = _useGroupedApi(client);
@@ -742,17 +745,13 @@ void main() {
         addTearDown(vm.dispose);
         await vm.load();
         vm.setFilter(GuideFilter.favorites);
-        if (useGroup) {
-          vm.setFilter(GuideFilter.all, group: 'Local');
-        } else {
-          vm.setChannelQuery('Ch c50');
-        }
+        vm.setFilter(choice.$1, group: choice.$2);
+        if (choice.$2 == null) vm.setChannelQuery('Ch c50');
         await pumpEventQueue();
         expect(requests, 1);
 
         pending.completeError(TimeoutException('old Favorites listings'));
         await pumpEventQueue();
-        final choice = useGroup ? local : (GuideFilter.favorites, null);
         expect(vm.filterChoice, choice);
         expect(vm.filteredChannels.single.id, 'c50');
         expect(requests, 2);
@@ -769,6 +768,48 @@ void main() {
       });
     }
   }
+
+  test('group Retry refreshes the lineup after a viewer session change', () async {
+    final api = _useGroupedApi(client);
+    final channels = _numberedChannels(51);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup({
+        for (final row in channels) row['Id'] as String: {'Local'},
+      }, channels: channels),
+    );
+    when(() => api.getChannelGroups(userId: 'next')).thenAnswer(
+      (_) async => ChannelGroupLineup(
+        const {'new': {'Local'}},
+        channels: [_channel('new')],
+      ),
+    );
+    final requests = <List<String>>[];
+    when(() => _guide(api)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      requests.add(ids);
+      if (requests.length == 2) throw TimeoutException('later group page');
+      return _listings(ids);
+    });
+    final vm = LiveTvGuideViewModel(
+      client,
+      includeChannelGroups: true,
+      initialFilter: local,
+    );
+    addTearDown(vm.dispose);
+    await vm.load();
+    await vm.loadMorePrograms();
+    expect(vm.hasGroupPageError, isTrue);
+
+    userDataSync.reset();
+    when(() => client.userId).thenReturn('next');
+    await vm.retry();
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels.map((channel) => channel.id), ['new']);
+    expect(vm.filterChoice, local);
+    expect(requests.skip(1), [['c50'], ['new']]);
+    expect(vm.hasGroupPageError, isFalse);
+  });
 
   test('Favorites offers Retry for a station unloaded by the previous group', () async {
     final api = _useGroupedApi(client);
