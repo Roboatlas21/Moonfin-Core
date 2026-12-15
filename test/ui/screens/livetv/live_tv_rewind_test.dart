@@ -728,6 +728,7 @@ void main() {
     WidgetTester tester,
     void Function(MethodCall) onControl, {
     GuideFilterChoice guideFilter = sports,
+    List<GuideChannel> channels = const [ard],
     List<Map<String, dynamic>>? carouselChannels,
   }) async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
@@ -743,7 +744,7 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: AppleTvLiveTvPlayerHostScreen(
-          channels: const [ard],
+          channels: channels,
           startIndex: 0,
           guideFilter: guideFilter,
         ),
@@ -918,7 +919,47 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  for (final outcome in ['same session', 'automatic fallback', 'unrelated tune', 'queued Flutter message']) {
+  testWidgets('native Guide failure keeps the carousel selection and advances the step origin', (
+    tester,
+  ) async {
+    const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
+    var cards = <Map>[];
+    await pumpNativePlayer(
+      tester,
+      (call) {
+        if (call.method != 'setUiMetadata') return;
+        cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
+      },
+      channels: const [ard, zdf, news24],
+    );
+    manager.failedChannel = zdf.id;
+    await sendNativeAction(tester, {'event': 'openGuide'});
+    await tester.pumpAndSettle();
+    await selectNewsGroup(tester);
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tester.pumpAndSettle();
+
+    expect(cards.map((card) => card['id']), ['ard', 'zdf', 'news24']);
+    expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'ard');
+    expect(cards.singleWhere((card) => card['stepOrigin'] == true)['id'], 'zdf');
+    await sendNativeAction(tester, {
+      'event': 'selectChannel',
+      'channelId': news24.id,
+    });
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
+    expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'news24');
+    expect(cards.any((card) => card['stepOrigin'] == true), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final outcome in [
+    'same session',
+    'automatic fallback',
+    'intermediate failure',
+    'unrelated tune',
+    'queued Flutter message',
+  ]) {
     testWidgets('native Guide adopts only its own late tune ($outcome)', (tester) async {
       var metadata = <dynamic, dynamic>{};
       final messages = <Object?>[];
@@ -977,6 +1018,16 @@ void main() {
             ));
             await tester.pump();
           }
+        case 'intermediate failure':
+          manager.publishBringup(PlaybackBringupState(
+            phase: PlaybackBringupPhase.failed,
+            sessionToken: token,
+            itemId: 'zdf',
+          ));
+          await tester.pump();
+          expect(prefs.get(UserPreferences.liveTvLastChannelId), 'ard');
+          expect(dismissals, isEmpty);
+          ready.complete();
         case 'unrelated tune':
           await manager.playItems([
             AggregatedItem(id: 'zdf', serverId: 'test', rawData: {}),

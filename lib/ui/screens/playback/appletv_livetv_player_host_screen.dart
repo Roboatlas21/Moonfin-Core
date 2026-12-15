@@ -166,11 +166,6 @@ class _AppleTvLiveTvPlayerHostScreenState
     );
     _bringupSub = _manager.bringupStateStream.listen((state) {
       if (!mounted || _exiting) return;
-      if (state.phase == PlaybackBringupPhase.failed &&
-          identical(state, _manager.bringupState) &&
-          _matchesTimedOutGuideTune(state)) {
-        _timedOutGuideTune = null;
-      }
       final recovered =
           state.phase == PlaybackBringupPhase.ready &&
           _finishTimedOutGuideTune();
@@ -416,18 +411,18 @@ class _AppleTvLiveTvPlayerHostScreenState
     if (!isReady) {
       final session = minimumSession;
       final request = requestRevision;
-      // A transcode fallback can open another session for this same tune.
+      // Startup can report a failure before a fallback in the same request.
       if (session != null &&
           request != null &&
           request != previousRequest &&
-          request == _manager.playbackRequestRevision &&
-          latest.phase != PlaybackBringupPhase.failed) {
+          request == _manager.playbackRequestRevision) {
         _timedOutGuideTune = (
           requestRevision: request,
           minimumSessionToken: session,
         );
         if (_finishTimedOutGuideTune()) return;
       }
+      if (selection != null) _pushMetadata();
       _showChannelFailed(
         channel.name,
         messageId: _timedOutGuideTune?.requestRevision,
@@ -749,6 +744,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   List<Map<String, dynamic>> _channelListPayload() {
     final viewModel = _carouselPrewarm?.viewModel;
     final currentId = _currentChannel.id;
+    final pendingId = _pendingGuideSelection?.channel.id;
     final l10n = AppLocalizations.of(context);
     final now = DateTime.now();
     return [
@@ -760,6 +756,7 @@ class _AppleTvLiveTvPlayerHostScreenState
           'logoUrl': _channelLogoUrl(channel),
           'isFavorite': channel.isFavorite,
           'selected': channel.id == currentId,
+          if (channel.id == pendingId) 'stepOrigin': true,
           ..._programPayload(
             _nowPlayingByChannel[channel.id],
             viewModel?.loadStateFor(channel.id) == GuideChannelLoadState.loaded,
