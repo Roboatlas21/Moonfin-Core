@@ -1774,6 +1774,41 @@ void main() {
     });
   }
 
+  for (final filter in [GuideFilter.all, GuideFilter.favorites]) {
+    test('Retry fetches only the failed $filter search page', () async {
+      final channels = _numberedChannels(51);
+      for (final channel in channels) {
+        channel['UserData'] = {'IsFavorite': true};
+      }
+      _stubChannels(liveTv, [...channels, _channel('other')]);
+      final requests = <List<String>>[];
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requests.add(ids);
+        if (requests.length == 2) throw TimeoutException('later search page');
+        return _listings(ids);
+      });
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      vm.setChannelQuery('Ch c');
+      await vm.load();
+      vm.setFilter(filter);
+      await pumpEventQueue();
+      await vm.loadMorePrograms();
+      expect(vm.state, GuideState.error);
+
+      await vm.retry();
+      expect(requests.skip(1), [
+        ['c50'],
+        ['c50'],
+      ]);
+      expect(vm.state, GuideState.ready);
+      expect(vm.filter, filter);
+      expect(vm.filteredChannels, hasLength(51));
+      expect(vm.programsForChannel('c50').single.id, 'p-c50');
+    });
+  }
+
   test('Plex leaves out the genre filters its programs never carry', () {
     when(() => client.serverType).thenReturn(ServerType.plex);
     expect(

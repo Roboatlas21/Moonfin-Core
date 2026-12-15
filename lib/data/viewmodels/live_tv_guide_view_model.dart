@@ -1017,7 +1017,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       await _loadLatestCategorySearchMatches();
       return;
     }
-    if (_selectedGroup == null ||
+    final retrySearchedPage =
+        _state == GuideState.ready &&
+        _channelQuery.isNotEmpty &&
+        start == _windowStart;
+    if ((_selectedGroup == null && !retrySearchedPage) ||
         _lineupSession != userDataSync.session ||
         state != GuideState.error) {
       await load(windowStart: start, livePosition: _atLivePosition);
