@@ -155,7 +155,7 @@ final class NativeApplePlayerViewController: UIViewController {
     private var liveChannelNumber = ""
     private var channelList: [ChannelCarouselEntry] = []
     private var selectedChannelIndex = 0
-    private var channelStepIndex = 0
+    private var channelStepIndex: Int?
     private weak var channelCarousel: ChannelCarouselOverlayViewController?
     private var streamStats: [(label: String, value: String)] = []
 
@@ -1479,7 +1479,7 @@ final class NativeApplePlayerViewController: UIViewController {
             selectedChannelIndex = index
         }
         let stepOrigin = rawChannels.first(where: { ($0["stepOrigin"] as? Bool) == true })?["id"] as? String
-        channelStepIndex = channelList.firstIndex(where: { $0.channelId == stepOrigin }) ?? selectedChannelIndex
+        channelStepIndex = channelList.firstIndex(where: { $0.channelId == stepOrigin })
         channelCarousel?.update(entries: channelList, theme: carouselTheme)
 
         streamStats = ((args["streamStats"] as? [[String: Any]]) ?? []).compactMap {
@@ -2013,9 +2013,10 @@ final class NativeApplePlayerViewController: UIViewController {
         case .pageUp, .pageDown:
             // A remote's channel buttons arrive as page presses. They follow the
             // guide's order like the carousel and wrap at the ends.
-            guard isLive, channelList.count > 1 else { return false }
+            guard isLive, channelList.count > 1 || channelStepIndex != nil else { return false }
             let step = type == .pageUp ? 1 : -1
-            let next = (channelStepIndex + step + channelList.count) % channelList.count
+            let origin = channelStepIndex ?? selectedChannelIndex
+            let next = (origin + step + channelList.count) % channelList.count
             send(["event": "selectChannel", "channelId": channelList[next].channelId])
             return true
         #endif

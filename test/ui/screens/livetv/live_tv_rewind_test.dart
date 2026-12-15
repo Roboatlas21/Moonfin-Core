@@ -919,39 +919,42 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('native Guide failure keeps the carousel selection and advances the step origin', (
-    tester,
-  ) async {
-    const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
-    var cards = <Map>[];
-    await pumpNativePlayer(
+  for (final single in [false, true]) {
+    testWidgets('native Guide failure can step within the old lineup (one station: $single)', (
       tester,
-      (call) {
-        if (call.method != 'setUiMetadata') return;
-        cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
-      },
-      channels: const [ard, zdf, news24],
-    );
-    manager.failedChannel = zdf.id;
-    await sendNativeAction(tester, {'event': 'openGuide'});
-    await tester.pumpAndSettle();
-    await selectNewsGroup(tester);
-    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
-    await tester.pumpAndSettle();
+    ) async {
+      const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
+      var cards = <Map>[];
+      await pumpNativePlayer(
+        tester,
+        (call) {
+          if (call.method != 'setUiMetadata') return;
+          cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
+        },
+        channels: single ? const [ard] : const [ard, zdf, news24],
+      );
+      manager.failedChannel = zdf.id;
+      await sendNativeAction(tester, {'event': 'openGuide'});
+      await tester.pumpAndSettle();
+      await selectNewsGroup(tester);
+      await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+      await tester.pumpAndSettle();
 
-    expect(cards.map((card) => card['id']), ['ard', 'zdf', 'news24']);
-    expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'ard');
-    expect(cards.singleWhere((card) => card['stepOrigin'] == true)['id'], 'zdf');
-    await sendNativeAction(tester, {
-      'event': 'selectChannel',
-      'channelId': news24.id,
+      expect(cards.map((card) => card['id']), single ? ['ard'] : ['ard', 'zdf', 'news24']);
+      expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'ard');
+      expect(cards.singleWhere((card) => card['stepOrigin'] == true)['id'], single ? 'ard' : 'zdf');
+      final target = single ? ard : news24;
+      await sendNativeAction(tester, {
+        'event': 'selectChannel',
+        'channelId': target.id,
+      });
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(manager.playedChannelIds, ['ard', 'zdf', target.id]);
+      expect(cards.singleWhere((card) => card['selected'] == true)['id'], target.id);
+      expect(cards.any((card) => card['stepOrigin'] == true), isFalse);
+      await tester.pumpWidget(const SizedBox());
     });
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
-    expect(cards.singleWhere((card) => card['selected'] == true)['id'], 'news24');
-    expect(cards.any((card) => card['stepOrigin'] == true), isFalse);
-    await tester.pumpWidget(const SizedBox());
-  });
+  }
 
   for (final outcome in [
     'same session',

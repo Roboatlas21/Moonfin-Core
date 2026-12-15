@@ -226,7 +226,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
         selectionChanged ||
         (oldWidget.initialIndex != widget.initialIndex &&
             widget.initialIndex != _centredChannelIndex)) {
-      if (_holdDirection != 0) _waitForNewPress = true;
+      _waitForNewPress = true;
       _endHold();
       if (countChanged) {
         _seedFromChannels(

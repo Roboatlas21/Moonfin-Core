@@ -19,6 +19,7 @@ import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/widgets/live_tv/live_tv_recording_icon.dart';
+import 'package:moonfin/ui/widgets/horizontal_scroll_section.dart';
 import 'package:moonfin/ui/widgets/local_search_field.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_hero_preview.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
@@ -1237,6 +1238,38 @@ void main() {
       },
     );
   }
+
+  testWidgets('a searched time-header shift updates the anchor without moving focus', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    final now = DateTime(2026, 1, 10, 10, 5);
+    _fixtureWindowStart = guideLeftEdge(now);
+    channelCount = 1;
+    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer(
+      (_) async => {'Items': _programsFor('ch0', flag: 'IsSports')},
+    );
+    await pumpGuide(
+      tester,
+      now: () => now,
+      initialFilter: (GuideFilter.sports, null),
+    );
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    search.controller.text = 'Channel 0';
+    await _pumpFrames(tester);
+    await focus(tester, 'GuideProgramRow0:0');
+    await focus(tester, 'GuideWindowBar:2');
+    final header = tester.widget<HorizontalScrollSection>(
+      find.byType(HorizontalScrollSection),
+    );
+    header.onScrollPastEnd!();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideWindowBar:2');
+
+    await focus(tester, 'GuideChannel:0');
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(_focusedCell()!.index, greaterThan(0));
+  });
 
   for (final (removeFirst, moveToSearch) in [
     (false, false),

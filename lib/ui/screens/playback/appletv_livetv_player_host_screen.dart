@@ -746,6 +746,9 @@ class _AppleTvLiveTvPlayerHostScreenState
     final viewModel = _carouselPrewarm?.viewModel;
     final currentId = _currentChannel.id;
     final pendingId = _pendingGuideSelection?.channel.id;
+    final stepOrigin = pendingId != null && _syncedChannels.length == 1
+        ? currentId
+        : pendingId;
     final l10n = AppLocalizations.of(context);
     final now = DateTime.now();
     return [
@@ -757,7 +760,7 @@ class _AppleTvLiveTvPlayerHostScreenState
           'logoUrl': _channelLogoUrl(channel),
           'isFavorite': channel.isFavorite,
           'selected': channel.id == currentId,
-          if (channel.id == pendingId) 'stepOrigin': true,
+          if (channel.id == stepOrigin) 'stepOrigin': true,
           ..._programPayload(
             _nowPlayingByChannel[channel.id],
             viewModel?.loadStateFor(channel.id) == GuideChannelLoadState.loaded,

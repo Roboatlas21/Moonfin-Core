@@ -965,27 +965,30 @@ void main() {
     );
   });
 
-  testWidgets('a selection revision cancels a hold even at the same index', (
-    tester,
-  ) async {
-    await pumpCarousel(tester, 20);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump();
-    final centered = await pumpCarousel(
+  for (final expired in [false, true]) {
+    testWidgets('a selection revision blocks repeats (watchdog expired: $expired)', (
       tester,
-      20,
-      initialIndex: 1,
-      selectionRevision: 1,
-    );
-    await tester.pump(const Duration(milliseconds: 550));
-    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump();
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
-    expect(centered, isEmpty);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    expect(centered, [2]);
-  });
+    ) async {
+      await pumpCarousel(tester, 20);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      if (expired) await tester.pump(const Duration(milliseconds: 950));
+      final centered = await pumpCarousel(
+        tester,
+        20,
+        initialIndex: 1,
+        selectionRevision: 1,
+      );
+      await tester.pump(const Duration(milliseconds: 550));
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      expect(centered, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(centered, [2]);
+    });
+  }
 
   testWidgets('scrolling carousel has a finite range and wraps left at zero', (
     tester,

@@ -3656,12 +3656,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         : target;
     if (clamped == oldStart) return;
 
-    final searched = _hasProgrammeSearch;
+    final restoresSearchedFocus = focusGrid && _hasProgrammeSearch;
     final edgeAnchor = amount.isNegative
         ? oldStart.subtract(const Duration(microseconds: 1))
         : oldEnd;
     try {
-      if (searched && focusGrid) {
+      if (restoresSearchedFocus) {
         await _moveSearchedWindow(
           clamped,
           livePosition: clamped == liveStart,
@@ -3673,7 +3673,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     } catch (_) {
       return;
     }
-    if (!mounted || searched) return;
+    if (!mounted || restoresSearchedFocus) return;
     final selection = _selection;
     if (selection == null) return;
     final cells = _cellsForChannel(selection.channelId);
