@@ -673,6 +673,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   void _resetListingCursor() {
     _listingRevision++;
     _programsHighWater = 0;
+    if (_listingLoadError != null &&
+        _searchingFavorites &&
+        _listingChannels.isEmpty) {
+      _listingLoadError = null;
+    }
   }
 
   final Map<String, List<GuideProgram>> _programsByChannel = {};
@@ -866,6 +871,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     channels[at] = updated;
     final resort = _sortReadsFavorite;
     if (resort) channels.sort(comparatorFor(_sortBy));
+    _channels = channels;
     if (_favoriteChangeReordersListings) {
       _resetListingCursor();
     } else if (resort) {
@@ -873,7 +879,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // Already-fetched channels are skipped in _loadNextBatch.
       _programsHighWater = 0;
     }
-    _channels = channels;
     _notifyListeners();
     if (resort || (_searchingFavorites && _state == GuideState.ready)) {
       unawaited(loadMorePrograms());

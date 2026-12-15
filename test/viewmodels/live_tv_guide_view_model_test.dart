@@ -1377,6 +1377,40 @@ void main() {
     expect(vm.hasProgramsFor('c100'), isTrue);
   });
 
+  for (final sync in [false, true]) {
+    test('removing the last Favorites Search match clears Retry (sync: $sync)', () async {
+      _stubChannels(liveTv, _numberedChannels(51));
+      final library = _MockUserLibraryApi();
+      when(() => client.userLibraryApi).thenReturn(library);
+      when(() => library.unmarkFavorite('c50')).thenAnswer((_) async {});
+      final failure = TimeoutException('missing favorite listings');
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        if (_requestedIds(call).contains('c50')) throw failure;
+        return {'Items': []};
+      });
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      await vm.load();
+      vm.setFilter(GuideFilter.favorites);
+      vm.setChannelQuery('Ch c50');
+      userDataSync.publish('c50', {'IsFavorite': true});
+      vm.syncChannelUserData();
+      await pumpEventQueue();
+      expect(vm.error, same(failure));
+
+      if (sync) {
+        userDataSync.publish('c50', {'IsFavorite': false});
+        vm.syncChannelUserData();
+      } else {
+        await vm.toggleChannelFavorite('c50');
+      }
+
+      expect(vm.filteredChannels, isEmpty);
+      expect(vm.state, GuideState.ready);
+      expect(vm.error, isNull);
+    });
+  }
+
   test('reopening Sports restarts its canceled opening page', () async {
     _stubChannels(liveTv, [_channel('c1')]);
     final firstPage = Completer<Map<String, dynamic>>();
