@@ -155,15 +155,17 @@ void main() {
   const all = (GuideFilter.all, null);
   const local = (GuideFilter.all, 'Local');
   final firstWindow = DateTime.utc(2026, 9, 11, 10);
+  final nextWindow = firstWindow.add(const Duration(hours: 1));
   final firstDay = DateTime(2026, 9, 11, 10);
   final nextDay = firstDay.add(const Duration(days: 1));
   const sportsFilter = (GuideFilter.sports, null);
   const favoritesFilter = (GuideFilter.favorites, null);
 
   LiveTvGuideViewModel makeGuide({
-    GuideFilterChoice filter = (GuideFilter.all, null),
+    GuideFilterChoice filter = all,
     ChannelSortBy? sortBy,
     DateTime Function()? now,
+    String? query,
   }) {
     final vm = LiveTvGuideViewModel(
       client,
@@ -172,6 +174,7 @@ void main() {
       initialSortBy: sortBy,
       now: now,
     );
+    if (query != null) vm.setChannelQuery(query);
     addTearDown(vm.dispose);
     return vm;
   }
@@ -198,46 +201,51 @@ void main() {
     );
   }
 
-  // The first page succeeds, the next fails once, and Retry can fetch it again.
-  List<List<String>> failSecondPage({Future<void>? firstPage}) {
+  // Ordinary listings echo the requested stations. Record each page, including
+  // failed attempts, before the test delays or rejects the response.
+  List<List<String>> stubPages(
+    FutureOr<void> Function(List<String> ids, int page) onRequest, {
+    GuideFilter? category,
+  }) {
     final pages = <List<String>>[];
     stubListings((ids, _) async {
       pages.add(ids);
-      if (pages.length == 1 && firstPage != null) await firstPage;
-      if (pages.length == 2) throw TimeoutException('second listings page');
+      await onRequest(ids, pages.length);
       return _listings(ids);
-    });
+    }, category: category);
     return pages;
   }
+
+  List<List<String>> holdFirstPage(Completer<void> first) => stubPages((_, page) async {
+    if (page == 1) await first.future;
+  });
+
+  List<List<String>> failSecondPage({Future<void>? firstPage}) => stubPages((_, page) async {
+    if (page == 1 && firstPage != null) await firstPage;
+    if (page == 2) throw TimeoutException('second listings page');
+  });
 
   Future<void> selectFilter(LiveTvGuideViewModel vm, GuideFilter filter) {
     vm.setFilter(filter);
     return pumpEventQueue();
   }
 
-  Completer<Map<String, dynamic>> holdListings(GuideFilter category) {
+  Completer<Map<String, dynamic>> holdListings(GuideFilter category, {DateTime? window}) {
     final page = Completer<Map<String, dynamic>>();
-    stubListings((_, _) => page.future, category: category);
-    return page;
-  }
-
-  Completer<Map<String, dynamic>> holdSportsAt(DateTime window) {
-    final page = Completer<Map<String, dynamic>>();
-    stubListings(
-      (ids, start) => start == window ? page.future : _listings(ids, sports: true),
-      category: GuideFilter.sports,
-    );
+    stubListings((ids, start) {
+      if (window == null || window == start) return page.future;
+      return _listings(ids, sports: category == GuideFilter.sports);
+    }, category: category);
     return page;
   }
 
   Future<LiveTvGuideViewModel> loadGuide({
-    GuideFilterChoice filter = (GuideFilter.all, null),
+    GuideFilterChoice filter = all,
     ChannelSortBy? sortBy,
     DateTime? windowStart,
     String? query,
   }) async {
-    final vm = makeGuide(filter: filter, sortBy: sortBy);
-    if (query != null) vm.setChannelQuery(query);
+    final vm = makeGuide(filter: filter, sortBy: sortBy, query: query);
     await vm.load(windowStart: windowStart);
     return vm;
   }
@@ -251,6 +259,16 @@ void main() {
     final library = _MockUserLibraryApi();
     when(() => client.userLibraryApi).thenReturn(library);
     when(() => library.unmarkFavorite(id)).thenAnswer((_) async {});
+  }
+
+  void syncFavorite(LiveTvGuideViewModel vm, String id, bool favorite) {
+    userDataSync.publish(id, {'IsFavorite': favorite});
+    vm.syncChannelUserData();
+  }
+
+  void expectStation(LiveTvGuideViewModel vm, String id, {String? programId}) {
+    expect(vm.filteredChannels.single.id, id);
+    expect(vm.programsForChannel(id).single.id, programId ?? 'p-$id');
   }
 
   test('channel Search folds accents within a group', () async {
@@ -307,10 +325,7 @@ void main() {
     final replies = <ChannelGroupLineup?>[
       lineup,
       ChannelGroupLineup(
-        const {
-          '1': {'Local'},
-          'private': {'Hidden'},
-        },
+        const {'1': {'Local'}, 'private': {'Hidden'}},
         channels: [channels.first, _channel('private')],
         partial: true,
         unresolvedChannelIds: const {'2', '3'},
@@ -329,10 +344,7 @@ void main() {
     expect(vm.availableGroups, ['Local', 'Other']);
     expect(vm.channelCountForGroup('Local'), 2);
     vm.setFilter(GuideFilter.all, group: 'Local');
-    for (final (query, expected) in [
-      ('103', ['3']),
-      ('102', <String>[]),
-    ]) {
+    for (final (query, expected) in [('103', ['3']), ('102', <String>[])]) {
       vm.setChannelQuery(query);
       expect(vm.filteredChannels.map((c) => c.id), expected);
       expect(vm.surfingChannels.map((c) => c.id), ['1', '3']);
@@ -349,7 +361,7 @@ void main() {
     expect(vm.groupsForChannel('2'), isEmpty);
     vm.setFilter(GuideFilter.all, group: 'Local');
     await vm.load();
-    expect(vm.filterChoice, (GuideFilter.all, null));
+    expect(vm.filterChoice, all);
     expect(vm.availableGroups, isEmpty);
     expect(vm.filteredChannels.map((c) => c.id), ['1', '2', '3']);
     await vm.load();
@@ -369,8 +381,7 @@ void main() {
       final vm = await loadGuide(filter: (filter, null));
 
       expect(vm.state, GuideState.ready);
-      expect(vm.filteredChannels.single.id, 'c59');
-      expect(vm.programsForChannel('c59').single.id, 'p-c59');
+      expectStation(vm, 'c59');
       expect(requests.single.$1, filter == GuideFilter.sports);
       expect(requests.single.$2, filter == GuideFilter.sports
           ? List.generate(60, (i) => 'c$i')
@@ -386,11 +397,10 @@ void main() {
         channel['UserData'] = {'IsFavorite': index != 60 || !favoriting};
       }
       _stubChannels(liveTv, channels);
-      final next = firstWindow.add(const Duration(hours: 1));
       final pending = Completer<void>();
       var held = false;
       stubListings((ids, window) async {
-        if (window == next && ids.contains('c59')) {
+        if (window == nextWindow && ids.contains('c59')) {
           held = true;
           await pending.future;
         }
@@ -402,13 +412,12 @@ void main() {
 
       final loading = reloading
           ? vm.shiftWindow(const Duration(hours: 1))
-          : vm.load(windowStart: next);
+          : vm.load(windowStart: nextWindow);
       await pumpEventQueue();
       expect(held, isTrue);
       expect(vm.state, GuideState.loading);
       if (favoriting) {
-        userDataSync.publish('c60', {'IsFavorite': true});
-        vm.syncChannelUserData();
+        syncFavorite(vm, 'c60', true);
       } else {
         vm.setChannelQuery('');
       }
@@ -416,7 +425,7 @@ void main() {
       await loading;
 
       expect(vm.state, GuideState.ready);
-      expect(vm.programsForChannel('c60').map((listing) => listing.startDate.toUtc()), [next]);
+      expect(vm.programsForChannel('c60').map((listing) => listing.startDate.toUtc()), [nextWindow]);
     });
   }
 
@@ -461,7 +470,7 @@ void main() {
         : 'changing the filter from $filter during opening keeps Kids loading', () async {
       _stubChannels(liveTv, [_channel('c0')..['UserData'] = {'IsFavorite': true}]);
       final first = reload
-          ? holdSportsAt(nextDay)
+          ? holdListings(GuideFilter.sports, window: nextDay)
           : holdListings(filter == GuideFilter.favorites ? GuideFilter.all : filter);
       final kids = holdListings(GuideFilter.kids);
       final vm = makeGuide(filter: (filter, null));
@@ -487,12 +496,9 @@ void main() {
     test('Favorites loads its own listings during opening (via All Channels: $viaAllChannels)', () async {
       _stubChannels(liveTv, _numberedChannels(60, favorites: {59}));
       final sports = holdListings(GuideFilter.sports);
-      final requests = <List<String>>[];
       final allChannels = Completer<void>();
-      stubListings((ids, _) async {
-        requests.add(ids);
+      final requests = stubPages((ids, _) async {
         if (ids.length > 1) await allChannels.future;
-        return _listings(ids);
       }, category: GuideFilter.all);
       final vm = makeGuide(filter: sportsFilter);
 
@@ -554,12 +560,8 @@ void main() {
     test(name, () async {
       final last = target == favoritesFilter ? 1 : 59;
       _stubChannels(liveTv, _numberedChannels(last + 1, favorites: target == null ? {} : {last}));
-      final first = Completer<Map<String, dynamic>>();
-      final requests = <List<String>>[];
-      stubListings((ids, _) {
-        requests.add(ids);
-        return requests.length == 1 ? first.future : _listings(ids);
-      });
+      final first = Completer<void>();
+      final requests = holdFirstPage(first);
       final vm = makeGuide(filter: openingFilter);
       final opening = vm.load();
       await pumpEventQueue();
@@ -582,12 +584,9 @@ void main() {
   for (final filter in [GuideFilter.all, GuideFilter.favorites]) {
     test('clearing $filter search can be retried after a listings failure', () async {
       _stubChannels(liveTv, _numberedChannels(120, favorites: {118, 119}));
-      final requests = <List<String>>[];
       var offline = false;
-      stubListings((ids, _) {
-        requests.add(ids);
+      final requests = stubPages((_, _) {
         if (offline) throw TimeoutException('listings');
-        return _listings(ids);
       });
       final vm = await loadGuide(filter: (filter, null), query: 'Ch c119');
 
@@ -641,8 +640,7 @@ void main() {
       _stubChannels(liveTv, _numberedChannels(60, allFavorites: true));
       final firstPage = Completer<void>();
       final requests = failSecondPage(firstPage: firstPage.future);
-      final vm = makeGuide(filter: favoritesFilter);
-      vm.setChannelQuery('Ch');
+      final vm = makeGuide(filter: favoritesFilter, query: 'Ch');
       final opening = vm.load();
       await pumpEventQueue();
       expect(requests.single, hasLength(50));
@@ -672,6 +670,7 @@ void main() {
         }
         return _listings(ids, start: start);
       });
+      void failRestore() => stale.completeError(TimeoutException('old Favorites listings'));
       final vm = await loadGuide(filter: favoritesFilter, sortBy: ChannelSortBy.name, query: 'Ch c119', windowStart: firstWindow);
       await searchFor(vm, '');
       expect(oldRestoreStarted, isTrue);
@@ -683,7 +682,7 @@ void main() {
       } else {
         await vm.replacePrograms(channelIds: ['c119'], from: firstWindow, to: next);
         if (change == 'refresh then leave') vm.setFilter(GuideFilter.all);
-        stale.completeError(TimeoutException('old Favorites listings'));
+        failRestore();
       }
       await pumpEventQueue();
       if (change == 'refresh then leave') {
@@ -696,7 +695,7 @@ void main() {
       expect(vm.programsForChannel('c118').single.startDate.toUtc(), window);
       expect(vm.programsForChannel('c119').single.startDate.toUtc(), window);
       if (!stale.isCompleted) {
-        stale.completeError(TimeoutException('old Favorites listings'));
+        failRestore();
         await pumpEventQueue();
       }
       expect(vm.state, GuideState.ready);
@@ -708,12 +707,9 @@ void main() {
     stubGroups(_numberedChannels(62, favorites: {59}), groups: {'c60': {'Local'}});
     final initial = Completer<void>();
     final favorites = Completer<void>();
-    final requests = <List<String>>[];
-    stubListings((ids, _) async {
-      requests.add(ids);
+    final requests = stubPages((ids, _) async {
       if (ids.contains('c0')) await initial.future;
       if (ids.contains('c59')) await favorites.future;
-      return _listings(ids);
     });
     final vm = makeGuide();
     final loading = vm.load();
@@ -781,16 +777,11 @@ void main() {
       GuideChannel(id: 'outside', name: 'Uncached', rawData: {}),
       GuideChannel(id: 'a', name: 'Old A', rawData: {}),
     ]);
-    expect(lineup.map((channel) => channel.name), [
-      'Cached B',
-      'Uncached',
-      'Cached A',
-    ]);
+    expect(lineup.map((channel) => channel.name), ['Cached B', 'Uncached', 'Cached A']);
   });
 
   test('a refresh retires a carousel batch until the next visible load', () async {
     var now = firstWindow;
-    final first = now;
     _stubChannels(liveTv, [_channel('c0')]);
     final pending = Completer<Map<String, dynamic>>();
     final requestedStarts = <DateTime>[];
@@ -802,7 +793,7 @@ void main() {
       return _listings(ids, start: start);
     });
     final vm = makeGuide(now: () => now);
-    await vm.load(windowStart: first);
+    await vm.load(windowStart: firstWindow);
     final visible = vm.ensureProgramsForChannels(['outside'], fromPlaybackLineup: true);
     await pumpEventQueue();
     now = vm.windowEnd.add(const Duration(minutes: 1));
@@ -810,20 +801,18 @@ void main() {
     pending.complete(_listings(['outside']));
     await visible;
 
-    expect(requestedStarts, [first]);
+    expect(requestedStarts, [firstWindow]);
     expect(vm.hasUnfilteredListingsFor('outside'), isFalse);
     await vm.ensureProgramsForChannels(['outside'], fromPlaybackLineup: true);
     final liveStart = now.subtract(LiveTvGuideViewModel.rollingRefreshLookback);
-    expect(requestedStarts, [first, liveStart]);
+    expect(requestedStarts, [firstWindow, liveStart]);
     expect(vm.unfilteredProgramsForChannel('outside').single.startDate.toUtc(), liveStart);
   });
 
   test('superseded carousel listings are not kept for later refreshes', () async {
     _stubChannels(liveTv, [_channel('c0')]);
     final pending = Completer<Map<String, dynamic>>();
-    stubListings((ids, _) {
-      return ids.contains('left') ? pending.future : _listings(ids);
-    });
+    stubListings((ids, _) => ids.contains('left') ? pending.future : _listings(ids));
     final vm = await loadGuide();
     var current = true;
     final request = vm.ensureProgramsForChannels(
@@ -841,21 +830,16 @@ void main() {
 
   test('a superseded targeted open cannot update the current lineup', () async {
     _stubChannels(liveTv, [_channel('c0')]);
-    final retired = Completer<Map<String, dynamic>>();
-    final requests = <String>[];
-    stubListings((ids, _) {
-      final id = ids.single;
-      requests.add(id);
-      return requests.length == 1 ? retired.future : _listings([id]);
-    });
+    final retired = Completer<void>();
+    final requests = holdFirstPage(retired);
     final vm = makeGuide();
     final first = vm.load(initialChannelIds: ['retired']);
     await pumpEventQueue();
     await vm.load(initialChannelIds: ['current']);
-    retired.complete(_listings(['retired']));
+    retired.complete();
     await first;
 
-    expect(requests, ['retired', 'current']);
+    expect(requests, [['retired'], ['current']]);
     expect(vm.hasUnfilteredListingsFor('retired'), isFalse);
     expect(vm.hasUnfilteredListingsFor('current'), isTrue);
   });
@@ -920,12 +904,8 @@ void main() {
 
   test('group Retry refreshes the lineup after a viewer session change', () async {
     final api = stubGroups(_numberedChannels(51));
-    when(() => api.getChannelGroups(userId: 'next')).thenAnswer(
-      (_) async => ChannelGroupLineup(
-        const {'new': {'Local'}},
-        channels: [_channel('new')],
-      ),
-    );
+    when(() => api.getChannelGroups(userId: 'next')).thenAnswer((_) async =>
+        ChannelGroupLineup(const {'new': {'Local'}}, channels: [_channel('new')]));
     final requests = failSecondPage();
     final vm = await loadGuide(filter: local);
     await vm.loadMorePrograms();
@@ -945,11 +925,8 @@ void main() {
     test('Favorites offers Retry from $previous for an uncached station', () async {
       stubGroups(_numberedChannels(2, favorites: {1}), groups: {'c0': {'Local'}});
       var favoriteRequests = 0;
-      stubListings((ids, _) {
-        if (ids.contains('c1') && ++favoriteRequests == 1) {
-          throw TimeoutException('favorite listings');
-        }
-        return _listings(ids);
+      stubPages((ids, _) {
+        if (ids.contains('c1') && ++favoriteRequests == 1) throw TimeoutException('favorite listings');
       });
       stubListings((_, _) => _listings(['c0'], sports: true), category: GuideFilter.sports);
       final vm = await loadGuide(filter: previous);
@@ -958,14 +935,14 @@ void main() {
       await selectFilter(vm, GuideFilter.favorites);
       expect(vm.state, GuideState.error);
       await vm.retry();
-      expect(vm.filterChoice, (GuideFilter.favorites, null));
+      expect(vm.filterChoice, favoritesFilter);
       expect(vm.state, GuideState.ready);
       expect(vm.programsForChannel('c1').single.id, 'p-c1');
       expect(favoriteRequests, 2);
     });
   }
 
-  for (final choice in [favoritesFilter, local, (GuideFilter.all, null)]) {
+  for (final choice in [favoritesFilter, local, all]) {
     final favorites = choice == favoritesFilter;
     test(
       favorites
@@ -973,15 +950,12 @@ void main() {
           : 'the opening group or Search follows a live window move ($choice)',
       () async {
         final channels = [
-          _channel('c1')..['Name'] = 'Channel 1',
-          _channel('c9')..['Name'] = 'Channel 9',
+          for (final i in [1, 9]) _channel('c$i')..['Name'] = 'Channel $i',
         ];
-        _GroupedLiveTvApi? api;
+        final api = favorites ? null : stubGroups(channels, groups: {'c1': {'Local'}});
         if (favorites) {
           channels.first['UserData'] = {'IsFavorite': true};
           _stubChannels(liveTv, channels);
-        } else {
-          api = stubGroups(channels, groups: {'c1': {'Local'}});
         }
         final next = firstWindow.add(const Duration(minutes: 30));
         final pending = Completer<void>();
@@ -992,8 +966,7 @@ void main() {
           if (window == firstWindow) await pending.future;
           return _listings(ids, start: window);
         });
-        final vm = makeGuide(filter: choice);
-        if (choice == (GuideFilter.all, null)) vm.setChannelQuery('Channel 1');
+        final vm = makeGuide(filter: choice, query: choice == all ? 'Channel 1' : null);
         final opening = vm.load(windowStart: firstWindow);
         await pumpEventQueue();
         expect(vm.state, GuideState.loading);
@@ -1014,23 +987,17 @@ void main() {
 
   test('Favorites First does not skip a promoted station in a named group', () async {
     stubGroups(_numberedChannels(120));
-    final page = Completer<Map<String, dynamic>>();
-    var pageRequested = false;
-    stubListings((ids, _) {
-      if (!pageRequested && ids.contains('c50')) {
-        pageRequested = true;
-        return page.future;
-      }
-      return _listings(ids);
+    final page = Completer<void>();
+    final requests = stubPages((ids, n) async {
+      if (n == 2 && ids.contains('c50')) await page.future;
     });
     final vm = await loadGuide(filter: local, sortBy: ChannelSortBy.favoritesFirst);
     final loading = vm.loadMorePrograms();
     await pumpEventQueue();
-    expect(pageRequested, isTrue);
+    expect(requests[1], [for (var i = 50; i < 100; i++) 'c$i']);
 
-    userDataSync.publish('c119', {'IsFavorite': true});
-    vm.syncChannelUserData();
-    page.complete(_listings([for (var i = 50; i < 100; i++) 'c$i']));
+    syncFavorite(vm, 'c119', true);
+    page.complete();
     await loading;
     await pumpEventQueue();
 
@@ -1048,9 +1015,7 @@ void main() {
         var discoveries = 0;
         when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async {
           if (++discoveries > 1) throw TimeoutException('group discovery');
-          return ChannelGroupLineup(const {
-            'c110': {'Local'},
-          }, channels: failOnOpen ? channels : null);
+          return ChannelGroupLineup(const {'c110': {'Local'}}, channels: failOnOpen ? channels : null);
         });
         var offline = true;
         stubListings((ids, start) {
@@ -1059,7 +1024,7 @@ void main() {
           }
           return _listings(ids, start: start);
         });
-        final vm = await loadGuide(filter: failOnOpen ? local : (GuideFilter.all, null));
+        final vm = await loadGuide(filter: failOnOpen ? local : all);
         if (!failOnOpen) vm.setFilter(GuideFilter.all, group: 'Local');
         await pumpEventQueue();
         expect(vm.filterChoice, local);
@@ -1091,8 +1056,7 @@ void main() {
         }
         return _listings(ids.take(30), sports: true);
       }, category: GuideFilter.sports);
-      final vm = makeGuide(filter: sportsFilter);
-      vm.setChannelQuery('Ch c350');
+      final vm = makeGuide(filter: sportsFilter, query: 'Ch c350');
       final opening = vm.load();
       await pumpEventQueue();
       expect(vm.state, GuideState.loading);
@@ -1146,15 +1110,9 @@ void main() {
         if (clearSearch) {
           expect(vm.filteredChannels.length, greaterThan(1));
         } else {
-          expect(vm.filteredChannels.single.id, 'c350');
-          expect(vm.programsForChannel('c350').single.id, 'p-c350');
+          expectStation(vm, 'c350');
         }
-        if (!activating) {
-          expect(requests.skip(1), [
-            ['c350'],
-            ['c350'],
-          ]);
-        }
+        if (!activating) expect(requests.skip(1), [['c350'], ['c350']]);
       },
     );
   }
@@ -1166,12 +1124,10 @@ void main() {
       final target = 'c$index';
       _stubChannels(liveTv, _numberedChannels(index + 1, favorites: {index}));
       final next = firstDay.add(const Duration(minutes: 30));
-      stubListings((ids, start) => {
-        'Items': [
-          if (start == next && ids.contains(target)) _program('new-listing', target, start: next),
-        ],
-      });
-      final oldPage = holdSportsAt(next);
+      stubListings((ids, start) => {'Items': [
+        if (start == next && ids.contains(target)) _program('new-listing', target, start: next),
+      ]});
+      final oldPage = holdListings(GuideFilter.sports, window: next);
       final vm = await loadGuide(filter: sportsFilter, windowStart: firstDay);
       await vm.setWindowStart(next);
       await searchFor(vm, 'Ch c0');
@@ -1214,10 +1170,7 @@ void main() {
     _stubChannels(liveTv, _numberedChannels(120, allFavorites: true));
     stubUnfavorite('c0');
     final pendingPage = Completer<Map<String, dynamic>>();
-    stubListings((ids, _) {
-      if (ids.contains('c51')) return pendingPage.future;
-      return {'Items': <dynamic>[]};
-    });
+    stubListings((ids, _) => ids.contains('c51') ? pendingPage.future : {'Items': <dynamic>[]});
     final vm = await loadGuide();
     await searchFor(vm, 'Ch');
     await selectFilter(vm, GuideFilter.favorites);
@@ -1246,14 +1199,12 @@ void main() {
       final vm = await loadGuide();
       vm.setFilter(GuideFilter.favorites);
       vm.setChannelQuery('Ch c50');
-      userDataSync.publish('c50', {'IsFavorite': true});
-      vm.syncChannelUserData();
+      syncFavorite(vm, 'c50', true);
       await pumpEventQueue();
       expect(vm.error, same(failure));
 
       if (sync) {
-        userDataSync.publish('c50', {'IsFavorite': false});
-        vm.syncChannelUserData();
+        syncFavorite(vm, 'c50', false);
       } else {
         await vm.toggleChannelFavorite('c50');
       }
@@ -1300,12 +1251,9 @@ void main() {
     test(
       'a date reload hands off from Sports to a channel group (fails: $oldPageFails)',
       () async {
-        final api = stubGroups(_numberedChannels(2), groups: {
-          'c0': {'Other'},
-          'c1': {'Local'},
-        });
+        final api = stubGroups(_numberedChannels(2), groups: {'c0': {'Other'}, 'c1': {'Local'}});
         stubListings((ids, window) => _listings(ids, start: window));
-        final sportsPage = holdSportsAt(nextDay);
+        final sportsPage = holdListings(GuideFilter.sports, window: nextDay);
         final vm = await loadGuide(filter: sportsFilter, windowStart: firstDay);
         final reload = vm.setDate(nextDay);
         await pumpEventQueue();
@@ -1347,7 +1295,7 @@ void main() {
         final resumed = Completer<Map<String, dynamic>>();
         final ordinaryPages = <String>[];
         stubListings((ids, window) {
-          if (window == firstDay && ids.length == 1 && ids.single == 'c400') {
+          if (window == firstDay && ids.singleOrNull == 'c400') {
             throw TimeoutException('first search');
           }
           if (window == nextDay && ids.length > 1) {
@@ -1384,10 +1332,7 @@ void main() {
           await pumpEventQueue();
           expect(vm.state, GuideState.ready);
         }
-        expect(vm.filteredChannels.map((channel) => channel.id), [
-          if (firstPageHasMatch) 'c0',
-          'c200',
-        ]);
+        expect(vm.filteredChannels.map((c) => c.id), [if (firstPageHasMatch) 'c0', 'c200']);
       },
     );
   }
@@ -1395,25 +1340,18 @@ void main() {
   test('changing groups keeps a pending schedule page', () async {
     stubGroups([_channel('c1'), _channel('c2')], groups: {'c1': {'Local'}});
     final page = Completer<Map<String, dynamic>>();
-    final next = firstWindow.add(const Duration(hours: 1));
     var nextPageRequests = 0;
     stubListings((_, start) {
-      if (start == next) {
-        nextPageRequests++;
-        return page.future;
-      }
-      return {
-        'Items': [_program('old', 'c1', start: firstWindow)],
-      };
+      if (start != nextWindow) return {'Items': [_program('old', 'c1', start: firstWindow)]};
+      nextPageRequests++;
+      return page.future;
     });
     final vm = await loadGuide(windowStart: firstWindow);
     expect(vm.programsForChannel('c1').single.id, 'old');
 
-    final move = vm.setWindowStart(next);
+    final move = vm.setWindowStart(nextWindow);
     vm.setFilter(GuideFilter.all, group: 'Local');
-    page.complete({
-      'Items': [_program('new', 'c1', start: next)],
-    });
+    page.complete({'Items': [_program('new', 'c1', start: nextWindow)]});
     await move;
     await pumpEventQueue();
 
@@ -1436,8 +1374,7 @@ void main() {
     await vm.retry();
 
     expect(vm.state, GuideState.ready);
-    expect(vm.filteredChannels.single.id, 'c200');
-    expect(vm.programsForChannel('c200').single.id, 'p-c200');
+    expectStation(vm, 'c200');
   });
 
   for (final filter in [GuideFilter.all, GuideFilter.sports]) {
@@ -1469,8 +1406,7 @@ void main() {
       expect(vm.windowStart, window);
       expect(searchWindows, [window, window]);
       expect(vm.filter, filter);
-      expect(vm.filteredChannels.single.id, 'c350');
-      expect(vm.programsForChannel('c350').single.id, 'p-c350');
+      expectStation(vm, 'c350');
     });
   }
 
@@ -1780,8 +1716,7 @@ void main() {
   test(
     'a window move during searched re-entry waits for the new lineup',
     () async {
-      final returning = firstWindow.add(const Duration(hours: 1));
-      final next = returning.add(const Duration(minutes: 30));
+      final next = nextWindow.add(const Duration(minutes: 30));
       var clock = firstWindow;
       _stubChannels(liveTv, [_channel('c0')]);
       final requests = <(DateTime, List<String>)>[];
@@ -1789,21 +1724,18 @@ void main() {
         requests.add((window, ids));
         return _listings(ids, sports: true, start: window);
       });
-      final vm = makeGuide(now: () => clock, filter: sportsFilter);
-      vm.setChannelQuery('Ch');
+      final vm = makeGuide(now: () => clock, filter: sportsFilter, query: 'Ch');
       await vm.load(windowStart: firstWindow);
       requests.clear();
 
       final lineup = Completer<Map<String, dynamic>>();
       _channelRequest(liveTv).thenAnswer((_) => lineup.future);
-      clock = returning;
-      final reentry = vm.reloadIfStale(windowStart: returning);
+      clock = nextWindow;
+      final reentry = vm.reloadIfStale(windowStart: nextWindow);
       await pumpEventQueue();
       await vm.setWindowStart(next, livePosition: true);
       final earlyRequests = List.of(requests);
-      lineup.complete({
-        'Items': [_channel('c9')],
-      });
+      lineup.complete({'Items': [_channel('c9')]});
       await reentry;
 
       expect(earlyRequests, isEmpty);
@@ -1814,7 +1746,6 @@ void main() {
   );
 
   test('moving the live window replaces a pending first category page', () async {
-    final next = firstWindow.add(const Duration(hours: 1));
     _stubChannels(liveTv, [_channel('c0')]);
     final oldPage = Completer<Map<String, dynamic>>();
     final nextPage = Completer<Map<String, dynamic>>();
@@ -1828,18 +1759,18 @@ void main() {
     await pumpEventQueue();
     expect(starts, [firstWindow]);
 
-    final moving = vm.setWindowStart(next, livePosition: true);
+    final moving = vm.setWindowStart(nextWindow, livePosition: true);
     await pumpEventQueue();
-    expect(starts, [firstWindow, next]);
+    expect(starts, [firstWindow, nextWindow]);
     oldPage.complete(_listings(['c0'], sports: true, start: firstWindow));
     await opening;
     expect(vm.state, GuideState.loading);
-    nextPage.complete(_listings(['c0'], sports: true, start: next));
+    nextPage.complete(_listings(['c0'], sports: true, start: nextWindow));
     await moving;
 
     expect(vm.state, GuideState.ready);
     expect(vm.filteredChannels.single.id, 'c0');
-    expect(vm.programsForChannel('c0').single.startDate.toUtc(), next);
+    expect(vm.programsForChannel('c0').single.startDate.toUtc(), nextWindow);
   });
 
   test(
@@ -2636,9 +2567,7 @@ void main() {
       final batchSizes = <int>[];
       stubListings((ids, _) {
         batchSizes.add(ids.length);
-        return {
-          'Items': [for (final id in ids) _program('p-$id', id, isPremiere: true)],
-        };
+        return {'Items': [for (final id in ids) _program('p-$id', id, isPremiere: true)]};
       });
       final vm = await loadGuide(filter: (GuideFilter.premiere, null), sortBy: ChannelSortBy.number);
       expect(batchSizes, [50]);
@@ -2836,13 +2765,9 @@ void main() {
           final requests = <List<String>>[];
           stubListings((ids, _) {
             requests.add(ids);
-            if (requests.length == 1) {
-              return _listings(ids.take(24), sports: true);
-            }
+            if (requests.length == 1) return _listings(ids.take(24), sports: true);
             if (requests.length == 2) return older.future;
-            return {
-              'Items': [_program('new', 'c350', isSports: true)],
-            };
+            return {'Items': [_program('new', 'c350', isSports: true)]};
           }, category: GuideFilter.sports);
           final vm = await loadGuide();
           await selectFilter(vm, GuideFilter.sports);
@@ -2854,12 +2779,9 @@ void main() {
 
           await searchFor(vm, 'Ch c350');
           expect(requests.last, ['c350']);
-          expect(vm.filteredChannels.single.id, 'c350');
-          expect(vm.programsForChannel('c350').single.id, 'new');
+          expectStation(vm, 'c350', programId: 'new');
 
-          older.complete({
-            'Items': [_program('old', 'c350', isSports: true)],
-          });
+          older.complete({'Items': [_program('old', 'c350', isSports: true)]});
           await page;
           await pumpEventQueue();
           expect(vm.programsForChannel('c350').single.id, 'new');
@@ -2890,7 +2812,6 @@ void main() {
     for (final searchBeforeMove in [true, false]) {
       test('category search reads listings in the new window '
           '(search already active: $searchBeforeMove)', () async {
-        final next = firstWindow.add(const Duration(hours: 1));
         _stubChannels(liveTv, [_channel('c1'), _channel('c2')]);
         stubListings(
           (ids, start) => _listings(ids, start: start, sports: true),
@@ -2900,13 +2821,13 @@ void main() {
         expect(vm.programsForChannel('c1').single.startDate.toUtc(), firstWindow);
 
         if (searchBeforeMove) vm.setChannelQuery('Ch c1');
-        await vm.setWindowStart(next);
+        await vm.setWindowStart(nextWindow);
         if (!searchBeforeMove) vm.setChannelQuery('Ch c1');
         await pumpEventQueue();
 
         expect(vm.state, GuideState.ready);
         expect(vm.filteredChannels.single.id, 'c1');
-        expect(vm.programsForChannel('c1').single.startDate.toUtc(), next);
+        expect(vm.programsForChannel('c1').single.startDate.toUtc(), nextWindow);
       });
     }
 
@@ -2937,20 +2858,19 @@ void main() {
 
     for (final fails in [false, true]) {
       test('an old category recording refresh leaves the new window alone (fails: $fails)', () async {
-        final next = firstWindow.add(const Duration(hours: 1));
         _stubChannels(liveTv, [_channel('c0')]);
         final pending = Completer<Map<String, dynamic>>();
         var requests = 0;
         stubListings((_, window) {
           if (++requests == 2) return pending.future;
           final listing = _program('sports', 'c0', start: window, isSports: true);
-          return {'Items': [window == next ? recorded(listing) : listing]};
+          return {'Items': [window == nextWindow ? recorded(listing) : listing]};
         }, category: GuideFilter.sports);
         final vm = await loadGuide(filter: sportsFilter, windowStart: firstWindow);
 
         final refresh = vm.recordingChanged();
         await pumpEventQueue();
-        await vm.setWindowStart(next);
+        await vm.setWindowStart(nextWindow);
         if (fails) {
           pending.completeError(TimeoutException('old recording window'));
         } else {
@@ -2960,11 +2880,11 @@ void main() {
 
         expect(requests, 2);
         expect(vm.filteredChannels.single.id, 'c0');
-        expect(vm.windowStart, next);
+        expect(vm.windowStart, nextWindow);
         expect(vm.state, GuideState.ready);
         await vm.reloadIfRecordingsChanged();
         expect(requests, 3);
-        expect(vm.programsForChannel('c0').single.startDate.toUtc(), next);
+        expect(vm.programsForChannel('c0').single.startDate.toUtc(), nextWindow);
         expect(vm.programsForChannel('c0').single.hasTimer, isTrue);
       });
     }

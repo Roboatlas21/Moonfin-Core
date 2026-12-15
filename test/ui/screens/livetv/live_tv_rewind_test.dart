@@ -395,6 +395,14 @@ void main() {
     addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
   }
 
+  void testTvPlayer(String name, WidgetTesterCallback run) {
+    testWidgets(name, (tester) async {
+      useTvLayout();
+      await run(tester);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   String lastChannel() => GetIt.instance<UserPreferences>().get(UserPreferences.liveTvLastChannelId);
 
   PlaybackBringupState zdfState(PlaybackBringupPhase phase, int? token) =>
@@ -444,10 +452,24 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tuneZdf(WidgetTester tester, {required bool native}) async {
+  Future<void> tapZdf(WidgetTester tester) =>
+      tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+
+  Future<void> tuneZdf(WidgetTester tester, {bool native = true}) async {
     await openNews(tester, native: native);
-    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tapZdf(tester);
     await tester.pump();
+  }
+
+  Future<void> expireTune(WidgetTester tester) async {
+    await tester.pump(const Duration(seconds: 36));
+    await tester.pump();
+  }
+
+  Future<void> ignoreOldReady(WidgetTester tester, int? token) async {
+    manager.publishBringup(zdfState(PlaybackBringupPhase.ready, token));
+    await tester.pump();
+    expect(lastChannel(), 'ard');
   }
 
   When<Future<Map<String, dynamic>>> guideRequest(LiveTvApi api, {bool sports = false, bool overview = false}) =>
@@ -493,7 +515,6 @@ void main() {
   }
 
   Future<Completer<void>> startNewsTune(WidgetTester tester, {required bool prewarm}) async {
-    useTvLayout();
     stubGuideGroups(carouselChannels: const [ardRow, zdfRow]);
     await pumpPlayer(tester, channels: prewarm ? const [ard, zdf] : const [ard], guideFilter: sports);
     if (prewarm) await tester.pump(ChannelCarouselPrewarm.settleDelay);
@@ -503,14 +524,16 @@ void main() {
     return ready;
   }
 
-  Future<void> openCarousel(WidgetTester tester) async {
-    await press(tester, LogicalKeyboardKey.arrowUp);
+  Future<void> pressAndSettle(WidgetTester tester, LogicalKeyboardKey key) async {
+    await press(tester, key);
     await tester.pumpAndSettle();
   }
 
+  Future<void> openCarousel(WidgetTester tester) => pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+
   ChannelCarousel carousel(WidgetTester tester) => tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
 
-  testWidgets('carousel waits for a group tune and loads an uncached station', (tester) async {
+  testTvPlayer('carousel waits for a group tune and loads an uncached station', (tester) async {
     final ready = await startNewsTune(tester, prewarm: true);
     await tester.pumpAndSettle();
     expect(manager.playedChannelIds, ['ard', 'news24']);
@@ -530,10 +553,9 @@ void main() {
       matching: find.text('News 24'),
     ), findsOneWidget);
     expect(strip.channels.last.programLoading, isFalse);
-    await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('an open carousel follows a late successful group tune', (tester) async {
+  testTvPlayer('an open carousel follows a late successful group tune', (tester) async {
     final ready = await startNewsTune(tester, prewarm: false);
     await tester.pump();
     await tester.pump(const Duration(seconds: 36));
@@ -548,20 +570,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(carousel(tester).channels.last.programLoading, isFalse);
-    await press(tester, LogicalKeyboardKey.select);
-    await tester.pumpAndSettle();
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
     expect(find.byType(ChannelCarousel), findsNothing);
     expect(manager.playedChannelIds, ['ard', 'news24']);
-    await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('carousel centers on the last station after a failed group tune', (tester) async {
-    useTvLayout();
+  testTvPlayer('carousel centers on the last station after a failed group tune', (tester) async {
     stubGuideGroups(carouselChannels: const [ardRow, newsRow]);
     await pumpPlayer(tester, channels: const [ard, news24], startIndex: 1);
     await openNews(tester, fromSports: false);
     manager.failedChannel = 'zdf';
-    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tapZdf(tester);
     await tester.pumpAndSettle();
     expect(manager.playedChannelIds, ['news24', 'zdf']);
     expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
@@ -571,20 +590,16 @@ void main() {
     expect(strip.channels.map((card) => card.channelId), ['ard', 'news24']);
     expect(strip.channels[strip.initialIndex].channelId, 'news24');
     manager.failedChannel = 'news24';
-    await press(tester, LogicalKeyboardKey.select);
-    await tester.pumpAndSettle();
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
     expect(manager.playedChannelIds, ['news24', 'zdf', 'news24']);
-    await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('named group carousel follows the supplied surfing order', (tester) async {
-    useTvLayout();
+  testTvPlayer('named group carousel follows the supplied surfing order', (tester) async {
     stubGuideGroups(carouselChannels: const [zdfRow, newsRow]);
     await pumpPlayer(tester, channels: const [news24, zdf], guideFilter: news);
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
     await openCarousel(tester);
     expect(carousel(tester).channels.map((card) => card.channelId), ['news24', 'zdf']);
-    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('selecting the old station retunes it when another request owns playback', (tester) async {
@@ -603,21 +618,29 @@ void main() {
   });
 
   for (final newSession in [false, true]) {
-    testWidgets('carousel stays on a successful startup fallback (new session: $newSession)', (tester) async {
-      useTvLayout();
+    testTvPlayer('carousel stays on a successful startup fallback (new session: $newSession)', (tester) async {
       await pumpPlayer(tester);
       await openCarousel(tester);
       await press(tester, LogicalKeyboardKey.arrowRight);
       manager.failedBeforeReady = true;
       manager.fallbackOpensNewSession = newSession;
-      await press(tester, LogicalKeyboardKey.select);
-      await tester.pumpAndSettle();
+      await pressAndSettle(tester, LogicalKeyboardKey.select);
 
       expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(find.byType(ChannelCarousel), findsNothing);
-      await tester.pumpWidget(const SizedBox());
     });
   }
+
+  Map<String, dynamic> airingProgramme(
+    String id, String channel, String name, DateTime now, {
+    required int minutesAgo, required int minutesLeft,
+  }) => {'Items': [{
+    'Id': id,
+    'ChannelId': channel,
+    'Name': name,
+    'StartDate': now.subtract(Duration(minutes: minutesAgo)).toIso8601String(),
+    'EndDate': now.add(Duration(minutes: minutesLeft)).toIso8601String(),
+  }]};
 
   testWidgets('recovering from a failed carousel tune clears stale programme metadata', (tester) async {
     useTvLayout();
@@ -632,19 +655,13 @@ void main() {
       final id = (call.namedArguments[#channelIds] as List<String>).single;
       if (id == 'zdf') requestedFailedProgramme = true;
       if (id == 'ard' && holdRestoredProgramme) await resumedProgramme.future;
-      final time = DateTime.now();
-      return {'Items': [{
-        'Id': 'programme-$id',
-        'ChannelId': id,
-        'Name': 'programme for $id',
-        'StartDate': time.subtract(const Duration(minutes: 1)).toIso8601String(),
-        'EndDate': time.add(const Duration(hours: 1)).toIso8601String(),
-      }]};
+      return airingProgramme('programme-$id', id, 'programme for $id', DateTime.now(),
+          minutesAgo: 1, minutesLeft: 60);
     });
     await pumpPlayer(tester, channels: const [ard, news24], guideFilter: sports);
     await openNews(tester);
     manager.failedChannel = 'zdf';
-    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tapZdf(tester);
     await tester.pumpAndSettle();
     expect(manager.playedChannelIds, ['ard', 'zdf']);
     await tester.pump(const Duration(minutes: 1, seconds: 1));
@@ -655,10 +672,8 @@ void main() {
     holdRestoredProgramme = true;
     await openCarousel(tester);
     expect(find.byType(ChannelCarousel), findsOneWidget);
-    await press(tester, LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    await press(tester, LogicalKeyboardKey.select);
-    await tester.pumpAndSettle();
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
     expect(manager.playedChannelIds, ['ard', 'zdf', 'news24', 'ard']);
 
     await tester.binding.handlePopRoute();
@@ -672,32 +687,27 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  for (final attempt in [
-    'success',
-    'failure',
-    'retry',
-    'late ready',
-    'replacement ready',
-    'ready before failure',
+  for (final (attempt, keptSports) in [
+    ('success', false),
+    ('failure', true),
+    ('retry', false),
+    ('late ready', false),
+    ('replacement ready', true),
+    ('ready before failure', true),
   ]) {
-    testWidgets(
+    testTvPlayer(
       'in-player group changes the lineup after a successful tune ($attempt)',
       (tester) async {
-        useTvLayout();
         stubGuideGroups();
         await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
         if (attempt != 'success') manager.failedChannel = zdf.id;
         manager.readyBeforeFailure = attempt == 'ready before failure';
 
-        final guide = find.byType(LiveTvGuideScreen);
         await openNews(tester);
         expect(manager.playedChannelIds, ['ard']);
         final rows = find.byType(EpgChannelCell);
-        expect(tester.widgetList<EpgChannelCell>(rows).map((row) => row.name), [
-          'ZDF',
-          'News 24',
-        ]);
-        await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+        expect(tester.widgetList<EpgChannelCell>(rows).map((row) => row.name), ['ZDF', 'News 24']);
+        await tapZdf(tester);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
@@ -717,9 +727,7 @@ void main() {
           manager._bringup.add(ready);
           await tester.pump();
           expect(lastChannel(), 'ard');
-          manager.publishBringup(zdfState(PlaybackBringupPhase.ready, token - 1));
-          await tester.pump();
-          expect(lastChannel(), 'ard');
+          await ignoreOldReady(tester, token - 1);
           manager.publishBringup(ready);
           manager.publishBringup(zdfState(PlaybackBringupPhase.failed, token));
           manager.publishBringup(ready);
@@ -739,24 +747,13 @@ void main() {
           await tester.pump();
           expect(lastChannel(), 'ard');
         }
-        final keptSports =
-            attempt == 'failure' ||
-            attempt == 'ready before failure' ||
-            attempt == 'replacement ready';
         await press(tester, LogicalKeyboardKey.channelUp);
-        expect(manager.playedChannelIds, [
-          'ard',
-          'zdf',
-          if (attempt == 'retry' || attempt == 'replacement ready') 'zdf',
-          keptSports ? 'ard' : 'news24',
-        ]);
+        final repeated = attempt == 'retry' || attempt == 'replacement ready';
+        expect(manager.playedChannelIds, ['ard', 'zdf', if (repeated) 'zdf', keptSports ? 'ard' : 'news24']);
         await tester.tap(find.byTooltip(l10n.guide));
         await tester.pump();
-        expect(
-          tester.widget<LiveTvGuideScreen>(guide).initialFilter,
-          keptSports ? sports : news,
-        );
-        await tester.pumpWidget(const SizedBox());
+        final guide = tester.widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen));
+        expect(guide.initialFilter, keptSports ? sports : news);
       },
     );
   }
@@ -786,7 +783,6 @@ void main() {
     List<Map<String, dynamic>>? carouselChannels,
     bool presented = true,
   }) async {
-    useTvLayout();
     stubGuideGroups(carouselChannels: carouselChannels);
     final controls = _NativeControls();
     stubNativeBackend(tester, controls);
@@ -799,10 +795,10 @@ void main() {
     testWidgets(present
         ? 'Apple TV presentation leaves the existing timeout prompt in Flutter'
         : 'initial Apple TV timeout keeps Retry focused before presentation', (tester) async {
+      useTvLayout();
       final firstTune = holdNextTune();
       final controls = await pumpNativePlayer(tester, presented: false);
-      await tester.pump(const Duration(seconds: 36));
-      await tester.pump();
+      await expireTune(tester);
       final retry = find.widgetWithText(TextButton, l10n.retry);
       expect(retry, findsOneWidget);
       if (present) {
@@ -832,7 +828,7 @@ void main() {
     });
   }
 
-  testWidgets('native carousel keeps named group order when a favorite changes', (tester) async {
+  testTvPlayer('native carousel keeps named group order when a favorite changes', (tester) async {
     await GetIt.instance<UserPreferences>().set(
       UserPreferences.liveTvChannelSortBy,
       ChannelSortBy.favoritesFirst,
@@ -845,16 +841,15 @@ void main() {
 
     expect(controls.lineup, ['news24', 'zdf']);
     expect(controls.cards.last['isFavorite'], isTrue);
-    await tester.pumpWidget(const SizedBox());
   });
 
   for (final native in [false, true]) {
     for (final late in [false, true]) {
       testWidgets('Guide ignores a ready event during stop (native: $native, late: $late)', (tester) async {
+        useTvLayout();
         if (native) {
           await pumpNativePlayer(tester);
         } else {
-          useTvLayout();
           stubGuideGroups();
           await pumpPlayer(tester, channels: const [ard], guideFilter: sports);
         }
@@ -879,6 +874,7 @@ void main() {
   }
 
   testWidgets('closing Apple TV during native resume cancels a same-station Guide tune', (tester) async {
+    useTvLayout();
     manager.failedChannel = ard.id;
     final controls = await pumpNativePlayer(tester);
     await tester.pumpAndSettle();
@@ -902,14 +898,9 @@ void main() {
     expect(manager.playedChannelIds, ['ard']);
   });
 
-  testWidgets('native category Guide shows the playing programme', (tester) async {
-    await pumpNativePlayer(
-      tester,
-      guideFilter: (GuideFilter.sports, null),
-      carouselChannels: const [
-        {'Id': 'ard', 'Name': 'Das Erste'},
-      ],
-    );
+  testTvPlayer('native category Guide shows the playing programme', (tester) async {
+    await pumpNativePlayer(tester, guideFilter: (GuideFilter.sports, null),
+        carouselChannels: const [{'Id': 'ard', 'Name': 'Das Erste'}]);
     final api = GetIt.instance<MediaServerClient>().liveTvApi;
     final now = DateTime.now();
     var requestedSports = false;
@@ -918,19 +909,7 @@ void main() {
         requestedSports = true;
         return {'Items': []};
       }
-      return {
-        'Items': [
-          {
-            'Id': 'local-news',
-            'ChannelId': 'ard',
-            'Name': 'Local News',
-            'StartDate': now
-                .subtract(const Duration(minutes: 10))
-                .toIso8601String(),
-            'EndDate': now.add(const Duration(minutes: 20)).toIso8601String(),
-          },
-        ],
-      };
+      return airingProgramme('local-news', 'ard', 'Local News', now, minutesAgo: 10, minutesLeft: 20);
     });
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
     await tester.pump(const Duration(seconds: 1));
@@ -938,18 +917,17 @@ void main() {
     expect(requestedSports, isTrue);
     expect(guide.currentProgram?.name, 'Local News');
     expect(find.text('Local News'), findsNWidgets(2));
-    await tester.pumpWidget(const SizedBox());
   });
 
   for (final newSession in [false, true]) {
-    testWidgets(
+    testTvPlayer(
       'native in-player Guide commits the group after a startup fallback (new session: $newSession)',
       (tester) async {
         final controls = await pumpNativePlayer(tester);
         await openNews(tester, native: true);
         expect(manager.playedChannelIds, ['ard']);
         final ready = holdNextTune();
-        await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+        await tapZdf(tester);
         await tester.pump();
         manager.publishBringup(zdfState(PlaybackBringupPhase.failed, manager.bringupState.sessionToken));
         await tester.pump();
@@ -962,18 +940,17 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.pumpAndSettle();
         expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
-        await tester.pumpWidget(const SizedBox());
       },
     );
   }
 
   for (final readyBeforeFailure in [false, true]) {
-    testWidgets('native Guide keeps the active group after a failed tune (saw Ready: $readyBeforeFailure)', (tester) async {
+    testTvPlayer('native Guide keeps the active group after a failed tune (saw Ready: $readyBeforeFailure)', (tester) async {
       final controls = await pumpNativePlayer(tester);
 
       manager.failedChannel = zdf.id;
       manager.readyBeforeFailure = readyBeforeFailure;
-      await tuneZdf(tester, native: true);
+      await tuneZdf(tester);
       await tester.pumpAndSettle();
 
       expect(manager.playedChannelIds, ['ard', 'zdf']);
@@ -988,31 +965,27 @@ void main() {
       expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf']);
       expect(controls.lineup, ['zdf', 'news24']);
       expect(lastChannel(), 'zdf');
-      await tester.pumpWidget(const SizedBox());
     });
   }
 
-  testWidgets('Channel Up skips a failed Guide station in the active lineup', (tester) async {
-    useTvLayout();
+  testTvPlayer('Channel Up skips a failed Guide station in the active lineup', (tester) async {
     stubGuideGroups(news24Groups: const {});
     await pumpPlayer(tester);
     manager.failedChannel = 'zdf';
     await openNews(tester, fromSports: false);
-    await tester.tap(find.widgetWithText(EpgChannelCell, 'ZDF'));
+    await tapZdf(tester);
     await tester.pumpAndSettle();
     expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
 
-    await press(tester, LogicalKeyboardKey.channelUp);
-    await tester.pumpAndSettle();
+    await pressAndSettle(tester, LogicalKeyboardKey.channelUp);
 
     expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
-    await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('after a failed Guide tune the native carousel uses the old lineup', (tester) async {
+  testTvPlayer('after a failed Guide tune the native carousel uses the old lineup', (tester) async {
     final controls = await pumpNativePlayer(tester, channels: const [ard, zdf, news24]);
     manager.failedChannel = zdf.id;
-    await tuneZdf(tester, native: true);
+    await tuneZdf(tester);
     await tester.pumpAndSettle();
 
     expect(controls.lineup, ['ard', 'zdf', 'news24']);
@@ -1023,7 +996,6 @@ void main() {
     expect(manager.playedChannelIds, ['ard', 'zdf', 'news24']);
     expect(controls.lineup, ['ard', 'zdf', 'news24']);
     expect(controls.selected, 'news24');
-    await tester.pumpWidget(const SizedBox());
   });
 
   for (final outcome in [
@@ -1035,9 +1007,10 @@ void main() {
     'queued Flutter message',
   ]) {
     testWidgets('native Guide adopts only its own late tune ($outcome)', (tester) async {
+      useTvLayout();
       final controls = await pumpNativePlayer(tester);
       final ready = holdNextTune();
-      await tuneZdf(tester, native: true);
+      await tuneZdf(tester);
       expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
       final token = manager.bringupState.sessionToken!;
@@ -1048,14 +1021,11 @@ void main() {
         messenger.showSnackBar(const SnackBar(content: Text('Other message'), duration: Duration(minutes: 1)));
         await tester.pumpAndSettle();
       }
-      await tester.pump(const Duration(seconds: 36));
-      await tester.pump();
+      await expireTune(tester);
       expect(controls.messages, queuedMessage ? isEmpty : [l10n.retry]);
       if (queuedMessage) expect(find.widgetWithText(TextButton, l10n.retry), findsOneWidget);
 
-      manager.publishBringup(zdfState(PlaybackBringupPhase.ready, token - 1));
-      await tester.pump();
-      expect(lastChannel(), 'ard');
+      await ignoreOldReady(tester, token - 1);
 
       switch (outcome) {
         case 'same session':
@@ -1100,19 +1070,16 @@ void main() {
     });
   }
 
-  testWidgets('native Guide recovers after timeout before a session opens', (tester) async {
+  testTvPlayer('native Guide recovers after timeout before a session opens', (tester) async {
     final controls = await pumpNativePlayer(tester);
     final previousToken = manager.bringupState.sessionToken;
     final teardown = Completer<void>();
     manager.nextTuneTeardown = teardown.future;
-    await tuneZdf(tester, native: true);
+    await tuneZdf(tester);
     expect(manager.bringupState.phase, PlaybackBringupPhase.stoppingPrevious);
-    await tester.pump(const Duration(seconds: 36));
-    await tester.pump();
+    await expireTune(tester);
     expect(lastChannel(), 'ard');
-    manager.publishBringup(zdfState(PlaybackBringupPhase.ready, previousToken));
-    await tester.pump();
-    expect(lastChannel(), 'ard');
+    await ignoreOldReady(tester, previousToken);
 
     teardown.complete();
     await tester.pumpAndSettle();
@@ -1121,7 +1088,6 @@ void main() {
     expect(controls.messages, [l10n.retry]);
     await sendNativeAction(tester, {'event': 'messageAction'});
     expect(manager.playedChannelIds, ['ard', 'zdf']);
-    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('Channel Up works off TV too', (tester) async {
@@ -1284,8 +1250,7 @@ void main() {
           if (ready != null) {
             manager.state.setPlaying(false);
             await tester.pump();
-            await tester.pump(const Duration(seconds: 36));
-            await tester.pump();
+            await expireTune(tester);
             if (!native) {
               expect(find.text(l10n.retry), findsOneWidget);
               manager.state.setPlaying(true);
