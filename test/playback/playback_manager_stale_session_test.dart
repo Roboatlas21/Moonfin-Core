@@ -132,12 +132,14 @@ class _TestBackend extends Fake implements PlayerBackend {
 
   // Runs inside stop(), standing in for a dying player's late events.
   void Function()? onStop;
+  Completer<void>? stopGate;
 
   @override
   Future<void> stop() async {
     stopCalls++;
     playing = false;
     onStop?.call();
+    if (stopGate case final gate?) await gate.future;
   }
 
   @override
@@ -319,6 +321,30 @@ PlaybackManager _manager(
   ..setPlayerService(service);
 
 void main() {
+  test('same-channel retry retires the earlier request waiting on teardown', () async {
+    final backend = _TestBackend();
+    final manager = _manager(backend, _TestResolver(), _TestService());
+    addTearDown(manager.dispose);
+    await manager.playItems([{'Id': 'a', 'Type': 'TvChannel'}]);
+
+    final checked = <Object?>[];
+    manager.setContentRefusal(playRefusal: (item) async {
+      checked.add((item as Map)['Attempt']);
+      return false;
+    });
+    final stop = Completer<void>();
+    backend.stopGate = stop;
+    final first = manager.playItems([{'Id': 'b', 'Type': 'TvChannel', 'Attempt': 'first'}]);
+    final retry = manager.playItems([{'Id': 'b', 'Type': 'TvChannel', 'Attempt': 'retry'}]);
+    stop.complete();
+    await Future.wait([first, retry]);
+
+    expect(checked, ['retry']);
+    expect(backend.playedUrls, hasLength(2));
+    expect(manager.bringupState.itemId, 'b');
+    expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
+  });
+
   for (final type in <String>['Movie', 'Episode']) {
     test(
       '$type background stop preserves queue and fresh-resolves position',

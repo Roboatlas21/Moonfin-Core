@@ -905,6 +905,28 @@ void main() {
     expect(vm.hasUnfilteredListingsFor('outside'), isFalse);
   });
 
+  test('a superseded targeted open cannot retry into the current lineup', () async {
+    _stubChannels(liveTv, [_channel('c0')]);
+    final retired = Completer<Map<String, dynamic>>();
+    final requests = <String>[];
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final id = _requestedIds(call).single;
+      requests.add(id);
+      return requests.length == 1 ? retired.future : _listings([id]);
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    final first = vm.load(initialChannelIds: ['retired']);
+    await pumpEventQueue();
+    await vm.load(initialChannelIds: ['current']);
+    retired.complete(_listings(['retired']));
+    await first;
+
+    expect(requests, ['retired', 'current']);
+    expect(vm.hasUnfilteredListingsFor('retired'), isFalse);
+    expect(vm.hasUnfilteredListingsFor('current'), isTrue);
+  });
+
   for (final (selection, choice) in [
     ('a named group', local),
     ('Favorites Search', (GuideFilter.favorites, null)),

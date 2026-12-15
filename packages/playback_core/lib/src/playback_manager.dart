@@ -3147,6 +3147,7 @@ class PlaybackManager implements AudioOwnable {
     }
 
     if (pendingItem != null) _replacementRequests++;
+    final requestRevision = _replacementRequests;
     _setBringupState(
       PlaybackBringupState(
         phase: PlaybackBringupPhase.stoppingPrevious,
@@ -3155,6 +3156,7 @@ class PlaybackManager implements AudioOwnable {
       ),
     );
     await _stopAndReportCurrent(finished: stopCurrentAsFinished);
+    if (requestRevision != _replacementRequests) return;
     _secondarySubtitleStreamIndex = null;
     _secondarySubtitleDelaySeconds = 0;
     _resetBackendSelectionLock();

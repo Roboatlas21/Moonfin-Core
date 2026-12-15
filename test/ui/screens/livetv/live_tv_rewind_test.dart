@@ -720,8 +720,15 @@ void main() {
           await tester.pump();
           expect(currentChannel(), 'ard');
           manager.publishBringup(ready);
+          manager.publishBringup(PlaybackBringupState(
+            phase: PlaybackBringupPhase.failed,
+            sessionToken: token,
+            itemId: 'zdf',
+          ));
+          manager.publishBringup(ready);
           await tester.pump();
           expect(currentChannel(), 'zdf');
+          expect(find.text(l10n.retry), findsNothing);
         }
         if (attempt == 'retry') {
           manager.failedChannel = null;
@@ -1387,6 +1394,7 @@ void main() {
     final router = await pumpRoutedPlayer(
       tester,
       Destinations.liveTvGuide,
+      channels: const [ard, zdf],
       onReturn: returned.add,
     );
     expect(topLocation(router), Destinations.liveTvPlayer);
@@ -1395,11 +1403,27 @@ void main() {
     manager.stopTeardown = teardown.future;
     await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
     await tester.tap(find.byTooltip(l10n.bitrate));
+    await press(tester, LogicalKeyboardKey.channelUp);
+    await tester.tap(find.byTooltip(l10n.guide));
     await tester.pump();
+    final openedGuide = find.byType(LiveTvGuideScreen).evaluate().isNotEmpty;
+    final coveringDialog = showDialog<int>(
+      context: tester.element(find.byType(LiveTvPlayerScreen)),
+      builder: (_) => const AlertDialog(content: Text('Other dialog')),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
     teardown.complete();
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(manager.stops, 1);
+    expect(manager.playedChannelIds, ['ard']);
+    expect(openedGuide, isFalse);
+    final dialog = find.text('Other dialog');
+    expect(dialog, findsOneWidget);
+    expect(returned, isEmpty);
+    Navigator.of(tester.element(dialog)).pop(1);
+    await tester.pumpAndSettle();
+    expect(await coveringDialog, 1);
     expect(topLocation(router), Destinations.liveTvGuide);
     expect(returned, ['ard']);
   });

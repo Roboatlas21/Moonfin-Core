@@ -108,7 +108,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   late int _currentIndex;
-  bool _leavingPlayer = false;
+  VoidCallback? _finishExit;
   bool _infoVisible = true;
   Timer? _hideTimer;
   bool _isStopping = false;
@@ -330,6 +330,14 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       _pipPlayingSub = _state.playingStream.listen((playing) {
         _pipService.updatePiPActions(isPlaying: playing);
       });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) != false && _finishExit != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _finishExitWhenCurrent());
     }
   }
 
@@ -906,6 +914,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   Future<bool> _playCurrentChannel() async {
+    if (_isStopping) return false;
     final guideTune = _guideTuneRevision;
     _captions.onNewStream();
     // The old channel is no longer up, and until the new one is, a failure
@@ -1020,7 +1029,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       _finishChannelTune();
       return;
     }
-    if (!_channelIsUp || state.phase != PlaybackBringupPhase.failed) return;
+    if (!_channelIsUp ||
+        state.phase != PlaybackBringupPhase.failed ||
+        !identical(state, _manager.bringupState)) {
+      return;
+    }
     _channelIsUp = false;
     _showChannelFailedCard(_currentChannel.name);
   }
@@ -1073,7 +1086,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   /// What the failure card's Retry control does.
   Future<void> _retryCurrentChannel() async {
-    if (_isSwitching) return;
+    if (_isSwitching || _isStopping) return;
     _isSwitching = true;
     try {
       await _playCurrentChannel();
@@ -1135,7 +1148,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     int newIndex, {
     GuidePlaybackSelection? selection,
   }) async {
-    if (_isSwitching) return;
+    if (_isSwitching || _isStopping) return;
     _isSwitching = true;
     if (selection != null) _guideTuneRevision++;
     try {
@@ -1468,7 +1481,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _showChannelCarousel() {
-    if (_isCarouselOpen ||
+    if (_isStopping ||
+        _isCarouselOpen ||
         _isGuidePickerOpen ||
         (_isSwitching && _pendingGuideTune != null) ||
         !PlatformDetection.isTV) {
@@ -1525,11 +1539,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   Future<void> _onCarouselChannelSelected(String channelId) async {
+    if (_isSwitching || _isStopping) return;
     final selectedIndex = _syncedChannels.indexWhere(
       (channel) => channel.id == channelId,
     );
     if (selectedIndex < 0 || !_isCarouselOpen) return;
-    if (_isSwitching) return;
     if (_pendingGuideTune == null && selectedIndex == _currentIndex) {
       _dismissChannelCarousel();
       return;
@@ -1939,7 +1953,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   // the single existing video surface can be shrunk into the mini-player box
   // and shown for BOTH the media_kit and Media3 engines. See [_buildVideoSurface].
   Future<void> _showChannelPicker() async {
-    if (_isGuidePickerOpen || _isSwitching) return;
+    if (_isGuidePickerOpen || _isSwitching || _isStopping) return;
     _hideTimer?.cancel();
     _suppressBackNavigation();
     setState(() => _isGuidePickerOpen = true);
@@ -1966,7 +1980,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   Future<void> _onGuideChannelSelected(GuidePlaybackSelection selection) async {
-    if (_isSwitching) return;
+    if (_isSwitching || _isStopping) return;
     _closeGuideOverlay();
     if (_channelIsUp && selection.channel.id == _currentChannel.id) {
       setState(() => _adoptGuideSelection(selection));
@@ -1976,13 +1990,40 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     await _switchChannel(selection.index, selection: selection);
   }
 
-  Future<void> _exitPlayback() async {
+  Future<void> _exitPlayback({String? destination}) async {
     if (_isStopping) return;
     final confirmedChannelId = _channelIsUp ? _currentChannel.id : null;
-    _isStopping = true;
+    setState(() {
+      _isStopping = true;
+      _isGuidePickerOpen = false;
+      _filterPanelOpen = false;
+      _isCarouselOpen = false;
+    });
     await _manager.stop(userInitiated: false);
     await _releasePlayerDisplayMode();
-    if (mounted) Navigator.of(context).pop<String>(confirmedChannelId);
+    if (!mounted) return;
+
+    _finishExit = () {
+      final router = destination == null ? null : GoRouter.of(context);
+      final matches = router?.routerDelegate.currentConfiguration.matches;
+      final below = matches != null && matches.length >= 2
+          ? matches[matches.length - 2].matchedLocation
+          : null;
+      Navigator.of(context).pop<String>(confirmedChannelId);
+      if (router != null && destination != null && below != destination) {
+        unawaited(router.push(destination));
+      }
+    };
+    _finishExitWhenCurrent();
+  }
+
+  void _finishExitWhenCurrent() {
+    final finish = _finishExit;
+    if (finish == null || !mounted || ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    _finishExit = null;
+    finish();
   }
 
   /// [force] pushes even when nothing changed, for a new stream or backend.
@@ -2021,40 +2062,16 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       );
 
   Future<void> _openRecordings() =>
-      _leavePlayerFor(Destinations.liveTvRecordings);
+      _exitPlayback(destination: Destinations.liveTvRecordings);
 
-  Future<void> _openFullGuide() => _leavePlayerFor(Destinations.liveTvGuide);
-
-  /// Stops playback and opens [route] in the player's place.
-  Future<void> _leavePlayerFor(String route) async {
-    if (_leavingPlayer || _isStopping) return;
-    _leavingPlayer = true;
-    try {
-      final confirmedChannelId = _channelIsUp ? _currentChannel.id : null;
-      _isStopping = true;
-      await _manager.stop(userInitiated: false);
-      await _releasePlayerDisplayMode();
-      // Pop rather than replace, so whoever opened the player sees it close
-      // (the guide reloads and restores focus) and Back returns there.
-      if (mounted) {
-        final router = GoRouter.of(context);
-        final matches = router.routerDelegate.currentConfiguration.matches;
-        final below = matches.length < 2
-            ? null
-            : matches[matches.length - 2].matchedLocation;
-        Navigator.of(context).pop<String>(confirmedChannelId);
-        // Opened from that page already: closing the player returns there.
-        if (below != route) unawaited(router.push(route));
-      }
-    } finally {
-      _leavingPlayer = false;
-    }
-  }
+  Future<void> _openFullGuide() =>
+      _exitPlayback(destination: Destinations.liveTvGuide);
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
+    if (_isStopping) return KeyEventResult.handled;
 
     if (event.logicalKey == LogicalKeyboardKey.guide) {
       if (event is KeyDownEvent) {

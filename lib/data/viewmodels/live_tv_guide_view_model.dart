@@ -1089,6 +1089,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _resetPrograms();
         await ensureProgramsForChannels(
           initialChannelIds,
+          isCurrent: ownsLoad,
           fromPlaybackLineup: true,
         );
       }
