@@ -334,6 +334,23 @@ void main() {
     expect(visibleRows, hasLength(greaterThanOrEqualTo(5)));
     // The parent row reserves one pixel for its bottom divider.
     expect(visibleRows[4].height, closeTo(profile.rowHeight - 1, 0.1));
+
+    final firstCells = RegExp(r'^GuideProgramRow[0-4]:0$');
+    final programRows = find.byWidgetPredicate(
+      (widget) =>
+          widget is Focus && firstCells.hasMatch(widget.focusNode?.debugLabel ?? ''),
+    );
+    expect(programRows, findsNWidgets(5));
+    final programViewport = find.ancestor(
+      of: programRows.first,
+      matching: find.byType(Viewport),
+    ).first;
+    final visiblePrograms = tester.getRect(programViewport).intersect(Offset.zero & surface);
+    for (var i = 0; i < 5; i++) {
+      final bounds = tester.getRect(programRows.at(i));
+      expect(bounds.top, greaterThanOrEqualTo(visiblePrograms.top));
+      expect(bounds.bottom, lessThanOrEqualTo(visiblePrograms.bottom));
+    }
   }
 
   testWidgets(
