@@ -1363,8 +1363,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final content = Focus(
       canRequestFocus: false,
       onKeyEvent: (_, event) {
-        if (widget.miniPlayerMode &&
-            event is KeyDownEvent &&
+        if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.tab) {
           _cancelPickerRestore();
           _onNavigationKey();
@@ -1628,13 +1627,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final focused = _channelRailFocused.value ? null : _focusedProgram.value;
     final trackedId = focused?.channelId ?? _focusedChannel.value?.id;
     final playing = widget.miniPlayerMode ? widget.currentChannel : null;
-    final id =
-        trackedId != null &&
-            _vm.filteredChannels.any((channel) => channel.id == trackedId)
-        ? trackedId
-        : playing?.id;
-    final channel = id == null ? null : _vm.channelForId(id) ?? playing;
+    final hasTrackedChannel = trackedId != null &&
+        _vm.filteredChannels.any((channel) => channel.id == trackedId);
+    final channel = hasTrackedChannel ? _vm.channelForId(trackedId) : playing;
     if (channel == null) return (channel: null, program: null);
+    if (!hasTrackedChannel) {
+      return (channel: channel, program: _airingMiniPlayerProgram(channel.id));
+    }
 
     if (focused != null && focused.channelId == channel.id) {
       final programs = _vm.programsForChannel(channel.id);

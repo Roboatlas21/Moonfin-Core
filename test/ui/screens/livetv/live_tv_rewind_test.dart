@@ -800,7 +800,7 @@ void main() {
       find.byType(LiveTvGuideScreen),
     );
     expect(guide.currentProgram?.name, 'Local News');
-    expect(find.text('Local News'), findsWidgets);
+    expect(find.text('Local News'), findsNWidgets(2));
     await tester.pumpWidget(const SizedBox());
   });
 

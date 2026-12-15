@@ -455,12 +455,23 @@ void main() {
       prewarm.ensureVisibleChannels(['new']),
       completes,
     );
+    final reopened = prewarm.ensureVisibleChannels(['reopened']);
     failing.completeError(TimeoutException('the previous station failed'));
     await preceding;
     await visible;
+    await reopened;
     expect(vm.requests, [
       ['old'],
       ['new'],
+      ['reopened'],
+    ]);
+    await Future.wait([
+      prewarm.ensureVisibleChannels(['left']),
+      prewarm.ensureVisibleChannels(['right']),
+    ]);
+    expect(vm.requests.skip(3), [
+      ['left'],
+      ['right'],
     ]);
   });
 
@@ -952,8 +963,13 @@ void main() {
       selectionRevision: 1,
     );
     await tester.pump(const Duration(milliseconds: 550));
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
     await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
     expect(centered, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(centered, [2]);
   });
 
   testWidgets('scrolling carousel has a finite range and wraps left at zero', (

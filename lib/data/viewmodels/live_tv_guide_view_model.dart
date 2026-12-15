@@ -1092,25 +1092,28 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (!ownsLoad()) return;
         await _loadLatestCategorySearchMatches(browseMinHighWater: 0);
       }
-      if (!ownsLoad()) return;
-      if (_filter == GuideFilter.favorites) {
-        openingCategoryActivation ??= _categoryActivation;
-        try {
-          await _loadLatestFavoritesSearchMatches();
-        } catch (_) {
-          if (_filter == GuideFilter.favorites) rethrow;
+      while (ownsLoad()) {
+        if (_filter == GuideFilter.favorites) {
+          openingCategoryActivation ??= _categoryActivation;
+          try {
+            await _loadLatestFavoritesSearchMatches();
+          } catch (_) {
+            if (_filter == GuideFilter.favorites) rethrow;
+          }
+          if (!ownsLoad()) return;
         }
+        // A viewer can switch from a filtered open to All Channels while its
+        // listings are pending. Finish the selection that owns the open.
+        if (initialChannelIds != null ||
+            openingFilter == GuideFilter.all ||
+            _filter != GuideFilter.all ||
+            _programsHighWater != 0) {
+          break;
+        }
+        await loadInitialPrograms();
+        if (_filter != GuideFilter.favorites) break;
       }
       if (!ownsLoad()) return;
-      // A viewer can switch from a filtered open to All Channels while its
-      // listings are pending. Start the ordinary page when that happens.
-      if (initialChannelIds == null &&
-          openingFilter != GuideFilter.all &&
-          _filter == GuideFilter.all &&
-          _programsHighWater == 0) {
-        await loadInitialPrograms();
-        if (!ownsLoad()) return;
-      }
       _state = GuideState.ready;
       _reloadOnEntry = false;
       _loadedRecordingRevision = recordingRevision;

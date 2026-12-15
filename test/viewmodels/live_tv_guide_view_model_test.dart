@@ -400,33 +400,48 @@ void main() {
     });
   }
 
-  test('Favorites loads its own listings when it replaces an opening category', () async {
-    final channels = _numberedChannels(60);
-    channels.last['UserData'] = {'IsFavorite': true};
-    _stubChannels(liveTv, channels);
-    final sports = Completer<Map<String, dynamic>>();
-    when(() => _guide(liveTv, category: GuideFilter.sports))
-        .thenAnswer((_) => sports.future);
-    final requests = <List<String>>[];
-    when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((call) async {
-      final ids = _requestedIds(call);
-      requests.add(ids);
-      return _listings(ids);
+  for (final viaAllChannels in [false, true]) {
+    test('Favorites loads its own listings during opening (via All Channels: $viaAllChannels)', () async {
+      final channels = _numberedChannels(60);
+      channels.last['UserData'] = {'IsFavorite': true};
+      _stubChannels(liveTv, channels);
+      final sports = Completer<Map<String, dynamic>>();
+      when(() => _guide(liveTv, category: GuideFilter.sports))
+          .thenAnswer((_) => sports.future);
+      final requests = <List<String>>[];
+      final allChannels = Completer<void>();
+      when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((call) async {
+        final ids = _requestedIds(call);
+        requests.add(ids);
+        if (ids.length > 1) await allChannels.future;
+        return _listings(ids);
+      });
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
+      addTearDown(vm.dispose);
+
+      final opening = vm.load();
+      await pumpEventQueue();
+      if (viaAllChannels) {
+        vm.setFilter(GuideFilter.all);
+        sports.complete({'Items': []});
+        await pumpEventQueue();
+        expect(requests.single, hasLength(50));
+      }
+      vm.setFilter(GuideFilter.favorites);
+      if (viaAllChannels) {
+        allChannels.complete();
+      } else {
+        sports.complete({'Items': []});
+      }
+      await opening;
+
+      expect(vm.state, GuideState.ready);
+      expect(vm.filter, GuideFilter.favorites);
+      expect(requests, hasLength(viaAllChannels ? 2 : 1));
+      expect(requests.last, ['c59']);
+      expect(vm.programsForChannel('c59').single.id, 'p-c59');
     });
-    final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.sports, null));
-    addTearDown(vm.dispose);
-
-    final opening = vm.load();
-    await pumpEventQueue();
-    vm.setFilter(GuideFilter.favorites);
-    sports.complete({'Items': []});
-    await opening;
-
-    expect(vm.state, GuideState.ready);
-    expect(vm.filter, GuideFilter.favorites);
-    expect(requests, [['c59']]);
-    expect(vm.programsForChannel('c59').single.id, 'p-c59');
-  });
+  }
 
   test('clearing Search during the first category lookup resumes the failed page', () async {
     _stubChannels(liveTv, _numberedChannels(201));

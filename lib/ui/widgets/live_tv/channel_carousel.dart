@@ -192,6 +192,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   Timer? _pageRepeatTimer;
   Timer? _watchdogTimer;
   int _holdDirection = 0;
+  bool _waitForNewPress = false;
   final ValueNotifier<int> _rawIndexListenable = ValueNotifier(0);
 
   int get _channelCount => widget.channels.length;
@@ -220,18 +221,22 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     }
     final selectionChanged =
         oldWidget.selectionRevision != widget.selectionRevision;
-    if (oldWidget.channels.length != widget.channels.length) {
-      _endHold();
-      _seedFromChannels(
-        preferredChannelIndex: selectionChanged ? null : _centredChannelIndex,
-      );
-      if (selectionChanged) _resetToInitialIndex();
-      _reportEmptyIfNeeded();
-    } else if (selectionChanged ||
+    final countChanged = oldWidget.channels.length != widget.channels.length;
+    if (countChanged ||
+        selectionChanged ||
         (oldWidget.initialIndex != widget.initialIndex &&
             widget.initialIndex != _centredChannelIndex)) {
+      if (_holdDirection != 0) _waitForNewPress = true;
       _endHold();
-      if (widget.initialIndex != _centredChannelIndex) _resetToInitialIndex();
+      if (countChanged) {
+        _seedFromChannels(
+          preferredChannelIndex: selectionChanged ? null : _centredChannelIndex,
+        );
+        if (selectionChanged) _resetToInitialIndex();
+        _reportEmptyIfNeeded();
+      } else if (widget.initialIndex != _centredChannelIndex) {
+        _resetToInitialIndex();
+      }
     }
   }
 
@@ -329,6 +334,8 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
       return KeyEventResult.handled;
     }
     if (!event.isActionable) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) _waitForNewPress = false;
+    if (_waitForNewPress) return KeyEventResult.handled;
 
     final direction = key.isRightKey ? 1 : -1;
 

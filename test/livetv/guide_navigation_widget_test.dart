@@ -1074,9 +1074,13 @@ void main() {
     expect(find.text('Player'), findsOneWidget);
   });
 
-  for (final moveToSort in [false, true]) {
+  for (final navigationKey in [
+    null,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.tab,
+  ]) {
     testWidgets(
-      'return from playback restores category focus only if it still owns focus (Sort: $moveToSort)',
+      'return from playback restores category focus only if it still owns focus (key: $navigationKey)',
       (tester) async {
         _useLayout(InterfaceLayout.tv);
         channelCount = 2;
@@ -1141,17 +1145,18 @@ void main() {
         expect(search.controller.text, isEmpty);
         expect(browsing, 2);
         expect(find.byType(EpgChannelCell), findsNothing);
-        if (moveToSort) {
+        if (navigationKey != null) {
           await focus(tester, 'GuideWindowBar:2');
-          await press(tester, LogicalKeyboardKey.arrowRight);
-          expect(_focusedLabel(), 'GuideWindowBar:3');
+          await press(tester, navigationKey);
+          expect(_focusedLabel(), isNot('GuideWindowBar:2'));
         }
+        final control = _focusedLabel();
         resumedPage.complete();
         await _pumpFrames(tester);
 
         expect(
           _focusedLabel(),
-          moveToSort ? 'GuideWindowBar:3' : 'GuideChannel:1',
+          navigationKey != null ? control : 'GuideChannel:1',
         );
       },
     );

@@ -230,7 +230,9 @@ class ChannelCarouselPrewarm {
   }
 
   Future<void> ensureVisibleChannels(List<String> channelIds) async {
-    await _waitForExclusiveWork();
+    while (_inFlight != null && !_disposed) {
+      await _waitForExclusiveWork();
+    }
     if (_disposed) return;
     await _runExclusive(
       () => viewModel.ensureProgramsForChannels(
