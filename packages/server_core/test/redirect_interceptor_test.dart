@@ -41,21 +41,20 @@ void main() {
   });
 
   group('redirectInterceptor', () {
-    late List<Uri> requested;
-    late RequestOptions lastRequest;
+    late List<RequestOptions> requests;
+    Iterable<Uri> requested() => requests.map((request) => request.uri);
 
     Dio dioFor(
       String redirectTo, {
       required bool sameOriginOnly,
-      bool seeOther = false,
+      String? nextRedirect,
     }) {
-      requested = [];
+      requests = [];
       final dio = Dio(
         BaseOptions(baseUrl: 'https://silo.example', followRedirects: false),
       );
       dio.httpClientAdapter = _Adapter((options) {
-        lastRequest = options;
-        requested.add(options.uri);
+        requests.add(options);
         if (options.uri.path == '/start') {
           return ResponseBody.fromString(
             '',
@@ -65,11 +64,11 @@ void main() {
             },
           );
         }
-        if (seeOther && options.uri.path == '/elsewhere') {
+        if (nextRedirect != null && options.uri.path == '/elsewhere') {
           return ResponseBody.fromString(
             '',
-            303,
-            headers: {'location': ['/final']},
+            307,
+            headers: {'location': [nextRedirect]},
           );
         }
         return ResponseBody.fromString(
@@ -103,7 +102,7 @@ void main() {
       () async {
         final dio = dioFor('/elsewhere', sameOriginOnly: true);
         expect(await send(dio), 200);
-        expect(requested.map((u) => u.toString()), [
+        expect(requested().map((u) => u.toString()), [
           'https://silo.example/start',
           'https://silo.example/elsewhere',
         ]);
@@ -113,48 +112,86 @@ void main() {
     test('cross-origin redirects are not followed when restricted', () async {
       final dio = dioFor('https://evil.example/steal', sameOriginOnly: true);
       expect(await send(dio), 307);
-      expect(requested, hasLength(1));
+      expect(requested(), hasLength(1));
     });
 
-    test('a guarded request keeps automatic redirects off on the next hop', () async {
-      final dio = dioFor('/elsewhere', sameOriginOnly: false)..options.followRedirects = true;
-      await dio.post('/start', options: Options(
-        followRedirects: false, extra: {sameOriginRedirectsOnly: true},
-      ));
-      expect(lastRequest.uri.path, '/elsewhere');
-      expect(lastRequest.followRedirects, isFalse);
-    });
-
-    test('a guarded GET follows a same-origin see-other hop', () async {
-      final dio = dioFor('/elsewhere', sameOriginOnly: false, seeOther: true)
-        ..options.followRedirects = true;
+    test('a guarded GET keeps its timeout and checks each redirect', () async {
+      final dio = dioFor(
+        '/elsewhere?step=1',
+        sameOriginOnly: false,
+        nextRedirect: '/final?step=2',
+      )..options.followRedirects = true;
+      const timeout = Duration(seconds: 6);
       final response = await dio.get(
         '/start',
+        queryParameters: {'original': '1'},
         options: Options(
           followRedirects: false,
+          receiveTimeout: timeout,
           extra: {sameOriginRedirectsOnly: true},
         ),
       );
       expect(response.statusCode, 200);
-      expect(requested.map((uri) => uri.path), ['/start', '/elsewhere', '/final']);
-      expect(lastRequest.followRedirects, isFalse);
+      expect(requested().map((uri) => uri.path), [
+        '/start',
+        '/elsewhere',
+        '/final',
+      ]);
+      expect(requested().map((uri) => uri.queryParameters), [
+        {'original': '1'},
+        {'step': '1'},
+        {'step': '2'},
+      ]);
+      expect(
+        requests.map((request) => request.followRedirects),
+        everyElement(isFalse),
+      );
+      expect(
+        requests.map((request) => request.receiveTimeout),
+        everyElement(timeout),
+      );
+    });
+
+    test('an ordinary redirect uses the client receive timeout', () async {
+      const clientTimeout = Duration(seconds: 30);
+      const requestTimeout = Duration(seconds: 6);
+      final dio = dioFor('/elsewhere', sameOriginOnly: false)
+        ..options.receiveTimeout = clientTimeout;
+      await dio.get('/start', options: Options(receiveTimeout: requestTimeout));
+      expect(requests.map((request) => request.receiveTimeout), [
+        requestTimeout,
+        clientTimeout,
+      ]);
     });
 
     test('unrestricted, the old behavior follows anywhere', () async {
       final dio = dioFor('https://other.example/next', sameOriginOnly: false);
       expect(await send(dio), 200);
-      expect(requested.last.host, 'other.example');
+      expect(requested().last.host, 'other.example');
     });
 
-    test('a single request can restrict redirects on an unrestricted client', () async {
-      final dio = dioFor('https://other.example/next', sameOriginOnly: false);
-      await expectLater(
-        dio.get('/start', options: Options(
-          followRedirects: false, extra: {sameOriginRedirectsOnly: true},
-        )),
-        throwsA(isA<DioException>().having((e) => e.response?.statusCode, 'status', 307)),
+    test('a guarded request blocks a later redirect to another origin', () async {
+      final dio = dioFor(
+        '/elsewhere',
+        sameOriginOnly: false,
+        nextRedirect: 'https://other.example/next',
       );
-      expect(requested.map((uri) => uri.host), ['silo.example']);
+      await expectLater(
+        dio.get(
+          '/start',
+          options: Options(
+            followRedirects: false,
+            extra: {sameOriginRedirectsOnly: true},
+          ),
+        ),
+        throwsA(
+          isA<DioException>().having((e) => e.response?.statusCode, 'status', 307),
+        ),
+      );
+      expect(requested().map((uri) => uri.toString()), [
+        'https://silo.example/start',
+        'https://silo.example/elsewhere',
+      ]);
     });
   });
 }

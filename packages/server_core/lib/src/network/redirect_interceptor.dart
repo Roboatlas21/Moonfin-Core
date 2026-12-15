@@ -7,8 +7,7 @@ const sameOriginRedirectsOnly = 'sameOriginRedirectsOnly';
 
 /// Interceptor that follows HTTP redirects (301, 302, 307, 308) for all
 /// request methods including POST/PUT, which Dart's HttpClient does not
-/// follow automatically. GET and HEAD requests with [sameOriginRedirectsOnly]
-/// also follow 303.
+/// follow automatically.
 ///
 /// The redirected request is sent again with its headers and body. With
 /// [sameOriginOnly] a redirect is only followed when it stays on the same
@@ -20,38 +19,32 @@ Interceptor redirectInterceptor(Dio dio, {bool sameOriginOnly = false}) {
   return InterceptorsWrapper(
     onError: (error, handler) async {
       final statusCode = error.response?.statusCode;
-      final guardedRequest =
-          error.requestOptions.extra[sameOriginRedirectsOnly] == true;
-      final method = error.requestOptions.method;
       if (statusCode != null &&
           (statusCode == 301 ||
               statusCode == 302 ||
               statusCode == 307 ||
-              statusCode == 308 ||
-              (statusCode == 303 &&
-                  guardedRequest &&
-                  (method == 'GET' || method == 'HEAD')))) {
-        final depth =
-            (error.requestOptions.extra['_redirectDepth'] as int?) ?? 0;
+              statusCode == 308)) {
+        final request = error.requestOptions;
+        final depth = (request.extra['_redirectDepth'] as int?) ?? 0;
         if (depth >= 5) return handler.next(error);
-        final locations = error.response?.headers['location'];
-        if (locations == null || locations.length != 1) {
-          return handler.next(error);
-        }
-        final location = locations.single;
-        if (location.isNotEmpty) {
+        final guardedRequest = request.extra[sameOriginRedirectsOnly] == true;
+        final location = guardedRequest
+            ? error.response?.headers['location']?.singleOrNull
+            : error.response?.headers.value('location');
+        if (location != null && location.isNotEmpty) {
+          final reference = guardedRequest ? Uri.tryParse(location) : null;
+          if (guardedRequest && reference == null) return handler.next(error);
+          final redirectUri = reference == null
+              ? request.uri.resolve(location)
+              : request.uri.resolveUri(reference);
+          if ((sameOriginOnly || guardedRequest) &&
+              !isSameOriginRedirect(request.uri, redirectUri)) {
+            return handler.next(error);
+          }
+          final extra = {...request.extra, '_redirectDepth': depth + 1};
           try {
-            final reference = Uri.tryParse(location);
-            if (reference == null) return handler.next(error);
-            final redirectUri = error.requestOptions.uri.resolveUri(reference);
-            if ((sameOriginOnly || guardedRequest) &&
-                !isSameOriginRedirect(error.requestOptions.uri, redirectUri)) {
-              return handler.next(error);
-            }
-            final request = error.requestOptions;
-            final extra = {...request.extra, '_redirectDepth': depth + 1};
             if (guardedRequest) {
-              // Location already supplies the complete redirect query.
+              // Keep this request's timeout and check each redirect ourselves.
               final response = await dio.fetch(
                 request.copyWith(
                   path: redirectUri.toString(),
@@ -67,15 +60,12 @@ Interceptor redirectInterceptor(Dio dio, {bool sameOriginOnly = false}) {
               data: request.data,
               queryParameters: request.queryParameters,
               options: Options(
-                method: method,
+                method: request.method,
                 headers: request.headers,
-                receiveTimeout: request.receiveTimeout,
                 extra: extra,
               ),
             );
             return handler.resolve(response);
-          } on FormatException {
-            return handler.next(error);
           } on DioException catch (e) {
             return handler.next(e);
           }
