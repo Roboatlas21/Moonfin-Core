@@ -4000,10 +4000,6 @@
             }
         }
     },
-    "liveTvStopFailed": "Couldn't stop playback. Try again.",
-    "@liveTvStopFailed": {
-        "description": "Shown when Live TV playback could not stop while leaving the player"
-    },
     "playbackStreamLost": "Playback stopped and could not be recovered.",
     "@playbackStreamLost": {
         "description": "Shown in place of an internal sentinel error code when playback gives up trying to recover a stalled or starved stream"

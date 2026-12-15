@@ -186,6 +186,22 @@ class EpgProgramCell extends StatelessWidget {
             ),
           LayoutBuilder(
             builder: (context, cell) {
+              // A marker cell this narrow gives up its inset so the continuation
+              // glyph still fits.
+              final padding = showMarker && cell.maxWidth < 48
+                  ? EdgeInsets.fromLTRB(
+                      2 + textLeftPadding,
+                      4,
+                      2 + textRightPadding,
+                      4,
+                    )
+                  : EdgeInsets.fromLTRB(
+                      (apple ? 10 : 12) + textLeftPadding,
+                      4,
+                      8 + textRightPadding,
+                      4,
+                    );
+
               final scaler = MediaQuery.textScalerOf(context);
               // The continuation arrow and the recording dot both sit on the
               // title line, so both are sized from it.
@@ -194,29 +210,6 @@ class EpgProgramCell extends StatelessWidget {
                     titleStyle.fontSize ?? AppTypography.fontSizeLg,
                   ) *
                   _inlineIconShare;
-              final compactMarker =
-                  showMarker &&
-                  cell.maxWidth - textLeftPadding - textRightPadding < 48;
-              final baseLeft = compactMarker ? 2.0 : (apple ? 10.0 : 12.0);
-              final baseRight = compactMarker ? 2.0 : 8.0;
-              final insetBudget = showMarker
-                  ? (cell.maxWidth -
-                        baseLeft -
-                        baseRight -
-                        inlineIconSize -
-                        (apple ? 12 : 0)).clamp(0.0, double.infinity)
-                  : double.infinity;
-              final clippedLeft = textLeftPadding.clamp(0.0, insetBudget);
-              final clippedRight = textRightPadding.clamp(
-                0.0,
-                insetBudget - clippedLeft,
-              );
-              final padding = EdgeInsets.fromLTRB(
-                baseLeft + clippedLeft,
-                4,
-                baseRight + clippedRight,
-                4,
-              );
               final titleLine = _lineHeight(titleStyle, scaler);
               final metaLine = _lineHeight(metaStyle, scaler);
               final innerWidth = cell.maxWidth.isFinite

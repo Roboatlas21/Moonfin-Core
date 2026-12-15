@@ -109,7 +109,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   late int _currentIndex;
   VoidCallback? _finishExit;
-  ({int request, String channelId})? _failedStopConfirmation;
   bool _infoVisible = true;
   Timer? _hideTimer;
   bool _isStopping = false;
@@ -914,7 +913,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<bool> _playCurrentChannel() async {
     if (_isStopping) return false;
-    _failedStopConfirmation = null;
     final guideTune = _guideTuneRevision;
     _captions.onNewStream();
     // The old channel is no longer up, and until the new one is, a failure
@@ -1993,44 +1991,20 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<void> _exitPlayback({String? destination}) async {
     if (_isStopping) return;
-    final request = _manager.playbackRequestRevision;
-    final retry = _failedStopConfirmation;
-    final stillConfirmed =
-        (_channelIsUp && _ownsChannelTune(_manager.bringupState)) ||
-        (retry?.request == request && retry?.channelId == _currentChannel.id);
-    final confirmedChannelId = stillConfirmed ? _currentChannel.id : null;
-    _failedStopConfirmation = null;
-    final wasGuideOpen = _isGuidePickerOpen;
+    final confirmedChannelId =
+        _channelIsUp && _ownsChannelTune(_manager.bringupState)
+        ? _currentChannel.id
+        : null;
+    _isStopping = true;
+    await _manager.stop(userInitiated: false);
+    await _releasePlayerDisplayMode();
+    if (!mounted) return;
+
     setState(() {
-      _isStopping = true;
       _isGuidePickerOpen = false;
       _filterPanelOpen = false;
       _isCarouselOpen = false;
     });
-    try {
-      await _manager.stop(userInitiated: false);
-    } catch (error) {
-      debugPrint('Live TV stop failed (${error.runtimeType})');
-      if (!mounted) return;
-      if (confirmedChannelId != null) {
-        _failedStopConfirmation = (
-          request: request,
-          channelId: confirmedChannelId,
-        );
-      }
-      setState(() => _isStopping = false);
-      if (wasGuideOpen) _applyPlayerDisplayMode();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context).liveTvStopFailed)),
-      );
-      return;
-    }
-    try {
-      await _releasePlayerDisplayMode();
-    } catch (error) {
-      debugPrint('Live TV display release failed (${error.runtimeType})');
-    }
-    if (!mounted) return;
 
     _finishExit = () {
       final router = destination == null ? null : GoRouter.of(context);

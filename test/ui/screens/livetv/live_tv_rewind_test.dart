@@ -31,7 +31,6 @@ import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel.dart';
 import 'package:moonfin/ui/widgets/live_tv/channel_carousel_overlay.dart';
 import 'package:moonfin/util/platform_detection.dart';
-import 'package:moonfin/util/system_ui.dart';
 
 class _Client extends Mock implements MediaServerClient {}
 
@@ -1626,40 +1625,26 @@ void main() {
     expect(find.text(l10n.retry), findsNothing);
   });
 
-  testWidgets('Stop can be retried after teardown fails', (tester) async {
-    PlatformDetection.setTvMode(false);
+  testWidgets('a failed exit leaves the embedded Guide open', (tester) async {
     final returned = <String?>[];
     final router = await pumpRoutedPlayer(
       tester,
       Destinations.liveTvGuide,
-      channels: const [ard, zdf],
       onReturn: returned.add,
     );
-    await press(tester, LogicalKeyboardKey.channelUp);
-    await tester.pumpAndSettle();
-    expect(manager.playedChannelIds, ['ard', 'zdf']);
-    manager.failNextStop = true;
-    await press(tester, LogicalKeyboardKey.arrowDown);
     await tester.tap(find.byTooltip(l10n.guide));
     await tester.pumpAndSettle();
     final openRecordings = tester
         .widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen))
         .onOpenRecordings!;
-    expect(SystemUi.immersive, isFalse);
-    unawaited(openRecordings());
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(topLocation(router), Destinations.liveTvPlayer);
-    expect(find.text(l10n.liveTvStopFailed), findsOneWidget);
-    final restoredDisplayMode = SystemUi.immersive;
 
-    unawaited(openRecordings());
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(manager.stops, 2);
-    expect(topLocation(router), Destinations.liveTvRecordings);
-    expect(returned, ['zdf']);
-    expect(restoredDisplayMode, isTrue);
+    manager.failNextStop = true;
+    await expectLater(openRecordings(), throwsStateError);
+    await tester.pumpAndSettle();
+
+    expect(topLocation(router), Destinations.liveTvPlayer);
+    expect(find.byType(LiveTvGuideScreen), findsOneWidget);
+    expect(returned, isEmpty);
   });
 
   testWidgets('Stop leaves even with the channel list open', (tester) async {

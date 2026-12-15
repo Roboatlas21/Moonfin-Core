@@ -132,14 +132,12 @@ class _TestBackend extends Fake implements PlayerBackend {
 
   // Runs inside stop(), standing in for a dying player's late events.
   void Function()? onStop;
-  Completer<void>? stopGate;
 
   @override
   Future<void> stop() async {
     stopCalls++;
     playing = false;
     onStop?.call();
-    if (stopGate case final gate?) await gate.future;
   }
 
   @override
@@ -321,85 +319,6 @@ PlaybackManager _manager(
   ..setPlayerService(service);
 
 void main() {
-  test('Stop clears the queue when it joins a Next teardown', () async {
-    final backend = _TestBackend();
-    final manager = _manager(backend, _TestResolver(), _TestService());
-    addTearDown(manager.dispose);
-    await manager.playItems([
-      {'Id': 'a', 'Type': 'TvChannel'},
-      {'Id': 'a2', 'Type': 'TvChannel'},
-    ]);
-    final teardown = Completer<void>();
-    backend.stopGate = teardown;
-    final next = manager.nextInQueue();
-    await Future<void>.delayed(Duration.zero);
-    expect(backend.stopCalls, 1);
-    final stop = manager.stop(userInitiated: false);
-    teardown.complete();
-    await Future.wait([next, stop]);
-
-    expect(backend.stopCalls, 1);
-    expect(backend.playedUrls, hasLength(1));
-    expect(manager.queueService.items, isEmpty);
-    expect(manager.bringupState.phase, PlaybackBringupPhase.idle);
-  });
-
-  for (final action in ['Next', 'Previous', 'Queue pick', 'Stop']) {
-    test('an outgoing queue command during replacement ($action)', () async {
-      final backend = _TestBackend();
-      final manager = _manager(backend, _TestResolver(), _TestService());
-      addTearDown(manager.dispose);
-      await manager.playItems([
-        {'Id': 'a', 'Type': 'TvChannel'},
-        {'Id': 'a2', 'Type': 'TvChannel'},
-      ], startIndex: action == 'Previous' ? 1 : 0);
-      final teardown = Completer<void>();
-      backend.stopGate = teardown;
-      final replacement = manager.playItems([
-        {'Id': 'b', 'Type': 'TvChannel'},
-        {'Id': 'b2', 'Type': 'TvChannel'},
-      ]);
-      final revision = manager.playbackRequestRevision;
-      final command = switch (action) {
-        'Stop' => manager.stop(userInitiated: false),
-        'Next' => manager.nextInQueue(),
-        'Previous' => manager.previous(),
-        _ => manager.playFromQueue(1),
-      };
-      await Future<void>.delayed(Duration.zero);
-      teardown.complete();
-      await Future.wait([replacement, command]);
-
-      expect(manager.playbackRequestRevision, revision);
-      expect(backend.playedUrls, hasLength(action == 'Stop' ? 1 : 2));
-      expect(manager.bringupState.itemId, action == 'Stop' ? isNull : 'b');
-    });
-  }
-
-  test('same-channel retry retires the earlier request waiting on teardown', () async {
-    final backend = _TestBackend();
-    final manager = _manager(backend, _TestResolver(), _TestService());
-    addTearDown(manager.dispose);
-    await manager.playItems([{'Id': 'a', 'Type': 'TvChannel'}]);
-
-    final checked = <Object?>[];
-    manager.setContentRefusal(playRefusal: (item) async {
-      checked.add((item as Map)['Attempt']);
-      return false;
-    });
-    final stop = Completer<void>();
-    backend.stopGate = stop;
-    final first = manager.playItems([{'Id': 'b', 'Type': 'TvChannel', 'Attempt': 'first'}]);
-    final retry = manager.playItems([{'Id': 'b', 'Type': 'TvChannel', 'Attempt': 'retry'}]);
-    stop.complete();
-    await Future.wait([first, retry]);
-
-    expect(checked, ['retry']);
-    expect(backend.playedUrls, hasLength(2));
-    expect(manager.bringupState.itemId, 'b');
-    expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
-  });
-
   for (final type in <String>['Movie', 'Episode']) {
     test(
       '$type background stop preserves queue and fresh-resolves position',

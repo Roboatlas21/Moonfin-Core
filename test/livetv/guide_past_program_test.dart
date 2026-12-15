@@ -85,36 +85,4 @@ void main() {
       reason: 'a mark reads with the title rather than over or under it',
     );
   });
-
-  for (final direction in [TextDirection.ltr, TextDirection.rtl]) {
-    testWidgets('a continuation marker remains visible after timeline clipping ($direction)', (tester) async {
-      await tester.pumpWidget(MaterialApp(
-        home: Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: 99,
-            height: 50,
-            child: EpgProgramCell(
-              title: 'Continued programme',
-              genre: const EpgGenre('Drama', Colors.blue),
-              isLive: false,
-              progress: 0,
-              hasTimer: false,
-              focused: false,
-              apple: false,
-              startsBeforeWindow: true,
-              timelineDirection: direction,
-              textLeftPadding: direction == TextDirection.ltr ? 79 : 0,
-              textRightPadding: direction == TextDirection.rtl ? 79 : 0,
-            ),
-          ),
-        ),
-      ));
-
-      final arrow = direction == TextDirection.rtl
-          ? Icons.keyboard_double_arrow_right_rounded
-          : Icons.keyboard_double_arrow_left_rounded;
-      expect(tester.getSize(find.byIcon(arrow)).width, greaterThan(12));
-    });
-  }
 }
