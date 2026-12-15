@@ -92,18 +92,18 @@ void main() {
   test('a start failure does not report an observer timeout', () async {
     final states = StreamController<PlaybackBringupState>.broadcast(sync: true);
     addTearDown(states.close);
-    int? timedOut;
+    var timedOut = false;
     final result = await observeChannelTune(
       channelId: 'target',
       states: states.stream,
       timeout: const Duration(seconds: 1),
-      onTimeout: (token) => timedOut = token,
+      onTimeout: (_) => timedOut = true,
       start: () async {
         states.add(_state(PlaybackBringupPhase.opening, token: 4));
         throw TimeoutException('request');
       },
     );
     expect(result, isNull);
-    expect(timedOut, isNull);
+    expect(timedOut, isFalse);
   });
 }

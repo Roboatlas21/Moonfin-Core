@@ -460,14 +460,23 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   void didUpdateWidget(covariant ChannelCarouselOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     _restoreCarouselFocus();
+    final selectionChanged =
+        oldWidget.selectionRevision != widget.selectionRevision;
     if (oldWidget.currentChannelId == widget.currentChannelId &&
-        oldWidget.selectionRevision == widget.selectionRevision) {
+        !selectionChanged) {
       return;
+    }
+    final lineupChanged =
+        selectionChanged && oldWidget.channels != widget.channels;
+    if (lineupChanged) {
+      _channels = _playbackLineup();
+      _invalidateEntries();
     }
     if (!_channels.any((channel) => channel.id == widget.currentChannelId)) {
       return;
     }
     _centeredId = widget.currentChannelId;
+    if (lineupChanged) _updateHeader();
     _scheduleHeader();
     _scheduleVisibleLoad();
   }

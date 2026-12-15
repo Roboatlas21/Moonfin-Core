@@ -119,7 +119,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideSelection;
-  ({int requestRevision, int sessionToken})? _timedOutGuideTune;
+  ({int requestRevision, int minimumSessionToken})? _timedOutGuideTune;
   VoidCallback? _dismissGuideTuneFailure;
 
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
@@ -369,13 +369,17 @@ class _AppleTvLiveTvPlayerHostScreenState
       rawData: channel.rawData,
     );
     final allowDirect = _prefs.get(UserPreferences.liveTvDirectPlayEnabled);
-    int? timedOutSession;
+    final previousRequest = _manager.playbackRequestRevision;
+    final previousSession = _manager.bringupState.sessionToken ?? 0;
+    int? minimumSession;
     int? requestRevision;
     final terminalState = await observeChannelTune(
       channelId: channel.id,
       states: _manager.bringupStateStream,
       timeout: channelTuneTimeout,
-      onTimeout: selection == null ? null : (token) => timedOutSession = token,
+      onTimeout: selection == null
+          ? null
+          : (token) => minimumSession = token ?? (previousSession + 1),
       start: () {
         final playback = _manager.playItems(
           [item],
@@ -404,19 +408,23 @@ class _AppleTvLiveTvPlayerHostScreenState
         latest.itemId == channel.id &&
         latest.sessionToken == terminalState?.sessionToken;
     if (!isReady) {
-      final session = timedOutSession;
+      final session = minimumSession;
       final request = requestRevision;
       // A transcode fallback can open another session for this same tune.
       if (session != null &&
           request != null &&
+          request != previousRequest &&
           request == _manager.playbackRequestRevision &&
           latest.phase != PlaybackBringupPhase.failed) {
-        _timedOutGuideTune = (requestRevision: request, sessionToken: session);
+        _timedOutGuideTune = (
+          requestRevision: request,
+          minimumSessionToken: session,
+        );
         if (_finishTimedOutGuideTune()) return;
       }
       _showChannelFailed(
         channel.name,
-        messageId: _timedOutGuideTune?.sessionToken,
+        messageId: _timedOutGuideTune?.requestRevision,
       );
       return;
     }
@@ -431,7 +439,7 @@ class _AppleTvLiveTvPlayerHostScreenState
         channelId != null &&
         state.itemId == channelId &&
         session != null &&
-        session >= tune.sessionToken &&
+        session >= tune.minimumSessionToken &&
         tune.requestRevision == _manager.playbackRequestRevision;
   }
 

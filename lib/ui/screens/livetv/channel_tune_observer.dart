@@ -10,12 +10,13 @@ const channelTuneTimeout = Duration(seconds: 35);
 /// Starts one channel tune and waits for that attempt's terminal bring-up
 /// state. A terminal event is accepted only after an in-progress event exposes
 /// the attempt's session token, so late events from an older tune are ignored.
+/// [onTimeout] can receive a null token if teardown is still in progress.
 Future<PlaybackBringupState?> observeChannelTune({
   required String channelId,
   required Stream<PlaybackBringupState> states,
   required Future<void> Function() start,
   required Duration timeout,
-  void Function(int sessionToken)? onTimeout,
+  void Function(int? sessionToken)? onTimeout,
 }) async {
   final terminal = Completer<PlaybackBringupState>();
   int? sessionToken;
@@ -41,10 +42,13 @@ Future<PlaybackBringupState?> observeChannelTune({
     await Future.wait<void>([
       start(),
       terminal.future.then<void>((state) => result = state),
-    ], eagerError: true).timeout(timeout, onTimeout: () {
-      if (sessionToken case final token?) onTimeout?.call(token);
-      throw TimeoutException('Channel tune did not finish', timeout);
-    });
+    ], eagerError: true).timeout(
+      timeout,
+      onTimeout: () {
+        onTimeout?.call(sessionToken);
+        throw TimeoutException('Channel tune did not finish', timeout);
+      },
+    );
   } catch (_) {
     return null;
   } finally {

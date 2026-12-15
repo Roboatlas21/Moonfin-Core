@@ -218,12 +218,16 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
       _ownsFocusNode = widget.focusNode == null;
       _requestInitialFocus();
     }
+    final selectionChanged =
+        oldWidget.selectionRevision != widget.selectionRevision;
     if (oldWidget.channels.length != widget.channels.length) {
       _endHold();
-      _seedFromChannels(preferredChannelIndex: _centredChannelIndex);
+      _seedFromChannels(
+        preferredChannelIndex: selectionChanged ? null : _centredChannelIndex,
+      );
       _reportEmptyIfNeeded();
     } else if ((oldWidget.initialIndex != widget.initialIndex ||
-            oldWidget.selectionRevision != widget.selectionRevision) &&
+            selectionChanged) &&
         widget.initialIndex != _centredChannelIndex) {
       _endHold();
       _resetToInitialIndex();
