@@ -321,6 +321,32 @@ PlaybackManager _manager(
   ..setPlayerService(service);
 
 void main() {
+  for (final pressStop in [false, true]) {
+    test('an outgoing queue command during replacement (Stop: $pressStop)', () async {
+      final backend = _TestBackend();
+      final manager = _manager(backend, _TestResolver(), _TestService());
+      addTearDown(manager.dispose);
+      await manager.playItems([
+        {'Id': 'a', 'Type': 'TvChannel'},
+        {'Id': 'a2', 'Type': 'TvChannel'},
+      ]);
+      final teardown = Completer<void>();
+      backend.stopGate = teardown;
+      final replacement = manager.playItems([{'Id': 'b', 'Type': 'TvChannel'}]);
+      final revision = manager.playbackRequestRevision;
+      final command = pressStop
+          ? manager.stop(userInitiated: false)
+          : manager.nextInQueue();
+      await Future<void>.delayed(Duration.zero);
+      teardown.complete();
+      await Future.wait([replacement, command]);
+
+      expect(manager.playbackRequestRevision, revision);
+      expect(backend.playedUrls, hasLength(pressStop ? 1 : 2));
+      expect(manager.bringupState.itemId, pressStop ? isNull : 'b');
+    });
+  }
+
   test('same-channel retry retires the earlier request waiting on teardown', () async {
     final backend = _TestBackend();
     final manager = _manager(backend, _TestResolver(), _TestService());

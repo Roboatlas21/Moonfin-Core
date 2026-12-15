@@ -78,8 +78,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideTune;
-  int? _pendingGuideTuneRequest;
-  int? _pendingGuideTuneSession;
+  int? _channelTuneRequest;
+  int? _channelTuneSession;
   final _manager = GetIt.instance<PlaybackManager>();
   // media_kit isn't registered on platforms that run a different backend, so
   // ask the container rather than listing them.
@@ -863,8 +863,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _guideFilter = selection.filter;
     _carouselSelectionRevision++;
     _pendingGuideTune = null;
-    _pendingGuideTuneRequest = null;
-    _pendingGuideTuneSession = null;
+    _channelTuneRequest = null;
+    _channelTuneSession = null;
   }
 
   @override
@@ -924,8 +924,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _clearChannelFailedCard();
     _seekCommitTimer?.cancel();
     _seekTarget = null;
-    _pendingGuideTuneRequest = null;
-    _pendingGuideTuneSession = null;
+    _channelTuneRequest = null;
+    _channelTuneSession = null;
     final channel = _currentChannel;
     if (_pendingGuideTune == null) {
       unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channel.id));
@@ -937,8 +937,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     );
     final allowDirect = _prefs.get(UserPreferences.liveTvDirectPlayEnabled);
     final previousRequest = _manager.playbackRequestRevision;
-    int? requestRevision;
-    final terminalState = await observeChannelTune(
+    await observeChannelTune(
       channelId: channel.id,
       states: _manager.bringupStateStream,
       timeout: channelTuneTimeout,
@@ -953,9 +952,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           // A failed direct play can recover through a server transcode.
           enableTranscoding: true,
         );
-        requestRevision = _manager.playbackRequestRevision;
-        if (_pendingGuideTune != null && requestRevision != previousRequest) {
-          _pendingGuideTuneRequest = requestRevision;
+        final requestRevision = _manager.playbackRequestRevision;
+        if (requestRevision != previousRequest) {
+          _channelTuneRequest = requestRevision;
         }
         return playback;
       },
@@ -966,20 +965,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         _currentChannel.id != channel.id) {
       return false;
     }
-    final latest = _manager.bringupState;
-    final observedSession = terminalState?.sessionToken;
-    final readySession = latest.sessionToken;
-    final ready = _pendingGuideTune == null
-        ? observedSession != null &&
-              readySession != null &&
-              readySession == _manager.playbackSessionToken &&
-              readySession >= observedSession &&
-              requestRevision != previousRequest &&
-              requestRevision == _manager.playbackRequestRevision &&
-              latest.phase == PlaybackBringupPhase.ready &&
-              latest.itemId == channel.id
-        : _isPendingGuideTuneReady(latest);
-    if (!ready) {
+    if (!_isCurrentTuneReady(_manager.bringupState)) {
       _showChannelFailedCard(channel.name);
       return false;
     }
@@ -987,13 +973,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     return true;
   }
 
-  bool _isPendingGuideTuneReady(PlaybackBringupState state) =>
+  bool _isCurrentTuneReady(PlaybackBringupState state) =>
       state.phase == PlaybackBringupPhase.ready &&
-      _pendingGuideTuneRequest == _manager.playbackRequestRevision &&
-      _pendingGuideTuneSession != null &&
-      state.sessionToken == _pendingGuideTuneSession &&
+      _channelTuneRequest == _manager.playbackRequestRevision &&
+      _channelTuneSession != null &&
+      state.sessionToken == _channelTuneSession &&
       state.sessionToken == _manager.playbackSessionToken &&
-      state.itemId == _pendingGuideTune?.channel.id;
+      state.itemId == _currentChannel.id;
 
   void _finishChannelTune() {
     _channelIsUp = true;
@@ -1017,15 +1003,14 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final token = state.sessionToken;
     if (state.phase.isInProgress &&
         token != null &&
-        _pendingGuideTuneRequest == _manager.playbackRequestRevision &&
-        state.itemId == _pendingGuideTune?.channel.id &&
-        _pendingGuideTune != null &&
-        token > (_pendingGuideTuneSession ?? -1)) {
-      _pendingGuideTuneSession = token;
+        _channelTuneRequest == _manager.playbackRequestRevision &&
+        state.itemId == _currentChannel.id &&
+        token > (_channelTuneSession ?? -1)) {
+      _channelTuneSession = token;
     }
     if (_channelFailed &&
         state.phase == PlaybackBringupPhase.ready &&
-        _isPendingGuideTuneReady(_manager.bringupState)) {
+        _isCurrentTuneReady(_manager.bringupState)) {
       _finishChannelTune();
       return;
     }
@@ -1999,8 +1984,18 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       _filterPanelOpen = false;
       _isCarouselOpen = false;
     });
-    await _manager.stop(userInitiated: false);
-    await _releasePlayerDisplayMode();
+    try {
+      await _manager.stop(userInitiated: false);
+    } catch (error) {
+      debugPrint('Live TV stop failed (${error.runtimeType})');
+      if (mounted) setState(() => _isStopping = false);
+      return;
+    }
+    try {
+      await _releasePlayerDisplayMode();
+    } catch (error) {
+      debugPrint('Live TV display release failed (${error.runtimeType})');
+    }
     if (!mounted) return;
 
     _finishExit = () {

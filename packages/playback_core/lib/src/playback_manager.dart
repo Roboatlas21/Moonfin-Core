@@ -692,6 +692,7 @@ class PlaybackManager implements AudioOwnable {
   /// reads it to tell whether to close. Bumped through
   /// [_requestReplacement].
   int _replacementRequests = 0;
+  int _queueStartRevision = 0;
 
   /// Counts a request to play [target] instead of the current item. The
   /// current item again (repeat one, repeat all on a one-item queue, a tap
@@ -3147,7 +3148,7 @@ class PlaybackManager implements AudioOwnable {
     }
 
     if (pendingItem != null) _replacementRequests++;
-    final requestRevision = _replacementRequests;
+    final queueStart = ++_queueStartRevision;
     _setBringupState(
       PlaybackBringupState(
         phase: PlaybackBringupPhase.stoppingPrevious,
@@ -3156,7 +3157,7 @@ class PlaybackManager implements AudioOwnable {
       ),
     );
     await _stopAndReportCurrent(finished: stopCurrentAsFinished);
-    if (requestRevision != _replacementRequests) return;
+    if (queueStart != _queueStartRevision) return;
     _secondarySubtitleStreamIndex = null;
     _secondarySubtitleDelaySeconds = 0;
     _resetBackendSelectionLock();
@@ -4631,6 +4632,7 @@ class PlaybackManager implements AudioOwnable {
 
   Future<void> stop({bool userInitiated = true}) async {
     if (userInitiated && await _maybeIntercept(TransportAction.stop)) return;
+    _queueStartRevision++;
     _abandonLiveRecovery('the viewer stopped playback');
     _viewerPaused = false;
     await _stopAndReportCurrent();
@@ -4641,6 +4643,7 @@ class PlaybackManager implements AudioOwnable {
   /// For a viewer who skipped what was left, its credits: the server then
   /// counts the item played and keeps no resume point.
   Future<void> stopAsFinished() async {
+    _queueStartRevision++;
     _abandonLiveRecovery('the viewer stopped playback');
     _viewerPaused = false;
     await _stopAndReportCurrent(finished: true);
@@ -4776,6 +4779,10 @@ class PlaybackManager implements AudioOwnable {
   }
 
   Future<void> _advanceQueue({bool finished = false}) async {
+    if (_stopInFlight != null &&
+        _bringupState.phase == PlaybackBringupPhase.stoppingPrevious) {
+      return;
+    }
     // Nothing queued after this, so run it to the end and let the ordinary
     // finish handle watched state and whatever follows, rather than stopping
     // on a dead player.
@@ -5938,6 +5945,7 @@ class PlaybackManager implements AudioOwnable {
   }) async {
     _beginNewPlaybackSource('the viewer started an offline source');
     _replacementRequests++;
+    _queueStartRevision++;
     _deferredStartPosition = Duration.zero;
     _deferPlaybackToExternalPlayer = false;
     _lastItemId = null;

@@ -101,6 +101,7 @@ class _Manager extends PlaybackManager {
   Future<void>? nextTuneReady;
   Future<void>? nextTuneTeardown;
   Future<void>? stopTeardown;
+  bool failNextStop = false;
   void Function()? onReadyPublished;
   bool fallbackOpensNewSession = false;
   bool failedBeforeReady = false;
@@ -216,6 +217,10 @@ class _Manager extends PlaybackManager {
     stops++;
     _session++;
     await stopTeardown;
+    if (failNextStop) {
+      failNextStop = false;
+      throw StateError('stop failed');
+    }
   }
 }
 
@@ -1429,7 +1434,7 @@ void main() {
   });
 
   for (final native in [false, true]) {
-    for (final outcome in ['ready', 'failed', 'ready then failed', if (native) 'late ready']) {
+    for (final outcome in ['ready', 'failed', 'ready then failed', 'late ready']) {
       testWidgets(
         'Back reports the current tune result (native: $native, $outcome)',
         (tester) async {
@@ -1460,11 +1465,15 @@ void main() {
             await press(tester, LogicalKeyboardKey.channelUp);
           }
           if (late) {
+            manager.state.setPlaying(true);
+            await tester.pump();
             await tester.pump(const Duration(seconds: 36));
             await tester.pump();
+            if (!native) expect(find.text(l10n.retry), findsOneWidget);
             ready.complete();
           }
           await tester.pumpAndSettle();
+          if (!native && late) expect(find.text(l10n.retry), findsNothing);
           expect(manager.playedChannelIds, ['ard', 'zdf']);
           expect(
             manager.bringupState.phase,
@@ -1487,6 +1496,19 @@ void main() {
       );
     }
   }
+
+  testWidgets('Stop can be retried after teardown fails', (tester) async {
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    manager.failNextStop = true;
+    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+    await tester.pumpAndSettle();
+    expect(topLocation(router), Destinations.liveTvPlayer);
+
+    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+    await tester.pumpAndSettle();
+    expect(manager.stops, 2);
+    expect(topLocation(router), Destinations.liveTvGuide);
+  });
 
   testWidgets('Stop leaves even with the channel list open', (tester) async {
     final liveTv = GetIt.instance<MediaServerClient>().liveTvApi;
