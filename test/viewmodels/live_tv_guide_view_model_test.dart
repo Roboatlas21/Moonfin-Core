@@ -914,26 +914,29 @@ void main() {
     expect(requests.skip(1), [['c50'], ['new']]);
   });
 
-  test('Favorites offers Retry for a station unloaded by the previous group', () async {
-    stubGroups(_numberedChannels(2, favorites: {1}), groups: {'c0': {'Local'}});
-    var favoriteRequests = 0;
-    stubListings((ids, _) {
-      if (ids.contains('c1') && ++favoriteRequests == 1) {
-        throw TimeoutException('favorite listings');
-      }
-      return _listings(ids);
-    });
-    final vm = await loadGuide(filter: local);
-    expect(favoriteRequests, 0);
+  for (final previous in [local, sportsFilter]) {
+    test('Favorites offers Retry from $previous for an uncached station', () async {
+      stubGroups(_numberedChannels(2, favorites: {1}), groups: {'c0': {'Local'}});
+      var favoriteRequests = 0;
+      stubListings((ids, _) {
+        if (ids.contains('c1') && ++favoriteRequests == 1) {
+          throw TimeoutException('favorite listings');
+        }
+        return _listings(ids);
+      });
+      stubListings((_, _) => _listings(['c0'], sports: true), category: GuideFilter.sports);
+      final vm = await loadGuide(filter: previous);
+      expect(favoriteRequests, 0);
 
-    await selectFilter(vm, GuideFilter.favorites);
-    expect(vm.state, GuideState.error);
-    await vm.retry();
-    expect(vm.filterChoice, (GuideFilter.favorites, null));
-    expect(vm.state, GuideState.ready);
-    expect(vm.programsForChannel('c1').single.id, 'p-c1');
-    expect(favoriteRequests, 2);
-  });
+      await selectFilter(vm, GuideFilter.favorites);
+      expect(vm.state, GuideState.error);
+      await vm.retry();
+      expect(vm.filterChoice, (GuideFilter.favorites, null));
+      expect(vm.state, GuideState.ready);
+      expect(vm.programsForChannel('c1').single.id, 'p-c1');
+      expect(favoriteRequests, 2);
+    });
+  }
 
   for (final choice in [favoritesFilter, local, (GuideFilter.all, null)]) {
     final favorites = choice == favoritesFilter;

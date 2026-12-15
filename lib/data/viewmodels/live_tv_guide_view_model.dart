@@ -1131,6 +1131,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final filterChanged = _filter != value;
     final groupChanged = _selectedGroup != group;
     if (!queryChanged && !filterChanged && !groupChanged) return;
+    final fromCategory = _isCategory(_filter);
 
     if (queryChanged) {
       _channelQuery = '';
@@ -1180,7 +1181,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         group == null &&
         _channelQuery.isEmpty) {
       unawaited(
-        queryChanged || groupChanged
+        queryChanged || groupChanged || fromCategory
             ? _restoreFavoriteListings()
             : ensureProgramsForChannels(
                 filteredChannels.map((c) => c.id).toList(),

@@ -1461,6 +1461,19 @@ void main() {
     });
   }
 
+  testWidgets('debounced Search moves focus off a reused channel row', (tester) async {
+    _useLayout(InterfaceLayout.tv);
+    channelCount = 12;
+    await pumpGuide(tester);
+    await focus(tester, 'GuideSearch');
+    searchField(tester).controller.text = 'Channel 1';
+    await focus(tester, 'GuideChannel:2');
+    expect(_focusedLabel(), 'GuideChannel:2');
+
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:0');
+  });
+
   testWidgets('six DOWN presses leave the horizontal offset untouched', (
     tester,
   ) async {

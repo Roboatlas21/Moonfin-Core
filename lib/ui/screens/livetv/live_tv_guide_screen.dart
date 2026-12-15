@@ -673,7 +673,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           (channel) => channel.id == previousId,
         );
         final replaceHiddenSearchRow = newIndex < 0 &&
-            index >= channels.length &&
             PlatformDetection.isTV &&
             _vm.state == GuideState.ready &&
             _channelSearch.text.trim().isNotEmpty;
