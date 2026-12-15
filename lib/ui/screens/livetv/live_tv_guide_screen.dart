@@ -3771,6 +3771,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// [_scheduleInitialChannelFocus].
   Future<void> _resetToEntryState() async {
     _resettingToEntryState = true;
+    // Reloading can detach the compact list until the next layout.
+    final compactSearch = PlatformDetection.isTV &&
+        _nowNextScrollController.hasClients &&
+        MediaQuery.viewInsetsOf(context).bottom > 0;
+    final navigation = _navigationRevision;
+    final choice = _vm.filterChoice;
     try {
       // Not _goToNow(): its full reload tears the grid down. This keeps the
       // rows up and only refetches programs when the window was paged away.
@@ -3801,11 +3807,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       index = 0;
     }
-    if (PlatformDetection.isTV &&
-        _nowNextScrollController.hasClients &&
-        MediaQuery.viewInsetsOf(context).bottom > 0) {
-      final navigation = _navigationRevision;
-      final choice = _vm.filterChoice;
+    if (compactSearch) {
       await _restoreChannelFocus(
         channels[index].id,
         () => _canRestoreFocus(navigation, choice) && _gridHasFocus,

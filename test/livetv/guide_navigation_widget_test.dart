@@ -1380,6 +1380,49 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Channel 0'), findsOneWidget);
   });
 
+  testTvGuide('compact Back restores the saved result after returning to live', (tester) async {
+    channelCount = 36;
+    final now = guideTime(15);
+    final live = guideLeftEdge(now);
+    final returning = Completer<void>();
+    var holdLive = false;
+    var requestedLive = false;
+    final pages = <DateTime>[];
+    stubListings((ids, start) async {
+      pages.add(start);
+      if (holdLive && start == live) {
+        requestedLive = true;
+        await returning.future;
+      }
+      _fixtureWindowStart = start;
+      return _schedule(ids, flag: 'IsSports');
+    }, filter: sports);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch28');
+    await pumpRoutedGuide(tester, filter: sports, now: () => now);
+    await searchFor(tester, 'Channel');
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:2');
+    expect(pages.last.isAfter(live), isTrue);
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 620);
+    addTearDown(tester.view.resetViewInsets);
+    await _pumpFrames(tester);
+    await focus(tester, 'GuideChannel:0');
+    expect(find.widgetWithText(ListTile, 'Channel 28'), findsNothing);
+
+    holdLive = true;
+    await tester.binding.handlePopRoute();
+    await _pumpFrames(tester);
+    expect(requestedLive, isTrue);
+    expect(find.byType(ListView), findsNothing);
+
+    await releasePage(tester, returning);
+    expect(_focusedLabel(), 'GuideChannel:28');
+    final row = find.widgetWithText(ListTile, 'Channel 28');
+    expect(row, findsOneWidget);
+    expect(tester.getRect(find.byType(ListView)).overlaps(tester.getRect(row)), isTrue);
+    expect(FocusManager.instance.primaryFocus?.context?.mounted, isTrue);
+  });
+
   testTvGuide('the mini-player rail uses current recording status', (tester) async {
     final now = guideTime(7);
     final channel = GuideChannel.fromRawItem(_channelRaw(0));
