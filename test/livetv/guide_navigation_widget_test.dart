@@ -1117,15 +1117,18 @@ void main() {
     expect(find.text('Player'), findsOneWidget);
   });
 
-  for (final (navigationKey, changeDate) in [
-    (null, false),
-    (LogicalKeyboardKey.arrowRight, false),
-    (LogicalKeyboardKey.tab, false),
-    (LogicalKeyboardKey.arrowUp, false),
-    (null, true),
+  for (final (navigationKey, changeDate, timeButton) in [
+    (null, false, null),
+    (LogicalKeyboardKey.arrowRight, false, null),
+    (LogicalKeyboardKey.tab, false, null),
+    (LogicalKeyboardKey.arrowUp, false, null),
+    (null, true, null),
+    (null, false, 0),
+    (null, false, 1),
+    (null, false, 2),
   ]) {
     testWidgets(
-      'return from playback restores category focus only if it still owns focus (key: $navigationKey, date: $changeDate)',
+      'return from playback restores category focus only if it still owns focus (key: $navigationKey, date: $changeDate, time: $timeButton)',
       (tester) async {
         _useLayout(InterfaceLayout.tv);
         channelCount = 2;
@@ -1229,6 +1232,11 @@ void main() {
           await _pumpFrames(tester);
           expect(find.text('Tomorrow on ch0'), findsOneWidget);
           expect(_focusedLabel(), expectedFocus);
+        }
+        if (timeButton != null) {
+          expectedFocus = 'GuideWindowBar:$timeButton';
+          await focus(tester, expectedFocus);
+          await press(tester, LogicalKeyboardKey.select);
         }
         resumedPage.complete();
         await _pumpFrames(tester);

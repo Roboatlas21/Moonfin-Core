@@ -3663,6 +3663,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         ? floor
         : target;
     if (clamped == oldStart) return;
+    if (!focusGrid) _onNavigationKey();
 
     final restoresSearchedFocus = focusGrid && _hasProgrammeSearch;
     final edgeAnchor = amount.isNegative
@@ -3743,7 +3744,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Future<void> _goToNow() async {
-    _cancelPendingVerticalMove();
+    _onNavigationKey();
     await _vm.goToNow(windowStart: guideLeftEdge(widget.now()));
     if (!mounted) return;
     _anchorInWindow();

@@ -287,10 +287,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   // How many of [_channels] (in order) have had their programs requested.
   int _programsHighWater = 0;
 
-  // Every channel id whose programs have been fetched (ordered scroll batches
-  // plus any ensured-loaded set like favorites), so rows can show a placeholder
-  // until their programs arrive.
-  final Set<String> _programsLoadedIds = <String>{};
+  // Records the requested range even when a channel had no programs in it.
+  final _programsLoadedWindows = <String, (DateTime, DateTime)>{};
 
   // Channel ids with a program request out, the generation it belongs to and
   // when it's done.
@@ -353,7 +351,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   GuideChannelLoadState loadStateFor(String channelId) =>
       (_isCategory(_filter)
           ? _categoryPrograms.containsKey(channelId)
-          : _programsLoadedIds.contains(channelId))
+          : _programsLoadedWindows.containsKey(channelId))
       ? GuideChannelLoadState.loaded
       : GuideChannelLoadState.loading;
 
@@ -362,7 +360,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       : hasUnfilteredListingsFor(channelId);
 
   bool hasUnfilteredListingsFor(String channelId) =>
-      _programsLoadedIds.contains(channelId);
+      _programsLoadedWindows.containsKey(channelId);
 
   LiveTvGuideViewModel(
     this._client, {
@@ -639,7 +637,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool ownsRestore() => sameSelection() && scope.$1 == _programGeneration;
     List<String> missingFavorites() => [
       for (final channel in filteredChannels)
-        if (!_programsLoadedIds.contains(channel.id)) channel.id,
+        if (!_programsLoadedWindows.containsKey(channel.id)) channel.id,
     ];
     try {
       await _ensureProgramsForChannels(missingFavorites(), isCurrent: ownsRestore);
@@ -1432,7 +1430,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
     if (_categoryLoadedFor != null) _categorySearchNeedsRefresh = true;
-    final ids = _programsLoadedIds.toList();
+    final ids = _programsLoadedWindows.keys.toList();
+    final end = _windowEnd;
     final restoreFavorites = _hasCurrentFavoritesRestore;
     final generation = ++_programGeneration;
     if (restoreFavorites) unawaited(_restoreFavoriteListings());
@@ -1444,8 +1443,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
       final response = await _fetchGuide(
         channelIds: chunk,
-        from: _windowStart,
-        to: _windowEnd,
+        from: start,
+        to: end,
       );
       if (_disposed || generation != _programGeneration) return;
       final parsed = _parsePrograms(response);
@@ -1456,6 +1455,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
     if (_disposed || generation != _programGeneration) return;
     _programsByChannel.addAll(replacements);
+    for (final id in replacements.keys) {
+      _programsLoadedWindows[id] = (start, end);
+    }
     _processedBoundaries.clear();
     _notifyListeners();
   }
@@ -1665,7 +1667,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _listingLoadError = null;
     _programGeneration++;
     _programsByChannel.clear();
-    _programsLoadedIds.clear();
+    _programsLoadedWindows.clear();
     _programsHighWater = 0;
     _processedBoundaries.clear();
     _resetCategory();
@@ -1748,11 +1750,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final batch = channels
         .sublist(_programsHighWater, end)
         .map((channel) => channel.id)
-        .where((id) => !_programsLoadedIds.contains(id))
+        .where((id) => !_programsLoadedWindows.containsKey(id))
         .toList();
     bool ownsPage() =>
         !_disposed && revision == (_programGeneration, _listingRevision);
-    bool pageLoaded() => batch.every(_programsLoadedIds.contains);
+    bool pageLoaded() => batch.every(_programsLoadedWindows.containsKey);
 
     if (!await _loadProgramsBatch(batch) || !ownsPage()) return;
     // A shared request can finish without loading its channels.
@@ -1769,7 +1771,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           !_isCategory(_filter) &&
           (_filter != GuideFilter.favorites ||
               _channelQuery.isNotEmpty ||
-              filteredChannels.every((c) => _programsLoadedIds.contains(c.id)))) {
+              filteredChannels.every(
+                (c) => _programsLoadedWindows.containsKey(c.id),
+              ))) {
         _listingLoadError = null;
       }
     }
@@ -1793,9 +1797,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool Function()? isCurrent,
     bool fromPlaybackLineup = false,
   }) async {
-    final missing = channelIds
-        .where((id) => !_programsLoadedIds.contains(id))
-        .toList();
+    final now = fromPlaybackLineup ? _now() : null;
+    final missing = channelIds.where((id) => !_hasLoadedPrograms(id, now)).toList();
     if (missing.isEmpty) return;
     Future<bool> loadChunk(List<String> chunk) {
       if (!fromPlaybackLineup) return _loadProgramsBatch(chunk);
@@ -1838,6 +1841,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
   }
 
+  bool _hasLoadedPrograms(String id, DateTime? at) {
+    final window = _programsLoadedWindows[id];
+    return window != null &&
+        (at == null || (!at.isBefore(window.$1) && at.isBefore(window.$2)));
+  }
+
   /// Replaces the cached programs for [channelIds] over an explicit [from]-[to]
   /// range. The range is decoupled from the guide viewport so a refresh can
   /// extend coverage past it, and no guide-wide loading state is entered, so
@@ -1858,8 +1867,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final parsed = _parsePrograms(response);
     for (final id in ids) {
       _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
+      _programsLoadedWindows[id] = (from, to);
     }
-    _programsLoadedIds.addAll(ids);
     _notifyListeners();
   }
 
@@ -2045,7 +2054,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   Future<void> _refreshCarouselPrograms() async {
     final now = _now();
-    final ids = _programsLoadedIds.toList();
+    final ids = _programsLoadedWindows.keys.toList();
     if (ids.isEmpty) {
       scheduleBoundaryRefresh();
       return;
@@ -2079,6 +2088,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     for (final entry in replacements.entries) {
       _programsByChannel[entry.key] = entry.value;
+      _programsLoadedWindows[entry.key] = (from, to);
     }
     _processedBoundaries.removeWhere((boundary) => !boundary.isAfter(now));
     _notifyListeners();
@@ -2088,7 +2098,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// Replaces every cached channel over a range that spans the guide viewport,
   /// in batches, so no surface's coverage can shrink to a rolling horizon.
   Future<void> _refreshLoadedChannels(DateTime now) async {
-    final ids = _programsLoadedIds.toList();
+    final ids = _programsLoadedWindows.keys.toList();
     if (ids.isEmpty) return;
     final from = _windowStart.isBefore(now) ? _windowStart : now;
     final rolling = now.add(_guideWindow);
@@ -2502,12 +2512,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final revision = _listingRevision;
     final searchRevision = _searchRevision;
     final filter = _filter;
-    // Two requests out for one channel would append its programs twice, so a
-    // channel already asked for waits on that request instead.
+    final at = window == null ? null : _now();
+    final (from, to) = window ?? (_windowStart, _windowEnd);
+    // Share overlapping requests for the same channel.
     final ids = <String>[];
     final inFlight = <Future<void>>[];
     for (final id in batch) {
-      if (_programsLoadedIds.contains(id)) continue;
+      if (_hasLoadedPrograms(id, at)) continue;
       final pending = _programsPending[id];
       if (pending != null && pending.generation == generation) {
         inFlight.add(pending.done);
@@ -2521,11 +2532,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _programsPending[id] = (generation: generation, done: done.future);
       }
       try {
-        final response = await _fetchGuide(
-          channelIds: ids,
-          from: window?.$1 ?? _windowStart,
-          to: window?.$2 ?? _windowEnd,
-        );
+        final response = await _fetchGuide(channelIds: ids, from: from, to: to);
         if (_disposed ||
             generation != _programGeneration ||
             canCommit?.call() == false) {
@@ -2534,20 +2541,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
         final parsed = _parsePrograms(response);
         for (final id in ids) {
-          final programs = parsed[id] ?? <GuideProgram>[];
-          final existing = _programsByChannel[id];
-          if (existing == null) {
-            _programsByChannel[id] = programs;
-          } else {
-            existing
-              ..addAll(programs)
-              ..sort((a, b) => a.startDate.compareTo(b.startDate));
-          }
+          _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
+          _programsLoadedWindows[id] = (from, to);
         }
-
-        // Mark every requested channel as loaded, even those with no
-        // programs, so their rows stop showing the placeholder.
-        _programsLoadedIds.addAll(ids);
       } catch (_) {
         if (_disposed ||
             generation != _programGeneration ||
@@ -2568,8 +2564,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     await Future.wait(inFlight);
+    final now = window == null ? null : _now();
     return canCommit == null ||
-        (canCommit() && batch.every(_programsLoadedIds.contains));
+        (canCommit() && batch.every((id) => _hasLoadedPrograms(id, now)));
   }
 
   void _notifyListeners() {

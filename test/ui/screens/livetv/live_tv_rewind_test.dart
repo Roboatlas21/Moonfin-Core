@@ -1159,8 +1159,12 @@ void main() {
       if (queuedMessage) {
         expect(tester.takeException(), isNull);
         expect(find.text('Other message'), findsOneWidget);
+        expect(find.text(l10n.retry), findsNothing);
         messenger.hideCurrentSnackBar();
-        await tester.pumpAndSettle();
+        for (var frame = 0; frame < 40; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(find.text(l10n.retry), findsNothing);
+        }
         expect(find.text(l10n.retry), findsNothing);
       }
       final matched = outcome != 'unrelated tune';
@@ -1341,11 +1345,12 @@ void main() {
   });
 
   for (final native in [false, true]) {
-    for (final outcome in ['ready', 'failed', 'ready then failed']) {
+    for (final outcome in ['ready', 'failed', 'ready then failed', if (native) 'late ready']) {
       testWidgets(
         'Back reports the current tune result (native: $native, $outcome)',
         (tester) async {
-          final failed = outcome != 'ready';
+          final failed = outcome == 'failed' || outcome == 'ready then failed';
+          final late = outcome == 'late ready';
           if (native) stubNativeBackend(tester, (_) {});
           final returned = <String?>[];
           final router = await pumpRoutedPlayer(
@@ -1359,6 +1364,8 @@ void main() {
             manager.failedChannel = 'zdf';
             manager.readyBeforeFailure = outcome == 'ready then failed';
           }
+          final ready = Completer<void>();
+          if (late) manager.nextTuneReady = ready.future;
           if (native) {
             await sendNativeAction(tester, {'event': 'presented'});
             await sendNativeAction(tester, {
@@ -1367,6 +1374,11 @@ void main() {
             });
           } else {
             await press(tester, LogicalKeyboardKey.channelUp);
+          }
+          if (late) {
+            await tester.pump(const Duration(seconds: 36));
+            await tester.pump();
+            ready.complete();
           }
           await tester.pumpAndSettle();
           expect(manager.playedChannelIds, ['ard', 'zdf']);

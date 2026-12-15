@@ -749,21 +749,30 @@ void main() {
     expect(vm.programsForChannel('c60').single.id, 'p-c60');
   });
 
-  test('a future Guide window does not supply carousel current listings', () async {
-    final now = DateTime.utc(2026, 9, 11, 10);
-    _stubChannels(liveTv, [_channel('c0')]);
-    when(() => _guide(liveTv)).thenAnswer((call) async {
-      final start = call.namedArguments[#startDate] as DateTime;
-      return _listings(_requestedIds(call), start: start);
-    });
-    final vm = LiveTvGuideViewModel(client, now: () => now);
-    addTearDown(vm.dispose);
-    await vm.load(windowStart: now.add(const Duration(hours: 8)));
-    await vm.ensureProgramsForChannels(['new'], fromPlaybackLineup: true);
+  for (final offset in [-8, 8]) {
+    test('carousel replaces a loaded Guide window outside now (offset: $offset)', () async {
+      final now = DateTime.utc(2026, 9, 11, 10);
+      _stubChannels(liveTv, [_channel('c0')]);
+      final starts = <DateTime>[];
+      when(() => _guide(liveTv)).thenAnswer((call) async {
+        final start = call.namedArguments[#startDate] as DateTime;
+        starts.add(start.toUtc());
+        return _listings(_requestedIds(call), start: start);
+      });
+      final vm = LiveTvGuideViewModel(client, now: () => now);
+      addTearDown(vm.dispose);
+      final offLive = now.add(Duration(hours: offset));
+      await vm.load(windowStart: offLive);
+      await vm.ensureProgramsForChannels(['c0', 'new'], fromPlaybackLineup: true);
+      await vm.ensureProgramsForChannels(['c0', 'new'], fromPlaybackLineup: true);
 
-    final liveStart = now.subtract(LiveTvGuideViewModel.rollingRefreshLookback);
-    expect(vm.unfilteredProgramsForChannel('new').single.startDate.toUtc(), liveStart);
-  });
+      final liveStart = now.subtract(LiveTvGuideViewModel.rollingRefreshLookback);
+      expect(starts, [offLive, liveStart]);
+      for (final id in ['c0', 'new']) {
+        expect(vm.unfilteredProgramsForChannel(id).single.startDate.toUtc(), liveStart);
+      }
+    });
+  }
 
   test('cached lineup metadata keeps playback order and uncached stations', () async {
     _stubChannels(liveTv, [
