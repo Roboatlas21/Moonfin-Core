@@ -63,6 +63,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   String? _deviceLabel;
 
   StreamSubscription<void>? _exitSub;
+  StreamSubscription<void>? _presentationSub;
   StreamSubscription<Map<String, dynamic>>? _actionSub;
   StreamSubscription<PlaybackBringupState>? _bringupSub;
   StreamSubscription<bool>? _screensaverPlayingSub;
@@ -161,6 +162,23 @@ class _AppleTvLiveTvPlayerHostScreenState
       );
     }
     _exitSub = _backend?.userExitStream.listen((_) => _handleExit());
+    _presentationSub = _backend?.playerPresentedStream.listen((_) {
+      final tune = _timedOutTune;
+      if (!mounted ||
+          _exiting ||
+          _flutterTuneFailure == null ||
+          _backend?.isPlayerOnScreen != true ||
+          tune == null ||
+          tune.requestRevision != _manager.playbackRequestRevision ||
+          _finishTimedOutTune()) {
+        return;
+      }
+      setState(() => _flutterTuneFailure = null);
+      _showChannelFailed(
+        (_pendingGuideSelection?.channel ?? _currentChannel).name,
+        messageId: tune.requestRevision,
+      );
+    });
     _actionSub = _backend?.uiActionStream.listen(_handleUiAction);
     _tracksChangedSub = _backend?.tracksChangedStream.listen(
       (_) => _onPlayerTracksChanged(),
@@ -280,6 +298,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   void dispose() {
     userDataSync.removeListener(_onChannelUserDataChanged);
     _exitSub?.cancel();
+    _presentationSub?.cancel();
     _actionSub?.cancel();
     _bringupSub?.cancel();
     _tracksChangedSub?.cancel();

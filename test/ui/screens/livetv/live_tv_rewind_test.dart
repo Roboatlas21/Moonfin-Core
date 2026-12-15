@@ -811,6 +811,7 @@ void main() {
     GuideFilterChoice guideFilter = sports,
     List<GuideChannel> channels = const [ard],
     List<Map<String, dynamic>>? carouselChannels,
+    bool presented = true,
   }) async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
     addTearDown(
@@ -832,7 +833,54 @@ void main() {
       ),
     );
     await tester.pump();
-    await sendNativeAction(tester, {'event': 'presented'});
+    if (presented) await sendNativeAction(tester, {'event': 'presented'});
+  }
+
+  for (final action in ['Retry', 'Close', 'native presentation']) {
+    testWidgets('initial Apple TV timeout keeps Retry reachable ($action)', (tester) async {
+      final firstTune = Completer<void>();
+      manager.nextTuneReady = firstTune.future;
+      final messages = <Map>[];
+      await pumpNativePlayer(tester, (call) {
+        if (call.method == 'showMessage') messages.add(call.arguments as Map);
+      }, presented: false);
+      final token = manager.bringupState.sessionToken;
+      await tester.pump(const Duration(seconds: 36));
+      await tester.pump();
+      expect(find.text(l10n.retry), findsOneWidget);
+      expect(messages, isEmpty);
+      String? focusedAction() =>
+          (FocusManager.instance.primaryFocus?.context
+                  ?.findAncestorWidgetOfExactType<TextButton>()?.child as Text?)
+              ?.data;
+      expect(focusedAction(), l10n.retry);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(focusedAction(), l10n.close);
+
+      if (action == 'native presentation') {
+        await sendNativeAction(tester, {'event': 'presented'});
+        manager.publishBringup(PlaybackBringupState(
+          phase: PlaybackBringupPhase.failed,
+          sessionToken: token,
+          itemId: 'ard',
+        ));
+        await tester.pump();
+        expect(messages.single['actionLabel'], l10n.retry);
+        expect(messages.single['closeLabel'], l10n.close);
+        await sendNativeAction(tester, {'event': 'messageAction'});
+      } else {
+        if (action == 'Retry') {
+          await press(tester, LogicalKeyboardKey.arrowRight);
+          expect(focusedAction(), l10n.retry);
+        }
+        await press(tester, LogicalKeyboardKey.select);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.retry), findsNothing);
+      expect(manager.playedChannelIds, ['ard', if (action != 'Close') 'ard']);
+      await tester.pumpWidget(const SizedBox());
+      firstTune.complete();
+    });
   }
 
   testWidgets('native carousel keeps named group order when a favorite changes', (tester) async {
@@ -1330,7 +1378,11 @@ void main() {
     final router = GoRouter(
       initialLocation: from,
       routes: [
-        for (final path in [Destinations.home, Destinations.liveTvGuide])
+        for (final path in [
+          Destinations.home,
+          Destinations.liveTvGuide,
+          Destinations.liveTvRecordings,
+        ])
           GoRoute(path: path, builder: (_, _) => Text('page $path')),
         GoRoute(
           path: Destinations.liveTvPlayer,
@@ -1500,14 +1552,22 @@ void main() {
   testWidgets('Stop can be retried after teardown fails', (tester) async {
     final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
     manager.failNextStop = true;
-    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+    await tester.tap(find.byTooltip(l10n.guide));
     await tester.pumpAndSettle();
+    final openRecordings = tester
+        .widget<LiveTvGuideScreen>(find.byType(LiveTvGuideScreen))
+        .onOpenRecordings!;
+    unawaited(openRecordings());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(topLocation(router), Destinations.liveTvPlayer);
+    expect(find.text(l10n.liveTvStopFailed), findsOneWidget);
 
-    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
-    await tester.pumpAndSettle();
+    unawaited(openRecordings());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(manager.stops, 2);
-    expect(topLocation(router), Destinations.liveTvGuide);
+    expect(topLocation(router), Destinations.liveTvRecordings);
   });
 
   testWidgets('Stop leaves even with the channel list open', (tester) async {

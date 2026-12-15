@@ -90,6 +90,7 @@ class NativeApplePlayerBackend
   final _bufferingStream = StreamController<bool>.broadcast();
   final _completedStream = StreamController<bool>.broadcast();
   final _errorStream = StreamController<Map<String, dynamic>>.broadcast();
+  final _playerPresentedStream = StreamController<void>.broadcast();
   final _userExitStream = StreamController<void>.broadcast();
   final _uiActionStream = StreamController<Map<String, dynamic>>.broadcast();
 
@@ -97,6 +98,8 @@ class NativeApplePlayerBackend
   Stream<Map<String, dynamic>> get errorStream => _errorStream.stream;
 
   Stream<void> get userExitStream => _userExitStream.stream;
+
+  Stream<void> get playerPresentedStream => _playerPresentedStream.stream;
 
   Stream<Map<String, dynamic>> get uiActionStream => _uiActionStream.stream;
 
@@ -231,6 +234,7 @@ class NativeApplePlayerBackend
         _bufferingStream.add(_isBuffering);
       case 'presented':
         _playerPresented = true;
+        _playerPresentedStream.add(null);
       case 'pictureShown':
         awaitingPicture.value = false;
       case 'dismissed':
@@ -1234,6 +1238,7 @@ class NativeApplePlayerBackend
     _bufferingStream.close();
     _completedStream.close();
     _errorStream.close();
+    _playerPresentedStream.close();
     _userExitStream.close();
     _uiActionStream.close();
     _tracksChangedController.close();

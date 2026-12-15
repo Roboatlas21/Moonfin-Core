@@ -1988,7 +1988,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       await _manager.stop(userInitiated: false);
     } catch (error) {
       debugPrint('Live TV stop failed (${error.runtimeType})');
-      if (mounted) setState(() => _isStopping = false);
+      if (!mounted) return;
+      setState(() => _isStopping = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).liveTvStopFailed)),
+      );
       return;
     }
     try {
