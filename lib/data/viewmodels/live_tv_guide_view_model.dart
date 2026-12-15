@@ -1772,9 +1772,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// The player's lineup can include channels absent from the carousel cache.
   Future<void> ensureProgramsForChannels(
     List<String> channelIds, {
+    bool Function()? isCurrent,
     bool fromPlaybackLineup = false,
   }) => _ensureProgramsForChannels(
     channelIds,
+    isCurrent: isCurrent,
     fromPlaybackLineup: fromPlaybackLineup,
   );
 
@@ -1800,7 +1802,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final chunk = fromPlaybackLineup
           ? chunkIds
           : chunkIds.where((id) => channelForId(id) != null).toList();
-      if (!await _loadProgramsBatch(chunk, window: rollingWindow)) return;
+      if (await _loadProgramsBatch(chunk, window: rollingWindow)) continue;
+      // A boundary refresh can retire the request without loading this row.
+      if (!fromPlaybackLineup ||
+          _disposed ||
+          isCurrent?.call() == false ||
+          !await _loadProgramsBatch(chunk, window: rollingWindow)) {
+        return;
+      }
     }
     _notifyListeners();
   }

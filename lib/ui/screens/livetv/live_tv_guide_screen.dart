@@ -1146,7 +1146,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           );
         },
       );
-      if (picked != null) {
+      if (mounted && picked != null) {
+        _onNavigationKey();
         await _vm.setDate(picked);
         if (mounted) _anchorInWindow();
       }
@@ -1631,11 +1632,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _vm.filteredChannels.any((channel) => channel.id == trackedId);
     final channel = hasTrackedChannel ? _vm.channelForId(trackedId) : playing;
     if (channel == null) return (channel: null, program: null);
-    if (!hasTrackedChannel) {
-      return (channel: channel, program: _airingMiniPlayerProgram(channel.id));
-    }
-
-    if (focused != null && focused.channelId == channel.id) {
+    if (hasTrackedChannel &&
+        focused != null &&
+        focused.channelId == channel.id) {
       final programs = _vm.programsForChannel(channel.id);
       final match = programs.where((p) => p.id == focused.id).firstOrNull;
       if (match != null) return (channel: channel, program: match);
@@ -1647,7 +1646,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           .firstOrNull;
       return (channel: channel, program: replacement);
     }
-    return (channel: channel, program: _vm.nowNextForChannel(channel.id).now);
+    return (
+      channel: channel,
+      program: channel.id == playing?.id
+          ? _airingMiniPlayerProgram(channel.id)
+          : _vm.nowNextForChannel(channel.id).now,
+    );
   }
 
   /// The bulk guide fetch disables images to keep its payload small (issue
@@ -2326,6 +2330,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (event.logicalKey.isTowardStart(Directionality.of(context))) {
           if (_usesPicker) {
             return _focusShortcutOrBrowse(_shortcuts.lastOrNull);
+          }
+          if (_filterFocusNodes[_vm.filter]?.context?.mounted != true) {
+            return KeyEventResult.ignored;
           }
           _focusFilterRail();
           return KeyEventResult.handled;

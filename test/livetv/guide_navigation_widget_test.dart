@@ -258,6 +258,7 @@ void main() {
     bool miniPlayerMode = false,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
     GuideChannel? currentChannel,
+    GuideProgram? currentProgram,
     ValueChanged<GuidePlaybackSelection>? onChannelSelected,
     DateTime Function() now = DateTime.now,
     Size size = const Size(900, 700),
@@ -281,6 +282,7 @@ void main() {
             miniPlayerMode: miniPlayerMode,
             initialFilter: initialFilter,
             currentChannel: currentChannel,
+            currentProgram: currentProgram,
             embedded: miniPlayerMode,
             onChannelSelected: miniPlayerMode
                 ? onChannelSelected ?? (_) {}
@@ -365,6 +367,31 @@ void main() {
     Navigator.of(tester.element(picker)).pop();
     await _pumpFrames(tester);
   }
+
+  testWidgets('a side picker with a hidden selection focuses Search', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: (GuideFilter.sports, null),
+    );
+    addTearDown(vm.dispose);
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: Scaffold(body: GuideFilterPicker(
+        vm: vm,
+        includeGroups: true,
+        includeCategories: () => false,
+        sidePanel: true,
+      )),
+    ));
+    await _pumpFrames(tester);
+    expect(
+      tester.widget<LocalSearchField>(find.byType(LocalSearchField)).focusNode.hasFocus,
+      isTrue,
+    );
+  });
 
   Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
     await tester.sendKeyEvent(key);
@@ -1074,13 +1101,14 @@ void main() {
     expect(find.text('Player'), findsOneWidget);
   });
 
-  for (final navigationKey in [
-    null,
-    LogicalKeyboardKey.arrowRight,
-    LogicalKeyboardKey.tab,
+  for (final (navigationKey, changeDate) in [
+    (null, false),
+    (LogicalKeyboardKey.arrowRight, false),
+    (LogicalKeyboardKey.tab, false),
+    (null, true),
   ]) {
     testWidgets(
-      'return from playback restores category focus only if it still owns focus (key: $navigationKey)',
+      'return from playback restores category focus only if it still owns focus (key: $navigationKey, date: $changeDate)',
       (tester) async {
         _useLayout(InterfaceLayout.tv);
         channelCount = 2;
@@ -1150,13 +1178,23 @@ void main() {
           await press(tester, navigationKey);
           expect(_focusedLabel(), 'GuideWindowBar:3');
         }
+        if (changeDate) {
+          await focus(tester, 'GuideWindowBar:4');
+          await press(tester, LogicalKeyboardKey.select);
+          await _pumpFrames(tester);
+          final dateDialog = tester.element(find.byType(DatePickerDialog));
+          Navigator.of(dateDialog).pop(now.add(const Duration(days: 1)));
+          await _pumpFrames(tester);
+        }
         resumedPage.complete();
         await _pumpFrames(tester);
 
-        expect(
-          _focusedLabel(),
-          navigationKey != null ? 'GuideWindowBar:3' : 'GuideChannel:1',
-        );
+        final expectedFocus = changeDate
+            ? 'GuideWindowBar:4'
+            : navigationKey != null
+            ? 'GuideWindowBar:3'
+            : 'GuideChannel:1';
+        expect(_focusedLabel(), expectedFocus);
       },
     );
   }
@@ -1247,7 +1285,7 @@ void main() {
     expect(_focusedLabel(), 'GuideSearch');
   });
 
-  testWidgets('Down from TV Search reaches the grid with the keyboard inset', (
+  testWidgets('TV Search points only to mounted controls with the keyboard inset', (
     tester,
   ) async {
     _useLayout(InterfaceLayout.tv);
@@ -1260,6 +1298,49 @@ void main() {
     expect(_focusedLabel(), 'GuideSearch');
     await press(tester, LogicalKeyboardKey.arrowDown);
     expect(_focusedLabel(), startsWith('GuideChannel:'));
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 620);
+    await _pumpFrames(tester);
+    expect(find.byType(EpgChannelCell), findsNothing);
+    await focus(tester, 'GuideSearch');
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    final left = search.onTvKeyEvent!(search.focusNode, const KeyDownEvent(
+      physicalKey: PhysicalKeyboardKey.arrowLeft,
+      logicalKey: LogicalKeyboardKey.arrowLeft,
+      timeStamp: Duration.zero,
+    ));
+    expect(left, KeyEventResult.ignored);
+  });
+
+  testWidgets('the tuned station rail shows its airing programme in a category', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.tv);
+    final now = DateTime(2026, 1, 10, 10, 7);
+    _fixtureWindowStart = guideLeftEdge(now);
+    final channel = GuideChannel.fromRawItem(_channelRaw(0));
+    final programmes = _programsFor('ch0', flag: 'IsSports');
+    final airing = GuideProgram(
+      id: 'airing',
+      channelId: 'ch0',
+      name: 'Airing News',
+      startDate: now.subtract(const Duration(minutes: 5)),
+      endDate: now.add(const Duration(minutes: 5)),
+      rawData: const {},
+    );
+    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer(
+      (_) async => {'Items': programmes.skip(1).toList()},
+    );
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentChannel: channel,
+      currentProgram: airing,
+      initialFilter: (GuideFilter.sports, null),
+      now: () => now,
+    );
+    await focus(tester, 'GuideChannel:0');
+    expect(find.text('Airing News'), findsNWidgets(2));
   });
 
   testWidgets('search preserves the focused preview when rows are unchanged', (

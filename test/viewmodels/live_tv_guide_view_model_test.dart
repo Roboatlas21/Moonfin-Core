@@ -711,6 +711,28 @@ void main() {
   }
 
   const local = (GuideFilter.all, 'Local');
+  test('carousel listings retry if a refresh supersedes the visible batch', () async {
+    _stubChannels(liveTv, [_channel('c0')]);
+    final pending = Completer<Map<String, dynamic>>();
+    var requests = 0;
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      if (ids.contains('outside') && ++requests == 1) return pending.future;
+      return _listings(ids);
+    });
+    final vm = LiveTvGuideViewModel(client);
+    addTearDown(vm.dispose);
+    await vm.load();
+    final visible = vm.ensureProgramsForChannels(['outside'], fromPlaybackLineup: true);
+    await pumpEventQueue();
+    await vm.refreshCarouselPrograms();
+    pending.complete(_listings(['outside']));
+    await visible;
+
+    expect(requests, 2);
+    expect(vm.hasUnfilteredListingsFor('outside'), isTrue);
+  });
+
   for (final (selection, choice) in [
     ('a named group', local),
     ('Favorites Search', (GuideFilter.favorites, null)),

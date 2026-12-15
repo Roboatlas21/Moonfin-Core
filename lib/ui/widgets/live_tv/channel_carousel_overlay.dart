@@ -229,14 +229,18 @@ class ChannelCarouselPrewarm {
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
-  Future<void> ensureVisibleChannels(List<String> channelIds) async {
+  Future<void> ensureVisibleChannels(
+    List<String> channelIds, {
+    bool Function()? isCurrent,
+  }) async {
     while (_inFlight != null && !_disposed) {
       await _waitForExclusiveWork();
     }
-    if (_disposed) return;
+    if (_disposed || isCurrent?.call() == false) return;
     await _runExclusive(
       () => viewModel.ensureProgramsForChannels(
         channelIds,
+        isCurrent: isCurrent,
         fromPlaybackLineup: true,
       ),
     );
@@ -660,19 +664,30 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   Future<void> _loadVisible() async {
-    if (!_ready || !mounted) return;
+    if (!_ready || !mounted || _dismissed) return;
     if (_loadingVisible) {
       _loadAgain = true;
       return;
     }
     _loadingVisible = true;
+    final center = _centeredId;
+    final revision = widget.selectionRevision;
+    bool isCurrent() =>
+        mounted &&
+        !_dismissed &&
+        center == _centeredId &&
+        revision == widget.selectionRevision;
     try {
       final prewarm = widget.prewarm;
       if (prewarm != null) {
-        await prewarm.ensureVisibleChannels(_neighborhood());
+        await prewarm.ensureVisibleChannels(
+          _neighborhood(),
+          isCurrent: isCurrent,
+        );
       } else {
         await _vm.ensureProgramsForChannels(
           _neighborhood(),
+          isCurrent: isCurrent,
           fromPlaybackLineup: true,
         );
         if (mounted) _vm.scheduleBoundaryRefresh();
@@ -681,7 +696,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       // Keep cached cards when a newly visible channel can't be loaded.
     } finally {
       _loadingVisible = false;
-      if (mounted && _loadAgain) {
+      if (mounted && !_dismissed && _loadAgain) {
         _loadAgain = false;
         _scheduleVisibleLoad();
       }

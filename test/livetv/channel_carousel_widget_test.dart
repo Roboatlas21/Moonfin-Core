@@ -81,6 +81,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   Future<void> ensureProgramsForChannels(
     List<String> channelIds, {
     bool fromPlaybackLineup = false,
+    bool Function()? isCurrent,
   }) async {
     requests.add(channelIds);
     await onEnsurePrograms?.call(channelIds);
@@ -456,10 +457,17 @@ void main() {
       completes,
     );
     final reopened = prewarm.ensureVisibleChannels(['reopened']);
+    var open = true;
+    final closing = prewarm.ensureVisibleChannels(
+      ['closed'],
+      isCurrent: () => open,
+    );
+    open = false;
     failing.completeError(TimeoutException('the previous station failed'));
     await preceding;
     await visible;
     await reopened;
+    await closing;
     expect(vm.requests, [
       ['old'],
       ['new'],

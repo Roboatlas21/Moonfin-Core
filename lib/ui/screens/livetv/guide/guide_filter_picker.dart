@@ -81,7 +81,10 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   void _focusRow(_RowId id) {
     final index = _visibleRows.indexWhere((row) => row.id == id);
     final scroll = _scroll;
-    if (index < 0 || scroll == null || !scroll.hasClients) return;
+    if (index < 0 || scroll == null || !scroll.hasClients) {
+      _searchFocus.requestFocus();
+      return;
+    }
     final height = _rowHeight;
     final top = index * height;
     final position = scroll.position;
