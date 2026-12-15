@@ -2446,6 +2446,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         client: _client,
         channels: _syncedChannels,
         currentChannelId: _syncedChannels[_currentIndex].id,
+        preservePlaybackOrder: _guideFilter.$2 != null,
         selectionRevision: _carouselSelectionRevision,
         onChannelSelected: _onCarouselChannelSelected,
         onDismiss: () => _dismissChannelCarousel(),

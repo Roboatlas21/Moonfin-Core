@@ -711,6 +711,60 @@ void main() {
   }
 
   const local = (GuideFilter.all, 'Local');
+  test('guide opening loads the named group selected during Favorites', () async {
+    final api = _useGroupedApi(client);
+    final channels = _numberedChannels(62);
+    channels[59]['UserData'] = {'IsFavorite': true};
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(
+        const {'c60': {'Local'}},
+        channels: channels,
+      ),
+    );
+    final initial = Completer<void>();
+    final favorites = Completer<void>();
+    final requests = <List<String>>[];
+    when(() => _guide(api)).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      requests.add(ids);
+      if (ids.contains('c0')) await initial.future;
+      if (ids.contains('c59')) await favorites.future;
+      return _listings(ids);
+    });
+    final vm = LiveTvGuideViewModel(client, includeChannelGroups: true);
+    addTearDown(vm.dispose);
+    final loading = vm.load();
+    await pumpEventQueue();
+    vm.setFilter(GuideFilter.favorites);
+    initial.complete();
+    await pumpEventQueue();
+    expect(requests.last, ['c59']);
+    vm.setFilter(GuideFilter.all, group: 'Local');
+    favorites.complete();
+    await loading;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filterChoice, local);
+    expect(requests.last, ['c60']);
+    expect(vm.programsForChannel('c60').single.id, 'p-c60');
+  });
+
+  test('a future Guide window does not supply carousel current listings', () async {
+    final now = DateTime.utc(2026, 9, 11, 10);
+    _stubChannels(liveTv, [_channel('c0')]);
+    when(() => _guide(liveTv)).thenAnswer((call) async {
+      final start = call.namedArguments[#startDate] as DateTime;
+      return _listings(_requestedIds(call), start: start);
+    });
+    final vm = LiveTvGuideViewModel(client, now: () => now);
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: now.add(const Duration(hours: 8)));
+    await vm.ensureProgramsForChannels(['new'], fromPlaybackLineup: true);
+
+    final liveStart = now.subtract(LiveTvGuideViewModel.rollingRefreshLookback);
+    expect(vm.unfilteredProgramsForChannel('new').single.startDate.toUtc(), liveStart);
+  });
+
   for (final refresh in [true, false]) {
     test('carousel retries a batch that expires during its request (refresh: $refresh)', () async {
       var now = DateTime.utc(2026, 9, 11, 10);

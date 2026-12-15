@@ -399,7 +399,15 @@ void main() {
     ).first;
     final visiblePrograms = tester.getRect(programViewport).intersect(Offset.zero & surface);
     for (var i = 0; i < 5; i++) {
-      final bounds = tester.getRect(programRows.at(i));
+      final id = ValueKey(channels[i]['Id'] as String);
+      final programRow = find.byWidgetPredicate(
+        (widget) => widget is SizedBox && widget.key == id,
+      );
+      final bounds = tester.getRect(programRow);
+      final channelCell = find.byWidgetPredicate(
+        (widget) => widget is EpgChannelCell && widget.name == channels[i]['Name'],
+      );
+      expect(bounds.top, closeTo(tester.getRect(channelCell).top, 0.1));
       expect(bounds.top, greaterThanOrEqualTo(visiblePrograms.top));
       expect(bounds.bottom, lessThanOrEqualTo(visiblePrograms.bottom));
     }

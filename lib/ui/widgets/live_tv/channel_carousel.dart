@@ -334,8 +334,12 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
       return KeyEventResult.handled;
     }
     if (!event.isActionable) return KeyEventResult.ignored;
-    if (event is KeyDownEvent) _waitForNewPress = false;
-    if (_waitForNewPress) return KeyEventResult.handled;
+    if (_waitForNewPress) {
+      if (event is! KeyDownEvent || event.synthesized) {
+        return KeyEventResult.handled;
+      }
+      _waitForNewPress = false;
+    }
 
     final direction = key.isRightKey ? 1 : -1;
 

@@ -1108,7 +1108,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         // A viewer can switch from a filtered open to All Channels while its
         // listings are pending. Finish the selection that owns the open.
         if (initialChannelIds != null ||
-            openingFilter == GuideFilter.all ||
+            (openingFilter == GuideFilter.all && _selectedGroup == null) ||
             _filter != GuideFilter.all ||
             _programsHighWater != 0) {
           break;
@@ -1795,7 +1795,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     Future<bool> loadChunk(List<String> chunk) {
       if (!fromPlaybackLineup) return _loadProgramsBatch(chunk);
       final now = _now();
-      final window = now.isBefore(_windowEnd)
+      final window = !now.isBefore(_windowStart) && now.isBefore(_windowEnd)
           ? (_windowStart, _windowEnd)
           : (
               now.subtract(rollingRefreshLookback),
@@ -1804,8 +1804,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return _loadProgramsBatch(
         chunk,
         window: window,
-        canCommit: () =>
-            isCurrent?.call() != false && _now().isBefore(window.$2),
+        canCommit: () {
+          final currentTime = _now();
+          return isCurrent?.call() != false &&
+              !currentTime.isBefore(window.$1) &&
+              currentTime.isBefore(window.$2);
+        },
       );
     }
     for (var i = 0; i < missing.length; i += _programBatchSize) {

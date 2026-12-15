@@ -761,10 +761,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump(const Duration(milliseconds: 24));
+    const expanded = Size(1920, 600);
+    expect(ChannelCarouselCard.layoutFor(1000 - 66).count, lessThan(6));
+    expect(ChannelCarouselCard.layoutFor(expanded.width - 66).count, greaterThanOrEqualTo(6));
     update(() {
-      lineup = channels.take(3).toList();
+      lineup = channels.take(6).toList();
       revision++;
     });
+    await tester.binding.setSurfaceSize(expanded);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump(const Duration(milliseconds: 250));
@@ -980,6 +984,13 @@ void main() {
         selectionRevision: 1,
       );
       await tester.pump(const Duration(milliseconds: 550));
+      final focus = FocusManager.instance.primaryFocus!;
+      focus.onKeyEvent!(focus, const KeyDownEvent(
+        physicalKey: PhysicalKeyboardKey.arrowRight,
+        logicalKey: LogicalKeyboardKey.arrowRight,
+        timeStamp: Duration.zero,
+        synthesized: true,
+      ));
       await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);

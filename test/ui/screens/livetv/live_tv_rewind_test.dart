@@ -526,6 +526,24 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('named group carousel follows the supplied surfing order', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+    const news24 = GuideChannel(id: 'news24', name: 'News 24', rawData: {});
+    stubGuideGroups(carouselChannels: const [
+      {'Id': 'zdf', 'Name': 'ZDF', 'ChannelNumber': '2'},
+      {'Id': 'news24', 'Name': 'News 24', 'ChannelNumber': '3'},
+    ]);
+    await pumpPlayer(tester, channels: const [news24, zdf], guideFilter: news);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+
+    final carousel = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+    expect(carousel.channels.map((card) => card.channelId), ['news24', 'zdf']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final newSession in [false, true]) {
     testWidgets('carousel stays on a successful startup fallback (new session: $newSession)', (
       tester,
