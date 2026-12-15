@@ -404,6 +404,47 @@ void main() {
     expect(find.descendant(of: empty, matching: label), findsOneWidget);
   });
 
+  testWidgets('Now/Next keeps station focus when a searched window rolls forward', (
+    tester,
+  ) async {
+    _useLayout(InterfaceLayout.phone);
+    channelCount = 2;
+    var now = DateTime(2026, 1, 10, 10, 29, 50);
+    final initialWindow = guideLeftEdge(now);
+    final nextWindow = Completer<void>();
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.epgMobileView,
+      EpgMobileView.list,
+    );
+    when(() => _guideRequest(liveTvApi, isSports: true)).thenAnswer((call) async {
+      _fixtureWindowStart = call.namedArguments[#startDate] as DateTime;
+      if (_fixtureWindowStart != initialWindow) await nextWindow.future;
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      return {'Items': [for (final id in ids) ..._programsFor(id, flag: 'IsSports')]};
+    });
+    await pumpGuide(
+      tester,
+      now: () => now,
+      size: const Size(420, 740),
+      initialFilter: (GuideFilter.sports, null),
+    );
+    final search = tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+    search.controller.text = 'Channel';
+    await _pumpFrames(tester);
+    expect(find.widgetWithText(EpgNowNextCard, 'Channel 1'), findsOneWidget);
+    await focus(tester, 'GuideChannel:1');
+    expect(_focusedLabel(), 'GuideChannel:1');
+
+    now = now.add(const Duration(seconds: 12));
+    await tester.pump(const Duration(seconds: 12));
+    await _pumpFrames(tester);
+    expect(_fixtureWindowStart, guideLeftEdge(now));
+    expect(find.byType(EpgNowNextCard), findsNothing);
+    nextWindow.complete();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:1');
+  });
+
   testWidgets('TV focus follows Browse back to the categories rail', (
     tester,
   ) async {

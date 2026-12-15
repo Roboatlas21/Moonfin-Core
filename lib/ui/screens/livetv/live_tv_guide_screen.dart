@@ -3503,11 +3503,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final program = _rowStates.values.any((row) => row.hasPrimaryFocus)
         ? selection
         : null;
+    final focusedRow = _channelFocusNodes.entries
+        .where((entry) => entry.value == focus)
+        .firstOrNull
+        ?.key;
     final channelId =
         program?.channelId ??
-        (_channelFocusNodes.containsValue(focus)
-            ? _focusedChannel.value?.id
-            : null);
+        (focusedRow == null
+            ? null
+            : _pendingChannelRebindId ??
+                _vm.filteredChannels.elementAtOrNull(focusedRow)?.id);
     if (channelId == null ||
         start == _vm.windowStart ||
         _pickerOpen ||
