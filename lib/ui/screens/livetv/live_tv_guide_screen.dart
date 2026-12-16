@@ -2115,6 +2115,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _pendingChannelRebind = null;
     final previousIds = _visibleChannelIds;
     final previousSelection = _selection;
+    final focusedProgramme =
+        PlatformDetection.isTV &&
+            query.trim().isNotEmpty &&
+            _rowStates.values.any((row) => row.hasPrimaryFocus)
+        ? previousSelection
+        : null;
+    final originalFocus = FocusManager.instance.primaryFocus;
     final previousRow = _lastFocusedRowIndex;
     final previousProgram = _focusedProgram.value;
     final previousChannel = _focusedChannel.value;
@@ -2139,6 +2146,32 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _lastFocusedRowIndex = previousRow;
       _focusedProgram.value = previousProgram;
       _focusedChannel.value = previousChannel;
+      return;
+    }
+    if (focusedProgramme != null && _mayTakeFocus && !_pickerOpen) {
+      if (_visibleChannelIds.isEmpty) {
+        _channelSearchFocus.requestFocus();
+        return;
+      }
+      originalFocus?.unfocus(disposition: UnfocusDisposition.scope);
+      final navigation = _navigationRevision;
+      final filter = _vm.filterChoice;
+      final search = _channelSearchRevision;
+      unawaited(
+        _restoreChannelFocus(
+          focusedProgramme.channelId,
+          () {
+            final focus = FocusManager.instance.primaryFocus;
+            return _canRestoreFocus(navigation, filter) &&
+                search == _channelSearchRevision &&
+                (focus == originalFocus ||
+                    focus is FocusScopeNode ||
+                    focus == null);
+          },
+          fallbackToFirst: true,
+          programSelection: focusedProgramme,
+        ),
+      );
       return;
     }
     _scrollToRow(0, animate: false);

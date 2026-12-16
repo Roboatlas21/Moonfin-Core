@@ -1800,6 +1800,27 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:0');
   });
 
+  for (final matches in [true, false]) {
+    testTvGuide('debounced Search restores programme navigation (match: $matches)', (tester) async {
+      channelCount = 4;
+      final now = guideTime(7);
+      await pumpGuide(tester, now: () => now);
+      await focus(tester, 'GuideSearch');
+      searchField(tester).controller.text = matches ? 'Channel 2' : 'No matching station';
+      await focus(tester, 'GuideProgramRow2:0');
+
+      await _pumpFrames(tester);
+
+      if (matches) {
+        expect(find.widgetWithText(EpgChannelCell, 'Channel 2'), findsOneWidget);
+        expect(_focusedCell()?.row, 0, reason: 'Current focus is ${_focusedLabel()}');
+      } else {
+        expect(find.byType(EpgChannelCell), findsNothing);
+        expect(_focusedLabel(), 'GuideSearch');
+      }
+    });
+  }
+
   testWidgets('six DOWN presses leave the horizontal offset untouched', (
     tester,
   ) async {
