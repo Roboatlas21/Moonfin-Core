@@ -323,6 +323,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
       fit: StackFit.expand,
       children: [
         ListView.builder(
+          key: const PageStorageKey('guide-filter-picker-list'),
           controller: _scroll,
           findChildIndexCallback: (key) =>
               key is ValueKey<GuideFilterChoice> ? indices[key.value] : null,

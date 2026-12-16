@@ -1415,6 +1415,33 @@ void main() {
     await _pumpFrames(tester);
   }
 
+  testTvGuide('Browse Search keeps its scroll reset when the keyboard hides the list', (tester) async {
+    channelCount = 30;
+    stubGroups({
+      for (var i = 0; i < channelCount; i++) 'ch$i': {'Local ${i.toString().padLeft(2, '0')}'},
+    });
+    await pumpGuide(tester, initialFilter: (GuideFilter.all, 'Local 25'));
+    await openPicker(tester);
+    final list = find.descendant(of: picker, matching: find.byType(ListView));
+    double offset() => tester.widget<ListView>(list).controller!.offset;
+    expect(offset(), greaterThan(0));
+
+    final search = searchField(tester, inPicker: true);
+    search.focusNode.requestFocus();
+    await tester.pump();
+    search.controller.text = 'Local';
+    await _pumpFrames(tester);
+    expect(offset(), 0);
+
+    await showKeyboard(tester, height: 648);
+    expect(list, findsNothing);
+    tester.view.resetViewInsets();
+    await _pumpFrames(tester);
+
+    expect(offset(), 0);
+    expect(pickerOption('Local 00').hitTestable(), findsOneWidget);
+  });
+
   testTvGuide('TV Search points only to mounted controls with the keyboard inset', (tester) async {
     await pumpGuide(tester);
     await showKeyboard(tester, height: 180);
