@@ -1351,6 +1351,30 @@ void main() {
     });
   }
 
+  testTvGuide('Search keeps a focused station visible when only later rows disappear', (tester) async {
+    channelCount = 48;
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(const {}, channels: [
+        for (var i = 0; i < channelCount; i++)
+          {..._channelRaw(i), 'Name': '${i < 30 ? 'Local' : 'Other'} Channel $i'},
+      ]),
+    );
+    await pumpGuide(tester);
+    final station = find.widgetWithText(EpgChannelCell, 'Local Channel 25').hitTestable();
+    await focus(tester, 'GuideChannel:0');
+    await pressDown(tester, 25);
+    expect(_focusedLabel(), 'GuideChannel:25');
+    expect(station, findsWidgets);
+
+    await focus(tester, 'GuideSearch');
+    searchField(tester).controller.text = 'Local';
+    await focus(tester, 'GuideChannel:25');
+    await _pumpFrames(tester);
+
+    expect(_focusedLabel(), 'GuideChannel:25');
+    expect(station, findsWidgets);
+  });
+
   Future<void> showKeyboard(WidgetTester tester, {double height = 620}) async {
     tester.view.viewInsets = FakeViewPadding(bottom: height);
     addTearDown(tester.view.resetViewInsets);

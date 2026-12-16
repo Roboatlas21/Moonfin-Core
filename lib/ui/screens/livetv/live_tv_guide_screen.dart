@@ -2112,6 +2112,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final previousRow = _lastFocusedRowIndex;
     final previousProgram = _focusedProgram.value;
     final previousChannel = _focusedChannel.value;
+    final focusedRow =
+        _focusedChannelRow ??
+        (previousChannel == null ? -1 : previousIds.indexOf(previousChannel.id));
     // The view model notifies listeners synchronously. Clear the old grid
     // selection first so a retained channel cannot restore its previous row.
     _cancelPendingVerticalMove();
@@ -2120,7 +2123,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedProgram.value = null;
     _focusedChannel.value = null;
     _vm.setChannelQuery(query);
-    if (listEquals(previousIds, _visibleChannelIds) && _gridHasFocus) {
+    final retainedFocusedRow =
+        focusedRow >= 0 &&
+        focusedRow < _visibleChannelIds.length &&
+        previousIds.elementAtOrNull(focusedRow) == _visibleChannelIds[focusedRow];
+    if (_gridHasFocus &&
+        (retainedFocusedRow || listEquals(previousIds, _visibleChannelIds))) {
       _selection = previousSelection;
       _lastFocusedRowIndex = previousRow;
       _focusedProgram.value = previousProgram;
