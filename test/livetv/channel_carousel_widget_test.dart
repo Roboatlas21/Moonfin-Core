@@ -508,31 +508,24 @@ void main() {
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
     addTearDown(prewarm.dispose);
     final failing = Completer<void>();
-    vm.onEnsurePrograms = (ids) async {
-      if (ids.single == 'old') await failing.future;
-    };
+    vm.onEnsurePrograms = (ids) => ids.single == 'old' ? failing.future : Future<void>.value();
     final preceding = prewarm.ensureVisibleChannels(['old']);
     await tester.pump();
-    var open = true;
-    var stillVisible = true;
+    var current = true;
     final queued = Future.wait([
       preceding,
       prewarm.ensureVisibleChannels(['new']),
       prewarm.ensureVisibleChannels(['reopened']),
-      prewarm.ensureVisibleChannels(['closed'], isCurrent: () => open),
-      prewarm.ensureVisibleChannels(['scrolled-away'], isVisible: () => stillVisible),
+      prewarm.ensureVisibleChannels(['closed'], isCurrent: () => current),
+      prewarm.ensureVisibleChannels(['scrolled-away'], isVisible: () => current),
     ]);
-    open = false;
-    stillVisible = false;
+    current = false;
     failing.completeError(TimeoutException('the previous station failed'));
     await queued;
     final requests = vm.requests.map((ids) => ids.single);
     expect(requests, ['old', 'new', 'reopened']);
 
-    await Future.wait([
-      prewarm.ensureVisibleChannels(['left']),
-      prewarm.ensureVisibleChannels(['right']),
-    ]);
+    await Future.wait([for (final id in ['left', 'right']) prewarm.ensureVisibleChannels([id])]);
     expect(requests.skip(3), ['left', 'right']);
   });
 

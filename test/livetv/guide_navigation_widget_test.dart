@@ -297,11 +297,8 @@ void main() {
         ),
       ),
     );
-    if (settle) {
-      await tester.pumpAndSettle();
-    } else {
-      await _pumpFrames(tester);
-    }
+    if (!settle) return _pumpFrames(tester);
+    await tester.pumpAndSettle();
   }
 
   /// Focuses a row-0 cell two hours into the window and then steps right once,
@@ -362,6 +359,8 @@ void main() {
   }
 
   final picker = find.byType(GuideFilterPicker);
+  final channelCells = find.byType(EpgChannelCell);
+  final searchFields = find.byType(LocalSearchField);
   Finder pickerOption(String label) =>
       find.descendant(of: picker, matching: find.widgetWithText(ListTile, label));
   const local = (GuideFilter.all, 'Local');
@@ -394,8 +393,8 @@ void main() {
     return now;
   }
 
-  LocalSearchField searchField(WidgetTester tester) =>
-      tester.widget<LocalSearchField>(find.byType(LocalSearchField));
+  LocalSearchField searchField(WidgetTester tester, {bool inPicker = false}) =>
+      tester.widget<LocalSearchField>(inPicker ? find.descendant(of: picker, matching: searchFields) : searchFields);
 
   Future<LocalSearchField> searchFor(WidgetTester tester, String query) async {
     final field = searchField(tester);
@@ -411,9 +410,10 @@ void main() {
     tester, miniPlayerMode: true, currentStation: station, initialFilter: sports, settle: false,
   );
 
-  Future<void> releasePage<T>(WidgetTester tester, Completer<T> page, [T? value]) async {
+  Future<void> releasePage<T>(WidgetTester tester, Completer<T> page, {T? value, String? focus}) async {
     page.complete(value);
     await _pumpFrames(tester);
+    if (focus != null) expect(_focusedLabel(), focus);
   }
 
   Future<void> focus(WidgetTester tester, String label) async {
@@ -427,14 +427,16 @@ void main() {
     await _pumpFrames(tester);
   }
 
-  Future<LiveTvGuideViewModel> openPicker(WidgetTester tester) async {
-    await tapAndPump(tester, find.byTooltip('Filters'));
-    return tester.widget<GuideFilterPicker>(picker).vm;
-  }
-
   Future<void> closePicker(WidgetTester tester) async {
     Navigator.of(tester.element(picker)).pop();
     await _pumpFrames(tester);
+  }
+
+  Future<LiveTvGuideViewModel> openPicker(WidgetTester tester, {bool close = false}) async {
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    final vm = tester.widget<GuideFilterPicker>(picker).vm;
+    if (close) await closePicker(tester);
+    return vm;
   }
 
   testTvGuide('a side picker with a hidden selection focuses Search', (tester) async {
@@ -504,8 +506,7 @@ void main() {
     await _pumpFrames(tester);
     expect(_fixtureWindowStart, guideLeftEdge(now));
     expect(find.byType(EpgNowNextCard), findsNothing);
-    await releasePage(tester, nextWindow);
-    expect(_focusedLabel(), 'GuideChannel:1');
+    await releasePage(tester, nextWindow, focus: 'GuideChannel:1');
   });
 
   const shortcut = 'GuideShortcut:category:movies';
@@ -578,8 +579,7 @@ void main() {
         );
         await pumpMiniSports(tester, 1);
         expect(requests.first, ['ch0', 'ch1', 'ch2']);
-        final vm = await openPicker(tester);
-        await closePicker(tester);
+        final vm = await openPicker(tester, close: true);
         await focus(tester, 'GuideMiniPlayer');
 
         final ready = Completer<void>();
@@ -648,7 +648,7 @@ void main() {
       void expectRowFocus() => expect(tester.widget<Focus>(rowFocus).focusNode!.hasPrimaryFocus, isTrue);
       expectRowFocus();
       if (deferred) {
-        await releasePage(tester, lookup, _schedule(['ch250'], flag: 'IsSports'));
+        await releasePage(tester, lookup, value: _schedule(['ch250'], flag: 'IsSports'));
         expectRowFocus();
       }
     });
@@ -729,8 +729,7 @@ void main() {
       await releasePage(tester, first);
       expect(windows, hasLength(2));
       expect(windows[1], isNot(windows[0]));
-      await releasePage(tester, resized);
-      expect(_focusedLabel(), 'GuideChannel:5');
+      await releasePage(tester, resized, focus: 'GuideChannel:5');
     });
   }
 
@@ -746,9 +745,7 @@ void main() {
     final vm = await openPicker(tester);
     final newsGroup = pickerOption('Local News');
     expect(newsGroup, findsOneWidget);
-    final search = tester.widget<LocalSearchField>(
-      find.descendant(of: picker, matching: find.byType(LocalSearchField)),
-    );
+    final search = searchField(tester, inPicker: true);
     for (final query in [' CAF\u00c9 ', 'CAFE\u0301', 'cafe']) {
       search.controller.text = query;
       await _pumpFrames(tester);
@@ -775,7 +772,7 @@ void main() {
     expect(localGroup, findsNothing);
     await tapAndPump(tester, pickerOption('Favorites'));
 
-    expect(find.byType(GuideFilterPicker), findsNothing);
+    expect(picker, findsNothing);
     final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
     expect(rail.labels[rail.selectedIndex], 'Favorites');
     expect(rail.focusNodeFor(rail.selectedIndex).hasFocus, isTrue);
@@ -786,7 +783,7 @@ void main() {
     await pumpGuide(tester, initialFilter: local);
 
     final search = await searchFor(tester, 'Channel 2');
-    expect(find.byType(EpgChannelCell), findsNothing);
+    expect(channelCells, findsNothing);
 
     final vm = await openPicker(tester);
     expect(search.controller.text, isEmpty);
@@ -849,11 +846,9 @@ void main() {
     expect(find.text('Player'), findsOneWidget);
   }
 
-  Future<void> tapStation(WidgetTester tester, String id) async {
-    await tapAndPump(tester, find.byWidgetPredicate(
-      (widget) => widget is GestureDetector && widget.key == ValueKey(id),
-    ));
-  }
+  Future<void> tapStation(WidgetTester tester, String id) => tapAndPump(tester, find.byWidgetPredicate(
+    (widget) => widget is GestureDetector && widget.key == ValueKey(id),
+  ));
 
   testTvGuide(
     'Search preserves the lineup and clears after successful playback',
@@ -876,7 +871,7 @@ void main() {
         await tester.pump();
         await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
         await _pumpFrames(tester);
-        expect(find.byType(GuideFilterPicker), findsNothing);
+        expect(picker, findsNothing);
         await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
         await _pumpFrames(tester);
@@ -903,8 +898,8 @@ void main() {
           await prefs.set(UserPreferences.liveTvLastChannelId, 'ch0');
           await returnToGuide(tester, router, confirmed);
           expect(search.controller.text, confirmed == null ? 'Channel 1' : '');
-          final cells = tester.widgetList<EpgChannelCell>(find.byType(EpgChannelCell));
-          expect(cells.map((c) => c.name), [if (confirmed != null) 'Channel 0', 'Channel 1']);
+          final names = tester.widgetList<EpgChannelCell>(channelCells).map((c) => c.name);
+          expect(names, [if (confirmed != null) 'Channel 0', 'Channel 1']);
           if (tapFromSearch) {
             expect(search.focusNode.hasFocus, isTrue);
           } else {
@@ -927,8 +922,7 @@ void main() {
     final sportsWindows = <DateTime>[];
     stubListings((ids, start) {
       sportsWindows.add(start);
-      final visible = start == _fixtureWindowStart ? ids : ids.where((id) => id == 'ch1');
-      return _schedule(visible, flag: 'IsSports');
+      return _schedule(start == _fixtureWindowStart ? ids : ids.where((id) => id == 'ch1'), flag: 'IsSports');
     }, filter: sports);
     await pumpRoutedGuide(tester, now: () => now, filter: sports);
     await searchFor(tester, 'Channel 0');
@@ -1044,14 +1038,13 @@ void main() {
         await returnToGuide(tester, router, 'ch1');
         expect(search.controller.text, isEmpty);
         expect(browsing, 2);
-        expect(find.byType(EpgChannelCell), findsNothing);
+        expect(channelCells, findsNothing);
         var expectedFocus = 'GuideChannel:1';
         if (navigationKey != null) {
-          await press(tester, navigationKey, from: 'GuideWindowBar:2');
           expectedFocus = navigationKey == LogicalKeyboardKey.arrowUp
               ? 'GuideFilter:${GuideFilter.movies.index}'
               : 'GuideWindowBar:3';
-          expect(_focusedLabel(), expectedFocus);
+          await press(tester, navigationKey, from: 'GuideWindowBar:2', to: expectedFocus);
         }
         if (changeDate) {
           await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:4');
@@ -1068,16 +1061,14 @@ void main() {
           expectedFocus = 'GuideWindowBar:$timeButton';
           await press(tester, LogicalKeyboardKey.select, from: expectedFocus);
         }
-        await releasePage(tester, resumedPage);
-
-        expect(_focusedLabel(), expectedFocus);
+        await releasePage(tester, resumedPage, focus: expectedFocus);
         if (changeDate) expect(find.text('Tomorrow on ch0'), findsOneWidget);
       },
     );
   }
 
   // Only the first refresh waits. A second playback can finish independently.
-  Future<void> Function() holdNextRefresh(WidgetTester tester) {
+  Future<void> Function({String? focus}) holdNextRefresh(WidgetTester tester) {
     final refresh = Completer<void>();
     var requests = 0;
     stubListings((ids, _) async {
@@ -1085,9 +1076,9 @@ void main() {
       return _schedule(ids);
     });
     notifyLiveTvRecordingsChanged();
-    return () async {
+    return ({String? focus}) async {
       expect(requests, greaterThan(0));
-      await releasePage(tester, refresh);
+      await releasePage(tester, refresh, focus: focus);
     };
   }
 
@@ -1115,8 +1106,7 @@ void main() {
     await returnToGuide(tester, router, 'ch0');
     await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideBrowse', to: 'GuideShortcut:category:favorites');
 
-    await releaseRefresh();
-    expect(_focusedLabel(), 'GuideShortcut:category:favorites');
+    await releaseRefresh(focus: 'GuideShortcut:category:favorites');
   });
 
   testTvGuide('Search Down wins over a delayed playback focus restore', (tester) async {
@@ -1130,9 +1120,8 @@ void main() {
     await returnToGuide(tester, router, 'ch1');
     await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideSearch', to: 'GuideWindowBar:0');
 
-    await releaseRefresh();
+    await releaseRefresh(focus: 'GuideWindowBar:0');
     expect(search.controller.text, isEmpty);
-    expect(_focusedLabel(), 'GuideWindowBar:0');
   });
 
   testTvGuide('playback return keeps a newly entered copy of the launch query', (tester) async {
@@ -1187,12 +1176,11 @@ void main() {
     await _pumpFrames(tester);
     expect(waiting, isTrue);
     await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:1');
-    expect(find.byType(EpgChannelCell), findsWidgets);
+    expect(channelCells, findsWidgets);
     await focus(tester, 'GuideProgramRow0:0');
     await focus(tester, 'GuideSearch');
 
-    await releasePage(tester, gate);
-    expect(_focusedLabel(), 'GuideSearch');
+    await releasePage(tester, gate, focus: 'GuideSearch');
   });
 
   testTvGuide('playback return checks the confirmed station beyond the first category page', (tester) async {
@@ -1204,8 +1192,7 @@ void main() {
       return _schedule(visible, flag: 'IsMovie');
     }, filter: movies);
     final router = await pumpRoutedGuide(tester, now: () => now, filter: movies);
-    final vm = await openPicker(tester);
-    await closePicker(tester);
+    final vm = await openPicker(tester, close: true);
     await vm.loadMorePrograms();
     await _pumpFrames(tester);
     await playRow(tester, 0);
@@ -1231,8 +1218,7 @@ void main() {
     await returnToGuide(tester, router, 'ch1');
     expect(_focusedLabel(), 'GuideChannel:1');
 
-    await releaseFirstReturn();
-    expect(_focusedLabel(), 'GuideChannel:1');
+    await releaseFirstReturn(focus: 'GuideChannel:1');
   });
 
   Future<void> focusSearchedSports(WidgetTester tester, DateTime Function() now) async {
@@ -1455,8 +1441,7 @@ void main() {
       final target = leaveSearch ? 'GuideWindowBar:0' : 'GuideSearch';
       expect(_focusedLabel(), target);
 
-      await releasePage(tester, returning);
-      expect(_focusedLabel(), target);
+      await releasePage(tester, returning, focus: target);
     });
   }
 
@@ -1464,8 +1449,7 @@ void main() {
     final returning = await startBackToLive(tester, compact: true);
     expect(find.byType(ListView), findsNothing);
 
-    await releasePage(tester, returning);
-    expect(_focusedLabel(), 'GuideChannel:28');
+    await releasePage(tester, returning, focus: 'GuideChannel:28');
     final row = find.widgetWithText(ListTile, 'Channel 28');
     expect(row, findsOneWidget);
     expect(tester.getRect(find.byType(ListView)).overlaps(tester.getRect(row)), isTrue);
@@ -1534,7 +1518,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(_focusedLabel(), 'GuideProgramRow0:0');
 
-    await tester.tap(find.byType(LocalSearchField));
+    await tester.tap(searchFields);
     await tester.pumpAndSettle();
     expect(_nodeLabelled(tester, 'GuideSearch').hasFocus, isTrue);
     final beforeRefresh = _windowRangeText(tester);
@@ -1567,8 +1551,7 @@ void main() {
     await tester.pump(const Duration(minutes: 1));
     await _pumpFrames(tester);
     expect(refreshing, isTrue);
-    await releasePage(tester, refresh);
-    expect(_focusedLabel(), 'GuideChannel:0');
+    await releasePage(tester, refresh, focus: 'GuideChannel:0');
   });
 
   testWidgets(
@@ -1592,11 +1575,11 @@ void main() {
 
       await searchFor(tester, 'Channel 201');
       expect(lookups, ['ch200', 'ch201']);
-      await releasePage(tester, results['ch200']!, _schedule(['ch200'], flag: 'IsSports'));
+      await releasePage(tester, results['ch200']!, value: _schedule(['ch200'], flag: 'IsSports'));
       expect(spinner, findsOneWidget);
       expect(empty, findsNothing);
 
-      await releasePage(tester, results['ch201']!, {'Items': []});
+      await releasePage(tester, results['ch201']!, value: {'Items': []});
       expect(spinner, findsNothing);
       expect(empty, findsOneWidget);
     },
@@ -1614,8 +1597,7 @@ void main() {
         miniPlayerMode: key == LogicalKeyboardKey.enter,
         onChannelSelected: selections.add,
       );
-      final vm = await openPicker(tester);
-      await closePicker(tester);
+      final vm = await openPicker(tester, close: true);
       final row = _nodeLabelled(tester, 'GuideChannel:0');
       await focus(tester, 'GuideChannel:0');
       expect(row.hasPrimaryFocus, isTrue);
