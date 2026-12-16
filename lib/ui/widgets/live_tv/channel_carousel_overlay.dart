@@ -494,6 +494,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         selectionChanged && oldWidget.channels != widget.channels;
     if (lineupChanged) {
       _channels = _playbackLineup();
+      if (_channels.isNotEmpty) _ready = true;
       _invalidateEntries();
     }
     if (!_channels.any((channel) => channel.id == widget.currentChannelId)) {

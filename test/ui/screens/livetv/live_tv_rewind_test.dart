@@ -642,6 +642,38 @@ void main() {
     expect(manager.playedChannelIds, ['ard', 'news24']);
   });
 
+  testTvPlayer('a late group tune shows carousel cards while old listings are pending', (tester) async {
+    final ready = await startNewsTune(tester, prewarm: false);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 36));
+    await tester.pumpAndSettle();
+
+    final oldListings = Completer<void>();
+    var oldRequestStarted = false;
+    final api = GetIt.instance<MediaServerClient>().liveTvApi;
+    guideRequest(api).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>?;
+      if (ids?.singleOrNull == 'ard') {
+        oldRequestStarted = true;
+        await oldListings.future;
+      }
+      return const {'Items': []};
+    });
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+    expect(oldRequestStarted, isTrue);
+    expect(find.byType(ChannelCarouselOverlay), findsOneWidget);
+    expect(find.byType(ChannelCarousel), findsNothing);
+
+    await releaseAndSettle(tester, ready);
+    expect(find.byType(ChannelCarousel), findsOneWidget);
+    expectCarousel(tester, ['zdf', 'news24'], selected: 'news24');
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowLeft);
+    expectCarousel(tester, ['zdf', 'news24'], selected: 'zdf');
+
+    await releaseAndSettle(tester, oldListings);
+    expectCarousel(tester, ['zdf', 'news24'], selected: 'zdf');
+  });
+
   Future<void> failZdfTune(WidgetTester tester, {bool fromSports = true, bool native = false}) async {
     await openNews(tester, native: native, fromSports: fromSports);
     manager.failedChannel = zdf.id;
