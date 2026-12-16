@@ -39,25 +39,14 @@ void main() {
     final now = DateTime(2026);
     const serverTypes = [ServerType.silo, ServerType.jellyfin, ServerType.emby];
     for (final type in serverTypes) {
-      await auth.putServer(
-        Server(
-          id: type.name,
-          name: type.name,
-          address: 'https://${type.name}.test',
-          version: '1',
-          serverType: type,
-          dateAdded: now,
-        ),
-      );
-      await auth.putUser(
-        PrivateUser(
-          id: 'viewer',
-          name: 'Viewer',
-          serverId: type.name,
-          accessToken: 'testing',
-          lastUsed: now,
-        ),
-      );
+      final id = type.name;
+      await auth.putServer(Server(
+        id: id, name: id, address: 'https://$id.test',
+        version: '1', serverType: type, dateAdded: now,
+      ));
+      await auth.putUser(PrivateUser(
+        id: 'viewer', name: 'Viewer', serverId: id, accessToken: 'testing', lastUsed: now,
+      ));
     }
     final active = _Client();
     when(() => active.itemsApi).thenReturn(_Items());
@@ -72,6 +61,7 @@ void main() {
     when(() => sync.notificationsOffered).thenReturn(false);
     when(() => sync.calendarAvailable).thenReturn(false);
     when(() => sync.calendarRemindersAvailable).thenReturn(false);
+    const device = DeviceInfo(id: 'test', name: 'test', appName: 'Moonfin', appVersion: '1');
     GetIt.instance
       ..registerSingleton(auth)
       ..registerSingleton(prefs)
@@ -79,49 +69,39 @@ void main() {
       ..registerSingleton<AchievementsService>(achievements)
       ..registerSingleton<SessionRepository>(session)
       ..registerSingleton<MediaServerClient>(active)
-      ..registerSingleton(
-        MediaServerClientFactory(
-          deviceInfo: const DeviceInfo(
-            id: 'test',
-            name: 'test',
-            appName: 'Moonfin',
-            appVersion: '1',
-          ),
-        ),
-      );
+      ..registerSingleton(MediaServerClientFactory(deviceInfo: device));
     addTearDown(GetIt.instance.reset);
     PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
+    addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
 
     final l10n = lookupAppLocalizations(const Locale('en'));
+    const settings = ProviderScope(
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: SettingsSidePanel(),
+      ),
+    );
+    final displayKey = find.byKey(const ValueKey('appearance.live_tv_category_display'));
     for (final type in serverTypes) {
       when(() => active.serverType).thenReturn(type);
-      GetIt.instance.registerSingleton(UserPreferences(prefs));
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            home: SettingsSidePanel(),
-          ),
-        ),
-      );
+      final preferences = UserPreferences(prefs);
+      GetIt.instance.registerSingleton(preferences);
+      await tester.pumpWidget(settings);
       await tester.pumpAndSettle();
 
       final expected = type == ServerType.silo ? findsNothing : findsOneWidget;
-      await tester.tap(find.text(l10n.general).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.appearance));
-      await tester.pumpAndSettle();
+      for (final item in [find.text(l10n.general).first, find.text(l10n.appearance)]) {
+        await tester.tap(item);
+        await tester.pumpAndSettle();
+      }
       expect(find.text(l10n.liveTvCategoryDisplay), expected);
 
       if (type == ServerType.jellyfin) {
-        final preferences = GetIt.instance<UserPreferences>();
+        final setting = UserPreferences.liveTvCategoryDisplay;
         final display = find.widgetWithText(ListTile, l10n.liveTvCategoryDisplay);
         expect(find.descendant(of: display, matching: find.text(l10n.settingsBoth)), findsOneWidget);
 
-        await preferences.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+        await preferences.set(setting, LiveTvCategoryDisplay.groups);
         await tester.pumpAndSettle();
         expect(find.descendant(of: display, matching: find.text(l10n.liveTvChannelGroups)), findsOneWidget);
 
@@ -132,17 +112,13 @@ void main() {
           matching: find.text(l10n.settingsBoth),
         ));
         await tester.pumpAndSettle();
-        expect(preferences.get(UserPreferences.liveTvCategoryDisplay), LiveTvCategoryDisplay.both);
+        expect(preferences.get(setting), LiveTvCategoryDisplay.both);
       }
 
-      final search = find.byType(TextField).first;
       const query = 'guide filters';
-      await tester.enterText(search, query);
+      await tester.enterText(find.byType(TextField).first, query);
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('appearance.live_tv_category_display')),
-        expected,
-      );
+      expect(displayKey, expected);
       if (type == ServerType.silo) {
         expect(find.text(l10n.noResultsForQuery(query)), findsOneWidget);
       }

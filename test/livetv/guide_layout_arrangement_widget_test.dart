@@ -190,25 +190,24 @@ void main() {
     );
   });
 
+  void useLayout(InterfaceLayout layout) {
+    setUp(() => PlatformDetection.setInterfaceLayout(layout));
+    tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+  }
+
   group('narrow desktop Guide', () {
-    setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop));
-    tearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
+    useLayout(InterfaceLayout.desktop);
 
     testWidgets('Now returns to live after resizing', (tester) async {
       final now = DateTime(2026, 1, 10, 10, 15);
       programs = [];
-      final l10n = await pumpGuide(
-        tester,
-        surface: const Size(580, 700),
-        now: () => now,
-      );
+      const narrow = Size(580, 700);
+      final l10n = await pumpGuide(tester, surface: narrow, now: () => now);
       final narrowEnd = requestedEnd;
       tester.view.physicalSize = const Size(1400, 700);
       await tester.pumpAndSettle();
       expect(requestedEnd.isAfter(narrowEnd), isTrue);
-      tester.view.physicalSize = const Size(580, 700);
+      tester.view.physicalSize = narrow;
       await tester.pumpAndSettle();
       expect(requestedEnd, narrowEnd);
 
@@ -320,28 +319,21 @@ void main() {
       availableHeight: area.height,
     );
 
-    expect(find.byType(CustomTVTextField), tv ? findsOneWidget : findsNothing);
-    final search = tester.getRect(
-      tv ? find.byType(CustomTVTextField) : find.byType(TextField),
-    );
-    final minimumSearchHeight = tv ? 38.0 : kMinInteractiveDimension;
+    final tvSearch = find.byType(CustomTVTextField);
+    expect(tvSearch, tv ? findsOneWidget : findsNothing);
+    final search = tester.getRect(tv ? tvSearch : find.byType(TextField));
     if (tv) expect(rail.height, 38);
     expect(search.left, greaterThanOrEqualTo(rail.right));
     expect(search.right, lessThanOrEqualTo(surface.width));
     final queryViewport = tv
-        ? find.descendant(
-            of: find.byType(CustomTVTextField),
-            matching: find.byWidgetPredicate(
-              (widget) =>
-                  widget is SingleChildScrollView &&
-                  widget.scrollDirection == Axis.horizontal,
-            ),
-          )
+        ? find.descendant(of: tvSearch, matching: find.byWidgetPredicate(
+            (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+          ))
         : find.byType(EditableText);
     expect(tester.getSize(queryViewport).width, greaterThanOrEqualTo(48));
     expect(search.top, greaterThanOrEqualTo(0));
     expect(search.bottom, lessThanOrEqualTo(hero.top));
-    expect(search.height, greaterThanOrEqualTo(minimumSearchHeight));
+    expect(search.height, greaterThanOrEqualTo(tv ? 38.0 : kMinInteractiveDimension));
     final toolbar = rail.expandToInclude(search);
     expect(
       hero.height + toolbar.height,
@@ -380,10 +372,7 @@ void main() {
 
   for (final layout in [InterfaceLayout.phone, InterfaceLayout.tv]) {
     group('compact landscape on ${layout.name}', () {
-      setUp(() => PlatformDetection.setInterfaceLayout(layout));
-      tearDown(
-        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-      );
+      useLayout(layout);
       testWidgets(
         'the search and five full guide rows fit',
         (tester) => checkCompactGuide(tester, tv: layout == InterfaceLayout.tv),

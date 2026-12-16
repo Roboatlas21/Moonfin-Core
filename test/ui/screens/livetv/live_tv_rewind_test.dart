@@ -100,9 +100,9 @@ class _Manager extends PlaybackManager {
   final bitrates = <int?>[];
   var stops = 0;
   String? failedChannel;
-  Future<void>? nextTuneReady;
-  Future<void>? nextTuneTeardown;
-  Future<void>? stopTeardown;
+  Completer<void>? nextTuneReady;
+  Completer<void>? nextTuneTeardown;
+  Completer<void>? stopTeardown;
   bool failNextStop = false;
   void Function()? onReadyPublished;
   bool fallbackOpensNewSession = false;
@@ -171,13 +171,13 @@ class _Manager extends PlaybackManager {
     nextTuneTeardown = null;
     if (teardown != null) {
       publish(PlaybackBringupPhase.stoppingPrevious);
-      await teardown;
+      await teardown.future;
     }
     session = ++_session;
     publish(PlaybackBringupPhase.opening);
     final ready = nextTuneReady;
     nextTuneReady = null;
-    if (ready != null) await ready;
+    if (ready != null) await ready.future;
     if (failedBeforeReady) {
       failedBeforeReady = false;
       publish(PlaybackBringupPhase.failed);
@@ -217,7 +217,7 @@ class _Manager extends PlaybackManager {
   Future<void> stop({bool userInitiated = true}) async {
     stops++;
     _session++;
-    await stopTeardown;
+    await stopTeardown?.future;
     if (failNextStop) {
       failNextStop = false;
       throw StateError('stop failed');
@@ -229,13 +229,17 @@ class _Manager extends PlaybackManager {
 class _NativeControls {
   List<Map> cards = [];
   final messages = <Object?>[];
-  Future<void> Function()? onResume;
+  Completer<void>? pendingResume;
+  bool resuming = false;
 
-  void record(MethodCall call) {
+  Future<void> record(MethodCall call) async {
     if (call.method == 'setUiMetadata') {
       cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
     } else if (call.method == 'showMessage') {
       messages.add((call.arguments as Map)['actionLabel']);
+    } else if (call.method == 'resume' && pendingResume != null) {
+      resuming = true;
+      await pendingResume!.future;
     }
   }
 
@@ -409,11 +413,14 @@ void main() {
     AggregatedItem(id: id, serverId: 'test', rawData: {}),
   ]);
 
-  Completer<void> holdNextTune() {
-    final ready = Completer<void>();
-    manager.nextTuneReady = ready.future;
-    return ready;
-  }
+  void publishArdFailure() => manager.publishBringup(PlaybackBringupState(
+    phase: PlaybackBringupPhase.failed,
+    itemId: ard.id,
+    sessionToken: manager.playbackSessionToken,
+  ));
+
+  Completer<void> holdNextTune() => manager.nextTuneReady = Completer<void>();
+  Completer<void> holdStop() => manager.stopTeardown = Completer<void>();
 
   const nativeControl = MethodChannel('moonfin/native_apple_player_control');
   const nativeEvents = MethodChannel('moonfin/native_apple_player_events');
@@ -514,12 +521,7 @@ void main() {
   void stubNativeBackend(WidgetTester tester, [_NativeControls? controls]) {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(nativeEvents, (_) async => null);
-    messenger.setMockMethodCallHandler(nativeControl, (call) async {
-      controls?.record(call);
-      final onResume = controls?.onResume;
-      if (call.method == 'resume' && onResume != null) await onResume();
-      return null;
-    });
+    messenger.setMockMethodCallHandler(nativeControl, controls?.record ?? (_) async => null);
     final native = NativeApplePlayerBackend(GetIt.instance<UserPreferences>());
     GetIt.instance.registerSingleton<NativeApplePlayerBackend>(native);
     addTearDown(() {
@@ -555,6 +557,11 @@ void main() {
     return ready;
   }
 
+  Future<void> releaseAndSettle(WidgetTester tester, Completer<void> pending) async {
+    pending.complete();
+    await tester.pumpAndSettle();
+  }
+
   Future<void> pressAndSettle(WidgetTester tester, LogicalKeyboardKey key) async {
     await press(tester, key);
     await tester.pumpAndSettle();
@@ -570,16 +577,9 @@ void main() {
     expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
 
     manager.failedChannel = ard.id;
-    manager.publishBringup(PlaybackBringupState(
-      phase: PlaybackBringupPhase.failed,
-      itemId: ard.id,
-      sessionToken: manager.playbackSessionToken,
-    ));
-    guide.onChannelSelected!(const GuidePlaybackSelection(
-      channels: [ard, zdf],
-      index: 0,
-      filter: news,
-    ));
+    publishArdFailure();
+    const selection = GuidePlaybackSelection(channels: [ard, zdf], index: 0, filter: news);
+    guide.onChannelSelected!(selection);
     await tester.pumpAndSettle();
 
     expect(manager.playedChannelIds, ['ard', 'ard']);
@@ -596,8 +596,7 @@ void main() {
     await tester.pump();
     expect(find.byType(ChannelCarouselOverlay), findsNothing);
 
-    ready.complete();
-    await tester.pumpAndSettle();
+    await releaseAndSettle(tester, ready);
     await openCarousel(tester);
     final strip = carousel(tester);
     expect(strip.channels.map((card) => card.channelId), ['zdf', 'news24']);
@@ -618,8 +617,7 @@ void main() {
     Iterable<String> lineup() => carousel(tester).channels.map((card) => card.channelId);
     expect(lineup(), ['ard']);
 
-    ready.complete();
-    await tester.pumpAndSettle();
+    await releaseAndSettle(tester, ready);
     expect(lineup(), ['zdf', 'news24']);
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
@@ -701,8 +699,7 @@ void main() {
     'EndDate': now.add(Duration(minutes: minutesLeft)).toIso8601String(),
   }]};
 
-  testWidgets('recovering from a failed carousel tune clears stale programme metadata', (tester) async {
-    useTvLayout();
+  testTvPlayer('recovering from a failed carousel tune clears stale programme metadata', (tester) async {
     final api = stubGuideGroups(
       carouselChannels: const [ardRow, zdfRow, newsRow],
       news24Groups: const {'News', 'Sports'},
@@ -739,8 +736,7 @@ void main() {
     await tester.pump();
     expect(find.text('Das Erste'), findsWidgets);
     expect(find.text('programme for zdf'), findsNothing);
-    resumedProgramme.complete();
-    await tester.pumpAndSettle();
+    await releaseAndSettle(tester, resumedProgramme);
   });
 
   for (final (attempt, keptSports) in [
@@ -851,10 +847,8 @@ void main() {
   }
 
   testTvPlayer('native carousel keeps named group order when a favorite changes', (tester) async {
-    await GetIt.instance<UserPreferences>().set(
-      UserPreferences.liveTvChannelSortBy,
-      ChannelSortBy.favoritesFirst,
-    );
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
     final controls = await pumpGroupPlayer(tester, channels: const [news24, zdf], guideFilter: news);
     expect(controls.lineup, ['news24', 'zdf']);
 
@@ -875,12 +869,10 @@ void main() {
         expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
         if (late) await tester.pump(const Duration(seconds: 36));
 
-        final teardown = Completer<void>();
-        manager.stopTeardown = teardown.future;
+        final teardown = holdStop();
         late Future<void> stopped;
         manager.onReadyPublished = () => stopped = manager.stop(userInitiated: false);
-        play.complete();
-        await tester.pumpAndSettle();
+        await releaseAndSettle(tester, play);
         expect(lastChannel(), 'ard');
 
         await tester.pumpWidget(const SizedBox());
@@ -896,22 +888,16 @@ void main() {
     final controls = await pumpGroupPlayer(tester);
     await tester.pumpAndSettle();
     expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
-    final resume = Completer<void>();
-    var resuming = false;
-    controls.onResume = () {
-      resuming = true;
-      return resume.future;
-    };
+    final resume = controls.pendingResume = Completer<void>();
 
     await openGuide(tester, native: true);
     await tester.tap(find.widgetWithText(EpgChannelCell, 'Das Erste').hitTestable().last);
     await tester.pumpAndSettle();
-    expect(resuming, isTrue);
+    expect(controls.resuming, isTrue);
     expect(manager.playedChannelIds, ['ard']);
 
     await tester.pumpWidget(const SizedBox());
-    resume.complete();
-    await tester.pumpAndSettle();
+    await releaseAndSettle(tester, resume);
     expect(manager.playedChannelIds, ['ard']);
   });
 
@@ -949,8 +935,7 @@ void main() {
         manager.publishBringup(zdfState(PlaybackBringupPhase.failed, manager.bringupState.sessionToken));
         await tester.pump();
         manager.fallbackOpensNewSession = newSession;
-        ready.complete();
-        await tester.pumpAndSettle();
+        await releaseAndSettle(tester, ready);
         expect(manager.playedChannelIds, ['ard', 'zdf']);
         expect(controls.lineup, ['zdf', 'news24']);
         await sendNativeAction(tester, 'selectChannel', channelId: 'news24');
@@ -1083,16 +1068,14 @@ void main() {
   testTvPlayer('native Guide recovers after timeout before a session opens', (tester) async {
     final controls = await pumpGroupPlayer(tester);
     final previousToken = manager.bringupState.sessionToken;
-    final teardown = Completer<void>();
-    manager.nextTuneTeardown = teardown.future;
+    final teardown = manager.nextTuneTeardown = Completer<void>();
     await tuneZdf(tester);
     expect(manager.bringupState.phase, PlaybackBringupPhase.stoppingPrevious);
     await expireTune(tester);
     expect(lastChannel(), 'ard');
     await ignoreOldReady(tester, previousToken);
 
-    teardown.complete();
-    await tester.pumpAndSettle();
+    await releaseAndSettle(tester, teardown);
     expect(lastChannel(), 'zdf');
     expect(controls.lineup, ['zdf', 'news24']);
     expect(controls.messages, [l10n.retry]);
@@ -1215,8 +1198,7 @@ void main() {
     final (router, returned) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide, channels: const [ard, zdf]);
     expect(topLocation(router), Destinations.liveTvPlayer);
 
-    final teardown = Completer<void>();
-    manager.stopTeardown = teardown.future;
+    final teardown = holdStop();
     await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
     await tester.tap(find.byTooltip(l10n.bitrate));
     await press(tester, LogicalKeyboardKey.channelUp);
@@ -1320,14 +1302,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     final bitrate = find.text(l10n.bitrateValueMbps(20));
-    final teardown = Completer<void>();
-    manager.stopTeardown = teardown.future;
+    final teardown = holdStop();
     unawaited(guide.onOpenRecordings!());
     await tester.pump();
     Navigator.of(tester.element(bitrate)).pop<int>(2);
     await tester.pump();
-    teardown.complete();
-    await tester.pumpAndSettle();
+    await releaseAndSettle(tester, teardown);
 
     expect(manager.bitrates, isEmpty);
     expect(topLocation(router), Destinations.liveTvRecordings);
@@ -1336,11 +1316,7 @@ void main() {
   testWidgets('terminal live recovery displays Retry after retiring its session', (tester) async {
     await pumpPlayer(tester);
     await manager.stop(userInitiated: false);
-    manager.publishBringup(PlaybackBringupState(
-      phase: PlaybackBringupPhase.failed,
-      itemId: 'ard',
-      sessionToken: manager.playbackSessionToken,
-    ));
+    publishArdFailure();
     await tester.pump();
     expect(find.text(l10n.retry), findsOneWidget);
     await tester.tap(find.text(l10n.retry));
@@ -1354,18 +1330,13 @@ void main() {
     final guide = await openGuide(tester);
     expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
 
-    manager.publishBringup(PlaybackBringupState(
-      phase: PlaybackBringupPhase.failed,
-      itemId: 'ard',
-      sessionToken: manager.playbackSessionToken,
-    ));
+    publishArdFailure();
     unawaited(guide.onOpenRecordings!());
     await tester.pumpAndSettle();
 
     expect(topLocation(router), Destinations.liveTvRecordings);
     expect(returned, [null]);
   });
-
 
   testWidgets('Browse cannot open while the embedded Guide is stopping playback', (tester) async {
     stubGuideGroups();
@@ -1374,8 +1345,7 @@ void main() {
     final browse = find.byTooltip(l10n.filters).hitTestable();
     expect(browse, findsOneWidget);
 
-    final teardown = Completer<void>();
-    manager.stopTeardown = teardown.future;
+    final teardown = holdStop();
     await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
     expect(manager.stops, 1);
     await tester.tap(browse);
