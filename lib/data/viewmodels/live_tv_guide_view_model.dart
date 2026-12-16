@@ -1082,7 +1082,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         // A viewer can switch from a filtered open to All Channels while its
         // listings are pending. Finish the selection that owns the open.
         if (initialChannelIds != null ||
-            (openingFilter == GuideFilter.all && _selectedGroup == null) ||
+            (openingFilter == GuideFilter.all &&
+                openingCategoryActivation == null &&
+                _selectedGroup == null) ||
             _filter != GuideFilter.all ||
             _programsHighWater != 0) {
           break;

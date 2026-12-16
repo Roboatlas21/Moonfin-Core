@@ -477,6 +477,32 @@ void main() {
     });
   }
 
+  test('returning to All Channels during opening replaces its failed page', () async {
+    _stubChannels(liveTv, _numberedChannels(60, favorites: {59}));
+    final first = Completer<void>();
+    final favorites = Completer<void>();
+    final pages = stubPages((ids, page) async {
+      if (page == 1) await first.future;
+      if (ids.singleOrNull == 'c59') await favorites.future;
+    });
+
+    final (vm, opening) = await startGuide(all);
+    final firstPage = pages.single;
+    expect(firstPage, hasLength(50));
+    vm.setFilter(GuideFilter.favorites);
+    first.completeError(TimeoutException('obsolete All Channels page'));
+    await pumpEventQueue();
+    expect(pages.last, ['c59']);
+
+    vm.setFilter(GuideFilter.all);
+    favorites.complete();
+    await opening;
+
+    expectGuide(vm, all);
+    expect(pages, [firstPage, ['c59'], firstPage]);
+    expect(vm.programsForChannel('c0').single.id, 'p-c0');
+  });
+
   for (final empty in [false, true]) {
     test(empty
         ? 'reopening Sports restarts its canceled opening page'
