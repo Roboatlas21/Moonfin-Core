@@ -4791,6 +4791,9 @@ class AppLocalizationsSw extends AppLocalizations {
       'Mbweha wa kahawia haraka anaruka juu ya mbwa mvivu';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Wima Offset';
 
   @override

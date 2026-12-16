@@ -4770,6 +4770,9 @@ class AppLocalizationsSi extends AppLocalizations {
       'ඉක්මන් දුඹුරු නරියා කම්මැලි බල්ලා උඩින් පනිනවා';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'සිරස් ඕෆ්සෙට්';
 
   @override

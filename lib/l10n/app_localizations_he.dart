@@ -4754,6 +4754,9 @@ class AppLocalizationsHe extends AppLocalizations {
   String get subtitlePreviewText => 'השועל החום המהיר קופץ מעל הכלב העצלן';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'אופסט אנכי';
 
   @override

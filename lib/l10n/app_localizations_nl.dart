@@ -4779,6 +4779,9 @@ class AppLocalizationsNl extends AppLocalizations {
       'De snelle bruine vos springt over de luie hond heen';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Verticale verschuiving';
 
   @override

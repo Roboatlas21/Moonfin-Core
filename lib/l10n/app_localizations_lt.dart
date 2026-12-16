@@ -4805,6 +4805,9 @@ class AppLocalizationsLt extends AppLocalizations {
       'Greita rudoji lapė peršoka per tinginį šunį';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikalus poslinkis';
 
   @override

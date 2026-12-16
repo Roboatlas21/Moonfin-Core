@@ -4786,6 +4786,9 @@ class AppLocalizationsTe extends AppLocalizations {
       'త్వరిత గోధుమ నక్క సోమరి కుక్కపైకి దూకుతుంది';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'నిలువు ఆఫ్‌సెట్';
 
   @override

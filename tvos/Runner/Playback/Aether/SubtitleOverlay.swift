@@ -111,7 +111,7 @@ final class SubtitleOverlay: PlatformView {
     private func primaryPlacementFrame(_ reference: PrimaryPlacement) -> CGRect? {
         switch reference {
         case .text(let events, let isMain):
-            let placement = Self.textPlacement(events)
+            let placement = textPlacement(events)
             let alignment = Self.effectiveAlignment(placement)
             let text = applyInlineEmphasis(
                 to: fillText(events.compactMap(\.text).joined(separator: "\n"), alignment: alignment),
@@ -130,17 +130,25 @@ final class SubtitleOverlay: PlatformView {
     }
 
     private var currentPrimaryPlacement: [PrimaryPlacement] {
-        Self.textGroups(activeTextEvents).enumerated().map {
+        textGroups(activeTextEvents).enumerated().map {
             PrimaryPlacement.text($0.element, isMain: $0.offset == 0)
         } + activeBitmapEvents.map { .bitmap($0) }
     }
 
     private var activeTextPlacement: SubtitleEvent? {
-        Self.textPlacement(baseTextEvents)
+        textPlacement(baseTextEvents)
     }
 
-    private static func textPlacement(_ events: [SubtitleEvent]) -> SubtitleEvent? {
-        events.first { $0.alignment != nil || $0.position != nil }
+    private var atTop = false
+
+    private func textPlacement(_ events: [SubtitleEvent]) -> SubtitleEvent? {
+        // Treat the text as a top-centred cue without changing the source events.
+        if atTop, var cue = events.first {
+            cue.alignment = 8
+            cue.position = nil
+            return cue
+        }
+        return events.first { $0.alignment != nil || $0.position != nil }
     }
 
     private static func stackingAlignment(_ placement: SubtitleEvent?) -> Int {
@@ -161,7 +169,7 @@ final class SubtitleOverlay: PlatformView {
         }
         if visibleRegions.isEmpty,
            case .text(let events, _)? = lastPrimaryPlacement.first {
-            return Self.stackingAlignment(Self.textPlacement(events))
+            return Self.stackingAlignment(textPlacement(events))
         }
         let regions = stackingRegions
         guard !regions.isEmpty else { return 2 }
@@ -527,6 +535,7 @@ final class SubtitleOverlay: PlatformView {
         fontSize: Double?,
         fontWeight: Int?,
         verticalOffset: Double?,
+        atTop: Bool = false,
         strokeScale: Double? = nil,
         shadowColor: Int? = nil,
         shadowOffset: Double? = nil,
@@ -534,6 +543,7 @@ final class SubtitleOverlay: PlatformView {
         fontPath: String? = nil,
         boldFontPath: String? = nil
     ) {
+        self.atTop = atTop
         if let textColor { subtitleTextColor = Self.colorFromARGB(textColor) }
         if let backgroundColor { subtitleBgColor = Self.colorFromARGB(backgroundColor) }
         if let strokeColor {
@@ -604,7 +614,8 @@ final class SubtitleOverlay: PlatformView {
 
     /// An omitted alignment and an explicit bottom-center alignment mean the same
     /// place. Group by where a cue draws, not by whether it set that default.
-    private static func textGroups(_ events: [SubtitleEvent]) -> [[SubtitleEvent]] {
+    private func textGroups(_ events: [SubtitleEvent]) -> [[SubtitleEvent]] {
+        if atTop && !events.isEmpty { return [events] }
         var groups: [[SubtitleEvent]] = []
         for event in events {
             if let index = groups.firstIndex(where: {
@@ -657,7 +668,7 @@ final class SubtitleOverlay: PlatformView {
         // The secondary follows the primary position instead of reusing its own
         // authored positions. Primary text can have independent positioned cues.
         let groups = primaryForStacking != nil && stackingEnabled
-            ? [events] : Self.textGroups(events)
+            ? [events] : textGroups(events)
         baseTextEvents = groups[0]
         for group in groups.dropFirst() {
             let overlay = SubtitleOverlay(frame: bounds)

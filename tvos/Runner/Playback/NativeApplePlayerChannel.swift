@@ -322,6 +322,7 @@ final class NativeApplePlayerChannel: NSObject, FlutterStreamHandler {
             fontSize: (args["fontSize"] as? NSNumber)?.doubleValue,
             fontWeight: (args["fontWeight"] as? NSNumber)?.intValue,
             verticalOffset: (args["verticalOffset"] as? NSNumber)?.doubleValue,
+            atTop: args["atTop"] as? Bool ?? false,
             strokeScale: (args["strokeScale"] as? NSNumber)?.doubleValue,
             shadowColor: (args["shadowColor"] as? NSNumber)?.intValue,
             shadowOffset: (args["shadowOffset"] as? NSNumber)?.doubleValue,

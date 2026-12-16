@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
+import 'package:moonfin/data/services/synced_fields.dart';
 import 'package:moonfin/playback/subtitle_style.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -93,6 +94,17 @@ void main() {
     expect(style.fontSize, 30.0);
     expect(style.fontWeight, 700);
     expect(style.verticalOffset, 0.20);
+  });
+
+  test('top placement is device-only and shared by SDR and HDR', () async {
+    final prefs = await _prefs();
+    final before = SubtitleStyle.resolve(prefs, isHdr: false);
+    expect(before.atTop, isFalse);
+    await prefs.set(UserPreferences.subtitlesHdrSeparate, true);
+    await prefs.set(UserPreferences.subtitlesAtTop, true);
+    expect(SubtitleStyle.resolve(prefs, isHdr: false), isNot(before));
+    expect(SubtitleStyle.resolve(prefs, isHdr: true).atTop, isTrue);
+    expect(syncedFields.map((f) => f.pref.key), isNot(contains(UserPreferences.subtitlesAtTop.key)));
   });
 
   test('the outline, shadow and font are shared by SDR and HDR', () async {

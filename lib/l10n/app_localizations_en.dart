@@ -4759,6 +4759,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'The quick brown fox jumps over the lazy dog';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertical Offset';
 
   @override

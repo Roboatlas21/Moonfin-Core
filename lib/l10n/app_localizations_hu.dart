@@ -4800,6 +4800,9 @@ class AppLocalizationsHu extends AppLocalizations {
   String get subtitlePreviewText => 'A gyors barna róka átugrik a lusta kutyán';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Függőleges eltolás';
 
   @override

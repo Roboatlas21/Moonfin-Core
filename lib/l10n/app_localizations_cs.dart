@@ -4788,6 +4788,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get subtitlePreviewText => 'Příliš žluťoučký kůň úpěl ďábelské ódy';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikální posun';
 
   @override

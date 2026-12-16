@@ -4775,6 +4775,9 @@ class AppLocalizationsAf extends AppLocalizations {
       'Die vinnige bruin jakkals spring oor die lui hond';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikale offset';
 
   @override

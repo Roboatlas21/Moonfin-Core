@@ -4792,6 +4792,9 @@ class AppLocalizationsTl extends AppLocalizations {
       'Ang mabilis na brown fox ay tumalon sa ibabaw ng tamad na aso';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertical Offset';
 
   @override

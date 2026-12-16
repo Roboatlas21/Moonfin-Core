@@ -4756,6 +4756,9 @@ class AppLocalizationsTh extends AppLocalizations {
       'สุนัขจิ้งจอกสีน้ำตาลที่รวดเร็วกระโดดข้ามสุนัขขี้เกียจ';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'ออฟเซ็ตแนวตั้ง';
 
   @override

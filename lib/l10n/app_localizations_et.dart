@@ -4779,6 +4779,9 @@ class AppLocalizationsEt extends AppLocalizations {
   String get subtitlePreviewText => 'Kiire pruunrebane hüppab üle laisa koera';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikaalne nihe';
 
   @override

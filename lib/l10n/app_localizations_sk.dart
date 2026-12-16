@@ -4793,6 +4793,9 @@ class AppLocalizationsSk extends AppLocalizations {
   String get subtitlePreviewText => 'Rýchla hnedá líška preskočí lenivého psa';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikálny posun';
 
   @override

@@ -4825,6 +4825,9 @@ class AppLocalizationsCa extends AppLocalizations {
       'La ràpida guineu marró salta per sobre del gos mandrós';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Desplaçament vertical';
 
   @override

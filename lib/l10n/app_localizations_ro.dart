@@ -4822,6 +4822,9 @@ class AppLocalizationsRo extends AppLocalizations {
   String get subtitlePreviewText => 'Vulpea maro iute sare peste câinele leneș';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Decalaj vertical';
 
   @override

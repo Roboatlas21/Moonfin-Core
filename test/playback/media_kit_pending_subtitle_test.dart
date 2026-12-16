@@ -79,6 +79,9 @@ class _Native extends Fake implements NativePlayer {
 
 class _Streams extends Fake implements PlayerStream {
   final changes = StreamController<Tracks>.broadcast();
+  final cues = StreamController<List<String>>.broadcast();
+  @override
+  Stream<List<String>> get subtitle => cues.stream;
   @override
   Stream<Tracks> get tracks => changes.stream;
   @override
@@ -267,6 +270,47 @@ void main() {
     expect(player.native.commands.where((c) => c.first == 'af'), [
       ['af', 'remove', '@moonfin-night'],
     ]);
+  });
+
+  test('top stacks both languages on Windows and restores the original placement', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    properties.addAll({'sub-align-y': 'bottom', 'sub-pos': '100'});
+    await prefs.set(UserPreferences.subtitlesAtTop, true);
+    await backend.configureSubtitleStyle(fontSize: 20, verticalOffset: 0.04);
+    expect(properties['sub-align-y'], 'top');
+    await selectPair(primary: r'{\an2}One\NTwo');
+    final primary = int.parse(properties['sub-pos']!);
+    expect(primary, inExclusiveRange(0, 50));
+    expect(position(), inExclusiveRange(primary, 50));
+    expect(properties['secondary-sub-visibility'], 'yes');
+    properties['sub-text/ass'] = 'One';
+    player.stream.cues.add(['One', 'Translation']);
+    await _flush();
+    expect(int.parse(properties['sub-pos']!), lessThan(primary));
+    await prefs.set(UserPreferences.subtitlesAtTop, false);
+    await backend.configureSubtitleStyle();
+    expect(properties['sub-pos'], '100');
+    expect(properties['sub-align-y'], 'bottom');
+    expect(position(), greaterThan(50));
+  });
+
+  test('older mpv keeps primary on top and hands the translation to the bottom view', () async {
+    final legacy = _Player();
+    final props = legacy.native.properties..remove('secondary-sub-pos');
+    final mpv = MediaKitPlayerBackend.forTesting(legacy, prefs);
+    addTearDown(mpv.dispose);
+    await prefs.set(UserPreferences.subtitlesAtTop, true);
+    legacy.discover();
+    await mpv.setSubtitleTrack(1, subtitleCodec: 'srt');
+    await mpv.setSecondarySubtitle(embeddedTrackId: 2);
+    expect(props['sub-align-y'], 'top');
+    expect(props['secondary-sub-visibility'], 'no');
+    expect(mpv.secondaryAtBottom.value, isTrue);
+    await mpv.setSubtitleTrack(1, subtitleCodec: 'ass');
+    expect(mpv.secondaryAtBottom.value, isFalse);
+    expect(props['secondary-sub-visibility'], 'yes');
+    expect(props['sub-ass-override'], 'no');
   });
 
   test('seeks and track changes clear placement while dialogue gaps keep it', () async {

@@ -4780,6 +4780,9 @@ class AppLocalizationsKk extends AppLocalizations {
       'Жылдам қоңыр түлкі жалқау иттің үстінен секіреді';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Тік ығысу';
 
   @override

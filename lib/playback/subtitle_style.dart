@@ -172,6 +172,7 @@ class SubtitleStyle {
   final int strokeColor;
   final double fontSize;
   final int fontWeight;
+  final bool atTop;
   final double verticalOffset;
 
   /// The outline width as a multiple of each player's own.
@@ -194,6 +195,7 @@ class SubtitleStyle {
     required this.fontSize,
     required this.fontWeight,
     required this.verticalOffset,
+    this.atTop = false,
     this.strokeScale = 1,
     this.shadowColor = 0,
     this.shadowOffset = 0,
@@ -248,6 +250,7 @@ class SubtitleStyle {
         UserPreferences.subtitlesTextWeight,
         UserPreferences.subtitlesHdrTextWeight,
       ),
+      atTop: get(UserPreferences.subtitlesAtTop),
       verticalOffset: pick(
         UserPreferences.subtitlesOffsetPosition,
         UserPreferences.subtitlesHdrOffsetPosition,
@@ -268,6 +271,7 @@ class SubtitleStyle {
       other.strokeColor == strokeColor &&
       other.fontSize == fontSize &&
       other.fontWeight == fontWeight &&
+      other.atTop == atTop &&
       other.verticalOffset == verticalOffset &&
       other.strokeScale == strokeScale &&
       other.shadowColor == shadowColor &&
@@ -282,6 +286,7 @@ class SubtitleStyle {
     strokeColor,
     fontSize,
     fontWeight,
+    atTop,
     verticalOffset,
     strokeScale,
     shadowColor,

@@ -226,6 +226,11 @@ class _SubtitleCustomizationScreenState
               step: 2,
               labelBuilder: (v) => l10n.pixelValue(v.round()),
             ),
+            SwitchPreferenceTile(
+              preference: UserPreferences.subtitlesAtTop,
+              title: l10n.subtitlesAtTop,
+              icon: Icons.vertical_align_top,
+            ),
             _sliderTile(
               context: context,
               icon: Icons.vertical_align_bottom,

@@ -286,6 +286,13 @@ class MediaKitPlayerBackend extends PlayerBackend
   bool get _primaryUsesTopFallback =>
       _primaryIsBitmapSubtitle || _primaryIsAssSubtitle;
 
+  bool get _atTop =>
+      !_primaryUsesTopFallback && _prefs.get(UserPreferences.subtitlesAtTop);
+  String? _savedAlignment;
+  String? _savedPosition;
+  final _secondaryAtBottom = ValueNotifier(false);
+  ValueListenable<bool> get secondaryAtBottom => _secondaryAtBottom;
+
   String? _selectedExternalSubtitleUrl;
   bool _isSubtitleLoading = false;
   final _subtitleLoadingStream = StreamController<bool>.broadcast();
@@ -337,6 +344,7 @@ class MediaKitPlayerBackend extends PlayerBackend
   bool _secondarySubtitleRequested = false;
   double _secondaryVerticalOffset = 0;
   double _secondaryScale = 1;
+  int? _lastPrimaryStackPosition;
   int? _lastSecondaryStackPosition;
   String? _lastPrimaryText;
   String? _lastSecondaryText;
@@ -344,6 +352,7 @@ class MediaKitPlayerBackend extends PlayerBackend
   DateTime? _lastSecondaryPositionCheck;
   Completer<void>? _secondaryPositionUpdate;
   StreamSubscription<Duration>? _secondaryPositionSub;
+  StreamSubscription<List<String>>? _stackedCueSub;
   Timer? _secondaryMetricsTimer;
   Timer? _textureSizeTimer;
   static final _mpvSrtAlignment = RegExp(r'\\an([1-9])');
@@ -379,11 +388,13 @@ class MediaKitPlayerBackend extends PlayerBackend
     _primaryPlacementGeneration++;
     _lastPrimaryText = null;
     _lastSecondaryText = null;
+    _lastPrimaryStackPosition = null;
     _lastSecondaryStackPosition = null;
     _lastSecondaryPositionCheck = null;
   }
 
   void _resetSubtitleState() {
+    _secondaryAtBottom.value = false;
     _subtitleSelectionGeneration++;
     _pendingEmbeddedSubtitle = null;
     _secondarySubtitleGeneration++;
@@ -2860,17 +2871,58 @@ class MediaKitPlayerBackend extends PlayerBackend
     return null;
   }
 
+  Future<void> _applySubtitleEdge(NativePlayer native) async {
+    if (_secondarySubtitleRequested) await _secondaryControlsReady;
+    if (_isDisposed) return;
+    final top = _atTop;
+    final dual = _secondarySubtitleRequested && _pendingSecondarySubtitle == null;
+    // sub-align-y is shared. With two position controls, let the existing
+    // stacker position both bottom edges independently on the 720-line canvas.
+    final stack = top && dual && supportsSecondarySubtitlePosition;
+    if (top) {
+      _savedAlignment ??=
+          await _tryNativeGetProperty(native, 'sub-align-y') ?? 'bottom';
+      await _nativeSetProperty(native, 'sub-align-y', stack ? 'bottom' : 'top');
+    } else if (_savedAlignment case final original?) {
+      await _nativeSetProperty(native, 'sub-align-y', original);
+      _savedAlignment = null;
+    }
+    if (stack) {
+      _savedPosition ??= await _tryNativeGetProperty(native, 'sub-pos') ?? '100';
+      if (_isDisposed) return;
+      // A new line changes the primary's bottom edge immediately, even paused.
+      _stackedCueSub ??= _player.stream.subtitle.listen((_) {
+        _lastSecondaryPositionCheck = null;
+        unawaited(_refreshStackedSecondaryPosition());
+      });
+    } else if (_savedPosition case final original?) {
+      _stackedCueSub?.cancel();
+      _stackedCueSub = null;
+      await _nativeSetProperty(native, 'sub-pos', original);
+      _savedPosition = null;
+      _lastPrimaryStackPosition = null;
+    }
+    if (_isDisposed) return;
+    // Older mpv pins the second track to the top. Keep its timed text and
+    // have the player screen show it at the bottom instead.
+    final split = top && dual && !supportsSecondarySubtitlePosition;
+    _secondaryAtBottom.value = split;
+    if (dual) {
+      await _nativeSetProperty(
+        native, 'secondary-sub-visibility', split ? 'no' : 'yes',
+      );
+    }
+  }
+
   Future<void> _applyAssOverrideMode() async {
     try {
       final native = _player.platform as NativePlayer;
+      await _applySubtitleEdge(native);
       final assEnabled = _prefs.get(UserPreferences.assDirectPlay);
-      // Scale keeps the authored ASS styling and only applies sub-scale. At
-      // the default size the track stays exactly as authored.
-      await _nativeSetProperty(
-        native,
-        'sub-ass-override',
-        !assEnabled ? 'force' : (_assSubtitleScale == 1 ? 'no' : 'scale'),
-      );
+      // SRT alignment tags win over sub-align-y unless stripped. ASS tracks
+      // keep their normal scaling and styling regardless of the top setting.
+      final mode = !assEnabled ? 'force' : (_assSubtitleScale == 1 ? 'no' : 'scale');
+      await _nativeSetProperty(native, 'sub-ass-override', _atTop ? 'strip' : mode);
       await _writeSubtitleFontSize(native);
     } catch (_) {}
   }
@@ -3323,9 +3375,7 @@ class MediaKitPlayerBackend extends PlayerBackend
         if (!isCurrentSelection()) return;
       }
 
-      // Moonfin never shows a Flutter subtitle overlay (media_kit disables its
-      // SubtitleView when libass is on, and it stays hidden otherwise), so mpv
-      // has to draw every subtitle including plain text like SRT and VTT.
+      // mpv draws the primary, including plain text like SRT and VTT.
       await _nativeSetProperty(native, 'sub-visibility', 'yes');
       if (!isCurrentSelection()) return;
       await _nativeSetProperty(native, 'sub-ass', 'yes');
@@ -3668,6 +3718,7 @@ class MediaKitPlayerBackend extends PlayerBackend
     if (native is! NativePlayer) return;
     if (!_secondarySubtitleRequested) _lastPrimaryText = null;
     await _nativeSetProperty(native, 'secondary-sid', 'no');
+    await _applySubtitleEdge(native);
     if (!_isCurrentSecondarySubtitle(generation) ||
         _secondarySourceReadyGeneration != _playbackGeneration) {
       return;
@@ -3730,7 +3781,7 @@ class MediaKitPlayerBackend extends PlayerBackend
       return;
     }
     _pendingSecondarySubtitle = null;
-    await _nativeSetProperty(native, 'secondary-sub-visibility', 'yes');
+    await _applySubtitleEdge(native);
     await _refreshStackedSecondaryPosition(force: true);
     _subtitleDebug('secondary sid=$sid embedded=${ordinal != null}');
   }
@@ -3921,13 +3972,14 @@ class MediaKitPlayerBackend extends PlayerBackend
 
       // Retain both cues through dialogue gaps, but remeasure them with the current
       // font and viewport so size and window changes can't leave stale geometry.
-      final primaryText = _lastPrimaryText ?? '';
+      final primaryText = _lastPrimaryText ?? (_atTop ? 'Ag' : '');
       final secondaryMeasurementText =
           secondaryText.trim().isNotEmpty
           ? secondaryText
           : (_lastSecondaryText ?? 'Ag');
-      final alignment =
-          int.tryParse(_mpvSrtAlignment.firstMatch(primaryText)?[1] ?? '') ?? 2;
+      final alignment = _atTop
+          ? 8
+          : int.tryParse(_mpvSrtAlignment.firstMatch(primaryText)?[1] ?? '') ?? 2;
       final availableWidth = width - marginX * 2;
       final primaryHeight = _subtitleHeight(
         primaryText,
@@ -3963,13 +4015,18 @@ class MediaKitPlayerBackend extends PlayerBackend
       // bottom-aligned text, libass interpolates that value between the normal
       // bottom margin and the top of the frame. Invert that interpolation here:
       // a desired screen-space bottom edge must be normalized by (1 - margin).
-      final position = _subtitlesDisabled
+      int positionFor(double bottom) =>
+          (bottom / (1 - margin).clamp(0.01, 1.0) * 100).round().clamp(0, 150);
+      final primaryPosition = positionFor(margin + primaryHeight);
+      if (_atTop && _savedPosition != null &&
+          (force || primaryPosition != _lastPrimaryStackPosition)) {
+        await _nativeSetProperty(native, 'sub-pos', '$primaryPosition');
+        if (!isCurrent()) return;
+        _lastPrimaryStackPosition = primaryPosition;
+      }
+      final position = _subtitlesDisabled && !_atTop
           ? 100
-          : ((secondaryTop + secondaryHeight) /
-                    (1 - margin).clamp(0.01, 1.0) *
-                    100)
-                .round()
-                .clamp(0, 150);
+          : positionFor(secondaryTop + secondaryHeight);
       if (force || position != _lastSecondaryStackPosition) {
         await _nativeSetProperty(native, 'secondary-sub-pos', '$position');
         if (isCurrent()) {
@@ -4354,6 +4411,8 @@ class MediaKitPlayerBackend extends PlayerBackend
     _ccTracksSub?.cancel();
     _videoParamsSub?.cancel();
     _secondaryPositionSub?.cancel();
+    _stackedCueSub?.cancel();
+    _secondaryAtBottom.dispose();
     _secondaryMetricsTimer?.cancel();
     _textureSizeTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);

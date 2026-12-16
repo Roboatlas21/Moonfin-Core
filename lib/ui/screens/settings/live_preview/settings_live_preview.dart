@@ -1068,9 +1068,7 @@ class SettingsPlayerPreview extends StatelessWidget {
 
 /// The subtitle line the way the player puts it on screen: the saved look, or
 /// the HDR one while an HDR setting has focus, at the size and height this
-/// device's renderer draws it, with the secondary line stacked above it while
-/// secondary subtitles are on. While the [controls] show, it moves up clear of
-/// the seek bar so they don't cover it.
+/// device's renderer draws it. Bottom subtitles stay clear of the seek bar.
 class _PlayerSubtitles extends StatelessWidget {
   final bool hdr;
   final bool controls;
@@ -1090,13 +1088,13 @@ class _PlayerSubtitles extends StatelessWidget {
             PlaybackEnginePreference.media3;
     final mpv =
         !media3 &&
-        (PlatformDetection.useNativeVideoSurface ||
+        (PlatformDetection.isAndroid ||
             PlatformDetection.isLinux ||
             PlatformDetection.isWindows);
     // Media3 sizes text at 0.06 of the picture's height for a size of 24 and
     // mpv lays it out on a 720 line canvas. Both take the offset as a share of
-    // the height to leave under the line.
-    final (fontSize, bottom) = media3
+    // the height to leave between the text and the selected edge.
+    final (fontSize, inset) = media3
         ? (style.fontSize / 24 * 0.06 * height, style.verticalOffset * height)
         : mpv
         ? (
@@ -1146,6 +1144,9 @@ class _PlayerSubtitles extends StatelessWidget {
       );
     }
 
+    final dual = read(UserPreferences.secondarySubtitlesEnabled);
+    // The bundled Android mpv has no independent secondary position.
+    final split = style.atTop && dual && mpv && PlatformDetection.isAndroid;
     final secondaryColor = read(UserPreferences.secondarySubtitleTextColor);
     final secondaryGap =
         (mpv ? mpvSecondarySubtitleGap * height : 8) +
@@ -1157,16 +1158,19 @@ class _PlayerSubtitles extends StatelessWidget {
     return Positioned(
       left: view.padding.left,
       right: view.padding.right,
-      bottom: controls
-          ? math.max(
-              bottom,
-              _PlayerControls.seekBarTop(context) + AppSpacing.spaceSm,
-            )
-          : bottom,
+      top: style.atTop ? style.verticalOffset * height : null,
+      bottom: style.atTop && !split
+          ? null
+          : controls
+          ? math.max(inset, _PlayerControls.seekBarTop(context) + AppSpacing.spaceSm)
+          : inset,
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        verticalDirection: style.atTop
+            ? VerticalDirection.up
+            : VerticalDirection.down,
         children: [
-          if (read(UserPreferences.secondarySubtitlesEnabled)) ...[
+          if (dual) ...[
             line(
               read(UserPreferences.preferredSecondarySubtitleLanguage),
               fontSize *
@@ -1177,7 +1181,7 @@ class _PlayerSubtitles extends StatelessWidget {
                           100),
               secondaryColor == -1 ? style.textColor : secondaryColor,
             ),
-            SizedBox(height: secondaryGap),
+            if (split) const Spacer() else SizedBox(height: secondaryGap),
           ],
           line(
             read(UserPreferences.defaultSubtitleLanguage),

@@ -199,6 +199,7 @@ class SettingsPreviewController extends ChangeNotifier {
     'subtitles_background_color': SettingsPreviewScene.player,
     'subtitles_text_size': SettingsPreviewScene.player,
     'subtitles_text_weight': SettingsPreviewScene.player,
+    'subtitles_at_top': SettingsPreviewScene.player,
     'subtitles_offset_position': SettingsPreviewScene.player,
     'subtitles_stroke_width': SettingsPreviewScene.player,
     'subtitles_shadow': SettingsPreviewScene.player,

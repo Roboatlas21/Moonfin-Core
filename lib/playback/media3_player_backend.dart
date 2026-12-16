@@ -1976,6 +1976,7 @@ class Media3PlayerBackend extends PlayerBackend
       'strokeColor': strokeColor,
       'fontSize': fontSize,
       'fontWeight': fontWeight,
+      'atTop': _prefs.get(UserPreferences.subtitlesAtTop),
       'verticalOffset': verticalOffset,
       'strokeScale': strokeScale,
       'shadowColor': shadowColor,

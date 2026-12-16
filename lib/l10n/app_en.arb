@@ -6317,6 +6317,10 @@
     "@subtitlePreviewText": {
         "description": "Sample text shown in the subtitle live preview"
     },
+    "subtitlesAtTop": "Show Subtitles at the Top",
+    "@subtitlesAtTop": {
+        "description": "Device-only switch to place text subtitles at the top of the screen"
+    },
     "verticalOffset": "Vertical Offset",
     "@verticalOffset": {
         "description": "Setting for vertical offset"

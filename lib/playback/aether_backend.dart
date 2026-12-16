@@ -794,6 +794,7 @@ class AetherBackend with SubtitleDelayState, AppleSecondarySubtitleControls
       'strokeColor': strokeColor,
       'fontSize': fontSize,
       'fontWeight': fontWeight,
+      'atTop': _prefs.get(UserPreferences.subtitlesAtTop),
       'verticalOffset': verticalOffset,
       'strokeScale': strokeScale,
       'shadowColor': shadowColor,

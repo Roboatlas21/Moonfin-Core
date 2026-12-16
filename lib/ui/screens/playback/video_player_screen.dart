@@ -4431,7 +4431,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (_isInPiP) {
       return Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(fit: StackFit.expand, children: [_buildVideoSurface()]),
+        body: Stack(fit: StackFit.expand, children: _videoLayers()),
       );
     }
 
@@ -4540,7 +4540,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                               : Colors.black,
                         ),
                       ),
-                      _buildVideoSurface(),
+                      ..._videoLayers(),
                       if (PlatformDetection.isWeb)
                         const Positioned.fill(
                           child: ColoredBox(color: Colors.transparent),
@@ -4821,6 +4821,33 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final fold = DeviceHinge.laptopFoldY(context);
     return fold == null ? 0 : fold + DeviceHinge.creaseGap / 2;
   }
+
+  List<Widget> _videoLayers() => [
+    _buildVideoSurface(),
+    if (_activeMediaKitBackend case final mpv?)
+      ValueListenableBuilder<bool>(
+        valueListenable: mpv.secondaryAtBottom,
+        builder: (context, show, _) {
+          if (!show) return const SizedBox.shrink();
+          final config = _buildSubtitleConfig();
+          return IgnorePointer(
+            child: Container(
+              alignment: Alignment.bottomCenter,
+              padding: config.padding,
+              child: StreamBuilder<List<String>>(
+                stream: mpv.player.stream.subtitle,
+                initialData: mpv.player.state.subtitle,
+                builder: (_, cues) => Text(
+                  cues.data?.elementAtOrNull(1) ?? '',
+                  style: config.style,
+                  textAlign: config.textAlign,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+  ];
 
   Widget _buildVideoSurface() {
     if (PlatformDetection.isApple || PlatformDetection.isAppleTV) {

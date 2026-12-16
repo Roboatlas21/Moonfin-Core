@@ -139,6 +139,25 @@ class SecondarySubtitleRenderingTest {
     }
 
     @Test
+    fun topSwitchMovesMultilineSrtAndStacksSecondaryBelow() {
+        val f = Scene().configurePrimary()
+        val srt = decode(SubripParser(), "1\n00:00:00,000 --> 00:00:05,000\nFirst\nSecond\n")
+        f.show(srt)
+        for (offset in listOf(0f, 0.04f, 0.36f)) {
+            f.overlay.configureBaseStyle(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
+                24f, 400, offset, atTop = true)
+            assertEquals(Cue.ANCHOR_TYPE_START, f.main.single().lineAnchor)
+            assertEquals(offset, f.main.single().line, 0.0001f)
+            val (main, translation) = f.bounds()
+            assertTrue(translation.top > main.bottom)
+        }
+        f.style(0.04f)
+        assertEquals(Cue.DIMEN_UNSET, f.main.single().line, 0f)
+        val (main, translation) = f.bounds()
+        assertTrue(translation.bottom < main.top)
+    }
+
+    @Test
     fun srtAlignmentTagsUseTheSelectedEdgeMarginInEveryColumn() {
         val srt = Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_SUBRIP).build()
         val extracted = srt.buildUpon().setSampleMimeType(MimeTypes.APPLICATION_MEDIA3_CUES)

@@ -4795,6 +4795,9 @@ class AppLocalizationsSq extends AppLocalizations {
       'Dhelpra e shpejtë kafe kërcen mbi qenin dembel';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Kompensimi vertikal';
 
   @override

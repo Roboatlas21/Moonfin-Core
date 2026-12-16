@@ -4759,6 +4759,9 @@ class AppLocalizationsFa extends AppLocalizations {
   String get subtitlePreviewText => 'روباه قهوه ای سریع از روی سگ تنبل می پرد';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'افست عمودی';
 
   @override

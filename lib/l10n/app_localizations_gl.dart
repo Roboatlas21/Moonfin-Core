@@ -4805,6 +4805,9 @@ class AppLocalizationsGl extends AppLocalizations {
       'O raposo marrón rápido salta sobre o can preguiceiro';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Desfase vertical';
 
   @override

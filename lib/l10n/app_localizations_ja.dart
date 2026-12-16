@@ -4721,6 +4721,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get subtitlePreviewText => '素早い茶色のキツネが怠惰な犬を飛び越える';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => '垂直オフセット';
 
   @override

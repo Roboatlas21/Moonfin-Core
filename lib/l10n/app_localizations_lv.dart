@@ -4788,6 +4788,9 @@ class AppLocalizationsLv extends AppLocalizations {
   String get subtitlePreviewText => 'Ātrā brūnā lapsa lec pāri slinkajam sunim';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikālā nobīde';
 
   @override

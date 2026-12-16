@@ -15,6 +15,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Media3PlayerBackend backend;
+  late UserPreferences prefs;
   final calls = <MethodCall>[];
 
   setUp(() async {
@@ -29,11 +30,13 @@ void main() {
         });
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_events, (_) async => null);
-    backend = Media3PlayerBackend(UserPreferences(store));
+    prefs = UserPreferences(store);
+    backend = Media3PlayerBackend(prefs);
   });
 
   tearDown(() {
     backend.dispose();
+    prefs.dispose();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_control, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -42,6 +45,14 @@ void main() {
 
   Map<dynamic, dynamic> sourceArguments() =>
       calls.singleWhere((call) => call.method == 'setSource').arguments as Map;
+
+  test('forwards the local top setting with the existing offset', () async {
+    await prefs.set(UserPreferences.subtitlesAtTop, true);
+    await backend.configureSubtitleStyle(verticalOffset: 0.12);
+    final style = calls.lastWhere((c) => c.method == 'configureSubtitleStyle');
+    expect(style.arguments, containsPair('atTop', true));
+    expect(style.arguments, containsPair('verticalOffset', 0.12));
+  });
 
   test('the sidecars a source came with go out with the source', () async {
     const sidecars = [

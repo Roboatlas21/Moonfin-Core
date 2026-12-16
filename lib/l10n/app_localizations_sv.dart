@@ -4800,6 +4800,9 @@ class AppLocalizationsSv extends AppLocalizations {
       'Den kvicka bruna räven hoppar över den lata hunden';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikal förskjutning';
 
   @override

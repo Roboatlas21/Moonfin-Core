@@ -4799,6 +4799,9 @@ class AppLocalizationsIt extends AppLocalizations {
       'La veloce volpe marrone salta sopra il cane pigro';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Offset Verticale';
 
   @override

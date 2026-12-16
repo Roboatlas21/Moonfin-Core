@@ -4787,6 +4787,9 @@ class AppLocalizationsKn extends AppLocalizations {
       'ತ್ವರಿತ ಕಂದು ನರಿ ಸೋಮಾರಿಯಾದ ನಾಯಿಯ ಮೇಲೆ ಜಿಗಿಯುತ್ತದೆ';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'ಲಂಬ ಆಫ್ಸೆಟ್';
 
   @override

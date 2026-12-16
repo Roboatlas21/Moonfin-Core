@@ -4944,6 +4944,9 @@ class AppLocalizationsPl extends AppLocalizations {
       'Szybki brązowy lis przeskakuje leniwego psa';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Przesunięcie pionowe';
 
   @override

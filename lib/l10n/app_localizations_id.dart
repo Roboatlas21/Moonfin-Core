@@ -4774,6 +4774,9 @@ class AppLocalizationsId extends AppLocalizations {
       'Musang cokelat lincah melompati anjing pemalas';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Offset Vertikal';
 
   @override

@@ -4771,6 +4771,9 @@ class AppLocalizationsNb extends AppLocalizations {
       'Den raske brunreven hopper over den late hunden';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikal offset';
 
   @override

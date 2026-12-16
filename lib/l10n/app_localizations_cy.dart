@@ -4798,6 +4798,9 @@ class AppLocalizationsCy extends AppLocalizations {
       'Mae\'r llwynog brown cyflym yn neidio dros y ci diog';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Gwrthbwyso Fertigol';
 
   @override

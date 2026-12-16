@@ -82,6 +82,24 @@ final class RunnerTests: XCTestCase {
     }
 
     @MainActor
+    func testTopOverrideStacksAndRestoresTheAuthoredLine() {
+        let f = OverlayPair()
+        f.primary.show([cue("One\nTwo", position: CGPoint(x: 0.5, y: 0.9))])
+        f.secondary.show([cue("Translation")])
+        f.primary.style(offset: 0.04)
+        f.layout()
+        let original = f.primary.caption.frame
+        f.primary.applyStyle(textColor: nil, backgroundColor: nil, strokeColor: nil,
+            fontSize: nil, fontWeight: nil, verticalOffset: 0.04, atTop: true)
+        f.layout()
+        XCTAssertEqual(f.primary.caption.frame.minY, 16, accuracy: 0.1)
+        XCTAssertGreaterThan(f.secondary.caption.frame.minY, f.primary.caption.frame.maxY)
+        f.primary.style(offset: 0.04)
+        f.layout()
+        XCTAssertEqual(f.primary.caption.frame, original)
+    }
+
+    @MainActor
     func testAlignmentOnlyTextUsesTheSameTopAndBottomMarginInEveryColumn() {
         for alignment in 1...9 {
             let f = OverlayPair(stacking: false)

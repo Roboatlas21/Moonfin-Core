@@ -4683,6 +4683,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get subtitlePreviewText => '날렵한 갈색여우는 게으른 개를 뛰어넘는다';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => '수직 오프셋';
 
   @override

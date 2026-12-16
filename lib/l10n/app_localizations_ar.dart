@@ -4786,6 +4786,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get subtitlePreviewText => 'يقفز الثعلب البني السريع فوق الكلب الكسول';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'إزاحة عمودية';
 
   @override

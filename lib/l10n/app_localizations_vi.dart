@@ -4775,6 +4775,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get subtitlePreviewText => 'Cáo nâu nhanh nhẹn nhảy qua chó lười';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Bù theo chiều dọc';
 
   @override

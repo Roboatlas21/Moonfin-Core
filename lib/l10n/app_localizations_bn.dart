@@ -4766,6 +4766,9 @@ class AppLocalizationsBn extends AppLocalizations {
       'দ্রুত বাদামী শিয়াল অলস কুকুরের উপর ঝাঁপিয়ে পড়ে';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'উল্লম্ব অফসেট';
 
   @override

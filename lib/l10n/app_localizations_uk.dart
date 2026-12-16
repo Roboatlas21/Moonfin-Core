@@ -4794,6 +4794,9 @@ class AppLocalizationsUk extends AppLocalizations {
       'Швидка бура лисиця перестрибує ледачого пса';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Вертикальне зміщення';
 
   @override

@@ -4785,6 +4785,9 @@ class AppLocalizationsPt extends AppLocalizations {
       'A rápida raposa marrom salta sobre o cachorro preguiçoso';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Deslocamento Vertical';
 
   @override

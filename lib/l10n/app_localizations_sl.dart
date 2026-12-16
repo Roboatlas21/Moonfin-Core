@@ -4796,6 +4796,9 @@ class AppLocalizationsSl extends AppLocalizations {
   String get subtitlePreviewText => 'Hitra rjava lisica skoči čez lenega psa';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Navpični odmik';
 
   @override

@@ -4775,6 +4775,9 @@ class AppLocalizationsUg extends AppLocalizations {
       'تېز قوڭۇر تۈلكە ھورۇن ئىتنىڭ ئۈستىگە سەكرىدى';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'تىك يۆنىلىشتىكى ئېغىش';
 
   @override

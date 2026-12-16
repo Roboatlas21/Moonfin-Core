@@ -4870,6 +4870,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Der schnelle Braunfuchs springt über den faulen Hund';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikaler Versatz';
 
   @override

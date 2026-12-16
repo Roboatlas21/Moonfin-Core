@@ -4775,6 +4775,9 @@ class AppLocalizationsMn extends AppLocalizations {
       'Хурдан бор үнэг залхуу нохойн дээгүүр үсэрнэ';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Босоо тэнхлэг';
 
   @override

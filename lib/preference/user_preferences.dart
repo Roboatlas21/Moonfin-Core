@@ -3447,6 +3447,12 @@ class UserPreferences extends ChangeNotifier {
     defaultValue: 20.0,
   );
 
+  // Screen placement is local to this device, shared by SDR and HDR.
+  static final subtitlesAtTop = Preference(
+    key: 'subtitles_at_top',
+    defaultValue: false,
+  );
+
   static final subtitlesOffsetPosition = Preference(
     key: 'subtitles_offset_position',
     defaultValue: 0.04,

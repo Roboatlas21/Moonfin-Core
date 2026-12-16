@@ -4883,6 +4883,9 @@ class AppLocalizationsHr extends AppLocalizations {
   String get subtitlePreviewText => 'Brza smeđa lisica preskače lijenog psa';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikalni pomak';
 
   @override

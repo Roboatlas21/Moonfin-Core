@@ -4777,6 +4777,9 @@ class AppLocalizationsTr extends AppLocalizations {
       'Hızlı kahverengi tilki tembel köpeğin üzerinden atlıyor';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Dikey Hizalama';
 
   @override

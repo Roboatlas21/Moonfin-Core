@@ -4798,6 +4798,9 @@ class AppLocalizationsFi extends AppLocalizations {
       'Nopea ruskea kettu hyppää laiskan koiran yli';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Pystysuuntainen siirtymä';
 
   @override

@@ -4701,6 +4701,9 @@ class AppLocalizationsYue extends AppLocalizations {
   String get subtitlePreviewText => '敏捷的棕色狐狸跳過了懶狗';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => '垂直偏移';
 
   @override

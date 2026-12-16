@@ -5492,6 +5492,7 @@ class Media3VideoView(
             fontSize = fontSize,
             fontWeight = fontWeight,
             verticalOffset = verticalOffset,
+            atTop = args?.get("atTop") == true,
             embeddedStylesEnabled = subtitleEmbeddedStylesEnabled,
             embeddedFontSizesEnabled = subtitleEmbeddedFontSizesEnabled,
             typeface = resolvedTypeface,

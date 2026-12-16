@@ -4637,6 +4637,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get subtitlePreviewText => '字幕预览示例文本';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => '垂直偏移';
 
   @override

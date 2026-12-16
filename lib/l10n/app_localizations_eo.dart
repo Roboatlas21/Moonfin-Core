@@ -4772,6 +4772,9 @@ class AppLocalizationsEo extends AppLocalizations {
       'La rapida bruna vulpo saltas super la maldiligentan hundon';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Vertikala Ofseto';
 
   @override

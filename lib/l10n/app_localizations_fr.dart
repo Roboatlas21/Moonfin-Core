@@ -4823,6 +4823,9 @@ class AppLocalizationsFr extends AppLocalizations {
       'Le renard brun rapide saute par-dessus le chien paresseux';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Décalage vertical';
 
   @override

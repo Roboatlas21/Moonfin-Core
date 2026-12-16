@@ -4841,6 +4841,9 @@ class AppLocalizationsRu extends AppLocalizations {
       'Съешь же ещё этих мягких французских булок да выпей чаю';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Смещение по вертикали';
 
   @override

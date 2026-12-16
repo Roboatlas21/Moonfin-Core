@@ -4769,6 +4769,9 @@ class AppLocalizationsPa extends AppLocalizations {
       'ਤੇਜ਼ ਭੂਰੀ ਲੂੰਬੜੀ ਆਲਸੀ ਕੁੱਤੇ ਦੇ ਉੱਪਰ ਛਾਲ ਮਾਰਦੀ ਹੈ';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'ਵਰਟੀਕਲ ਆਫਸੈੱਟ';
 
   @override

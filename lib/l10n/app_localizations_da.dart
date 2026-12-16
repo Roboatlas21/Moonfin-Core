@@ -4773,6 +4773,9 @@ class AppLocalizationsDa extends AppLocalizations {
       'Den hurtige brune ræv hopper over den dovne hund';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Lodret offset';
 
   @override

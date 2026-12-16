@@ -127,6 +127,7 @@ class HtmlVideoBackend extends PlayerBackend
   double? _subtitleFontSize;
   int? _subtitleFontWeight;
   double _subtitleVerticalOffset = 0;
+  bool _subtitlesAtTop = false;
   double _subtitleStrokeScale = 1;
   int _subtitleShadowColor = 0;
   double _subtitleShadowOffset = 0;
@@ -1343,7 +1344,9 @@ class HtmlVideoBackend extends PlayerBackend
     _positionPrimaryCues(_primaryReferenceCues);
     final primary = _primaryReferenceCues.firstOrNull;
     final bounds = primary == null ? null : _primaryCueBounds(primary);
-    final row = primary == null
+    final row = _subtitlesAtTop
+        ? 2
+        : primary == null
         ? 0
         : (_primaryAlignment(primary, bounds!.centre) - 1) ~/ 3;
     final gap = middleSubtitleGap(0.015, _secondaryOffset);
@@ -1384,7 +1387,7 @@ class HtmlVideoBackend extends PlayerBackend
 
     // ASS/SSA and PGS overlays have no reliable VTTCue anchor. Keep the second
     // track in the same stable top lane used by the other playback engines.
-    final fallbackToTop = primary == null && _primaryUsesOverlay;
+    final fallbackToTop = primary == null && (_primaryUsesOverlay || _subtitlesAtTop);
     final below = row == 2 || fallbackToTop;
     final secondaryEdge = bounds == null
         ? (fallbackToTop
@@ -1527,6 +1530,7 @@ class HtmlVideoBackend extends PlayerBackend
     if (strokeColor != null) _subtitleStrokeColor = strokeColor;
     if (fontSize != null && fontSize > 0) _subtitleFontSize = fontSize;
     if (fontWeight != null) _subtitleFontWeight = fontWeight;
+    _subtitlesAtTop = _prefs.get(UserPreferences.subtitlesAtTop);
     if (verticalOffset != null) {
       _subtitleVerticalOffset = verticalOffset.clamp(0.0, 1.0);
     }
@@ -1622,7 +1626,7 @@ class HtmlVideoBackend extends PlayerBackend
   /// Positions primary cues by updating their WebVTT line coordinates. Apply the user
   /// offset from the original position, moving top cues down and bottom cues up while
   /// preserving middle placement. SRT alignment tags use the chosen edge margin.
-  /// Automatically placed cues use a bottom anchor.
+  /// Automatically placed cues stack inward from the chosen edge.
   void _positionCues(web.TextTrack track) {
     final cues = track.activeCues;
     if (cues != null) {
@@ -1658,6 +1662,10 @@ class HtmlVideoBackend extends PlayerBackend
           vtt.positionAlign = column == 0 ? 'line-left' : column == 2 ? 'line-right' : 'center';
         }
         _clearPrimaryMiddleCueState(vtt);
+        if (_subtitlesAtTop) {
+          automatic.add(vtt);
+          continue;
+        }
         _setCueLine(vtt, webSrtVerticalPosition(alignment, _subtitleVerticalOffset),
             row == 0 ? 'end' : row == 1 ? 'center' : 'start');
         continue;
@@ -1680,6 +1688,11 @@ class HtmlVideoBackend extends PlayerBackend
           ..setProperty(_authoredSnapToLines.toJS, vtt.snapToLines.toJS)
           ..setProperty(_authoredLineAlign.toJS,
               _cueAlignment(vtt, 'lineAlign', 'start').toJS);
+      }
+      if (_subtitlesAtTop) {
+        _clearPrimaryMiddleCueState(vtt);
+        automatic.add(vtt);
+        continue;
       }
       final snap = vtt.getProperty<JSBoolean?>(
         _authoredSnapToLines.toJS,
@@ -1722,7 +1735,13 @@ class HtmlVideoBackend extends PlayerBackend
           measured.height, measured.horizontal, occupied,
           conservativeHorizontal: !_nativePositionAlignment);
       final bottom = top + measured.height;
-      _setCueLine(cue, bottom, 'end');
+      // With the override every cue is automatic. Mirror the fitted stack
+      // so that the first cue starts at the top and later cues follow it.
+      if (_subtitlesAtTop) {
+        _setCueLine(cue, 1 - bottom, 'start');
+      } else {
+        _setCueLine(cue, bottom, 'end');
+      }
       occupied.add((top: top, bottom: bottom, horizontal: measured.horizontal));
     }
   }

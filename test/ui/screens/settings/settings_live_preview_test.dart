@@ -2775,6 +2775,7 @@ void main() {
       UserPreferences.subtitlesBackgroundColor.key,
       UserPreferences.subtitlesTextSize.key,
       UserPreferences.subtitlesTextWeight.key,
+      UserPreferences.subtitlesAtTop.key,
       UserPreferences.subtitlesOffsetPosition.key,
       UserPreferences.secondarySubtitleSizeAdjustment.key,
       UserPreferences.secondarySubtitleOffsetPosition.key,
@@ -3312,6 +3313,15 @@ void main() {
       await pumpPlayer(tester, controller);
       expect(gap(), greaterThan(close));
 
+      controller.tryValue('subtitles_at_top', true);
+      await pumpPlayer(tester, controller);
+      final top = tester.getRect(line('hear'));
+      final below = tester.getRect(line('oíste'));
+      expect(below.top, greaterThan(top.bottom));
+      controller.tryValue('playback_engine_preference', PlaybackEnginePreference.mpv);
+      await pumpPlayer(tester, controller);
+      expect(tester.getRect(line('oíste')).top, greaterThan(below.bottom));
+
       controller.tryValue('pref_secondary_subtitles_enabled', false);
       await pumpPlayer(tester, controller);
       expect(line('oíste'), findsNothing);
@@ -3474,7 +3484,7 @@ void main() {
       await tester.pumpAndSettle();
 
       Future<void> pick() async {
-        await tester.ensureVisible(find.text(l10n.subtitleFont));
+        await tester.scrollUntilVisible(find.text(l10n.subtitleFont), 200);
         await tester.pumpAndSettle();
         await tester.tap(find.text(l10n.subtitleFont));
         await tester.pumpAndSettle();

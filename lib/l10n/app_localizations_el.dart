@@ -4807,6 +4807,9 @@ class AppLocalizationsEl extends AppLocalizations {
       'Η γρήγορη καφετιά αλεπού πηδά πάνω από το τεμπέλικο σκυλί';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Κάθετη μετατόπιση';
 
   @override

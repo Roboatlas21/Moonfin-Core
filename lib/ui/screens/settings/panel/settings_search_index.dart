@@ -2261,6 +2261,11 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
       'font size',
     ]),
     subtitleStyle.leaf(
+      'subtitles_at_top',
+      l10n.subtitlesAtTop,
+      keywords: ['captions', 'position', 'accessibility'],
+    ),
+    subtitleStyle.leaf(
       'subtitles_offset_position',
       l10n.verticalOffset,
       keywords: ['position', 'height'],

@@ -4791,6 +4791,9 @@ class AppLocalizationsTa extends AppLocalizations {
       'விரைவான பழுப்பு நரி சோம்பேறி நாய் மீது குதிக்கிறது';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'செங்குத்து ஆஃப்செட்';
 
   @override

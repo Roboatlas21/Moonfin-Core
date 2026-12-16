@@ -8404,6 +8404,12 @@ abstract class AppLocalizations {
   /// **'The quick brown fox jumps over the lazy dog'**
   String get subtitlePreviewText;
 
+  /// Device-only switch to place text subtitles at the top of the screen
+  ///
+  /// In en, this message translates to:
+  /// **'Show Subtitles at the Top'**
+  String get subtitlesAtTop;
+
   /// Setting for vertical offset
   ///
   /// In en, this message translates to:

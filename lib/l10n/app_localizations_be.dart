@@ -4788,6 +4788,9 @@ class AppLocalizationsBe extends AppLocalizations {
       'Хуткая бурая лісіца пераскоквае лянівага сабаку';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Вертыкальнае зрушэнне';
 
   @override

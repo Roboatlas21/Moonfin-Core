@@ -4785,6 +4785,9 @@ class AppLocalizationsBg extends AppLocalizations {
       'Бързата кафява лисица прескача мързеливото куче';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Вертикално отместване';
 
   @override

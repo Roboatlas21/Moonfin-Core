@@ -4808,6 +4808,9 @@ class AppLocalizationsEs extends AppLocalizations {
       'El rápido zorro marrón salta sobre el perro perezoso';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'Desplazamiento vertical';
 
   @override

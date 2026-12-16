@@ -4791,6 +4791,9 @@ class AppLocalizationsMl extends AppLocalizations {
       'പെട്ടെന്നുള്ള തവിട്ട് കുറുക്കൻ മടിയനായ നായയുടെ മുകളിലൂടെ ചാടുന്നു';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'ലംബമായ ഓഫ്സെറ്റ്';
 
   @override

@@ -109,6 +109,7 @@ internal class SecondarySubtitleOverlay(
     private var textColorOverride: Int? = null
     private var offsetDelta = 0f
     private var primaryBottomPaddingFraction = 0.04f
+    private var atTop = false
     private var unmodifiedPrimaryCues: List<Cue> = emptyList()
     private var lastPrimaryCue: Cue? = null
     // Preserve the whole primary group so a later dialogue gap can resolve
@@ -183,7 +184,9 @@ internal class SecondarySubtitleOverlay(
         embeddedFontSizesEnabled: Boolean = true,
         typeface: Typeface? = null,
         edgeSpan: SubtitleEdgeSpan? = null,
+        atTop: Boolean = false,
     ) {
+        this.atTop = atTop
         view.setApplyEmbeddedStyles(embeddedStylesEnabled)
         this.embeddedStylesEnabled = embeddedStylesEnabled
         this.embeddedFontSizesEnabled = embeddedFontSizesEnabled
@@ -284,6 +287,16 @@ internal class SecondarySubtitleOverlay(
 
     /** Move a centered primary only if it won't cover another primary cue. */
     private fun resolvePrimaryCues(cues: List<Cue>, width: Int, height: Int, fontPx: Float): List<Cue> {
+        if (atTop && !primaryUsesTopFallback) {
+            // Reuse the authored top-cue path. Join rows that now share a box.
+            return joinStackedCues(cues.map { cue ->
+                if (cue.text == null || cue.verticalType != Cue.TYPE_UNSET) cue
+                else cue.buildUpon()
+                    .setLine(primaryBottomPaddingFraction, Cue.LINE_TYPE_FRACTION)
+                    .setLineAnchor(Cue.ANCHOR_TYPE_START)
+                    .build()
+            })
+        }
         val lineHeight = (baseFontSize / 24f) * 0.06f * 1.25f
         val originals = cues.map { offsetPrimaryCue(it, primaryBottomPaddingFraction, lineHeight) }
         if (secondaryCues == null || width <= 0 || height <= 0) return originals
@@ -501,7 +514,7 @@ internal class SecondarySubtitleOverlay(
             estimatePrimaryBox(it, width, height, (baseFontSize / 24f) * 0.06f * height)
         }
         val primaryBottom = height * (1f - primaryBottomPaddingFraction)
-        val centred = lastPrimaryCue?.let(::isCentredCue) == true
+        val centred = !atTop && lastPrimaryCue?.let(::isCentredCue) == true
         val minimumGapPx = 2f * view.resources.displayMetrics.density
         val desiredBottom = when {
             refBox == null -> primaryBottom - gapPx - offsetDelta * height

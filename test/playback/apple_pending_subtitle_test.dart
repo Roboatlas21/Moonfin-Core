@@ -57,6 +57,14 @@ void main() {
         prefs.dispose();
       });
 
+      test('forwards the local top setting to the subtitle overlay', () async {
+        await prefs.set(UserPreferences.subtitlesAtTop, true);
+        await backend.configureSubtitleStyle(verticalOffset: 0.12);
+        final style = calls.lastWhere((c) => c.method == 'configureSubtitleStyle');
+        expect(style.arguments, containsPair('atTop', true));
+        expect(style.arguments, containsPair('verticalOffset', 0.12));
+      });
+
       test(
         'zero-track readiness retains choice until its track arrives',
         () async {

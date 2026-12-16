@@ -4767,6 +4767,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get subtitlePreviewText => 'तेज, भूरी लोमडी आलसी कुत्ते के उपर कूद गई';
 
   @override
+  String get subtitlesAtTop => 'Show Subtitles at the Top';
+
+  @override
   String get verticalOffset => 'लंबवत ऑफसेट';
 
   @override
