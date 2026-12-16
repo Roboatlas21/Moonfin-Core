@@ -1565,7 +1565,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         _dismissChannelCarousel();
         return;
       }
-      if (selectedIndex == previousIndex) return;
+      if (selectedIndex == previousIndex) {
+        _dismissChannelCarousel();
+        return;
+      }
 
       // Keep the carousel open while restoring the previously working stream
       // and its metadata. The overlay owns the visible centered selection.

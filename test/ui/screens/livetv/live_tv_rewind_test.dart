@@ -650,6 +650,8 @@ void main() {
     manager.failedChannel = 'news24';
     await pressAndSettle(tester, LogicalKeyboardKey.select);
     expect(manager.playedChannelIds, ['news24', 'zdf', 'news24']);
+    expect(find.byType(ChannelCarousel), findsNothing);
+    expect(find.text(l10n.retry).hitTestable(), findsOneWidget);
   });
 
   testTvPlayer('named group carousel follows the supplied surfing order', (tester) async {
@@ -1192,6 +1194,19 @@ void main() {
 
     expect(topLocation(router), Destinations.liveTvGuide);
     expect(router.canPop(), isFalse);
+  });
+
+  testWidgets('Close leaves the Apple TV player after a timeout before presentation', (tester) async {
+    final firstTune = holdNextTune();
+    stubNativeBackend(tester);
+    final (router, returned) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide, native: true);
+    await expireTune(tester);
+    await tester.tap(find.widgetWithText(TextButton, l10n.close));
+    await tester.pumpAndSettle();
+
+    expect(topLocation(router), Destinations.liveTvGuide);
+    expect(returned, [null]);
+    firstTune.complete();
   });
 
   testWidgets('Stop ends the stream and goes back to the guide', (

@@ -1199,7 +1199,7 @@ class _AppleTvLiveTvPlayerHostScreenState
                 content: Text(failure),
                 actions: [
                   TextButton(
-                    onPressed: () => setState(() => _flutterTuneFailure = null),
+                    onPressed: _handleExit,
                     child: Text(l10n.close),
                   ),
                   TextButton(
