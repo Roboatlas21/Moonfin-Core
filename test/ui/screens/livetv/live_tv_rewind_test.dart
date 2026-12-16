@@ -35,6 +35,8 @@ import 'package:moonfin/util/platform_detection.dart';
 
 class _Client extends Mock implements MediaServerClient {}
 
+class _ImageApi extends Mock implements ImageApi {}
+
 class _LiveTvApi extends Mock implements LiveTvApi {}
 
 class _GroupedLiveTvApi extends _LiveTvApi implements ChannelGroupApi {}
@@ -891,6 +893,27 @@ void main() {
       if (!firstTune.isCompleted) firstTune.complete();
     });
   }
+
+  testTvPlayer('native carousel updates a station logo adopted from the Guide', (tester) async {
+    final controls = await pumpGroupPlayer(tester);
+    expect(controls.cards.single['logoUrl'], isEmpty);
+    final images = _ImageApi();
+    final client = GetIt.instance<MediaServerClient>();
+    when(() => client.imageApi).thenReturn(images);
+    const logoUrl = 'https://server/logo';
+    when(() => images.getPrimaryImageUrl('ard', maxHeight: 160, tag: 'new-logo'))
+        .thenReturn(logoUrl);
+
+    await openGuide(tester, native: true);
+    final updated = GuideChannel.fromRawItem({...ardRow, 'ImageTags': {'Primary': 'new-logo'}});
+    Navigator.of(tester.element(find.byType(LiveTvGuideScreen))).pop(
+      GuidePlaybackSelection(channels: [updated], index: 0, filter: sports),
+    );
+    await tester.pumpAndSettle();
+
+    expect(manager.playedChannelIds, ['ard']);
+    expect(controls.cards.single['logoUrl'], logoUrl);
+  });
 
   testTvPlayer('native carousel keeps named group order when a favorite changes', (tester) async {
     final prefs = GetIt.instance<UserPreferences>();

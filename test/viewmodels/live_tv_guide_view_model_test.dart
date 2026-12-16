@@ -355,6 +355,36 @@ void main() {
     expect(windows, contains(nextWindow));
   });
 
+  test('a failed preview refresh keeps category rows and can retry', () async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    var previewCalls = 0;
+    stubListings((ids, start) {
+      if (++previewCalls == 1) throw TimeoutException('preview listings');
+      return _listings(ids, start: start);
+    });
+    stubListings((ids, start) => _listings(['c0'], sports: true, start: start),
+        category: GuideFilter.sports);
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: sportsFilter,
+      now: () => firstWindow,
+      previewChannelId: 'c1',
+    );
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: firstWindow);
+    final states = <GuideState>[];
+    vm.addListener(() => states.add(vm.state));
+
+    await vm.recordingChanged();
+    expect(vm.filteredChannels.single.id, 'c0');
+    expect(states, isNot(contains(GuideState.loading)));
+    expect(vm.unfilteredProgramsForChannel('c1'), isEmpty);
+
+    await vm.reloadIfRecordingsChanged();
+    expect(previewCalls, 2);
+    expect(vm.unfilteredProgramsForChannel('c1').single.id, 'p-c1');
+  });
+
   test('a retired recording refresh skips the uncached mini-player preview', () async {
     const previewId = 'c50';
     _stubChannels(liveTv, _numberedChannels(51));

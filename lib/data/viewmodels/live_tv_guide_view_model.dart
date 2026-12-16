@@ -926,11 +926,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           scope == _categoryWindowScope &&
           _filter.isProgrammeCategory &&
           nowNextForChannel(previewChannelId).now == null;
-      await _refreshLoadedChannels(
+      final refreshed = await _refreshLoadedChannels(
         _now(),
         additionalChannelId: refreshPreview ? previewChannelId : null,
       );
-      if (!_disposed && scope == _categoryWindowScope) {
+      if (refreshed && !_disposed && scope == _categoryWindowScope) {
         _loadedRecordingRevision = recordingRevision;
       }
     } catch (_) {
@@ -2078,29 +2078,36 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Replaces every cached channel over a range that spans the guide viewport,
   /// in batches, so no surface's coverage can shrink to a rolling horizon.
-  Future<void> _refreshLoadedChannels(
+  Future<bool> _refreshLoadedChannels(
     DateTime now, {
     String? additionalChannelId,
   }) async {
     final includesPreview = additionalChannelId != null &&
         !_programsLoadedWindows.containsKey(additionalChannelId);
-    final ids = [
-      ..._programsLoadedWindows.keys,
-      if (includesPreview) additionalChannelId,
-    ];
-    if (ids.isEmpty) return;
+    final ids = _programsLoadedWindows.keys.toList();
     final scope = _categoryWindowScope;
     final from = _windowStart.isBefore(now) ? _windowStart : now;
     final rolling = now.add(_guideWindow);
     final to = rolling.isAfter(_windowEnd) ? rolling : _windowEnd;
 
     for (var i = 0; i < ids.length; i += _programBatchSize) {
-      if (includesPreview && (_disposed || scope != _categoryWindowScope)) return;
+      if (includesPreview && (_disposed || scope != _categoryWindowScope)) {
+        return false;
+      }
       await replacePrograms(
         channelIds: ids.sublist(i, min(i + _programBatchSize, ids.length)),
         from: from,
         to: to,
       );
+    }
+    if (!includesPreview) return true;
+    if (_disposed || scope != _categoryWindowScope) return false;
+    try {
+      await replacePrograms(channelIds: [additionalChannelId], from: from, to: to);
+      return true;
+    } catch (_) {
+      // Keep the refreshed rows and retry the preview on the next refresh.
+      return false;
     }
   }
 

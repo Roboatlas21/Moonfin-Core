@@ -100,7 +100,7 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   GuideProgram? _currentProgram;
   final Map<String, GuideProgram> _nowPlayingByChannel = {};
-  final Map<String, String> _logoUrlCache = {};
+  final _logoUrlCache = <(String, String?), String>{};
 
   /// Holds the lineup's schedule for the header and the channel list, and
   /// refreshes it on a program boundary and once an hour.
@@ -699,11 +699,10 @@ class _AppleTvLiveTvPlayerHostScreenState
     }
   }
 
-  String _channelLogoUrl(GuideChannel channel) {
-    final cached = _logoUrlCache[channel.id];
-    if (cached != null) return cached;
-    return _logoUrlCache[channel.id] = _buildLogoUrl(channel);
-  }
+  String _channelLogoUrl(GuideChannel channel) => _logoUrlCache.putIfAbsent(
+    (channel.id, channel.imageTag),
+    () => _buildLogoUrl(channel),
+  );
 
   String _buildLogoUrl(GuideChannel channel) {
     final tag = channel.imageTag;
