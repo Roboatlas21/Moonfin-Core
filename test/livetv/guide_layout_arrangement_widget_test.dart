@@ -351,9 +351,10 @@ void main() {
       hero.height + toolbar.height,
       closeTo(EpgHeroPreview.compactHeight + 36, 0.1),
     );
+    expect(hero.top - rail.bottom, lessThanOrEqualTo(8));
     expect(hero.top - toolbar.bottom, inInclusiveRange(0, 8));
     expect(now.top - hero.bottom, lessThanOrEqualTo(8));
-    expect(channelCells, findsAtLeastNWidgets(5));
+    expect(channelCells.evaluate().length, greaterThanOrEqualTo(5));
 
     Rect visibleRow(Finder row) {
       final viewport = find.ancestor(of: row, matching: find.byType(Viewport)).first;
@@ -364,8 +365,10 @@ void main() {
       return bounds;
     }
 
+    final fifth = tester.getRect(channelCells.at(4));
     // The parent row reserves one pixel for its bottom divider.
-    final cellHeight = profile.rowHeight - 1;
+    expect(fifth.height, closeTo(profile.rowHeight - 1, 0.1));
+    expect(fifth.bottom, lessThanOrEqualTo(surface.height - 16));
     for (final channel in channels.take(5)) {
       final cell = find.byWidgetPredicate(
         (widget) => widget is EpgChannelCell && widget.name == channel['Name'],
@@ -374,15 +377,16 @@ void main() {
       final program = find.byWidgetPredicate((widget) => widget is SizedBox && widget.key == id);
       visibleRow(find.ancestor(of: cell, matching: find.byType(Container)).first);
       final bounds = tester.getRect(cell);
-      expect(bounds.height, closeTo(cellHeight, 0.1));
+      expect(bounds.height, closeTo(profile.rowHeight - 1, 0.1));
       expect(visibleRow(program).top, closeTo(bounds.top, 0.1));
     }
   }
 
-  testWidgets(
-    'compact landscape chrome leaves five full guide rows visible',
-    (tester) => checkCompactGuide(tester, tv: PlatformDetection.isTV),
-  );
+  testWidgets('compact landscape chrome leaves five full guide rows visible', (
+    tester,
+  ) async {
+    await checkCompactGuide(tester, tv: PlatformDetection.isTV);
+  });
 
   for (final layout in [InterfaceLayout.phone, InterfaceLayout.tv]) {
     group('compact landscape on ${layout.name}', () {

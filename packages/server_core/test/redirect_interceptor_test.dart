@@ -41,19 +41,21 @@ void main() {
   });
 
   group('redirectInterceptor', () {
+    late List<Uri> requested;
     late List<RequestOptions> requests;
-    Iterable<Uri> requested() => requests.map((request) => request.uri);
 
     Dio dioFor(
       String redirectTo, {
       required bool sameOriginOnly,
       String? nextRedirect,
     }) {
+      requested = [];
       requests = [];
       final dio = Dio(
         BaseOptions(baseUrl: 'https://silo.example', followRedirects: false),
       );
       dio.httpClientAdapter = _Adapter((options) {
+        requested.add(options.uri);
         requests.add(options);
         if (options.uri.path == '/start') {
           return ResponseBody.fromString(
@@ -102,7 +104,7 @@ void main() {
       () async {
         final dio = dioFor('/elsewhere', sameOriginOnly: true);
         expect(await send(dio), 200);
-        expect(requested().map((u) => u.toString()), [
+        expect(requested.map((u) => u.toString()), [
           'https://silo.example/start',
           'https://silo.example/elsewhere',
         ]);
@@ -112,7 +114,7 @@ void main() {
     test('cross-origin redirects are not followed when restricted', () async {
       final dio = dioFor('https://evil.example/steal', sameOriginOnly: true);
       expect(await send(dio), 307);
-      expect(requested(), hasLength(1));
+      expect(requested, hasLength(1));
     });
 
     for (final (name, destination, allowed) in [
@@ -139,7 +141,7 @@ void main() {
             isA<DioException>().having((e) => e.response?.statusCode, 'status', 307),
           ));
         }
-        expect(requested().map((uri) => uri.toString()), [
+        expect(requested.map((uri) => uri.toString()), [
           'https://silo.example/start?original=1',
           'https://silo.example/elsewhere?step=1',
           if (allowed) 'https://silo.example/final?step=2',
@@ -164,7 +166,7 @@ void main() {
     test('unrestricted, the old behavior follows anywhere', () async {
       final dio = dioFor('https://other.example/next', sameOriginOnly: false);
       expect(await send(dio), 200);
-      expect(requested().last.host, 'other.example');
+      expect(requested.last.host, 'other.example');
     });
   });
 }

@@ -330,32 +330,25 @@ void main() {
   const ard = GuideChannel(id: 'ard', name: 'Das Erste', rawData: {});
   const zdf = GuideChannel(id: 'zdf', name: 'ZDF', rawData: {});
 
-  Future<void> pumpPlayer(
-    WidgetTester tester, {
-    List<GuideChannel> channels = const [ard, zdf],
-    GuideFilterChoice guideFilter = (GuideFilter.all, null),
-    int startIndex = 0,
-    bool native = false,
-  }) async {
+  Future<void> pumpPlayer(WidgetTester tester, {Widget? home}) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final nativeHost = native
-        ? AppleTvLiveTvPlayerHostScreen(channels: channels, startIndex: startIndex, guideFilter: guideFilter)
-        : null;
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: const [Locale('en')],
-        home: nativeHost ?? LiveTvPlayerScreen(
-          channels: channels,
-          startIndex: startIndex,
-          guideFilter: guideFilter,
+        home: home ?? const LiveTvPlayerScreen(
+          channels: [
+            GuideChannel(id: 'ard', name: 'Das Erste', rawData: {}),
+            GuideChannel(id: 'zdf', name: 'ZDF', rawData: {}),
+          ],
+          startIndex: 0,
         ),
       ),
     );
     await tester.pump();
-    if (native) return;
+    if (home is AppleTvLiveTvPlayerHostScreen) return;
     await tester.pump(const Duration(milliseconds: 100));
   }
 
@@ -556,7 +549,12 @@ void main() {
     stubGuideGroups(carouselChannels: carouselChannels);
     final controls = _NativeControls();
     if (native) stubNativeBackend(tester, controls);
-    await pumpPlayer(tester, channels: channels, guideFilter: guideFilter, native: native);
+    await pumpPlayer(
+      tester,
+      home: native
+          ? AppleTvLiveTvPlayerHostScreen(channels: channels, startIndex: 0, guideFilter: guideFilter)
+          : LiveTvPlayerScreen(channels: channels, startIndex: 0, guideFilter: guideFilter),
+    );
     if (native && presented) await sendNativeAction(tester, 'presented');
     return controls;
   }
@@ -655,7 +653,7 @@ void main() {
 
   testTvPlayer('carousel centers on the last station after a failed group tune', (tester) async {
     stubGuideGroups(carouselChannels: const [ardRow, newsRow]);
-    await pumpPlayer(tester, channels: const [ard, news24], startIndex: 1);
+    await pumpPlayer(tester, home: const LiveTvPlayerScreen(channels: [ard, news24], startIndex: 1));
     await failZdfTune(tester, fromSports: false);
     expect(manager.playedChannelIds, ['news24', 'zdf']);
 
@@ -728,7 +726,10 @@ void main() {
       return airingProgramme('programme-$id', id, 'programme for $id', DateTime.now(),
           minutesAgo: 1, minutesLeft: 60);
     });
-    await pumpPlayer(tester, channels: const [ard, news24], guideFilter: sports);
+    await pumpPlayer(
+      tester,
+      home: const LiveTvPlayerScreen(channels: [ard, news24], startIndex: 0, guideFilter: sports),
+    );
     await failZdfTune(tester);
     expect(manager.playedChannelIds, ['ard', 'zdf']);
     await tester.pump(const Duration(minutes: 1, seconds: 1));
@@ -1203,6 +1204,17 @@ void main() {
   testWidgets('Stop ends the stream and goes back to the guide', (
     tester,
   ) async {
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    expect(topLocation(router), Destinations.liveTvPlayer);
+
+    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(manager.stops, 1);
+    expect(topLocation(router), Destinations.liveTvGuide);
+  });
+
+  testWidgets('Stop waits for a covering dialog and ignores playback commands', (tester) async {
     final returned = <String?>[];
     final router = await pumpRoutedPlayer(
       tester, Destinations.liveTvGuide, channels: const [ard, zdf], onReturn: returned.add,

@@ -72,6 +72,21 @@ void main() {
     final states = StreamController<PlaybackBringupState>.broadcast();
     addTearDown(states.close);
     final never = Completer<void>();
+
+    final result = await observeChannelTune(
+      channelId: 'target',
+      states: states.stream,
+      timeout: const Duration(milliseconds: 10),
+      start: () => never.future,
+    );
+
+    expect(result, isNull);
+  });
+
+  test('timeout identifies the session that never finished opening', () async {
+    final states = StreamController<PlaybackBringupState>.broadcast();
+    addTearDown(states.close);
+    final never = Completer<void>();
     int? timedOut;
 
     final result = await observeChannelTune(

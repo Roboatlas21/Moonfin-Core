@@ -70,7 +70,7 @@ Map<String, dynamic> _channelRaw(int index) => <String, dynamic>{
   'UserData': <String, dynamic>{'IsFavorite': false},
 };
 
-List<Map<String, dynamic>> _programsFor(String channelId, {String? flag}) {
+List<Map<String, dynamic>> _programsFor(String channelId) {
   final row = int.parse(channelId.substring(2));
   final duration = _durationForRow(row);
   final start = _fixtureWindowStart;
@@ -82,7 +82,6 @@ List<Map<String, dynamic>> _programsFor(String channelId, {String? flag}) {
       'Id': '$channelId-p$minute',
       'ChannelId': channelId,
       'Name': '$channelId show $minute',
-      ?flag: true,
       'StartDate': start.add(Duration(minutes: minute)).toIso8601String(),
       'EndDate': start
           .add(Duration(minutes: minute + duration))
@@ -147,27 +146,18 @@ List<double> _horizontalOffsets(WidgetTester tester) => tester
 
 List<String> _ids(Invocation call) => call.namedArguments[#channelIds] as List<String>;
 
+List<Map<String, dynamic>> _listingsFor(String id, {String? flag}) => [
+  for (final program in _programsFor(id)) {...program, ?flag: true},
+];
+
 Map<String, dynamic> _schedule(Iterable<String> ids, {String? flag}) => {
-  'Items': [for (final id in ids) ..._programsFor(id, flag: flag)],
+  'Items': [for (final id in ids) ..._listingsFor(id, flag: flag)],
 };
 
 void _useLayout(InterfaceLayout layout) {
   PlatformDetection.setInterfaceLayout(layout);
   addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
 }
-
-Future<Map<String, dynamic>> _guideRequest(LiveTvApi api, [GuideFilter? filter]) => api.getGuide(
-  startDate: any(named: 'startDate'),
-  endDate: any(named: 'endDate'),
-  channelIds: any(named: 'channelIds'),
-  isMovie: filter == GuideFilter.movies ? true : null,
-  isSports: filter == GuideFilter.sports ? true : null,
-  fields: any(named: 'fields'),
-  enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-  enableImages: any(named: 'enableImages'),
-  enableUserData: any(named: 'enableUserData'),
-  userId: any(named: 'userId'),
-);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -233,8 +223,27 @@ void main() {
         'Items': [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
       },
     );
+  });
 
-    when(() => _guideRequest(liveTvApi)).thenAnswer((invocation) async {
+  void stubGuide({
+    GuideFilter? filter,
+    FutureOr<Map<String, dynamic>> Function(Invocation)? reply,
+  }) {
+    when(
+      () => liveTvApi.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: any(named: 'channelIds'),
+        isMovie: filter == GuideFilter.movies ? true : null,
+        isSports: filter == GuideFilter.sports ? true : null,
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        userId: any(named: 'userId'),
+      ),
+    ).thenAnswer((invocation) async {
+      if (reply != null) return reply(invocation);
       final ids =
           (invocation.namedArguments[#channelIds] as List?)?.cast<String>() ??
           const <String>[];
@@ -248,7 +257,10 @@ void main() {
       releaseDeferredGuide.add(() => completer.complete(payload));
       return completer.future;
     });
+  }
 
+  setUp(() {
+    stubGuide();
     GetIt.instance.registerSingleton<MediaServerClient>(client);
   });
 
@@ -371,7 +383,7 @@ void main() {
     GuideFilterChoice? filter,
   }) {
     final requests = <List<String>>[];
-    when(() => _guideRequest(liveTvApi, filter?.$1)).thenAnswer((call) async {
+    stubGuide(filter: filter?.$1, reply: (call) async {
       final ids = _ids(call);
       requests.add(ids);
       return reply(ids, call.namedArguments[#startDate] as DateTime);
@@ -714,7 +726,7 @@ void main() {
       final first = Completer<void>();
       final resized = Completer<void>();
       final windows = <DateTime>[];
-      when(() => _guideRequest(liveTvApi)).thenAnswer((call) async {
+      stubGuide(reply: (call) async {
         windows.add(call.namedArguments[#endDate] as DateTime);
         if (windows.length == 1) await first.future;
         if (windows.length == 2) await resized.future;
@@ -967,12 +979,12 @@ void main() {
     final now = guideTime(15);
     final windows = <DateTime>[];
     DateTime? programStart;
-    when(() => _guideRequest(liveTvApi, GuideFilter.sports)).thenAnswer((call) async {
+    stubGuide(filter: GuideFilter.sports, reply: (call) async {
       final end = call.namedArguments[#endDate] as DateTime;
       windows.add(end);
       final start = programStart ??= end.subtract(const Duration(minutes: 30));
       return {'Items': [
-        ..._programsFor('ch1', flag: 'IsSports'),
+        ..._listingsFor('ch1', flag: 'IsSports'),
         if (start.isBefore(end))
           sportsListing(stationProgram('late-sports', 'Late Sports', start, minutes: 15)),
       ]};
@@ -1021,7 +1033,7 @@ void main() {
             await datePage.future;
             return {'Items': [
               for (final id in ids) {
-                ..._programsFor(id, flag: 'IsMovie').first,
+                ..._listingsFor(id, flag: 'IsMovie').first,
                 'Name': 'Tomorrow on $id',
                 'StartDate': start.toIso8601String(),
                 'EndDate': start.add(const Duration(minutes: 30)).toIso8601String(),
@@ -1485,7 +1497,7 @@ void main() {
 
   testTvGuide('the tuned station rail shows its airing programme in a category', (tester) async {
     final now = guideTime(7);
-    final programmes = _programsFor('ch0', flag: 'IsSports');
+    final programmes = _listingsFor('ch0', flag: 'IsSports');
     final airing = stationProgram('airing', 'Airing News', now.subtract(const Duration(minutes: 5)));
     var recorded = false;
     stubListings((_, _) => {

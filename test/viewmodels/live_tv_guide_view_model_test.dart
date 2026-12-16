@@ -101,8 +101,8 @@ Future<Map<String, dynamic>> _guide(
   );
 }
 
-When<Future<Map<String, dynamic>>> _channelRequest(LiveTvApi liveTv) {
-  return when(
+void _stubChannels(LiveTvApi liveTv, List<Map<String, dynamic>> channels) {
+  when(
     () => liveTv.getChannels(
       sortBy: any(named: 'sortBy'),
       sortOrder: any(named: 'sortOrder'),
@@ -111,11 +111,7 @@ When<Future<Map<String, dynamic>>> _channelRequest(LiveTvApi liveTv) {
       userId: any(named: 'userId'),
       addCurrentProgram: any(named: 'addCurrentProgram'),
     ),
-  );
-}
-
-void _stubChannels(LiveTvApi liveTv, List<Map<String, dynamic>> channels) {
-  _channelRequest(liveTv).thenAnswer((_) async => {'Items': channels});
+  ).thenAnswer((_) async => {'Items': channels});
 }
 
 List<Map<String, dynamic>> _numberedChannels(
@@ -1696,7 +1692,13 @@ void main() {
     requests.clear();
 
     final lineup = Completer<Map<String, dynamic>>();
-    _channelRequest(liveTv).thenAnswer((_) => lineup.future);
+    when(() => liveTv.getChannels(
+      sortBy: any(named: 'sortBy'),
+      sortOrder: any(named: 'sortOrder'),
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      userId: 'user',
+    )).thenAnswer((_) => lineup.future);
     clock = nextWindow;
     final reentry = vm.reloadIfStale(windowStart: nextWindow);
     await pumpEventQueue();
