@@ -1402,36 +1402,41 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Channel 0'), findsOneWidget);
   });
 
-  testTvGuide('Search keeps focus during a noncompact Back reset', (tester) async {
-    channelCount = 3;
-    final now = guideTime(15);
-    final live = guideLeftEdge(now);
-    final returning = Completer<void>();
-    var holdLive = false;
-    var requestedLive = false;
-    stubListings((ids, start) async {
-      if (holdLive && start == live) {
-        requestedLive = true;
-        await returning.future;
-      }
-      _fixtureWindowStart = start;
-      return _schedule(ids, flag: 'IsSports');
-    }, filter: sports);
-    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch0');
-    await pumpRoutedGuide(tester, filter: sports, now: () => now);
-    await searchFor(tester, 'Channel');
-    await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:2');
-    await focus(tester, 'GuideChannel:1');
+  for (final leaveSearch in [false, true]) {
+    testTvGuide('Back reset respects newer Search navigation (Down: $leaveSearch)', (tester) async {
+      channelCount = 3;
+      final now = guideTime(15);
+      final live = guideLeftEdge(now);
+      final returning = Completer<void>();
+      var holdLive = false;
+      var requestedLive = false;
+      stubListings((ids, start) async {
+        if (holdLive && start == live) {
+          requestedLive = true;
+          await returning.future;
+        }
+        _fixtureWindowStart = start;
+        return _schedule(ids, flag: 'IsSports');
+      }, filter: sports);
+      await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch0');
+      await pumpRoutedGuide(tester, filter: sports, now: () => now);
+      await searchFor(tester, 'Channel');
+      await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:2');
+      await focus(tester, 'GuideChannel:1');
 
-    holdLive = true;
-    await tester.binding.handlePopRoute();
-    await _pumpFrames(tester);
-    expect(requestedLive, isTrue);
-    await focus(tester, 'GuideSearch');
+      holdLive = true;
+      await tester.binding.handlePopRoute();
+      await _pumpFrames(tester);
+      expect(requestedLive, isTrue);
+      await focus(tester, 'GuideSearch');
+      if (leaveSearch) await press(tester, LogicalKeyboardKey.arrowDown);
+      final target = leaveSearch ? 'GuideWindowBar:0' : 'GuideSearch';
+      expect(_focusedLabel(), target);
 
-    await releasePage(tester, returning);
-    expect(_focusedLabel(), 'GuideSearch');
-  });
+      await releasePage(tester, returning);
+      expect(_focusedLabel(), target);
+    });
+  }
 
   testTvGuide('compact Back restores the saved result after returning to live', (tester) async {
     channelCount = 36;

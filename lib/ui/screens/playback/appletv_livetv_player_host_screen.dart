@@ -1154,7 +1154,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       navigator.popUntil((route) => route == hostRoute);
       return;
     }
-    final confirmedChannelId = _channelIsUp ? _currentChannel.id : null;
+    final confirmedChannelId = _confirmedChannelOnExit;
     _exiting = true;
     unawaited(_backend?.dismissPlayer() ?? Future<void>.value());
     final router = GoRouter.of(context);
@@ -1169,9 +1169,14 @@ class _AppleTvLiveTvPlayerHostScreenState
     }
   }
 
+  String? get _confirmedChannelOnExit =>
+      _channelIsUp && _manager.bringupState.phase != PlaybackBringupPhase.failed
+      ? _currentChannel.id
+      : null;
+
   void _handleExit() {
     if (_exiting || _inGuide || !mounted) return;
-    final confirmedChannelId = _channelIsUp ? _currentChannel.id : null;
+    final confirmedChannelId = _confirmedChannelOnExit;
     _exiting = true;
     unawaited(_backend?.dismissPlayer() ?? Future<void>.value());
     if (context.canPop()) {

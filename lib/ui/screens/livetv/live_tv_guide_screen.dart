@@ -1417,8 +1417,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _maybeLoadMore(int index) {
     if (_suppressPickerRestorePrefetch) return;
-    if (_vm.hasMorePrograms &&
-        index + _kProgramPrefetchRows >= _vm.programsHighWater) {
+    if (index + _kProgramPrefetchRows >= _vm.programsHighWater &&
+        _vm.hasMorePrograms) {
       unawaited(_vm.loadMorePrograms());
     }
   }
@@ -3768,8 +3768,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   bool _resettingToEntryState = false;
 
   /// Resets to [_homeChannelId], re-resolving it into
-  /// [LiveTvGuideViewModel.filteredChannels] AFTER [_goToNow] reloads the
-  /// lineup, since a genre filter can change which channels are present
+  /// [LiveTvGuideViewModel.filteredChannels] after reloading the time window,
+  /// since a genre filter can change which channels are present
   /// during that reload -- resolving before it would risk landing on
   /// whatever channel now sits at a stale index. With nothing ever tuned,
   /// resets to row 0 instead, the same first-use fallback as
@@ -3782,20 +3782,22 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         MediaQuery.viewInsetsOf(context).bottom > 0;
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
+    bool canRestore() =>
+        _canRestoreFocus(navigation, choice) && !_channelSearchFocus.hasFocus;
+    final live = guideLeftEdge(widget.now());
     try {
-      // Not _goToNow(): its full reload tears the grid down. This keeps the
-      // rows up and only refetches programs when the window was paged away.
+      // Keep the rows up and refetch only when the window was paged away.
       _cancelPendingVerticalMove();
-      await _vm.setWindowStart(guideLeftEdge(widget.now()), livePosition: true);
-      if (mounted) _anchorInWindow(focusGrid: !_channelSearchFocus.hasFocus);
+      await _vm.setWindowStart(live, livePosition: true);
     } catch (_) {
       // Fall back to the full reload, which shows its own error state.
-      if (mounted) await _goToNow();
+      if (mounted) await _vm.goToNow(windowStart: live);
     }
-    if (!mounted || _channelSearchFocus.hasFocus) {
+    if (!canRestore()) {
       _resettingToEntryState = false;
       return;
     }
+    _anchorInWindow();
     final homeId = _homeChannelId;
     final channels = _vm.filteredChannels;
     int index;
@@ -3815,7 +3817,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (compactSearch) {
       await _restoreChannelFocus(
         channels[index].id,
-        () => _canRestoreFocus(navigation, choice) && _gridHasFocus,
+        () => canRestore() && _gridHasFocus,
       );
       _resettingToEntryState = false;
       return;
@@ -3829,25 +3831,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     // later back press re-triggered the same no-op reset instead of ever
     // exiting.
     _trackChannelFocus(channels[index]);
-    // Neither the field assignments above nor the reload behind _goToNow()
-    // are guaranteed to have scheduled a frame, and addPostFrameCallback
-    // only runs on a frame that actually happens -- so without an explicit
-    // scheduleFrame() the row can sit waiting for whatever unrelated widget
-    // (e.g. the guide's own clock) next triggers one. Schedule both frames
-    // this needs explicitly: one for the callback below to fire at all, and
-    // a second because the target row may still be off-screen with its
-    // FocusNode not yet attached, exactly as in _scheduleInitialChannelFocus.
+    // Schedule both frames explicitly. The reload may finish without a frame,
+    // and an off-screen target may need another frame to attach its FocusNode.
     final binding = WidgetsBinding.instance;
     binding.addPostFrameCallback((_) {
-      if (!mounted) {
+      if (!canRestore()) {
         _resettingToEntryState = false;
         return;
       }
       binding.scheduleFrame();
       binding.addPostFrameCallback((_) {
-        if (mounted && !_channelSearchFocus.hasFocus) {
-          _focusChannelRow(index, animate: false);
-        }
+        if (canRestore()) _focusChannelRow(index, animate: false);
         _resettingToEntryState = false;
       });
     });

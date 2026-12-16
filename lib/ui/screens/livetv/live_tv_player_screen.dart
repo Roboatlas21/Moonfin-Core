@@ -1995,8 +1995,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<void> _exitPlayback({String? destination}) async {
     if (_isStopping) return;
+    final state = _manager.bringupState;
     final confirmedChannelId =
-        _channelIsUp && _ownsChannelTune(_manager.bringupState)
+        _channelIsUp &&
+            state.phase != PlaybackBringupPhase.failed &&
+            _ownsChannelTune(state)
         ? _currentChannel.id
         : null;
     _isStopping = true;

@@ -1310,6 +1310,24 @@ void main() {
     expect(find.text(l10n.retry), findsNothing);
   });
 
+  testWidgets('Recordings exit does not return a tune already marked failed', (tester) async {
+    final (router, returned) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    final guide = await openGuide(tester);
+    expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
+
+    manager.publishBringup(PlaybackBringupState(
+      phase: PlaybackBringupPhase.failed,
+      itemId: 'ard',
+      sessionToken: manager.playbackSessionToken,
+    ));
+    unawaited(guide.onOpenRecordings!());
+    await tester.pumpAndSettle();
+
+    expect(topLocation(router), Destinations.liveTvRecordings);
+    expect(returned, [null]);
+  });
+
+
   testWidgets('a failed exit leaves the embedded Guide open', (tester) async {
     final (router, returned) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
     final guide = await openGuide(tester);
