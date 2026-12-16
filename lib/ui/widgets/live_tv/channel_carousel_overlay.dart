@@ -454,8 +454,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   List<GuideChannel> _playbackLineup() {
     if (widget.preservePlaybackOrder) {
       return [
-        for (final channel in _vm.channelsWithCachedMetadata(widget.channels))
-          channel.withSyncedUserData(),
+        for (final channel in widget.channels) channel.withSyncedUserData(),
       ];
     }
     final missingIds = {for (final channel in widget.channels) channel.id};
@@ -595,7 +594,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   void _updateHeader() {
     _headerChannel =
-        _vm.channelForId(_centeredId) ??
+        (widget.preservePlaybackOrder ? null : _vm.channelForId(_centeredId)) ??
         _channels.where((channel) => channel.id == _centeredId).firstOrNull;
     _headerProgram = _currentProgram(_centeredId);
   }

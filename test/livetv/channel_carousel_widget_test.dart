@@ -17,6 +17,8 @@ import 'package:server_core/server_core.dart';
 
 class _CarouselClient extends Mock implements MediaServerClient {}
 
+class _CarouselImages extends Mock implements ImageApi {}
+
 class _CarouselGuide extends LiveTvGuideViewModel {
   final List<GuideChannel> lineup;
   final List<List<String>> requests = [];
@@ -29,6 +31,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   bool ready = false;
   bool get listening => hasListeners;
   String titleSuffix = '';
+  bool showPrograms = true;
 
   void changeProgram() {
     titleSuffix = ' updated';
@@ -50,6 +53,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   @override
   List<GuideProgram> unfilteredProgramsForChannel(String channelId) {
     programLookups++;
+    if (!showPrograms) return const [];
     final now = DateTime.now();
     return [
       GuideProgram(
@@ -256,6 +260,41 @@ void main() {
     await tester.pump();
     return vm;
   }
+
+  testWidgets('group carousel uses the adopted lineup metadata and order', (tester) async {
+    final client = _CarouselClient();
+    final images = _CarouselImages();
+    when(() => client.imageApi).thenReturn(images);
+    when(() => images.getPrimaryImageUrl('b', maxHeight: 80, tag: 'new-logo'))
+        .thenReturn('');
+    const cached = GuideChannel(id: 'b', name: 'Cached B', rawData: {});
+    final vm = _CarouselGuide(client, [cached])..showPrograms = false;
+    const lineup = [
+      GuideChannel(id: 'b', name: 'Guide B', imageTag: 'new-logo', rawData: {}),
+      GuideChannel(id: 'outside', name: 'Uncached', rawData: {}),
+      GuideChannel(id: 'a', name: 'Guide A', rawData: {}),
+    ];
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.buildTheme(ThemeRegistry.active),
+      home: ChannelCarouselOverlay(
+        client: client,
+        channels: lineup,
+        currentChannelId: 'b',
+        preservePlaybackOrder: true,
+        onChannelSelected: (_) {},
+        onDismiss: () {},
+        onShowControls: () {},
+        viewModelFactory: (_) => vm,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final header = find.byKey(const ValueKey('carousel-program-header'));
+    expect(find.descendant(of: header, matching: find.text('Guide B')), findsOneWidget);
+    final carousel = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+    expect(carousel.channels.map((channel) => channel.channelId), ['b', 'outside', 'a']);
+    expect(carousel.channels.first.logoUrl, '');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('open carousel cards follow favorite changes', (tester) async {
     userDataSync.reset();

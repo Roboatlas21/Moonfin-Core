@@ -744,11 +744,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     return null;
   }
 
-  List<GuideChannel> channelsWithCachedMetadata(List<GuideChannel> channels) {
-    final cached = {for (final channel in _channels) channel.id: channel};
-    return [for (final channel in channels) cached[channel.id] ?? channel];
-  }
-
   /// The currently-airing program and the next upcoming one for a channel,
   /// for the mobile Now/Next cards. Derived from the sorted program list.
   ({GuideProgram? now, GuideProgram? next}) nowNextForChannel(
@@ -1832,18 +1827,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// range. The range is decoupled from the guide viewport so a refresh can
   /// extend coverage past it, and no guide-wide loading state is entered, so
   /// every other row keeps rendering and selection (held by id) survives.
-  Future<void> replacePrograms({
+  /// Returns whether the replacement was applied.
+  Future<bool> replacePrograms({
     required List<String> channelIds,
     required DateTime from,
     required DateTime to,
   }) async {
-    if (channelIds.isEmpty) return;
+    if (channelIds.isEmpty) return false;
     final ids = List<String>.from(channelIds);
     final generation = ++_programGeneration;
 
     final response = await _fetchGuide(channelIds: ids, from: from, to: to);
     // A later replacement or any cache reset supersedes this reply.
-    if (generation != _programGeneration) return;
+    if (generation != _programGeneration) return false;
 
     final parsed = _parsePrograms(response);
     for (final id in ids) {
@@ -1851,6 +1847,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _programsLoadedWindows[id] = (from, to);
     }
     _notifyListeners();
+    return true;
   }
 
   // --- Next-future-boundary refresh -----------------------------------------
@@ -2103,8 +2100,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (!includesPreview) return true;
     if (_disposed || scope != _categoryWindowScope) return false;
     try {
-      await replacePrograms(channelIds: [additionalChannelId], from: from, to: to);
-      return true;
+      return await replacePrograms(
+        channelIds: [additionalChannelId],
+        from: from,
+        to: to,
+      );
     } catch (_) {
       // Keep the refreshed rows and retry the preview on the next refresh.
       return false;

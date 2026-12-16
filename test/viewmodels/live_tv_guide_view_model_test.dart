@@ -355,35 +355,48 @@ void main() {
     expect(windows, contains(nextWindow));
   });
 
-  test('a failed preview refresh keeps category rows and can retry', () async {
-    _stubChannels(liveTv, _numberedChannels(2));
-    var previewCalls = 0;
-    stubListings((ids, start) {
-      if (++previewCalls == 1) throw TimeoutException('preview listings');
-      return _listings(ids, start: start);
+  for (final superseded in [false, true]) {
+    test('an incomplete preview refresh can retry (superseded: $superseded)', () async {
+      _stubChannels(liveTv, _numberedChannels(2));
+      final preview = Completer<void>();
+      var previewCalls = 0;
+      stubListings((ids, start) async {
+        if (ids.contains('c1') && ++previewCalls == 1) {
+          if (!superseded) throw TimeoutException('preview listings');
+          await preview.future;
+        }
+        return _listings(ids, start: start);
+      });
+      stubListings((ids, start) => _listings(['c0'], sports: true, start: start),
+          category: GuideFilter.sports);
+      final vm = LiveTvGuideViewModel(
+        client,
+        initialFilter: sportsFilter,
+        now: () => firstWindow,
+        previewChannelId: 'c1',
+      );
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: firstWindow);
+      final states = <GuideState>[];
+      vm.addListener(() => states.add(vm.state));
+
+      final refresh = vm.recordingChanged();
+      if (superseded) {
+        await pumpEventQueue();
+        expect(previewCalls, 1);
+        await vm.replacePrograms(channelIds: ['c0'], from: firstWindow, to: nextWindow);
+        preview.complete();
+      }
+      await refresh;
+      expect(vm.filteredChannels.single.id, 'c0');
+      expect(states, isNot(contains(GuideState.loading)));
+      expect(vm.unfilteredProgramsForChannel('c1'), isEmpty);
+
+      await vm.reloadIfRecordingsChanged();
+      expect(previewCalls, 2);
+      expect(vm.unfilteredProgramsForChannel('c1').single.id, 'p-c1');
     });
-    stubListings((ids, start) => _listings(['c0'], sports: true, start: start),
-        category: GuideFilter.sports);
-    final vm = LiveTvGuideViewModel(
-      client,
-      initialFilter: sportsFilter,
-      now: () => firstWindow,
-      previewChannelId: 'c1',
-    );
-    addTearDown(vm.dispose);
-    await vm.load(windowStart: firstWindow);
-    final states = <GuideState>[];
-    vm.addListener(() => states.add(vm.state));
-
-    await vm.recordingChanged();
-    expect(vm.filteredChannels.single.id, 'c0');
-    expect(states, isNot(contains(GuideState.loading)));
-    expect(vm.unfilteredProgramsForChannel('c1'), isEmpty);
-
-    await vm.reloadIfRecordingsChanged();
-    expect(previewCalls, 2);
-    expect(vm.unfilteredProgramsForChannel('c1').single.id, 'p-c1');
-  });
+  }
 
   test('a retired recording refresh skips the uncached mini-player preview', () async {
     const previewId = 'c50';
@@ -894,21 +907,6 @@ void main() {
       }
     });
   }
-
-  test('cached lineup metadata keeps playback order and uncached stations', () async {
-    _stubChannels(liveTv, [
-      _channel('a')..['Name'] = 'Cached A',
-      _channel('b')..['Name'] = 'Cached B',
-    ]);
-    final vm = await loadGuide();
-
-    final lineup = vm.channelsWithCachedMetadata(const [
-      GuideChannel(id: 'b', name: 'Old B', rawData: {}),
-      GuideChannel(id: 'outside', name: 'Uncached', rawData: {}),
-      GuideChannel(id: 'a', name: 'Old A', rawData: {}),
-    ]);
-    expect(lineup.map((channel) => channel.name), ['Cached B', 'Uncached', 'Cached A']);
-  });
 
   test('a refresh retires a carousel batch until the next visible load', () async {
     var now = firstWindow;
