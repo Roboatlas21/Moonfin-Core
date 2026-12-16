@@ -262,6 +262,7 @@ enum GuideChannelLoadState { loaded, loading, failed }
 class LiveTvGuideViewModel extends ChangeNotifier {
   final MediaServerClient _client;
   final bool _includeChannelGroups;
+  final String? _previewChannelId;
   bool _disposed = false;
 
   // The smallest responsive guide span. Wider landscape surfaces replace it
@@ -364,6 +365,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     ChannelSortBy? initialSortBy,
     DateTime Function()? now,
     this._includeChannelGroups = false,
+    this._previewChannelId,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
   }) : _filter = initialFilter.$1,
        _selectedGroup = initialFilter.$2,
@@ -917,7 +919,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final scope = _categoryWindowScope;
     try {
       if (_filter.isProgrammeCategory) await _refreshCategoryRows();
-      await _refreshLoadedChannels(_now());
+      // The playing station can be showing an airing outside the category.
+      final previewChannelId = _previewChannelId;
+      final refreshPreview = previewChannelId != null &&
+          !_disposed &&
+          scope == _categoryWindowScope &&
+          _filter.isProgrammeCategory &&
+          nowNextForChannel(previewChannelId).now == null;
+      await _refreshLoadedChannels(
+        _now(),
+        additionalChannelId: refreshPreview ? previewChannelId : null,
+      );
       if (!_disposed && scope == _categoryWindowScope) {
         _loadedRecordingRevision = recordingRevision;
       }
@@ -2062,8 +2074,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Replaces every cached channel over a range that spans the guide viewport,
   /// in batches, so no surface's coverage can shrink to a rolling horizon.
-  Future<void> _refreshLoadedChannels(DateTime now) async {
-    final ids = _programsLoadedWindows.keys.toList();
+  Future<void> _refreshLoadedChannels(
+    DateTime now, {
+    String? additionalChannelId,
+  }) async {
+    final ids = [
+      ..._programsLoadedWindows.keys,
+      if (additionalChannelId != null &&
+          !_programsLoadedWindows.containsKey(additionalChannelId))
+        additionalChannelId,
+    ];
     if (ids.isEmpty) return;
     final from = _windowStart.isBefore(now) ? _windowStart : now;
     final rolling = now.add(_guideWindow);

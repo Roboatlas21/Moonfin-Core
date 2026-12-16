@@ -1002,12 +1002,13 @@ void main() {
     expectSelection(playerSelection(tester), 'ch0', sports);
   });
 
-  GuideProgram stationProgram(String id, String name, DateTime start, {int minutes = 10}) => GuideProgram(
+  GuideProgram stationProgram(String id, String name, DateTime start, {int minutes = 10, bool recorded = false}) => GuideProgram(
     id: id,
     channelId: 'ch0',
     name: name,
     startDate: start,
     endDate: start.add(Duration(minutes: minutes)),
+    hasTimer: recorded,
     rawData: const {},
   );
 
@@ -1645,6 +1646,41 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await _pumpFrames(tester);
     expect(previewRecordingIcon, findsOneWidget);
+  });
+
+  testTvGuide('the mini-player clears a canceled recording outside its category', (tester) async {
+    final now = guideTime(7);
+    final airing = stationProgram(
+      'airing',
+      'Airing News',
+      now.subtract(const Duration(minutes: 5)),
+      recorded: true,
+    );
+    final sportsListings = _listingsFor('ch0', flag: 'IsSports').skip(1);
+    stubListings((_, _) => {'Items': sportsListings.toList()}, filter: sports);
+    final ordinaryRequests = stubListings(
+      (_, _) => {'Items': [{...sportsListing(airing), 'IsSports': false}]},
+    );
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentStation: 0,
+      currentProgram: airing,
+      initialFilter: sports,
+      now: () => now,
+    );
+    await focus(tester, 'GuideChannel:0');
+    expect(find.text('Airing News'), findsNWidgets(2));
+    expect(previewRecordingIcon, findsOneWidget);
+
+    notifyLiveTvRecordingsChanged();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _pumpFrames(tester);
+
+    expect(ordinaryRequests, [['ch0']]);
+    expect(find.text('Airing News'), findsNWidgets(2));
+    expect(previewRecordingIcon, findsNothing);
   });
 
   testWidgets('a live window refresh keeps focus in channel search', (tester) async {

@@ -354,6 +354,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       now: widget.now,
       initialSortBy: _prefs.get(UserPreferences.liveTvChannelSortBy),
       includeChannelGroups: true,
+      previewChannelId: widget.miniPlayerMode
+          ? widget.currentChannel?.id
+          : null,
       initialFilter:
           _categoryDisplay == LiveTvCategoryDisplay.programmes &&
               widget.initialFilter.$2 != null
