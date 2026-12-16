@@ -184,7 +184,6 @@ void main() {
 
   /// Overridable per test so a lineup can outgrow a single program batch.
   late int channelCount;
-  TimeoutException? channelError;
 
   /// When set, any guide request covering this channel is held open until the
   /// test releases it, so its row can be observed mid-load.
@@ -200,7 +199,6 @@ void main() {
     GetIt.instance.registerSingleton<UserPreferences>(UserPreferences(store));
 
     channelCount = _channelCount;
-    channelError = null;
     _fixtureWindowStart = guideLeftEdge(DateTime.now());
     deferredChannelId = null;
     releaseDeferredGuide = <VoidCallback>[];
@@ -230,10 +228,11 @@ void main() {
         userId: any(named: 'userId'),
         addCurrentProgram: any(named: 'addCurrentProgram'),
       ),
-    ).thenAnswer((_) async {
-      if (channelError case final error?) throw error;
-      return {'Items': [for (var i = 0; i < channelCount; i++) _channelRaw(i)]};
-    });
+    ).thenAnswer(
+      (_) async => <String, dynamic>{
+        'Items': [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
+      },
+    );
 
     when(() => _guideRequest(liveTvApi)).thenAnswer((invocation) async {
       final ids =
@@ -534,7 +533,13 @@ void main() {
   }
 
   testTvGuide('Down from the mini-player reaches Guide Retry', (tester) async {
-    channelError = TimeoutException('channel lineup');
+    when(() => liveTvApi.getChannels(
+      sortBy: any(named: 'sortBy'),
+      sortOrder: any(named: 'sortOrder'),
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+      userId: any(named: 'userId'),
+    )).thenAnswer((_) async => throw TimeoutException('channel lineup'));
     await pumpGuide(tester, miniPlayerMode: true);
     await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideMiniPlayer', to: 'GuideErrorRetry');
   });

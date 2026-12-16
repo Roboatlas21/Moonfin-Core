@@ -36,22 +36,19 @@ void main() {
   Future<void> pumpField(
     WidgetTester tester, {
     TextEditingController? withController,
-    double? compactWidth,
-  }) {
-    final field = LocalSearchField(
-      controller: withController ?? controller,
-      focusNode: focusNode,
-      onChanged: compactWidth == null ? reported.add : null,
-      compact: compactWidth != null,
-    );
-    return tester.pumpWidget(MaterialApp(
+  }) => tester.pumpWidget(
+    MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
-        body: compactWidth == null ? field : Center(child: SizedBox(width: compactWidth, child: field)),
+        body: LocalSearchField(
+          controller: withController ?? controller,
+          focusNode: focusNode,
+          onChanged: reported.add,
+        ),
       ),
-    ));
-  }
+    ),
+  );
 
   // The Apple TV keyboard hands its text over in one piece once Done is
   // pressed, so that one change is the whole search.
@@ -94,7 +91,18 @@ void main() {
     testWidgets('a compact phone field of width $width leaves room for the query and Clear', (tester) async {
       PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
       controller.text = 'Channel 4';
-      await pumpField(tester, compactWidth: width);
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: width,
+              child: LocalSearchField(controller: controller, focusNode: focusNode, compact: true),
+            ),
+          ),
+        ),
+      ));
 
       expect(tester.getSize(find.byType(EditableText)).width, greaterThanOrEqualTo(48));
       expect(find.byIcon(Icons.search), width == 152 ? findsOneWidget : findsNothing);

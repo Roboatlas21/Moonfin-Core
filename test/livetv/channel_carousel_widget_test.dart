@@ -706,11 +706,9 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  Future<VoidCallback> pumpRevisableOverlay(
-    WidgetTester tester, {
-    required String currentChannelId,
-    int? nextSize,
-  }) async {
+  testWidgets('overlay follows a restored current channel after tune failure', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(1000, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = _CarouselClient();
@@ -725,7 +723,7 @@ void main() {
     );
     final vm = _CarouselGuide(client, channels);
     late StateSetter setHostState;
-    var lineup = channels;
+    const currentChannelId = 'ch10';
     var selectionRevision = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -735,7 +733,7 @@ void main() {
             setHostState = setState;
             return ChannelCarouselOverlay(
               client: client,
-              channels: lineup,
+              channels: channels,
               currentChannelId: currentChannelId,
               selectionRevision: selectionRevision,
               onChannelSelected: (_) {},
@@ -747,21 +745,11 @@ void main() {
         ),
       ),
     );
-    return () => setHostState(() {
-      if (nextSize != null) lineup = channels.take(nextSize).toList();
-      selectionRevision++;
-    });
-  }
-
-  testWidgets('overlay follows a restored current channel after tune failure', (
-    tester,
-  ) async {
-    final restore = await pumpRevisableOverlay(tester, currentChannelId: 'ch10');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
-    restore();
+    setHostState(() => selectionRevision++);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
@@ -778,14 +766,43 @@ void main() {
   testWidgets('a smaller lineup restores the header after scrolling stops', (
     tester,
   ) async {
-    final shrink = await pumpRevisableOverlay(tester, currentChannelId: 'ch0', nextSize: 6);
+    await tester.binding.setSurfaceSize(const Size(1000, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = _CarouselClient();
+    final channels = List.generate(
+      20,
+      (i) => GuideChannel(id: 'ch$i', name: 'Channel $i', number: '${i + 1}', rawData: const {}),
+    );
+    final vm = _CarouselGuide(client, channels);
+    late StateSetter update;
+    var lineup = channels;
+    var revision = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.buildTheme(ThemeRegistry.active),
+      home: StatefulBuilder(builder: (_, setState) {
+        update = setState;
+        return ChannelCarouselOverlay(
+          client: client,
+          channels: lineup,
+          currentChannelId: 'ch0',
+          selectionRevision: revision,
+          onChannelSelected: (_) {},
+          onDismiss: () {},
+          onShowControls: () {},
+          viewModelFactory: (_) => vm,
+        );
+      }),
+    ));
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump(const Duration(milliseconds: 24));
     const expanded = Size(1920, 600);
     expect(ChannelCarouselCard.layoutFor(1000 - 66).count, lessThan(6));
     expect(ChannelCarouselCard.layoutFor(expanded.width - 66).count, greaterThanOrEqualTo(6));
-    shrink();
+    update(() {
+      lineup = channels.take(6).toList();
+      revision++;
+    });
     await tester.binding.setSurfaceSize(expanded);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -907,7 +924,6 @@ void main() {
     int channelCount, {
     int initialIndex = 0,
     int selectionRevision = 0,
-    bool trackSelection = true,
     double width = _stripWidth,
   }) async {
     await tester.binding.setSurfaceSize(const Size(_surfaceWidth, 600));
@@ -924,7 +940,7 @@ void main() {
                 channels: _lineup(channelCount),
                 initialIndex: initialIndex,
                 selectionRevision: selectionRevision,
-                onChannelCentered: trackSelection ? centred.add : null,
+                onChannelCentered: centred.add,
               ),
             ),
           ),
@@ -935,25 +951,51 @@ void main() {
     return centred;
   }
 
-  for (final (name, count, index, revision) in [
-    ('changed initial index restores the centered channel', 20, 3, 0),
-    ('a new scrolling lineup centers the playing station on screen', 24, 17, 1),
-  ]) {
-    testWidgets(name, (tester) async {
-      final selected = find.byWidgetPredicate((widget) => widget is ChannelCarouselCard && widget.centered);
-      String selectedName() => tester.widget<ChannelCarouselCard>(selected).channelName;
-      await pumpCarousel(tester, 20, initialIndex: 7);
-      expect(selectedName(), 'Channel 7');
+  testWidgets('changed initial index restores the centered channel', (
+    tester,
+  ) async {
+    await pumpCarousel(tester, 20, initialIndex: 7);
+    Finder selected() => find.byWidgetPredicate(
+      (widget) => widget is ChannelCarouselCard && widget.centered,
+    );
+    expect(
+      tester.widget<ChannelCarouselCard>(selected()).channelName,
+      'Channel 7',
+    );
 
-      await pumpCarousel(tester, count, initialIndex: index, selectionRevision: revision, trackSelection: revision != 0);
-      if (revision != 0) await tester.pumpAndSettle();
-      expect(selected, findsOneWidget);
-      expect(selectedName(), 'Channel $index');
-      if (revision != 0) {
-        expect(tester.getCenter(selected).dx, closeTo(tester.getCenter(find.byType(ChannelCarousel)).dx, 2));
-      }
-    });
-  }
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(ThemeRegistry.active),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: _stripWidth,
+              child: ChannelCarousel(channels: _lineup(20), initialIndex: 3),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      tester.widget<ChannelCarouselCard>(selected()).channelName,
+      'Channel 3',
+    );
+  });
+
+  testWidgets('a new scrolling lineup centers the playing station on screen', (tester) async {
+    final selected = find.byWidgetPredicate((widget) => widget is ChannelCarouselCard && widget.centered);
+    String selectedName() => tester.widget<ChannelCarouselCard>(selected).channelName;
+    await pumpCarousel(tester, 20, initialIndex: 7);
+    expect(selectedName(), 'Channel 7');
+
+    await pumpCarousel(tester, 24, initialIndex: 17, selectionRevision: 1);
+    await tester.pumpAndSettle();
+    expect(selected, findsOneWidget);
+    expect(selectedName(), 'Channel 17');
+    expect(tester.getCenter(selected).dx, closeTo(tester.getCenter(find.byType(ChannelCarousel)).dx, 2));
+  });
 
   for (final expired in [false, true]) {
     testWidgets('a selection revision blocks repeats (watchdog expired: $expired)', (

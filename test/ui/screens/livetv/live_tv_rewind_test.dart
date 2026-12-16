@@ -163,17 +163,28 @@ class _Manager extends PlaybackManager {
     final id = (items.first as AggregatedItem).id;
     playedChannelIds.add(id);
     _requestRevision++;
-    int? session;
-    void publish(PlaybackBringupPhase phase) => publishBringup(
-      PlaybackBringupState(phase: phase, sessionToken: session, itemId: id),
-    );
     final teardown = nextTuneTeardown;
     nextTuneTeardown = null;
     if (teardown != null) {
-      publish(PlaybackBringupPhase.stoppingPrevious);
+      publishBringup(
+        PlaybackBringupState(
+          phase: PlaybackBringupPhase.stoppingPrevious,
+          itemId: id,
+        ),
+      );
       await teardown.future;
     }
-    session = ++_session;
+    var session = ++_session;
+    void publish(PlaybackBringupPhase phase) {
+      publishBringup(
+        PlaybackBringupState(
+          phase: phase,
+          sessionToken: session,
+          itemId: id,
+        ),
+      );
+    }
+
     publish(PlaybackBringupPhase.opening);
     final ready = nextTuneReady;
     nextTuneReady = null;
@@ -329,17 +340,23 @@ void main() {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final nativeHost = native
+        ? AppleTvLiveTvPlayerHostScreen(channels: channels, startIndex: startIndex, guideFilter: guideFilter)
+        : null;
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: const [Locale('en')],
-          home: native
-              ? AppleTvLiveTvPlayerHostScreen(channels: channels, startIndex: startIndex, guideFilter: guideFilter)
-              : LiveTvPlayerScreen(channels: channels, startIndex: startIndex, guideFilter: guideFilter),
+        home: nativeHost ?? LiveTvPlayerScreen(
+          channels: channels,
+          startIndex: startIndex,
+          guideFilter: guideFilter,
+        ),
       ),
     );
     await tester.pump();
-    if (!native) await tester.pump(const Duration(milliseconds: 100));
+    if (native) return;
+    await tester.pump(const Duration(milliseconds: 100));
   }
 
   Future<void> hideControls(WidgetTester tester) async {
@@ -1087,14 +1104,14 @@ void main() {
   });
 
   /// The player pushed over [from], as the guide and Home open it.
-  Future<(GoRouter, List<String?>)> pumpRoutedPlayer(
+  Future<GoRouter> pumpRoutedPlayer(
     WidgetTester tester,
     String from, {
     List<GuideChannel> channels = const [ard],
+    ValueChanged<String?>? onReturn,
     bool native = false,
   }) async {
     if (native) stubNativeBackend(tester);
-    final returned = <String?>[];
     // Leaving the player resets orientation, which waits on the platform.
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -1128,10 +1145,10 @@ void main() {
         routerConfig: router,
       ),
     );
-    unawaited(router.push<String>(Destinations.liveTvPlayer).then(returned.add));
+    unawaited(router.push<String>(Destinations.liveTvPlayer).then((id) => onReturn?.call(id)));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    return (router, returned);
+    return router;
   }
 
   // The test key maps have no physical key for Guide or Audio.
@@ -1149,7 +1166,7 @@ void main() {
   testWidgets("Guide opens the full guide in the player's place", (
     tester,
   ) async {
-    final (router, _) = await pumpRoutedPlayer(tester, Destinations.home);
+    final router = await pumpRoutedPlayer(tester, Destinations.home);
     await pressUnmapped(tester, LogicalKeyboardKey.guide);
     await tester.pump(const Duration(milliseconds: 500));
 
@@ -1162,7 +1179,7 @@ void main() {
   testWidgets('Guide from a player the guide opened goes back to it', (
     tester,
   ) async {
-    final (router, _) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
     await pressUnmapped(tester, LogicalKeyboardKey.guide);
     await tester.pump(const Duration(milliseconds: 500));
 
@@ -1172,7 +1189,8 @@ void main() {
 
   testWidgets('Close leaves the Apple TV player after a timeout before presentation', (tester) async {
     final firstTune = holdNextTune();
-    final (router, returned) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide, native: true);
+    final returned = <String?>[];
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide, native: true, onReturn: returned.add);
     await expireTune(tester);
     await tester.tap(find.widgetWithText(TextButton, l10n.close));
     await tester.pumpAndSettle();
@@ -1185,7 +1203,10 @@ void main() {
   testWidgets('Stop ends the stream and goes back to the guide', (
     tester,
   ) async {
-    final (router, returned) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide, channels: const [ard, zdf]);
+    final returned = <String?>[];
+    final router = await pumpRoutedPlayer(
+      tester, Destinations.liveTvGuide, channels: const [ard, zdf], onReturn: returned.add,
+    );
     expect(topLocation(router), Destinations.liveTvPlayer);
 
     final teardown = holdStop();
@@ -1227,8 +1248,9 @@ void main() {
           final failed = outcome.endsWith('failed') || outcome == 'replaced after failure';
           final replaced = outcome.startsWith('replaced');
           final late = outcome == 'late ready';
-          final (router, returned) = await pumpRoutedPlayer(
-            tester, Destinations.liveTvGuide, channels: const [ard, zdf], native: native,
+          final returned = <String?>[];
+          final router = await pumpRoutedPlayer(
+            tester, Destinations.liveTvGuide, channels: const [ard, zdf], native: native, onReturn: returned.add,
           );
           if (failed) {
             manager.failedChannel = 'zdf';
@@ -1282,7 +1304,7 @@ void main() {
   }
 
   testWidgets('a bitrate selection is ignored while the player is leaving', (tester) async {
-    final (router, _) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
     final guide = await openGuide(tester);
     guide.onClose!();
     await tester.pumpAndSettle();
@@ -1315,7 +1337,8 @@ void main() {
   });
 
   testWidgets('Recordings exit does not return a tune already marked failed', (tester) async {
-    final (router, returned) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    final returned = <String?>[];
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide, onReturn: returned.add);
     final guide = await openGuide(tester);
     expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
 
@@ -1329,7 +1352,7 @@ void main() {
 
   testWidgets('Browse cannot open while the embedded Guide is stopping playback', (tester) async {
     stubGuideGroups();
-    final (router, _) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
     await openGuide(tester);
     final browse = find.byTooltip(l10n.filters).hitTestable();
     expect(browse, findsOneWidget);
@@ -1350,7 +1373,8 @@ void main() {
   });
 
   testWidgets('a failed exit leaves the embedded Guide open', (tester) async {
-    final (router, returned) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    final returned = <String?>[];
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide, onReturn: returned.add);
     final guide = await openGuide(tester);
 
     manager.failNextStop = true;
@@ -1380,7 +1404,7 @@ void main() {
         ],
       },
     );
-    final (router, _) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
     await press(tester, LogicalKeyboardKey.arrowUp);
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(ChannelCarousel), findsOneWidget);

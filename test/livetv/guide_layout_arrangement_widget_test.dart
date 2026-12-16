@@ -43,8 +43,6 @@ void main() {
   late _MockImageApi imageApi;
   late List<Map<String, dynamic>> channels;
   late List<Map<String, dynamic>> programs;
-  late DateTime requestedWindow;
-  late DateTime requestedEnd;
 
   setUp(() async {
     await GetIt.instance.reset();
@@ -121,11 +119,7 @@ void main() {
         enableUserData: any(named: 'enableUserData'),
         userId: any(named: 'userId'),
       ),
-    ).thenAnswer((call) async {
-      requestedWindow = call.namedArguments[#startDate] as DateTime;
-      requestedEnd = call.namedArguments[#endDate] as DateTime;
-      return <String, dynamic>{'Items': programs};
-    });
+    ).thenAnswer((_) async => <String, dynamic>{'Items': programs});
 
     GetIt.instance.registerSingleton<MediaServerClient>(client);
   });
@@ -200,7 +194,22 @@ void main() {
 
     testWidgets('Now returns to live after resizing', (tester) async {
       final now = DateTime(2026, 1, 10, 10, 15);
-      programs = [];
+      late DateTime requestedWindow;
+      late DateTime requestedEnd;
+      when(() => liveTvApi.getGuide(
+        startDate: any(named: 'startDate'),
+        endDate: any(named: 'endDate'),
+        channelIds: any(named: 'channelIds'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
+        userId: any(named: 'userId'),
+      )).thenAnswer((call) async {
+        requestedWindow = call.namedArguments[#startDate] as DateTime;
+        requestedEnd = call.namedArguments[#endDate] as DateTime;
+        return {'Items': []};
+      });
       const narrow = Size(580, 700);
       final l10n = await pumpGuide(tester, surface: narrow, now: () => now);
       final narrowEnd = requestedEnd;
@@ -302,10 +311,13 @@ void main() {
 
   Future<void> checkCompactGuide(WidgetTester tester, {required bool tv}) async {
     const surface = Size(960, 540);
-    final l10n = await pumpGuide(tester, surface: surface);
+    await pumpGuide(tester, surface: surface);
 
     final rail = tester.getRect(find.byType(EpgFilterRail));
     final hero = tester.getRect(find.byType(EpgHeroPreview));
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(LiveTvGuideScreen)),
+    );
     final now = tester.getRect(find.text(l10n.now));
     final channelCells = find.byType(EpgChannelCell);
     final area = guideAvailableArea(
@@ -341,6 +353,8 @@ void main() {
     );
     expect(hero.top - toolbar.bottom, inInclusiveRange(0, 8));
     expect(now.top - hero.bottom, lessThanOrEqualTo(8));
+    expect(channelCells, findsAtLeastNWidgets(5));
+
     Rect visibleRow(Finder row) {
       final viewport = find.ancestor(of: row, matching: find.byType(Viewport)).first;
       final area = tester.getRect(viewport).intersect(Offset.zero & surface);
@@ -350,7 +364,8 @@ void main() {
       return bounds;
     }
 
-    expect(channelCells, findsAtLeastNWidgets(5));
+    // The parent row reserves one pixel for its bottom divider.
+    final cellHeight = profile.rowHeight - 1;
     for (final channel in channels.take(5)) {
       final cell = find.byWidgetPredicate(
         (widget) => widget is EpgChannelCell && widget.name == channel['Name'],
@@ -359,8 +374,7 @@ void main() {
       final program = find.byWidgetPredicate((widget) => widget is SizedBox && widget.key == id);
       visibleRow(find.ancestor(of: cell, matching: find.byType(Container)).first);
       final bounds = tester.getRect(cell);
-      // The parent row reserves one pixel for its bottom divider.
-      expect(bounds.height, closeTo(profile.rowHeight - 1, 0.1));
+      expect(bounds.height, closeTo(cellHeight, 0.1));
       expect(visibleRow(program).top, closeTo(bounds.top, 0.1));
     }
   }
