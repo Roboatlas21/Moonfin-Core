@@ -192,7 +192,7 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   Timer? _pageRepeatTimer;
   Timer? _watchdogTimer;
   int _holdDirection = 0;
-  bool _waitForNewPress = false;
+  final _keysAwaitingPress = <LogicalKeyboardKey>{};
   final ValueNotifier<int> _rawIndexListenable = ValueNotifier(0);
 
   int get _channelCount => widget.channels.length;
@@ -226,7 +226,10 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
         selectionChanged ||
         (oldWidget.initialIndex != widget.initialIndex &&
             widget.initialIndex != _centredChannelIndex)) {
-      _waitForNewPress = true;
+      _keysAwaitingPress.addAll(const [
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowRight,
+      ]);
       _endHold();
       if (countChanged) {
         _seedFromChannels(
@@ -329,17 +332,17 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
     final key = event.logicalKey;
     if (!key.isLeftKey && !key.isRightKey) return KeyEventResult.ignored;
 
+    if (_keysAwaitingPress.contains(key)) {
+      if (event is! KeyDownEvent || event.synthesized) {
+        return KeyEventResult.handled;
+      }
+      _keysAwaitingPress.remove(key);
+    }
     if (event is KeyUpEvent) {
       _endHold();
       return KeyEventResult.handled;
     }
     if (!event.isActionable) return KeyEventResult.ignored;
-    if (_waitForNewPress) {
-      if (event is! KeyDownEvent || event.synthesized) {
-        return KeyEventResult.handled;
-      }
-      _waitForNewPress = false;
-    }
 
     final direction = key.isRightKey ? 1 : -1;
 

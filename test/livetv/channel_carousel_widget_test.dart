@@ -1029,6 +1029,27 @@ void main() {
     });
   }
 
+  testWidgets('a fresh Left press after a lineup reset does not unblock old Right repeats', (tester) async {
+    await pumpCarousel(tester, 20);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    final centered = await pumpCarousel(tester, 20, initialIndex: 1, selectionRevision: 1);
+    await tester.pump(const Duration(milliseconds: 550));
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(centered, [0]);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(centered, [0]);
+
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(centered, [0, 1]);
+  });
+
   testWidgets('scrolling carousel has a finite range and wraps left at zero', (
     tester,
   ) async {
