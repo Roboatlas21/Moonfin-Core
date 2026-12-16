@@ -1175,6 +1175,32 @@ void main() {
     await releaseRefresh(focus: 'GuideShortcut:category:favorites');
   });
 
+  testTvGuide('changing filters and returning keeps shortcut focus after playback', (tester) async {
+    await setDisplay(LiveTvCategoryDisplay.both);
+    stubLocalGroup();
+    stubListings((ids, _) => _schedule(ids, flag: 'IsMovie'), filter: movies);
+    final router = await pumpRoutedGuide(tester, filter: movies);
+    await playRow(tester, 0);
+
+    final refresh = Completer<void>();
+    var waiting = false;
+    stubListings((ids, _) async {
+      if (!waiting) {
+        waiting = true;
+        await refresh.future;
+      }
+      return _schedule(ids, flag: 'IsMovie');
+    }, filter: movies);
+    notifyLiveTvRecordingsChanged();
+    await returnToGuide(tester, router, 'ch0');
+    expect(waiting, isTrue);
+
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideShortcut:category:favorites');
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideShortcut:category:movies');
+
+    await releasePage(tester, refresh, focus: 'GuideShortcut:category:movies');
+  });
+
   testTvGuide('Search Down wins over a delayed playback focus restore', (tester) async {
     final router = await pumpRoutedGuide(tester);
     final search = await searchFor(tester, 'Channel 1');
