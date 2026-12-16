@@ -1439,6 +1439,28 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Channel 0'), findsOneWidget);
   });
 
+  testTvGuide('grid Back follows the home station while Search narrows', (tester) async {
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(const {}, channels: [
+        for (var i = 0; i < 5; i++)
+          {..._channelRaw(i), 'Name': '${i == 1 ? 'Other' : 'Local'} Channel $i'},
+      ]),
+    );
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch3');
+    await pumpRoutedGuide(tester);
+    await focus(tester, 'GuideSearch');
+    searchField(tester).controller.text = 'Local';
+    await focus(tester, 'GuideChannel:0');
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
+    await _pumpFrames(tester);
+
+    expect(_focusedLabel(), 'GuideChannel:2');
+    expect(tester.widget<EpgHeroPreview>(find.byType(EpgHeroPreview)).title, 'Local Channel 3');
+  });
+
   // Open a future window, then pause the live request initiated by Back.
   Future<Completer<void>> startBackToLive(WidgetTester tester, {bool compact = false}) async {
     channelCount = compact ? 36 : 3;
