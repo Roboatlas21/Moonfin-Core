@@ -74,7 +74,10 @@ void main() {
       expect(missing.endpointAvailable, isFalse);
     }
     for (final code in [401, 403, 503]) {
-      await expectLater(JellyfinLiveTvApi(fixture(code)).getChannelGroups(), throwsA(isA<DioException>()));
+      await expectLater(
+        JellyfinLiveTvApi(fixture(code)).getChannelGroups(),
+        throwsA(isA<DioException>().having((error) => error.response?.statusCode, 'status code', code)),
+      );
     }
   });
 }
