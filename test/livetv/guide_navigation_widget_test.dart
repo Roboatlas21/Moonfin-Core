@@ -528,11 +528,12 @@ void main() {
     final back = LiveTvGuideBackController();
     await pumpGuide(tester, size: phone, backController: back);
     await searchFor(tester, 'Channel');
-    await focus(tester, 'GuideChannel:1');
-
-    expect(back.consumeBackPress(), isTrue);
-    await _pumpFrames(tester);
-    expect(_focusedLabel(), 'GuideChannel:0');
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await focus(tester, 'GuideChannel:1');
+      expect(back.consumeBackPress(), isTrue);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:0');
+    }
     expect(back.consumeBackPress(), isFalse);
   });
 

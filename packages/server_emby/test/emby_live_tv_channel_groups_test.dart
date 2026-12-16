@@ -28,6 +28,8 @@ void main() {
     expect(fake.requests.single.queryParameters, containsPair('UserId', 'viewer'));
     expect(fake.last.queryParameters['Fields'], 'ImageTags,UserData,Tags');
     expect(lineup.channels!.map((row) => row['Id']), ['one', 'two', 'three']);
+    expect(lineup.channelsComplete, isFalse);
+    expect(lineup.endpointAvailable, isTrue);
     expect(lineup.channels!.first.containsKey('ChannelNumber'), isFalse);
     final favorite = lineup.channels!.singleWhere((row) => row['Id'] == 'two');
     expect(favorite['ChannelNumber'], '007.2');
@@ -35,7 +37,9 @@ void main() {
     expect(favorite['ImageTags'], {'Primary': 'station-logo'});
     expect(lineup.groupsByChannelId, {'one': {'US | SPORTS', 'US|SPORTS'}, 'two': {'CA | NEWS'}});
     fake.responses[path] = {'Items': []};
-    expect((await api.getChannelGroups()).channels, isEmpty);
+    final emptyLineup = await api.getChannelGroups();
+    expect(emptyLineup.channels, isEmpty);
+    expect(emptyLineup.channelsComplete, isTrue);
     fake.responses[path] = {'Items': [null, {'Name': 'Missing ID'}]};
     await expectLater(api.getChannelGroups(), throwsFormatException);
     fake.responses[path] = <String, dynamic>{};
