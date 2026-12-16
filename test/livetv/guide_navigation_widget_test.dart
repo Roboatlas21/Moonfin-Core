@@ -544,6 +544,10 @@ void main() {
     await pumpGuide(tester, size: phone, backController: back);
     final search = await searchFor(tester, 'Channel');
     search.focusNode.requestFocus();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump();
+    tester.view.resetViewInsets();
     await tester.pump();
     expect(search.focusNode.hasPrimaryFocus, isTrue);
     expect(tester.view.viewInsets.bottom, 0);
@@ -1467,6 +1471,8 @@ void main() {
 
     expect(_focusedLabel(), 'GuideChannel:25');
     expect(station, findsWidgets);
+    final rail = find.ancestor(of: station, matching: find.byType(ListView)).first;
+    expect(tester.widget<ListView>(rail).childrenDelegate.estimatedChildCount, 30);
   });
 
   Future<void> showKeyboard(WidgetTester tester, {double height = 620}) async {
@@ -1967,7 +1973,7 @@ void main() {
     await _pumpFrames(tester);
   }
 
-  testTvGuide('Browse Down keeps focus while the saved channel restores', (tester) async {
+  testTvGuide('Browse retains focus during saved-channel restore and Down works afterward', (tester) async {
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(UserPreferences.liveTvLastChannelId, 'ch49');
     channelCount = 50;
