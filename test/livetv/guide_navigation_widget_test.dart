@@ -536,6 +536,20 @@ void main() {
     expect(back.consumeBackPress(), isFalse);
   });
 
+  testWidgets('phone Guide Back can leave Search after the keyboard closes', (tester) async {
+    await useNowNext();
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch0');
+    final back = LiveTvGuideBackController();
+    await pumpGuide(tester, size: phone, backController: back);
+    final search = await searchFor(tester, 'Channel');
+    search.focusNode.requestFocus();
+    await tester.pump();
+    expect(search.focusNode.hasPrimaryFocus, isTrue);
+    expect(tester.view.viewInsets.bottom, 0);
+
+    expect(back.consumeBackPress(), isFalse);
+  });
+
   const shortcut = 'GuideShortcut:category:movies';
   for (final (label, mode) in [
     ('GuideBrowse', LiveTvCategoryDisplay.programmes),

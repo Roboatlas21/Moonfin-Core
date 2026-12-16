@@ -3882,6 +3882,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     // from closing out from under a reset that is about to land.
     if (_resettingToEntryState) return true;
     if (PlatformDetection.isTV && !_gridHasFocus) return false;
+    if (_channelSearchFocus.hasFocus &&
+        MediaQuery.viewInsetsOf(context).bottom == 0) {
+      return false;
+    }
     if (!_isExploringAwayFromEntry()) {
       if (!PlatformDetection.isTV) return false;
       return _focusGuideHeader();
