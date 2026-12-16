@@ -792,6 +792,24 @@ void main() {
     expect(vm.filteredChannels.single.id, 'ch0');
   });
 
+  testTvGuide('closing Browse after groups are hidden focuses the selected category', (tester) async {
+    await setDisplay(LiveTvCategoryDisplay.both);
+    stubLocalGroup();
+    await pumpGuide(tester);
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideBrowse');
+    expect(picker, findsOneWidget);
+
+    await setDisplay(LiveTvCategoryDisplay.programmes);
+    await _pumpFrames(tester);
+    await press(tester, LogicalKeyboardKey.escape);
+
+    expect(picker, findsNothing);
+    final rail = tester.widget<EpgFilterRail>(find.byType(EpgFilterRail));
+    final selected = rail.focusNodeFor(rail.selectedIndex);
+    expect(selected.context?.mounted, isTrue);
+    expect(selected.hasPrimaryFocus, isTrue);
+  });
+
   testTvGuide('an open picker can select Favorites after groups are hidden', (tester) async {
     await setDisplay(LiveTvCategoryDisplay.both);
     stubLocalGroup();

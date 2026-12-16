@@ -2033,7 +2033,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       if (!_usesPicker) _focusFilterRail();
       return;
     }
-    if (!closedWithArrow && previousChannelId == null) return;
+    if (!closedWithArrow && previousChannelId == null) {
+      if (!_usesPicker && previousFocus == _browseFocus) _focusFilterRail();
+      return;
+    }
     final navigation = _navigationRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_canRestoreFocus(navigation)) return;
