@@ -1213,8 +1213,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       );
       if (mounted && picked != null) {
         _onNavigationKey();
+        final navigation = _navigationRevision;
+        final choice = _vm.filterChoice;
         await _vm.setDate(picked);
-        if (mounted) _anchorInWindow();
+        if (_canRestoreFocus(navigation, choice)) {
+          _anchorInWindow(focusGrid: !_channelSearchFocus.hasFocus);
+        }
       }
     } finally {
       _isShowingDatePicker = false;

@@ -1169,6 +1169,36 @@ void main() {
     expect(find.byType(EpgFilterRail), findsOneWidget);
   });
 
+  testTvGuide('a superseded date request leaves newer Search focus alone', (tester) async {
+    channelCount = 3;
+    final now = guideTime(15);
+    final oldDay = now.subtract(const Duration(days: 1));
+    final gate = Completer<void>();
+    var waiting = false;
+    stubListings((ids, start) async {
+      if (DateUtils.isSameDay(start, oldDay)) {
+        waiting = true;
+        await gate.future;
+      }
+      return _schedule(ids, flag: 'IsSports');
+    }, filter: sports);
+    await pumpRoutedGuide(tester, now: () => now, filter: sports);
+    await searchFor(tester, 'Channel');
+    await focus(tester, 'GuideProgramRow0:0');
+
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:4');
+    Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(oldDay);
+    await _pumpFrames(tester);
+    expect(waiting, isTrue);
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:1');
+    expect(find.byType(EpgChannelCell), findsWidgets);
+    await focus(tester, 'GuideProgramRow0:0');
+    await focus(tester, 'GuideSearch');
+
+    await releasePage(tester, gate);
+    expect(_focusedLabel(), 'GuideSearch');
+  });
+
   testTvGuide('playback return checks the confirmed station beyond the first category page', (tester) async {
     stubLocalGroup();
     channelCount = 205;
