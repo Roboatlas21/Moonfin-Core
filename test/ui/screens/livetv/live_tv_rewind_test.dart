@@ -1224,6 +1224,8 @@ void main() {
     final teardown = holdStop();
     await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
     await tester.tap(find.byTooltip(l10n.bitrate));
+    await tester.pump();
+    expect(find.text(l10n.bitrateValueMbps(20)), findsNothing);
     await press(tester, LogicalKeyboardKey.channelUp);
     await tester.tap(find.byTooltip(l10n.guide));
     await tester.pump();
