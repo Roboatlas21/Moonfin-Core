@@ -2078,18 +2078,20 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     DateTime now, {
     String? additionalChannelId,
   }) async {
+    final includesPreview = additionalChannelId != null &&
+        !_programsLoadedWindows.containsKey(additionalChannelId);
     final ids = [
       ..._programsLoadedWindows.keys,
-      if (additionalChannelId != null &&
-          !_programsLoadedWindows.containsKey(additionalChannelId))
-        additionalChannelId,
+      if (includesPreview) additionalChannelId,
     ];
     if (ids.isEmpty) return;
+    final scope = _categoryWindowScope;
     final from = _windowStart.isBefore(now) ? _windowStart : now;
     final rolling = now.add(_guideWindow);
     final to = rolling.isAfter(_windowEnd) ? rolling : _windowEnd;
 
     for (var i = 0; i < ids.length; i += _programBatchSize) {
+      if (includesPreview && (_disposed || scope != _categoryWindowScope)) return;
       await replacePrograms(
         channelIds: ids.sublist(i, min(i + _programBatchSize, ids.length)),
         from: from,

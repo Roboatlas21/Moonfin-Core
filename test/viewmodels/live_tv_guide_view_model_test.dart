@@ -333,6 +333,46 @@ void main() {
     expect(vm.programsForChannel('c200').single.hasTimer, isTrue);
   });
 
+  test('a retired recording refresh skips the uncached mini-player preview', () async {
+    const previewId = 'c50';
+    _stubChannels(liveTv, _numberedChannels(51));
+    final held = Completer<void>();
+    var holdRefresh = false;
+    final requests = stubListings((ids, start) async {
+      if (holdRefresh && start == firstWindow) await held.future;
+      return _listings(ids, start: start);
+    });
+    stubListings(
+      (ids, start) => _listings(ids.where((id) => id == 'c0'), sports: true, start: start),
+      category: GuideFilter.sports,
+    );
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialSortBy: ChannelSortBy.number,
+      now: () => firstWindow,
+      previewChannelId: previewId,
+    );
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: firstWindow);
+    await selectFilter(vm, GuideFilter.sports);
+    final firstPage = requests.single;
+    expect(firstPage, hasLength(50));
+    expect(firstPage, isNot(contains(previewId)));
+    requests.clear();
+
+    holdRefresh = true;
+    final refresh = vm.recordingChanged();
+    await pumpEventQueue();
+    expect(requests, [firstPage]);
+    await vm.setWindowStart(nextWindow);
+    held.complete();
+    await refresh;
+
+    expect(requests, [firstPage, firstPage]);
+    expect(vm.unfilteredProgramsForChannel(previewId), isEmpty);
+    expect(vm.unfilteredProgramsForChannel('c0').single.startDate, nextWindow.toLocal());
+  });
+
   test('group search keeps the surfing lineup and partial replies retain confirmed groups', () async {
     final api = _useGroupedApi(client);
     final channels = [for (final id in ['1', '2', '3']) _channel(id, number: '10$id')];
