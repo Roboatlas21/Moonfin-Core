@@ -1194,6 +1194,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> _loadLatestCategorySearchMatches({int? browseMinHighWater}) async {
     final request = _categoryRequest;
     while (!_disposed && request == _categoryRequest) {
+      if (_categorySearchNeedsRefresh && _channelQuery.isNotEmpty) {
+        await _reloadPrograms();
+        return;
+      }
       final revision = _searchRevision;
       // Only the load that owns browsing may resume its interrupted page.
       if (browseMinHighWater != null &&

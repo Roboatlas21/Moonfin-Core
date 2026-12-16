@@ -575,6 +575,24 @@ void main() {
     });
   }
 
+  testTvGuide('mini-player Down reaches Browse while the first listings page loads', (tester) async {
+    stubLocalGroup();
+    final listings = Completer<void>();
+    final requests = stubListings((ids, _) async {
+      await listings.future;
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, miniPlayerMode: true, currentStation: 0, settle: false);
+    expect(requests, isNotEmpty);
+    expect(channelCells, findsNothing);
+
+    await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideMiniPlayer', to: 'GuideBrowse');
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideBrowse');
+
+    await releasePage(tester, listings, focus: 'GuideBrowse');
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:0');
+  });
+
   testTvGuide('Down from the mini-player reaches Guide Retry', (tester) async {
     when(() => liveTvApi.getChannels(
       sortBy: any(named: 'sortBy'),

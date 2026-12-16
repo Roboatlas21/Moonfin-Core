@@ -2875,7 +2875,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
         if (key.isDownKey) {
           _onNavigationKey();
-          if (_vm.state != GuideState.error && _vm.filteredChannels.isEmpty) {
+          if (_vm.state != GuideState.error &&
+              (_vm.state == GuideState.loading || _vm.filteredChannels.isEmpty)) {
             _browseFocus.requestFocus();
           } else {
             _focusLastChannelRow();
@@ -3092,7 +3093,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                 _focusMiniPlayer();
               } else if (key.isDownKey) {
                 _onNavigationKey();
-                _focusLastChannelRow();
+                if (_vm.state != GuideState.loading) _focusLastChannelRow();
               } else if (key.isTowardStart(_timelineDirection)) {
                 unawaited(_openFilterPicker());
               } else {

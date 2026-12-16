@@ -333,6 +333,28 @@ void main() {
     expect(vm.programsForChannel('c200').single.hasTimer, isTrue);
   });
 
+  test('a Search entered during category opening rechecks the new window', () async {
+    _stubChannels(liveTv, _numberedChannels(201));
+    final secondPage = Completer<Map<String, dynamic>>();
+    final windows = <DateTime>[];
+    final requests = stubListings((ids, start) {
+      if (start != firstWindow) return emptyPage;
+      if (ids.contains('c200')) return secondPage.future;
+      return _listings(['c0'], sports: true, start: start);
+    }, category: GuideFilter.sports, windows: windows);
+    final (vm, opening) = await startGuide(sportsFilter, windowStart: firstWindow);
+    expect(requests.last, ['c200']);
+
+    await vm.setWindowStart(nextWindow);
+    vm.setChannelQuery('Ch c0');
+    secondPage.complete(emptyPage);
+    await opening;
+
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels, isEmpty);
+    expect(windows, contains(nextWindow));
+  });
+
   test('a retired recording refresh skips the uncached mini-player preview', () async {
     const previewId = 'c50';
     _stubChannels(liveTv, _numberedChannels(51));
