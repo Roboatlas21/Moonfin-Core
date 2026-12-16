@@ -1137,6 +1137,23 @@ void main() {
     expect(_focusedLabel(), 'GuideWindowBar:0');
   });
 
+  testTvGuide('playback return keeps a newly entered copy of the launch query', (tester) async {
+    final router = await pumpRoutedGuide(tester);
+    final search = await searchFor(tester, 'Channel 1');
+    await playRow(tester, 0);
+
+    final releaseRefresh = holdNextRefresh();
+    notifyLiveTvRecordingsChanged();
+    await returnToGuide(tester, router, 'ch1');
+    await searchFor(tester, 'Channel 2');
+    await searchFor(tester, 'Channel 1');
+
+    releaseRefresh();
+    await _pumpFrames(tester);
+
+    expect(search.controller.text, 'Channel 1');
+  });
+
   testTvGuide('playback return leaves Search alone after the display mode changes', (tester) async {
     stubLocalGroup();
     await setDisplay(LiveTvCategoryDisplay.both);

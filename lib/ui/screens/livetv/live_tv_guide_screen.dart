@@ -224,6 +224,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _channelSearchKey = GlobalKey();
   final _channelSearchFocus = FocusNode(debugLabel: 'GuideSearch');
   final _channelSearch = TextEditingController();
+  int _channelSearchRevision = 0;
   Timer? _channelSearchDebounce;
   bool? _pickerSidePanel;
   bool get _pickerOpen => _pickerSidePanel != null;
@@ -2080,6 +2081,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   void _searchChannels(String value) {
+    _channelSearchRevision++;
     _usedChannelSearch = true;
     _channelSearchDebounce?.cancel();
     if (value.trim().isEmpty) {
@@ -4064,6 +4066,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     if (!mounted || _navigationRevision != navigation) return;
     final search = _channelSearch.text;
+    final searchRevision = _channelSearchRevision;
     await _vm.reloadIfStale(
       window: _layoutProfile.guideWindow,
       windowStart: guideLeftEdge(widget.now()),
@@ -4076,15 +4079,21 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _playbackReturnRevision == playbackReturn &&
         !_pickerOpen &&
         _vm.filterChoice == filter;
-    if (!sameGuideSelection() || _channelSearch.text != search) return;
+    if (!sameGuideSelection() ||
+        _channelSearchRevision != searchRevision ||
+        _channelSearch.text != search) {
+      return;
+    }
 
     if (confirmedChannelId != null) _clearChannelSearch();
     final restoredSearch = _channelSearch.text;
+    final restoredSearchRevision = _channelSearchRevision;
     bool canRestore() =>
         sameGuideSelection() &&
         _navigationRevision == navigation &&
         _mayTakeFocus &&
         !_channelSearchFocus.hasFocus &&
+        _channelSearchRevision == restoredSearchRevision &&
         _channelSearch.text == restoredSearch;
     if (!canRestore()) return;
 
