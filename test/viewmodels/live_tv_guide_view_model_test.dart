@@ -355,13 +355,14 @@ void main() {
     expect(windows, contains(nextWindow));
   });
 
-  for (final superseded in [false, true]) {
-    test('an incomplete preview refresh can retry (superseded: $superseded)', () async {
+  for (final (superseded, cached) in [(false, false), (true, false), (true, true)]) {
+    test('an incomplete preview refresh can retry (superseded: $superseded, cached: $cached)', () async {
       _stubChannels(liveTv, _numberedChannels(2));
       final preview = Completer<void>();
+      final interruptedCall = cached ? 2 : 1;
       var previewCalls = 0;
       stubListings((ids, start) async {
-        if (ids.contains('c1') && ++previewCalls == 1) {
+        if (ids.contains('c1') && ++previewCalls == interruptedCall) {
           if (!superseded) throw TimeoutException('preview listings');
           await preview.future;
         }
@@ -377,23 +378,24 @@ void main() {
       );
       addTearDown(vm.dispose);
       await vm.load(windowStart: firstWindow);
+      if (cached) await vm.recordingChanged();
       final states = <GuideState>[];
       vm.addListener(() => states.add(vm.state));
 
       final refresh = vm.recordingChanged();
       if (superseded) {
         await pumpEventQueue();
-        expect(previewCalls, 1);
+        expect(previewCalls, interruptedCall);
         await vm.replacePrograms(channelIds: ['c0'], from: firstWindow, to: nextWindow);
         preview.complete();
       }
       await refresh;
       expect(vm.filteredChannels.single.id, 'c0');
       expect(states, isNot(contains(GuideState.loading)));
-      expect(vm.unfilteredProgramsForChannel('c1'), isEmpty);
+      expect(vm.unfilteredProgramsForChannel('c1'), hasLength(cached ? 1 : 0));
 
       await vm.reloadIfRecordingsChanged();
-      expect(previewCalls, 2);
+      expect(previewCalls, interruptedCall + 1);
       expect(vm.unfilteredProgramsForChannel('c1').single.id, 'p-c1');
     });
   }

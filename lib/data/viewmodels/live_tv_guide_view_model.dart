@@ -2088,14 +2088,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final to = rolling.isAfter(_windowEnd) ? rolling : _windowEnd;
 
     for (var i = 0; i < ids.length; i += _programBatchSize) {
-      if (includesPreview && (_disposed || scope != _categoryWindowScope)) {
+      if (additionalChannelId != null &&
+          (_disposed || scope != _categoryWindowScope)) {
         return false;
       }
-      await replacePrograms(
-        channelIds: ids.sublist(i, min(i + _programBatchSize, ids.length)),
+      final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
+      final replaced = await replacePrograms(
+        channelIds: chunk,
         from: from,
         to: to,
       );
+      if (!replaced && chunk.contains(additionalChannelId)) return false;
     }
     if (!includesPreview) return true;
     if (_disposed || scope != _categoryWindowScope) return false;

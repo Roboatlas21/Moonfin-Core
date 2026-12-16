@@ -7,8 +7,8 @@ import '../epg_genre.dart';
 
 /// A single program in the guide grid. Pure presentation: the host positions it
 /// (left/width along the timeline) and owns focus, passing [focused]. The genre
-/// shows as a colored left bar on Material and a subtle dot on Apple; the on-now
-/// program gets a progress bar, scheduled recordings a recording mark.
+/// shows as a colored bar at the start on Material and a subtle dot on Apple.
+/// The on-now program gets a progress bar, and scheduled recordings get a mark.
 ///
 /// [placeholderLabel] renders centered muted text over neutral filler, for a
 /// real schedule gap. Leave it null for a genre-filtered hole, which must stay
@@ -173,8 +173,9 @@ class EpgProgramCell extends StatelessWidget {
       child: Stack(
         children: [
           if (!apple)
-            Positioned(
-              left: 0,
+            Positioned.directional(
+              textDirection: timelineDirection,
+              start: 0,
               top: 0,
               bottom: 0,
               child: Container(
@@ -313,9 +314,10 @@ class EpgProgramCell extends StatelessWidget {
           // rather than the genre colour, on its own visible track, and held
           // clear of the boundary marker by a visible gap.
           if (isLive && progress > 0)
-            Positioned(
-              left: apple ? 0 : separatorWidth + AppSpacing.spaceSm,
-              right: 0,
+            Positioned.directional(
+              textDirection: timelineDirection,
+              start: apple ? 0 : separatorWidth + AppSpacing.spaceSm,
+              end: 0,
               bottom: 0,
               child: LinearProgressIndicator(
                 value: progress.clamp(0.0, 1.0),
