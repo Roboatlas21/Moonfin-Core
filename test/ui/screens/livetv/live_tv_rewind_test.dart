@@ -563,6 +563,29 @@ void main() {
 
   ChannelCarousel carousel(WidgetTester tester) => tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
 
+  testTvPlayer('a failed same-station selection retries before adopting the group', (tester) async {
+    await pumpGroupPlayer(tester, native: false);
+    final guide = await openGuide(tester);
+    expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
+
+    manager.failedChannel = ard.id;
+    manager.publishBringup(PlaybackBringupState(
+      phase: PlaybackBringupPhase.failed,
+      itemId: ard.id,
+      sessionToken: manager.playbackSessionToken,
+    ));
+    guide.onChannelSelected!(const GuidePlaybackSelection(
+      channels: [ard, zdf],
+      index: 0,
+      filter: news,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(manager.playedChannelIds, ['ard', 'ard']);
+    await openCarousel(tester);
+    expect(carousel(tester).channels.map((card) => card.channelId), ['ard']);
+  });
+
   testTvPlayer('carousel waits for a group tune and loads an uncached station', (tester) async {
     final ready = await startNewsTune(tester, prewarm: true);
     await tester.pumpAndSettle();

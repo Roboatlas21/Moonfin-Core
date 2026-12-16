@@ -1985,7 +1985,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _closeGuideOverlay();
     if (_channelIsUp &&
         selection.channel.id == _currentChannel.id &&
-        _ownsChannelTune(_manager.bringupState)) {
+        _isCurrentTuneReady(_manager.bringupState)) {
       setState(() => _adoptGuideSelection(selection));
       _warmChannelCarousel();
       return;
