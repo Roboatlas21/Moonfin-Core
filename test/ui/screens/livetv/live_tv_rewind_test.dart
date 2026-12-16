@@ -24,6 +24,7 @@ import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
+import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_player_screen.dart';
 import 'package:moonfin/ui/screens/playback/appletv_livetv_player_host_screen.dart';
@@ -1350,6 +1351,29 @@ void main() {
     expect(returned, [null]);
   });
 
+
+  testWidgets('Browse cannot open while the embedded Guide is stopping playback', (tester) async {
+    stubGuideGroups();
+    final (router, _) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    await openGuide(tester);
+    final browse = find.byTooltip(l10n.filters).hitTestable();
+    expect(browse, findsOneWidget);
+
+    final teardown = Completer<void>();
+    manager.stopTeardown = teardown.future;
+    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+    expect(manager.stops, 1);
+    await tester.tap(browse);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final openedBrowse = find.byType(GuideFilterPicker).evaluate().isNotEmpty;
+
+    teardown.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(openedBrowse, isFalse);
+    expect(topLocation(router), Destinations.liveTvGuide);
+  });
 
   testWidgets('a failed exit leaves the embedded Guide open', (tester) async {
     final (router, returned) = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);

@@ -2474,6 +2474,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         currentProgram: _currentProgram,
         initialFilter: _guideFilter,
         onChannelSelected: _onGuideChannelSelected,
+        canOpenFilterPicker: () => !_isStopping,
         onFilterPanelChanged: (open) => setState(() => _filterPanelOpen = open),
         onClose: _closeGuideOverlay,
         onOpenRecordings: _openRecordings,

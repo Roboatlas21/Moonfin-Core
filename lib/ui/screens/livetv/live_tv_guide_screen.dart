@@ -118,6 +118,7 @@ class LiveTvGuideScreen extends StatefulWidget {
   final bool embedded;
 
   final ValueChanged<GuidePlaybackSelection>? onChannelSelected;
+  final bool Function()? canOpenFilterPicker;
 
   /// Lets the embedded player move the guide alongside its video surface.
   final ValueChanged<bool>? onFilterPanelChanged;
@@ -145,6 +146,7 @@ class LiveTvGuideScreen extends StatefulWidget {
     this.appleTvTextureId,
     this.embedded = false,
     this.onChannelSelected,
+    this.canOpenFilterPicker,
     this.onFilterPanelChanged,
     this.onClose,
     this.onOpenRecordings,
@@ -1966,7 +1968,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Future<void> _openFilterPicker() async {
-    if (_pickerOpen || !_mayTakeFocus) return;
+    if (_pickerOpen || !_mayTakeFocus || widget.canOpenFilterPicker?.call() == false) {
+      return;
+    }
     _cancelPendingVerticalMove();
     _pendingPickerRestore = null;
     _suppressPickerRestorePrefetch = false;
