@@ -275,6 +275,7 @@ void main() {
     int? currentStation,
     GuideProgram? currentProgram,
     ValueChanged<GuidePlaybackSelection>? onChannelSelected,
+    LiveTvGuideBackController? backController,
     DateTime Function() now = DateTime.now,
     Size size = const Size(900, 700),
     bool settle = true,
@@ -303,6 +304,7 @@ void main() {
                 ? onChannelSelected ?? (_) {}
                 : null,
             onClose: miniPlayerMode ? () {} : null,
+            backController: backController,
           ),
           embedded: miniPlayerMode,
         ),
@@ -518,6 +520,20 @@ void main() {
     expect(_fixtureWindowStart, guideLeftEdge(now));
     expect(find.byType(EpgNowNextCard), findsNothing);
     await releasePage(tester, nextWindow, focus: 'GuideChannel:1');
+  });
+
+  testWidgets('Now/Next Back can leave after restoring the saved Search result', (tester) async {
+    await useNowNext();
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch0');
+    final back = LiveTvGuideBackController();
+    await pumpGuide(tester, size: phone, backController: back);
+    await searchFor(tester, 'Channel');
+    await focus(tester, 'GuideChannel:1');
+
+    expect(back.consumeBackPress(), isTrue);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:0');
+    expect(back.consumeBackPress(), isFalse);
   });
 
   const shortcut = 'GuideShortcut:category:movies';

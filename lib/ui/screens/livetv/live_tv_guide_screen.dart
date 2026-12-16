@@ -3833,10 +3833,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       index = 0;
     }
     if (compactSearch || _channelSearch.text.trim().isNotEmpty) {
-      await _restoreChannelFocus(
+      final restored = await _restoreChannelFocus(
         channels[index].id,
         () => canRestore() && _gridHasFocus,
       );
+      if (restored != null && canRestore()) _trackChannelFocus(restored);
       _resettingToEntryState = false;
       return;
     }
