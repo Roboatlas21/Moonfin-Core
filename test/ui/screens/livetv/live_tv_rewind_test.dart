@@ -706,19 +706,21 @@ void main() {
     await openCarousel(tester, ['news24', 'zdf']);
   });
 
-  testWidgets('selecting the old station retunes it when another request owns playback', (tester) async {
-    await pumpGroupPlayer(tester, native: false);
-    await openGuide(tester);
-    await playReplacement('other');
-    await tester.pump();
-    await tester.tap(find.byWidgetPredicate(
-      (widget) => widget is GestureDetector && widget.key == const ValueKey('ard'),
-    ));
-    await tester.pumpAndSettle();
+  for (final native in [false, true]) {
+    testWidgets('selecting the old station retunes after a playback replacement (native: $native)', (tester) async {
+      await pumpGroupPlayer(tester, native: native);
+      await openGuide(tester, native: native);
+      await playReplacement('other');
+      await tester.pump();
+      await tester.tap(find.byWidgetPredicate(
+        (widget) => widget is GestureDetector && widget.key == const ValueKey('ard'),
+      ));
+      await tester.pumpAndSettle();
 
-    expect(manager.playedChannelIds, ['ard', 'other', 'ard']);
-    await tester.pumpWidget(const SizedBox());
-  });
+      expect(manager.playedChannelIds, ['ard', 'other', 'ard']);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   for (final newSession in [false, true]) {
     testTvPlayer('carousel stays on a successful startup fallback (new session: $newSession)', (tester) async {
@@ -1308,8 +1310,8 @@ void main() {
 
   for (final native in [false, true]) {
     for (final outcome in [
-      'ready', 'failed', 'ready then failed', 'late ready',
-      if (!native) ...['replaced after ready', 'replaced after failure'],
+      'ready', 'failed', 'ready then failed', 'late ready', 'replaced after ready',
+      if (!native) 'replaced after failure',
     ]) {
       testWidgets(
         'Back reports the current tune result (native: $native, $outcome)',

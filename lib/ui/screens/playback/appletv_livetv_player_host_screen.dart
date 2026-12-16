@@ -78,6 +78,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   bool _inGuide = false;
   bool _recordingFlow = false;
   bool _channelIsUp = false;
+  int? _confirmedTuneRequest;
 
   /// Holds landscape until the viewer unlocks rotation, like the Flutter player.
   bool _orientationLocked = true;
@@ -452,6 +453,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   }
 
   void _finishChannelTune(GuidePlaybackSelection? selection) {
+    _confirmedTuneRequest = _manager.playbackRequestRevision;
     _channelIsUp = true;
     if (selection != null) {
       _adoptGuideSelection(selection);
@@ -529,7 +531,11 @@ class _AppleTvLiveTvPlayerHostScreenState
       return;
     }
 
-    final keepPlaying = sameChannel && _channelIsUp;
+    final state = _manager.bringupState;
+    final keepPlaying =
+        sameChannel &&
+        state.phase == PlaybackBringupPhase.ready &&
+        _ownsCurrentChannel(state);
     _switching = true;
     try {
       _pendingGuideSelection = selection;
@@ -1168,10 +1174,20 @@ class _AppleTvLiveTvPlayerHostScreenState
     }
   }
 
-  String? get _confirmedChannelOnExit =>
-      _channelIsUp && _manager.bringupState.phase != PlaybackBringupPhase.failed
-      ? _currentChannel.id
-      : null;
+  bool _ownsCurrentChannel(PlaybackBringupState state) =>
+      _channelIsUp &&
+      _confirmedTuneRequest == _manager.playbackRequestRevision &&
+      state.itemId == _currentChannel.id &&
+      state.sessionToken != null &&
+      state.sessionToken == _manager.playbackSessionToken;
+
+  String? get _confirmedChannelOnExit {
+    final state = _manager.bringupState;
+    return state.phase != PlaybackBringupPhase.failed &&
+            _ownsCurrentChannel(state)
+        ? _currentChannel.id
+        : null;
+  }
 
   void _handleExit() {
     if (_exiting || _inGuide || !mounted) return;
