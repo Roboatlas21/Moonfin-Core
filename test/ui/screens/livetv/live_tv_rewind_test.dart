@@ -164,7 +164,8 @@ class _Manager extends PlaybackManager {
   }) async {
     final id = (items.first as AggregatedItem).id;
     playedChannelIds.add(id);
-    _requestRevision++;
+    final request = ++_requestRevision;
+    final previousSession = _session;
     final teardown = nextTuneTeardown;
     nextTuneTeardown = null;
     if (teardown != null) {
@@ -175,6 +176,7 @@ class _Manager extends PlaybackManager {
         ),
       );
       await teardown.future;
+      if (request != _requestRevision || previousSession != _session) return;
     }
     var session = ++_session;
     void publish(PlaybackBringupPhase phase) {
@@ -191,6 +193,7 @@ class _Manager extends PlaybackManager {
     final ready = nextTuneReady;
     nextTuneReady = null;
     if (ready != null) await ready.future;
+    if (request != _requestRevision || session != _session) return;
     if (failedBeforeReady) {
       failedBeforeReady = false;
       publish(PlaybackBringupPhase.failed);
@@ -204,6 +207,7 @@ class _Manager extends PlaybackManager {
       publish(PlaybackBringupPhase.ready);
       onReadyPublished?.call();
     }
+    if (request != _requestRevision || session != _session) return;
     if (id == failedChannel) publish(PlaybackBringupPhase.failed);
     state.setPlaying(id != failedChannel);
   }
@@ -1265,6 +1269,8 @@ void main() {
     expect(topLocation(router), Destinations.liveTvGuide);
     expect(returned, [null]);
     firstTune.complete();
+    await tester.pump();
+    expect(manager.state.isPlaying, isFalse);
   });
 
   testWidgets('Stop ends the stream and goes back to the guide', (
