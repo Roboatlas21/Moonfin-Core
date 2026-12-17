@@ -522,6 +522,7 @@ void main() {
         fields: any(named: 'fields'),
         enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
         userId: any(named: 'userId'),
+        addCurrentProgram: false,
       )).thenAnswer((_) async => {'Items': carouselChannels});
     }
     guideRequest(api).thenAnswer((_) async => const {'Items': []});
@@ -886,7 +887,7 @@ void main() {
         expect(retry, findsOneWidget);
         firstTune.complete();
       } else {
-        await tester.pumpAndSettle();
+        await tester.pump();
         String? focusedAction() {
           final context = FocusManager.instance.primaryFocus?.context;
           if (context == null || !context.mounted) return null;
@@ -1094,7 +1095,8 @@ void main() {
       if (queuedMessage) {
         await GetIt.instance<NativeApplePlayerBackend>().suspendPlayer();
         messenger.showSnackBar(const SnackBar(content: Text('Other message'), duration: Duration(minutes: 1)));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
       }
       await expireTune(tester);
       expect(controls.messages, queuedMessage ? isEmpty : [l10n.retry]);

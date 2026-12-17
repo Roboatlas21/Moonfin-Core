@@ -1840,6 +1840,7 @@ void main() {
       fields: any(named: 'fields'),
       enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
       userId: 'user',
+      addCurrentProgram: false,
     )).thenAnswer((_) => lineup.future);
     clock = nextWindow;
     final reentry = vm.reloadIfStale(windowStart: nextWindow);

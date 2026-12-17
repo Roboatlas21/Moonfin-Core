@@ -27,6 +27,7 @@ void main() {
     final lineup = await api.getChannelGroups(userId: 'viewer');
     expect(fake.requests.single.queryParameters, containsPair('UserId', 'viewer'));
     expect(fake.last.queryParameters['Fields'], 'ImageTags,UserData,Tags');
+    expect(fake.last.queryParameters['AddCurrentProgram'], isFalse);
     expect(lineup.channels!.map((row) => row['Id']), ['one', 'two', 'three']);
     expect(lineup.channelsComplete, isFalse);
     expect(lineup.endpointAvailable, isTrue);

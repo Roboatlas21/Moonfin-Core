@@ -604,6 +604,7 @@ void main() {
       fields: any(named: 'fields'),
       enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
       userId: any(named: 'userId'),
+      addCurrentProgram: false,
     )).thenAnswer((_) async => throw TimeoutException('channel lineup'));
     await pumpGuide(tester, miniPlayerMode: true);
     await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideMiniPlayer', to: 'GuideErrorRetry');

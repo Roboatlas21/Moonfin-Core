@@ -17,6 +17,7 @@ class EmbyLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       fields: 'ImageTags,UserData,Tags',
       enableTotalRecordCount: false,
       userId: userId,
+      addCurrentProgram: false,
     );
     final items = response['Items'];
     if (items is! List) {
