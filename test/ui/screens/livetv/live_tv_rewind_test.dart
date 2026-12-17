@@ -691,12 +691,21 @@ void main() {
     await failZdfTune(tester, fromSports: false);
     expect(manager.playedChannelIds, ['news24', 'zdf']);
 
-    await openCarousel(tester, ['ard', 'news24'], selected: 'news24');
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvChannels');
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
+    expectCarousel(tester, ['ard', 'news24'], selected: 'news24');
+
     manager.failedChannel = 'news24';
     await pressAndSettle(tester, LogicalKeyboardKey.select);
     expect(manager.playedChannelIds, ['news24', 'zdf', 'news24']);
     expect(find.byType(ChannelCarousel), findsNothing);
-    expect(find.text(l10n.retry).hitTestable(), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvRetry');
+
+    manager.failedChannel = null;
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
+    expect(manager.playedChannelIds, ['news24', 'zdf', 'news24', 'news24']);
   });
 
   testTvPlayer('named group carousel follows the supplied surfing order', (tester) async {
