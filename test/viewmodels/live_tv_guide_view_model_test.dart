@@ -971,6 +971,30 @@ void main() {
     expect(vm.hasUnfilteredListingsFor('current'), isTrue);
   });
 
+  test('cold carousel discovery preserves listings already loaded for a new lineup', () async {
+    final api = _useGroupedApi(client);
+    liveTv = api;
+    final discovery = Completer<ChannelGroupLineup>();
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) => discovery.future);
+    final oldListings = Completer<void>();
+    final requests = stubListings((ids, start) async {
+      if (ids.contains('old')) await oldListings.future;
+      return _listings(ids, start: start);
+    });
+    final (vm, opening) = await startGuide(all, initialChannelIds: ['old']);
+    await vm.ensureProgramsForChannels(['new'], fromPlaybackLineup: true);
+
+    discovery.complete(ChannelGroupLineup(const {}, channels: [_channel('old')]));
+    await pumpEventQueue();
+    final keptNewListings = vm.hasUnfilteredListingsFor('new');
+    oldListings.complete();
+    await opening;
+
+    expect(requests, [['new'], ['old']]);
+    expect(keptNewListings, isTrue);
+    expect(vm.hasUnfilteredListingsFor('new'), isTrue);
+  });
+
   for (final (name, choice, clearSearch) in [
     ('shared listings recover in a named group', local, false),
     ('shared listings recover in Favorites Search', favoritesFilter, false),

@@ -1045,6 +1045,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _atLivePosition = livePosition;
     _lineupSession = null;
     _state = GuideState.loading;
+    // A cold carousel can fetch newly visible listings during lineup discovery.
+    if (initialChannelIds != null) _resetPrograms();
     _notifyListeners();
 
     try {
@@ -1063,7 +1065,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       } else {
         // A targeted open (the carousel) fetches only its neighbourhood. The
         // guide's default still walks the ordered batches.
-        _resetPrograms();
         await ensureProgramsForChannels(
           initialChannelIds,
           isCurrent: ownsLoad,
