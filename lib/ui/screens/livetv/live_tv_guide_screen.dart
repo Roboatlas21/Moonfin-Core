@@ -4085,10 +4085,19 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     var channels = _vm.surfingChannels;
     var index = channels.indexWhere((channel) => channel.id == channelId);
     if (index < 0) {
-      // A window change can remove a category row while details are open.
-      if (!fromDetails || !_vm.filter.isProgrammeCategory) return;
+      if (!fromDetails) return;
       final channel = _vm.channelForId(channelId);
       if (channel == null) return;
+      if (_vm.filterChoice.$2 != null) {
+        final message = AppLocalizations.of(context)
+            .failedToPlayChannel(channel.name);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+        return;
+      }
+      // A window change can remove a category row while details are open.
+      if (!_vm.filter.isProgrammeCategory) return;
       channels = [...channels, channel]
         ..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
       index = channels.indexOf(channel);

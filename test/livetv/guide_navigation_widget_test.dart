@@ -1025,6 +1025,27 @@ void main() {
     expectSelection(playerSelection(tester), 'ch0', sports);
   });
 
+  testTvGuide('Watch reports a station removed from a named group', (tester) async {
+    channelCount = 2;
+    var now = guideTime(15);
+    stubGroups(const {'ch0': {'Local'}, 'ch1': {'Local'}});
+    await pumpRoutedGuide(tester, now: () => now, filter: local);
+    await press(tester, LogicalKeyboardKey.enter, from: 'GuideProgramRow0:1');
+    expect(_alertDialog, findsOneWidget);
+
+    stubGroups(const {'ch0': {'Other'}, 'ch1': {'Local'}});
+    now = now.add(const Duration(hours: 1));
+    _fixtureWindowStart = guideLeftEdge(now);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _pumpFrames(tester);
+
+    await watchHiddenStation(tester);
+    expect(find.text('Failed to play Channel 0'), findsOneWidget);
+    expect(find.text('Player'), findsNothing);
+    expect(find.widgetWithText(EpgChannelCell, 'Channel 1'), findsWidgets);
+  });
+
   GuideProgram stationProgram(String id, String name, DateTime start, {int minutes = 10, bool recorded = false}) => GuideProgram(
     id: id,
     channelId: 'ch0',
