@@ -633,12 +633,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         if (!_programsLoadedWindows.containsKey(channel.id)) channel.id,
     ];
     try {
-      await _ensureProgramsForChannels(missingFavorites(), isCurrent: ownsRestore);
+      await ensureProgramsForChannels(missingFavorites(), isCurrent: ownsRestore);
       if (!ownsRestore()) return;
       // The previous search can finish a shared request without loading it.
       final missing = missingFavorites();
       if (missing.isEmpty) return;
-      await _ensureProgramsForChannels(missing, isCurrent: ownsRestore);
+      await ensureProgramsForChannels(missing, isCurrent: ownsRestore);
       if (ownsRestore() && missingFavorites().isNotEmpty) {
         throw StateError('Favorite listings did not finish loading');
       }
@@ -665,7 +665,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _filter == GuideFilter.favorites;
     while (current()) {
       final scope = _listingScope;
-      await _ensureProgramsForChannels(
+      await ensureProgramsForChannels(
         filteredChannels.map((c) => c.id).toList(),
         isCurrent: () => current() && scope == _listingScope,
       );
@@ -1547,6 +1547,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _atLivePosition = true;
   }
 
+  bool _hasCompleteGroups(ChannelGroupLineup? lineup) =>
+      lineup != null && !lineup.partial && lineup.channelsComplete;
+
   Future<bool> _fetchChannels(int loadGeneration) async {
     final revision = userDataSync.revision;
     final session = userDataSync.session;
@@ -1560,8 +1563,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     // Keep confirmed memberships even if we need the regular channel list.
     final groupedChannels =
-        api is DirectChannelGroupApi ||
-            (groups?.partial == false && groups?.channelsComplete == true)
+        api is DirectChannelGroupApi || _hasCompleteGroups(groups)
         ? groups?.channels
         : null;
     final response = groupedChannels == null
@@ -1636,10 +1638,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void _applyChannelGroups(ChannelGroupLineup? lineup, (int, String?) viewer) {
     _channelGroups = lineup?.groupsByChannelId ?? const {};
-    _programmeCategories =
-        lineup != null && !lineup.partial && lineup.channelsComplete
-        ? lineup.programmeCategories
-        : null;
+    final complete = _hasCompleteGroups(lineup);
+    _programmeCategories = complete ? lineup?.programmeCategories : null;
     final counts = <String, int>{};
     for (final channel in _channels) {
       for (final label in _channelGroups[channel.id] ?? const <String>{}) {
@@ -1652,9 +1652,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final sameViewer = _groupViewer == null || _groupViewer == viewer;
     final group = _selectedGroup ?? (sameViewer ? _groupToRestore : null);
     _selectedGroup = counts.containsKey(group) ? group : null;
-    final incomplete =
-        lineup == null || lineup.partial || !lineup.channelsComplete;
-    _groupToRestore = sameViewer && incomplete && _selectedGroup == null
+    _groupToRestore = sameViewer && !complete && _selectedGroup == null
         ? group
         : null;
     _groupViewer = viewer;
@@ -1777,16 +1775,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// scroll high-water mark (e.g. favorites). Loads only the missing ones.
   /// The player's lineup can include channels absent from the carousel cache.
   Future<void> ensureProgramsForChannels(
-    List<String> channelIds, {
-    bool Function()? isCurrent,
-    bool fromPlaybackLineup = false,
-  }) => _ensureProgramsForChannels(
-    channelIds,
-    isCurrent: isCurrent,
-    fromPlaybackLineup: fromPlaybackLineup,
-  );
-
-  Future<void> _ensureProgramsForChannels(
     List<String> channelIds, {
     bool Function()? isCurrent,
     bool fromPlaybackLineup = false,

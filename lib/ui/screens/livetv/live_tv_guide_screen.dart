@@ -521,16 +521,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           : null;
       final navigation = _navigationRevision;
       final filter = _vm.filterChoice;
-      bool canRestoreProgram() {
-        final focus = FocusManager.instance.primaryFocus;
-        return _canRestoreFocus(navigation, filter) &&
-            _pendingVerticalMove == null &&
-            (focus == programFocus ||
-                focus == oldRailFocus ||
-                _miniPlayerFocusNode.hasFocus ||
-                focus is FocusScopeNode ||
-                focus == null);
-      }
+      bool canRestoreProgram() =>
+          _canRestoreFocus(navigation, filter) &&
+          _pendingVerticalMove == null &&
+          (_focusUnchangedOrUnset(programFocus) ||
+              FocusManager.instance.primaryFocus == oldRailFocus ||
+              _miniPlayerFocusNode.hasFocus);
 
       _refreshFocusedChannelAfterLineupChange(previousIds);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -643,6 +639,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     ], replace: true);
   }
 
+  bool get _searchOrBrowseFocused =>
+      _browseFocus.hasFocus || _channelSearchFocus.hasFocus;
+
   /// True unless focus is sitting on one of this screen's non-grid controls.
   /// A genre filter switch changes the lineup and would otherwise yank focus
   /// back into the grid while the user is still on a filter chip or the
@@ -651,9 +650,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final focus = FocusManager.instance.primaryFocus;
     if (focus == null ||
         !_mayTakeFocus ||
-        _browseFocus.hasFocus ||
-        _guideErrorRetryFocus.hasFocus ||
-        _channelSearchFocus.hasFocus) {
+        _searchOrBrowseFocused ||
+        _guideErrorRetryFocus.hasFocus) {
       return false;
     }
     return !_shortcutNodes.containsValue(focus) &&
@@ -909,10 +907,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
     bool canRestore() {
-      final ownsFocus =
-          _canRestoreFocus(navigation) &&
-          !_browseFocus.hasFocus &&
-          !_channelSearchFocus.hasFocus;
+      final ownsFocus = _canRestoreFocus(navigation) && !_searchOrBrowseFocused;
       if (ownsFocus &&
           _vm.state == GuideState.loading &&
           _pendingGuideWindow != null) {
@@ -948,8 +943,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (widget.miniPlayerMode ||
         _didRestoreInitialChannelFocus ||
         _usedChannelSearch ||
-        _browseFocus.hasFocus ||
-        _channelSearchFocus.hasFocus ||
+        _searchOrBrowseFocused ||
         _vm.state != GuideState.ready ||
         _vm.filteredChannels.isEmpty) {
       return;
@@ -965,8 +959,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           final canRestore =
               _canRestoreFocus(navigation, choice) &&
               !_usedChannelSearch &&
-              !_browseFocus.hasFocus &&
-              !_channelSearchFocus.hasFocus;
+              !_searchOrBrowseFocused;
           if (canRestore &&
               _vm.state == GuideState.loading &&
               _pendingGuideWindow != null) {
@@ -1053,6 +1046,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       !_pickerOpen &&
       _navigationRevision == navigation &&
       (choice == null || _vm.filterChoice == choice);
+
+  bool _focusUnchangedOrUnset(FocusNode? original) {
+    final focus = FocusManager.instance.primaryFocus;
+    return focus == original || focus is FocusScopeNode || focus == null;
+  }
 
   void _focusChannelRow(int index, {bool animate = true}) {
     if (!_mayTakeFocus) return;
@@ -1610,8 +1608,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       final lookup = _pendingMiniPlayerLookup;
       if (lookup != null &&
           _canRestoreFocus(lookup.navigation) &&
-          !_browseFocus.hasFocus &&
-          !_channelSearchFocus.hasFocus) {
+          !_searchOrBrowseFocused) {
         _pendingMiniPlayerLookup = null;
         _didInitializeMiniPlayerMode = false;
       }
@@ -2160,14 +2157,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       unawaited(
         _restoreChannelFocus(
           focusedProgramme.channelId,
-          () {
-            final focus = FocusManager.instance.primaryFocus;
-            return _canRestoreFocus(navigation, filter) &&
-                search == _channelSearchRevision &&
-                (focus == originalFocus ||
-                    focus is FocusScopeNode ||
-                    focus == null);
-          },
+          () =>
+              _canRestoreFocus(navigation, filter) &&
+              search == _channelSearchRevision &&
+              _focusUnchangedOrUnset(originalFocus),
           fallbackToFirst: true,
           programSelection: focusedProgramme,
         ),
@@ -3601,8 +3594,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     required bool livePosition,
     DateTime? programAnchor,
   }) async {
-    final focusManager = FocusManager.instance;
-    final focus = focusManager.primaryFocus;
+    final focus = FocusManager.instance.primaryFocus;
     final selection = _selection;
     final program = _rowStates.values.any((row) => row.hasPrimaryFocus)
         ? selection
@@ -3632,19 +3624,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     focus?.unfocus(disposition: UnfocusDisposition.scope);
     await _vm.setWindowStart(start, livePosition: livePosition);
 
-    bool canRestore() {
-      final currentFocus = focusManager.primaryFocus;
-      return _mayTakeFocus &&
-          !_pickerOpen &&
-          intent ==
-              (_vm.filterChoice, _channelSearch.text, _navigationRevision) &&
-          _vm.windowStart == start &&
-          _vm.atLivePosition == livePosition &&
-          _vm.state == GuideState.ready &&
-          (currentFocus == focus ||
-              currentFocus is FocusScopeNode ||
-              currentFocus == null);
-    }
+    bool canRestore() =>
+        _mayTakeFocus &&
+        !_pickerOpen &&
+        intent == (_vm.filterChoice, _channelSearch.text, _navigationRevision) &&
+        _vm.windowStart == start &&
+        _vm.atLivePosition == livePosition &&
+        _vm.state == GuideState.ready &&
+        _focusUnchangedOrUnset(focus);
 
     if (!canRestore()) return;
     if (_vm.filteredChannels.isEmpty) {
