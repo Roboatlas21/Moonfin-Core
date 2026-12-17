@@ -165,7 +165,6 @@ class _Manager extends PlaybackManager {
     final id = (items.first as AggregatedItem).id;
     playedChannelIds.add(id);
     final request = ++_requestRevision;
-    final previousSession = _session;
     final teardown = nextTuneTeardown;
     nextTuneTeardown = null;
     if (teardown != null) {
@@ -176,7 +175,6 @@ class _Manager extends PlaybackManager {
         ),
       );
       await teardown.future;
-      if (request != _requestRevision || previousSession != _session) return;
     }
     var session = ++_session;
     void publish(PlaybackBringupPhase phase) {
