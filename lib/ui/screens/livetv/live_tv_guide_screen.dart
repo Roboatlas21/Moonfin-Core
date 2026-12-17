@@ -1427,8 +1427,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _maybeLoadMore(int index) {
     if (_suppressPickerRestorePrefetch) return;
-    if (index + _kProgramPrefetchRows >= _vm.programsHighWater &&
-        _vm.hasMorePrograms) {
+    if (index + _kProgramPrefetchRows >= _vm.programsHighWater) {
       unawaited(_vm.loadMorePrograms());
     }
   }
@@ -2593,16 +2592,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     List<GuideChannel> channels, {
     required bool compactSearch,
   }) {
+    final hasMorePrograms = _vm.hasMorePrograms;
     return ListView.builder(
       controller: _nowNextScrollController,
-      physics: _vm.hasMorePrograms
-          ? const AlwaysScrollableScrollPhysics()
-          : null,
+      physics: hasMorePrograms ? const AlwaysScrollableScrollPhysics() : null,
       key: compactSearch ? null : ValueKey(_vm.filterChoice),
       padding: compactSearch ? null : const EdgeInsets.fromLTRB(8, 4, 8, 16),
       itemCount: channels.length,
       itemBuilder: (context, index) {
-        _maybeLoadMore(index);
+        if (hasMorePrograms) _maybeLoadMore(index);
         final channel = channels[index];
         if (compactSearch) {
           // This row can reuse a focus node from the full grid.
@@ -3165,7 +3163,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildGuideGrid(List<GuideChannel> channels) {
     final guideWidth = _totalGuideWidth();
     final profile = _layoutProfile;
-    final pagingPhysics = _vm.hasMorePrograms
+    final hasMorePrograms = _vm.hasMorePrograms;
+    final pagingPhysics = hasMorePrograms
         ? const AlwaysScrollableScrollPhysics()
         : null;
 
@@ -3213,7 +3212,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                   itemCount: channels.length,
                   itemExtent: profile.rowHeight,
                   itemBuilder: (context, index) {
-                    _maybeLoadMore(index);
+                    if (hasMorePrograms) _maybeLoadMore(index);
                     return _buildChannelCell(channels[index], index);
                   },
                 ),
