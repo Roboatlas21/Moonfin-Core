@@ -710,7 +710,11 @@ class _AppleTvLiveTvPlayerHostScreenState
     // A previously loaded window needs to be sent again even on a cache hit.
     _onScheduleChanged();
     final warm = _carouselPrewarm;
-    if (warm == null || ids.isEmpty) return;
+    if (warm == null) return;
+    if (ids.isEmpty) {
+      warm.viewModel.setVisibleCarouselChannels(const []);
+      return;
+    }
     if (!warm.isWarm) await warm.ensureReady();
     if (!mounted || !identical(_visibleChannelIds, ids)) return;
     await warm.ensureVisibleChannels(

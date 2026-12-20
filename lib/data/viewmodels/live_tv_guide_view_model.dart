@@ -1830,9 +1830,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final now = fromPlaybackLineup ? _now() : null;
     final window = now == null
         ? null
-        : !now.isBefore(_windowStart) && now.isBefore(_windowEnd)
+        : _carouselIds == null &&
+              !now.isBefore(_windowStart) &&
+              now.isBefore(_windowEnd)
         ? (_windowStart, _windowEnd)
-        : (now.subtract(rollingRefreshLookback), now.add(rollingRefreshHorizon));
+        : _rollingWindow(now);
     final missing = channelIds
         .where((id) => !_hasLoadedPrograms(id, now))
         .toList();
@@ -1908,6 +1910,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   @visibleForTesting
   static const rollingRefreshHorizon = _defaultGuideWindow;
 
+  (DateTime, DateTime) _rollingWindow(DateTime now) => (
+    now.subtract(rollingRefreshLookback),
+    now.add(rollingRefreshHorizon),
+  );
+
   Timer? _boundaryTimer;
   DateTime? _boundaryDueAt;
   Future<void>? _carouselRefreshInFlight;
@@ -1928,8 +1935,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// Arms a one-shot refresh on the next unprocessed future program boundary.
   ///
-  /// Boundary fetches preserve the guide viewport. Carousel prewarming uses
-  /// [refreshCarouselPrograms] for a bounded rolling window instead.
+  /// The Guide keeps its viewport. The carousel follows live playback.
   ///
   /// This view model isn't a lifecycle observer: the surface that owns it must
   /// call this again on app resume, because timers don't fire while suspended.
@@ -2071,36 +2077,47 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     scheduleBoundaryRefresh();
   }
 
-  // Keep earlier groups cached, but only refresh the current playback lineup.
-  List<GuideChannel>? _carouselLineup;
+  // Browsing adds a second neighbourhood without displacing the playing one.
+  List<String> _tunedIds = const [];
   Set<String>? _carouselIds;
 
-  void setCarouselLineup(List<GuideChannel> channels) {
-    if (identical(channels, _carouselLineup)) return;
-    _carouselLineup = channels;
-    _carouselIds = {for (final channel in channels) channel.id};
+  void setCarouselTune(List<String> ids) {
+    _tunedIds = ids;
+    setVisibleCarouselChannels(const []);
+  }
+
+  void setVisibleCarouselChannels(List<String> ids) {
+    final active = {..._tunedIds, ...ids};
+    final now = _now();
+    // Listings can run out before the end of the requested time range.
+    for (final id in active) {
+      if (_carouselIds?.contains(id) == true) continue;
+      final programs = _programsByChannel[id];
+      if (programs != null && _expired(programs, now)) {
+        _programsLoadedWindows.remove(id);
+      }
+    }
+    _carouselIds = active;
   }
 
   List<String> _prepareRefreshIds() {
-    final lineup = _carouselIds;
-    if (lineup == null) return _programsLoadedWindows.keys.toList();
-    final active = _programsByChannel.keys.where(lineup.contains);
-    // Keep old listings visible, but recheck stations that missed this refresh
-    // the next time their group becomes active.
-    _programsLoadedWindows.removeWhere((id, _) => !lineup.contains(id));
-    return active.toList();
+    final active = _carouselIds;
+    if (active == null) return _programsLoadedWindows.keys.toList();
+    // A recording change can invalidate timer badges on cached, offscreen rows.
+    // Otherwise their existing coverage remains usable on a return visit.
+    if (_loadedRecordingRevision != liveTvRecordingRevision.value) {
+      _programsLoadedWindows.removeWhere((id, _) => !active.contains(id));
+    }
+    return active.where(_programsByChannel.containsKey).toList();
   }
 
-  Iterable<List<GuideProgram>> get _refreshPrograms {
-    final lineup = _carouselIds;
-    if (lineup == null) return _programsByChannel.values;
-    return _programsByChannel.entries
-        .where((entry) => lineup.contains(entry.key))
-        .map((entry) => entry.value);
-  }
+  Iterable<List<GuideProgram>> get _refreshPrograms =>
+      _carouselIds?.map((id) => _programsByChannel[id]).nonNulls ??
+      _programsByChannel.values;
 
   Future<void> _refreshCarouselPrograms() async {
     final now = _now();
+    final recordingRevision = liveTvRecordingRevision.value;
     final ids = _prepareRefreshIds();
     if (ids.isEmpty) {
       scheduleBoundaryRefresh();
@@ -2108,17 +2125,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
 
     final generation = ++_programGeneration;
-    final from = now.subtract(rollingRefreshLookback);
-    final to = now.add(rollingRefreshHorizon);
+    final (from, to) = _rollingWindow(now);
 
-    final lineup = _carouselIds;
+    final tune = _tunedIds;
     try {
       for (var i = 0; i < ids.length; i += _programBatchSize) {
         final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
         final response = await _fetchGuide(channelIds: chunk, from: from, to: to);
-        if (_disposed ||
-            generation != _programGeneration ||
-            lineup != _carouselIds) {
+        if (_disposed || generation != _programGeneration || tune != _tunedIds) {
           _rearmBoundaryIfEnabled();
           return;
         }
@@ -2135,12 +2149,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
 
+    if (_carouselIds != null) _loadedRecordingRevision = recordingRevision;
     _processedBoundaries.removeWhere((boundary) => !boundary.isAfter(now));
     _scheduleAfterRollingRefresh();
   }
 
-  /// Refreshes loaded channels over a range that spans the guide viewport,
-  /// in batches, so no surface's coverage can shrink to a rolling horizon.
+  /// Only the full Guide needs to retain listings back to its viewport start.
   Future<bool> _refreshLoadedChannels(
     DateTime now, {
     String? additionalChannelId,
@@ -2149,9 +2163,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         !_programsLoadedWindows.containsKey(additionalChannelId);
     final ids = _prepareRefreshIds();
     final scope = _categoryWindowScope;
-    final from = _windowStart.isBefore(now) ? _windowStart : now;
     final rolling = now.add(_guideWindow);
-    final to = rolling.isAfter(_windowEnd) ? rolling : _windowEnd;
+    final (from, to) = _carouselIds != null
+        ? _rollingWindow(now)
+        : (
+            _windowStart.isBefore(now) ? _windowStart : now,
+            rolling.isAfter(_windowEnd) ? rolling : _windowEnd,
+          );
 
     for (var i = 0; i < ids.length; i += _programBatchSize) {
       if (additionalChannelId != null &&
@@ -2220,16 +2238,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// True when some channel with cached programs has run out of them, which is
   /// the only case a local promotion can't cover.
-  bool _coverageLapsed(DateTime now) {
-    for (final programs in _refreshPrograms) {
-      if (programs.isEmpty) continue;
-      final end = programs
-          .map((p) => p.endDate)
-          .reduce((a, b) => a.isAfter(b) ? a : b);
-      if (!end.isAfter(now)) return true;
-    }
-    return false;
-  }
+  bool _coverageLapsed(DateTime now) =>
+      _refreshPrograms.any((programs) => _expired(programs, now));
+
+  bool _expired(List<GuideProgram> programs, DateTime now) =>
+      programs.isNotEmpty && !programs.any((p) => p.endDate.isAfter(now));
 
   /// Requests the guide for one set of channels over one range, with
   /// images/user-data disabled to keep the payload small.

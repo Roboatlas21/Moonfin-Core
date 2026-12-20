@@ -1035,6 +1035,30 @@ void main() {
     expect(attempts, 2);
   });
 
+  testTvPlayer('closing the Flutter carousel stops refreshing browsed stations', (tester) async {
+    final channels = [ard, for (var i = 1; i < 20; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    await pumpGroupPlayer(tester, native: false, channels: channels);
+    final requests = <List<String>>[];
+    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      return const {'Items': []};
+    });
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    final tuned = requests.single;
+    await openCarousel(tester, channels.map((c) => c.id).toList());
+    for (var i = 0; i < 6; i++) {
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(requests.expand((ids) => ids), contains('c6'));
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+    expect(find.byType(ChannelCarousel), findsNothing);
+    requests.clear();
+    notifyLiveTvRecordingsChanged();
+    await tester.pump();
+    expect(requests, [tuned]);
+  });
+
   testTvPlayer('native carousel fetches newly visible stations and drops ended programmes', (tester) async {
     final channels = [ard, for (var i = 1; i < 20; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final controls = await pumpGroupPlayer(tester, channels: channels);
@@ -1096,6 +1120,12 @@ void main() {
     expect(controls.selected, 'ard');
     expect(controls.lineup, hasLength(30000));
     expect(controls.lineupSends, 1);
+
+    await sendNativeAction(tester, 'carouselVisible', channelIds: []);
+    notifyLiveTvRecordingsChanged();
+    await tester.pump();
+    expect(requests, hasLength(3));
+    expect(requests.last, requests.first);
   });
 
   testTvPlayer('native carousel updates a station logo adopted from the Guide', (tester) async {

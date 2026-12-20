@@ -108,7 +108,7 @@ class ChannelCarouselPrewarm {
     _visibleRetry?.cancel();
     final center = index ?? channels.indexWhere((c) => c.id == channelId);
     _warmIds = carouselNeighborhood(channels, math.max(0, center));
-    viewModel.setCarouselLineup(channels);
+    viewModel.setCarouselTune(_warmIds);
     _warmPending = false;
     _canRetryWarm = true;
     if (_warmIds.isEmpty) return;
@@ -241,6 +241,7 @@ class ChannelCarouselPrewarm {
     bool current() =>
         !_disposed && identical(tune, _warmIds) && isCurrent?.call() != false;
     bool visible() => current() && isVisible?.call() != false;
+    if (visible()) viewModel.setVisibleCarouselChannels(channelIds);
     Future<void> load() async {
       while (_inFlight != null && !_disposed) {
         await _waitForExclusiveWork();
@@ -421,11 +422,11 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _slide.addStatusListener(_onSlideStatus);
     _slide.forward();
     _channels = _playbackLineup();
-    if (_ownsViewModel) _vm.setCarouselLineup(_channels);
     _center = math.max(
       0,
       _channels.indexWhere((c) => c.id == widget.currentChannelId),
     );
+    if (_ownsViewModel) _vm.setCarouselTune(_neighborhood());
     // Warm data is adopted by assignment only. Nothing here builds entries, so
     // no localised formatting runs before the first build has a context.
     if (warm?.isWarm == true && _channels.isNotEmpty) {
@@ -481,13 +482,13 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         selectionChanged && oldWidget.channels != widget.channels;
     if (lineupChanged) {
       _channels = _playbackLineup();
-      if (_ownsViewModel) _vm.setCarouselLineup(_channels);
       if (_channels.isNotEmpty) _ready = true;
       _invalidateEntries();
     }
     final index = _channels.indexWhere((c) => c.id == widget.currentChannelId);
     if (index < 0 && !lineupChanged) return;
     _center = math.max(0, index);
+    if (_ownsViewModel) _vm.setCarouselTune(_neighborhood());
     if (_channels.isEmpty) return;
     if (lineupChanged) _updateHeader();
     _scheduleHeader();
@@ -503,6 +504,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _quarterTimer?.cancel();
     userDataSync.removeListener(_onChannelUserDataChanged);
     _vm.removeListener(_onDataChanged);
+    _prewarm?.viewModel.setVisibleCarouselChannels(const []);
     if (_ownsViewModel) _vm.cancelBoundaryRefresh();
     if (_ownsViewModel) _vm.dispose();
     _slide.dispose();
@@ -663,8 +665,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
           isVisible: isVisible,
         );
       } else {
+        final visible = _neighborhood();
+        _vm.setVisibleCarouselChannels(visible);
         await _vm.ensureProgramsForChannels(
-          _neighborhood(),
+          visible,
           isCurrent: isCurrent,
           fromPlaybackLineup: true,
         );
