@@ -1217,9 +1217,22 @@ void main() {
     }
   });
 
+  test('the full Guide keeps pages beyond the carousel cache limit', () async {
+    _stubChannels(liveTv, _numberedChannels(550));
+    stubListings((ids, start) => _listings(ids, start: start));
+    final vm = await loadGuide();
+    for (var i = 1; i < 11; i++) {
+      await vm.loadMorePrograms();
+    }
+    expect(vm.filteredChannels.where((c) => vm.programsForChannel(c.id).isNotEmpty), hasLength(550));
+  });
+
   testWidgets('carousel refresh stays local after browsing 1000 stations', (tester) async {
     final channels = _numberedChannels(30000).map(GuideChannel.fromRawItem).toList();
-    final requests = stubListings((_, _) => emptyPage);
+    final end = firstWindow.add(const Duration(hours: 2));
+    final requests = stubListings((ids, _) => {
+      'Items': [for (final id in ids) _span('p-$id', id, firstWindow, end)],
+    });
     var now = firstWindow;
     final warm = ChannelCarouselPrewarm(
       client,
@@ -1232,10 +1245,17 @@ void main() {
       final tuned = requests.single;
       for (var center = 13; center < 999; center += 9) {
         await warm.ensureVisibleChannels(carouselNeighborhood(channels, center));
+        // Revisit c100 before the oldest 500 stations leave the cache.
+        if (center == 544) await warm.ensureVisibleChannels(['c100']);
       }
       final visible = carouselNeighborhood(channels, 995);
       await warm.ensureVisibleChannels(visible);
-      expect(requests.expand((ids) => ids).toSet(), hasLength(1000));
+      final visited = requests.expand((ids) => ids).toSet();
+      expect(visited, hasLength(1000));
+      final cached = visited.where(warm.viewModel.hasProgramsFor);
+      expect(cached, hasLength(500));
+      expect(cached, containsAll([...tuned, ...visible, 'c100']));
+      expect(warm.viewModel.programsForChannel('c101'), isEmpty);
 
       requests.clear();
       now = nextWindow;
@@ -1246,9 +1266,11 @@ void main() {
       // A recent station skipped by the hourly refresh is still cached.
       await warm.ensureVisibleChannels(['c100']);
       expect(requests, hasLength(1));
+      await warm.ensureVisibleChannels(['c100', 'c101']);
+      expect(requests.last, ['c101']);
       notifyLiveTvRecordingsChanged();
       await tester.pump();
-      expect(requests.last, unorderedEquals([...tuned, 'c100']));
+      expect(requests.last, unorderedEquals([...tuned, 'c100', 'c101']));
     } finally {
       warm.dispose();
     }

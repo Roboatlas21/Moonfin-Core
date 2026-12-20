@@ -1882,11 +1882,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // A later replacement or any cache reset supersedes this reply.
     if (generation != _programGeneration) return false;
 
-    final parsed = _parsePrograms(response);
-    for (final id in ids) {
-      _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
-      _programsLoadedWindows[id] = (from, to);
-    }
+    _cacheProgramBatch(ids, response, from, to);
     _notifyListeners();
     return true;
   }
@@ -2077,6 +2073,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     scheduleBoundaryRefresh();
   }
 
+  static const _carouselCacheLimit = 500;
+
   // Browsing adds a second neighbourhood without displacing the playing one.
   List<String> _tunedIds = const [];
   Set<String>? _carouselIds;
@@ -2092,10 +2090,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // Listings can run out before the end of the requested time range.
     for (final id in active) {
       if (_carouselIds?.contains(id) == true) continue;
-      final programs = _programsByChannel[id];
-      if (programs != null && _expired(programs, now)) {
-        _programsLoadedWindows.remove(id);
-      }
+      final programs = _programsByChannel.remove(id);
+      if (programs == null) continue;
+      // Move revisited stations to the recent end of the insertion-ordered map.
+      _programsByChannel[id] = programs;
+      if (_expired(programs, now)) _programsLoadedWindows.remove(id);
     }
     _carouselIds = active;
   }
@@ -2136,11 +2135,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           _rearmBoundaryIfEnabled();
           return;
         }
-        final parsed = _parsePrograms(response);
-        for (final id in chunk) {
-          _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
-          _programsLoadedWindows[id] = (from, to);
-        }
+        _cacheProgramBatch(chunk, response, from, to);
         _notifyListeners();
       }
     } catch (_) {
@@ -2552,6 +2547,30 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     });
   }
 
+  void _cacheProgramBatch(
+    List<String> ids,
+    Map<String, dynamic> response,
+    DateTime from,
+    DateTime to,
+  ) {
+    final parsed = _parsePrograms(response);
+    for (final id in ids) {
+      _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
+      _programsLoadedWindows[id] = (from, to);
+    }
+    // The full Guide keeps every loaded page. Only the carousel evicts rows.
+    final active = _carouselIds;
+    if (active == null) return;
+    final limit = max(_carouselCacheLimit, active.length);
+    while (_programsByChannel.length > limit) {
+      final oldest = _programsByChannel.keys.firstWhere(
+        (id) => !active.contains(id),
+      );
+      _programsByChannel.remove(oldest);
+      _programsLoadedWindows.remove(oldest);
+    }
+  }
+
   /// Fetches programs for one batch of channels over the current window and
   /// merges them into the cache.
   Future<bool> _loadProgramsBatch(
@@ -2597,11 +2616,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         final response = await _fetchGuide(channelIds: ids, from: from, to: to);
         if (!current()) return false;
 
-        final parsed = _parsePrograms(response);
-        for (final id in ids) {
-          _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
-          _programsLoadedWindows[id] = (from, to);
-        }
+        _cacheProgramBatch(ids, response, from, to);
       } catch (_) {
         if (!current() ||
             selection != (_listingRevision, _searchRevision, _filter)) {
