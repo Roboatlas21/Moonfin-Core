@@ -1084,6 +1084,37 @@ void main() {
     warm.dispose();
   });
 
+  testWidgets('a tune finishes waiting before a pending neighbouring batch', (tester) async {
+    final channels = _numberedChannels(12).map(GuideChannel.fromRawItem).toList();
+    final first = Completer<void>();
+    final neighbour = Completer<void>();
+    final requests = stubListings((ids, start) async {
+      await (ids.contains('c9') ? neighbour.future : first.future);
+      return _listings(ids, start: start);
+    });
+    final warm = ChannelCarouselPrewarm(
+      client, now: () => firstWindow,
+      viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => firstWindow),
+    );
+    try {
+      warm.tuned(channels, 'c4');
+      await tester.pump();
+      var finished = false;
+      unawaited(warm.tuned(channels, 'c5')!.then((_) => finished = true));
+      first.complete();
+      await tester.pump();
+      expect(requests, [carouselNeighborhood(channels, 4), ['c9']]);
+      expect(warm.viewModel.hasProgramsFor('c5'), isTrue);
+      expect(warm.viewModel.hasProgramsFor('c9'), isFalse);
+      expect(finished, isTrue);
+    } finally {
+      neighbour.complete();
+      if (!first.isCompleted) first.complete();
+      warm.dispose();
+      await tester.pump();
+    }
+  });
+
   testWidgets('a cached tune catches up a superseded recording refresh', (tester) async {
     final channels = _numberedChannels(2).map(GuideChannel.fromRawItem).toList();
     final pending = Completer<Map<String, dynamic>>();

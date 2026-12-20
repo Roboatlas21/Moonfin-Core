@@ -142,7 +142,7 @@ class ChannelCarouselPrewarm {
     }
     _refreshChannel = channelId;
     _requestWarm();
-    return _waitForExclusiveWork();
+    return _waitForExclusiveWork(channelId: channelId);
   }
 
   bool _missing(List<String> ids) {
@@ -250,8 +250,11 @@ class ChannelCarouselPrewarm {
     _armHourly();
   }
 
-  Future<void> _waitForExclusiveWork() async {
+  Future<void> _waitForExclusiveWork({String? channelId}) async {
     while (!_disposed) {
+      // A tune only needs its own listings, even if the next warm batch has
+      // already started fetching the surrounding stations.
+      if (channelId != null && _canReuseListings(channelId)) return;
       final inFlight = _inFlight;
       if (inFlight == null) return;
       await inFlight;
