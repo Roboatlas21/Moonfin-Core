@@ -99,8 +99,9 @@ class _AppleTvLiveTvPlayerHostScreenState
   late final _captions = LiveCaptions(_manager);
   StreamSubscription<void>? _tracksChangedSub;
 
-  GuideProgram? _currentProgram;
-  final Map<String, GuideProgram> _nowPlayingByChannel = {};
+  GuideProgram? get _currentProgram =>
+      _carouselPrewarm?.viewModel.nowNextForChannel(_currentChannel.id).now;
+  String? _carouselCenter;
   final _logoUrlCache = <(String, String?), String>{};
 
   /// Holds the lineup's schedule for the header and the channel list, and
@@ -460,7 +461,6 @@ class _AppleTvLiveTvPlayerHostScreenState
       unawaited(
         _prefs.set(UserPreferences.liveTvLastChannelId, selection.channel.id),
       );
-      _readSchedule();
     } else {
       _clearTuneTimeout();
     }
@@ -549,7 +549,6 @@ class _AppleTvLiveTvPlayerHostScreenState
       } else {
         _adoptGuideSelection(selection);
       }
-      _readSchedule();
       _pushMetadata();
       if (keepPlaying) {
         _warmSchedule();
@@ -676,6 +675,7 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   void _warmSchedule() {
     if (_syncedChannels.isEmpty) return;
+    _carouselCenter = null;
     var prewarm = _carouselPrewarm;
     if (prewarm == null) {
       prewarm = ChannelCarouselPrewarm(_client);
@@ -691,22 +691,22 @@ class _AppleTvLiveTvPlayerHostScreenState
     _schedulePushDebounce?.cancel();
     _schedulePushDebounce = Timer(const Duration(milliseconds: 500), () {
       if (!mounted) return;
-      _readSchedule();
       _pushMetadata();
     });
   }
 
-  /// Reads what is airing now out of the loaded schedule. Nothing is fetched
-  /// here, so a boundary the schedule already covers costs nothing.
-  void _readSchedule() {
-    final viewModel = _carouselPrewarm?.viewModel;
-    if (viewModel == null) return;
-    final currentId = _currentChannel.id;
-    for (final channel in _syncedChannels) {
-      final program = viewModel.nowNextForChannel(channel.id).now;
-      if (program != null) _nowPlayingByChannel[channel.id] = program;
-      if (channel.id == currentId) _currentProgram = program;
+  Future<void> _loadCarouselCards(String id, int count) async {
+    final warm = _carouselPrewarm;
+    _carouselCenter = id;
+    if (warm == null || count <= 0 || !_syncedChannels.any((c) => c.id == id)) {
+      return;
     }
+    if (!warm.isWarm) await warm.ensureReady();
+    if (!mounted || _carouselCenter != id) return;
+    await warm.ensureVisibleChannels(
+      carouselNeighborhood(_syncedChannels, id, count),
+      isVisible: () => _carouselCenter == id,
+    );
   }
 
   String _channelLogoUrl(GuideChannel channel) => _logoUrlCache.putIfAbsent(
@@ -746,7 +746,7 @@ class _AppleTvLiveTvPlayerHostScreenState
           'isFavorite': channel.isFavorite,
           'selected': channel.id == currentId,
           ..._programPayload(
-            _nowPlayingByChannel[channel.id],
+            viewModel?.nowNextForChannel(channel.id).now,
             viewModel?.loadStateFor(channel.id) == GuideChannelLoadState.loaded,
             l10n,
             now,
@@ -1090,6 +1090,11 @@ class _AppleTvLiveTvPlayerHostScreenState
         unawaited(
           _manager.changeBitrate(mbps == null || mbps < 0 ? null : mbps),
         );
+      case 'carouselCentered':
+        if (action case {'channelId': String id, 'visibleCards': int count}) {
+          unawaited(_loadCarouselCards(id, count));
+        }
+        return;
       case 'selectChannel':
         final id = action['channelId']?.toString();
         if (id != null && id.isNotEmpty) {

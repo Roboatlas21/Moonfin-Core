@@ -30,6 +30,11 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   bool usedPlaybackLineup = false;
   bool ready = false;
   bool get listening => hasListeners;
+  final _loaded = <String>{};
+
+  @override
+  bool hasUnfilteredListingsFor(String channelId, {DateTime? at}) =>
+      _loaded.contains(channelId);
   String titleSuffix = '';
   bool showPrograms = true;
 
@@ -79,6 +84,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
     duringLoad?.call();
     ready = true;
     requests.add(initialChannelIds!);
+    _loaded.addAll(initialChannelIds);
     notifyListeners();
   }
 
@@ -91,6 +97,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
     requests.add(channelIds);
     usedPlaybackLineup = fromPlaybackLineup;
     await onEnsurePrograms?.call(channelIds);
+    _loaded.addAll(channelIds);
   }
 
   @override
@@ -478,7 +485,7 @@ void main() {
     expect(vm.listening, isFalse);
   });
 
-  testWidgets('prewarm loads every carousel channel and arms its boundary', (
+  testWidgets('prewarm loads the tuned carousel neighbourhood and arms its boundary', (
     tester,
   ) async {
     final client = _CarouselClient();
@@ -504,7 +511,7 @@ void main() {
     await tester.pump();
 
     expect(vm.requests, hasLength(1));
-    expect(vm.requests.single, channels.map((channel) => channel.id));
+    expect(vm.requests.single, channels.skip(2).take(9).map((channel) => channel.id));
     expect(vm.schedules, greaterThanOrEqualTo(1));
     expect(prewarm.hourlyDueAt, now.add(const Duration(seconds: 2)));
     const newStation = GuideChannel(id: 'new', name: 'New', rawData: {});
@@ -635,7 +642,7 @@ void main() {
       await tester.pump();
 
       expect(vm.requests, hasLength(2));
-      expect(vm.requests.last, channels.map((channel) => channel.id));
+      expect(vm.requests.last, unorderedEquals(channels.map((channel) => channel.id)));
       expect(vm.refreshCalls, 0);
       prewarm.dispose();
     },

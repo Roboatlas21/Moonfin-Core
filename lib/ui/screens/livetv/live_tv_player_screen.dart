@@ -1470,10 +1470,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _warmChannelCarousel() {
-    if (!PlatformDetection.isTV ||
-        (_syncedChannels.length < 2 && _carouselPrewarm == null)) {
-      return;
-    }
+    if (!PlatformDetection.isTV || _syncedChannels.isEmpty) return;
     final prewarm = _carouselPrewarm ??= ChannelCarouselPrewarm(_client);
     prewarm.tuned(_syncedChannels, _currentChannel.id);
   }

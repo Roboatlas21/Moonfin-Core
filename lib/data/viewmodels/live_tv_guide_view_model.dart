@@ -1060,12 +1060,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _atLivePosition = livePosition;
     _lineupSession = null;
     _state = GuideState.loading;
-    // A cold carousel can fetch newly visible listings during lineup discovery.
-    if (initialChannelIds != null) _resetPrograms();
+    // A carousel retry reuses both the player's lineup and any cards loaded
+    // while the first request was waiting to retry.
+    final usePlaybackLineup = initialChannelIds != null && _carouselIds != null;
+    if (initialChannelIds != null && !usePlaybackLineup) _resetPrograms();
     _notifyListeners();
 
     try {
-      if (!await _fetchChannels(loadGeneration)) return;
+      if (!usePlaybackLineup && !await _fetchChannels(loadGeneration)) return;
 
       // Let the Guide clear an unavailable category before requesting listings.
       if (_filter.isProgrammeCategory &&
@@ -1848,8 +1850,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       )) {
         return;
       }
+      // A later carousel batch can fail while these cards are already usable.
+      if (fromPlaybackLineup) _notifyListeners();
     }
-    _notifyListeners();
+    if (!fromPlaybackLineup) _notifyListeners();
   }
 
   bool _hasLoadedPrograms(String id, DateTime? at) {
@@ -1967,10 +1971,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     await handleBoundaryElapsed(forceRefresh: true);
   }
 
-  /// Atomically refreshes loaded carousel channels around the current time.
+  /// Refreshes loaded carousel channels one batch at a time.
   ///
   /// The bounded range is independent of the guide viewport. Concurrent calls
-  /// coalesce, and a failed or stale response preserves the existing cache.
+  /// coalesce, and a failed or stale batch keeps its previous listings.
   Future<void> refreshCarouselPrograms() {
     if (_disposed) return Future<void>.value();
     _boundarySchedulingEnabled = true;
@@ -2042,6 +2046,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
 
     final before = _coverageEnd();
+    // Drop expired titles even if the replacement request stalls or fails.
+    if (_carouselIds != null) _notifyListeners();
     try {
       await _refreshLoadedChannels(now);
       if (_disposed) {
@@ -2098,34 +2104,31 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final from = now.subtract(rollingRefreshLookback);
     final to = now.add(rollingRefreshHorizon);
 
-    Map<String, List<GuideProgram>>? replacements;
+    final lineup = _carouselIds;
     try {
-      replacements = await _fetchProgramReplacements(
-        ids,
-        from: from,
-        to: to,
-        generation: generation,
-      );
-      if (replacements == null) {
-        _rearmBoundaryIfEnabled();
-        return;
+      for (var i = 0; i < ids.length; i += _programBatchSize) {
+        final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
+        final response = await _fetchGuide(channelIds: chunk, from: from, to: to);
+        if (_disposed ||
+            generation != _programGeneration ||
+            lineup != _carouselIds) {
+          _rearmBoundaryIfEnabled();
+          return;
+        }
+        final parsed = _parsePrograms(response);
+        for (final id in chunk) {
+          _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
+          _programsLoadedWindows[id] = (from, to);
+        }
+        _notifyListeners();
       }
     } catch (_) {
-      // Preserve the existing cache when the rolling request fails.
+      // Keep the previous listings for any batches that didn't finish.
       if (_boundarySchedulingEnabled) _armRetry(failureBackoff);
       return;
     }
 
-    if (_disposed || generation != _programGeneration) {
-      _rearmBoundaryIfEnabled();
-      return;
-    }
-    for (final entry in replacements.entries) {
-      _programsByChannel[entry.key] = entry.value;
-      _programsLoadedWindows[entry.key] = (from, to);
-    }
     _processedBoundaries.removeWhere((boundary) => !boundary.isAfter(now));
-    _notifyListeners();
     _scheduleAfterRollingRefresh();
   }
 
@@ -2183,25 +2186,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void _rearmBoundaryIfEnabled() {
     if (_boundarySchedulingEnabled && !_disposed) scheduleBoundaryRefresh();
-  }
-
-  Future<Map<String, List<GuideProgram>>?> _fetchProgramReplacements(
-    List<String> ids, {
-    required DateTime from,
-    required DateTime to,
-    required int generation,
-  }) async {
-    final replacements = <String, List<GuideProgram>>{};
-    for (var i = 0; i < ids.length; i += _programBatchSize) {
-      final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
-      final response = await _fetchGuide(channelIds: chunk, from: from, to: to);
-      if (_disposed || generation != _programGeneration) return null;
-      final parsed = _parsePrograms(response);
-      for (final id in chunk) {
-        replacements[id] = parsed[id] ?? <GuideProgram>[];
-      }
-    }
-    return replacements;
   }
 
   Iterable<DateTime> _boundaries() => _refreshPrograms.expand(

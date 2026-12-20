@@ -2518,6 +2518,11 @@ final class NativeApplePlayerViewController: UIViewController {
         overlay.onChannelSelected = { [weak self] channelId in
             self?.send(["event": "selectChannel", "channelId": channelId])
         }
+        overlay.onChannelCentered = { [weak self] channelId, visibleCards in
+            self?.send([
+                "event": "carouselCentered", "channelId": channelId, "visibleCards": visibleCards
+            ])
+        }
         overlay.onShowControls = { [weak self] in
             self?.showOsd()
         }

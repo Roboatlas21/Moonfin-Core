@@ -30,6 +30,7 @@ private let carouselInactivity: TimeInterval = 120
 @MainActor
 final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayerNavigable {
     var onChannelSelected: ((String) -> Void)?
+    var onChannelCentered: ((String, Int) -> Void)?
 
     /// DOWN leaves the carousel and hands the player its controls.
     var onShowControls: (() -> Void)?
@@ -228,6 +229,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
         endHold()
         inactivityTimer?.invalidate()
         headerTimer?.invalidate()
+        onChannelCentered?("", 0)
     }
 
     private func dismissCarousel(showingControls: Bool = false) {
@@ -269,6 +271,9 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
             for card in cards { card.applyTheme(theme) }
             bindCards()
         }
+        if countChanged || (entries.indices.contains(centeredIndex) && entries[centeredIndex].channelId != previousId) {
+            reportCenter()
+        }
         updateHeader()
     }
 
@@ -283,6 +288,12 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
             x: 0, y: Self.glowMargin,
             width: stripWidth, height: ChannelCarouselMetrics.cardHeight)
         rebuildCards()
+        reportCenter()
+    }
+
+    private func reportCenter() {
+        guard !dismissed, entries.indices.contains(centeredIndex) else { return }
+        onChannelCentered?(entries[centeredIndex].channelId, visibleCards)
     }
 
     private var centerOffset: CGFloat { (stripClip.bounds.width - cardWidth) / 2 }
@@ -350,7 +361,10 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
         headerTimer = Timer.scheduledTimer(
             withTimeInterval: Self.headerDebounce, repeats: false
         ) { [weak self] _ in
-            Task { @MainActor in self?.updateHeader() }
+            Task { @MainActor in
+                self?.updateHeader()
+                self?.reportCenter()
+            }
         }
     }
 

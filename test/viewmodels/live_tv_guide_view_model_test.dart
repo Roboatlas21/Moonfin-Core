@@ -1063,7 +1063,7 @@ void main() {
     }
   }
 
-  for (final outcome in ['recovers', 'later batch', 'fails again', 'switches group', 'disposed']) {
+  for (final outcome in ['recovers', 'fails again', 'switches group', 'disposed']) {
     testWidgets('carousel retries missing listings once after a group change ($outcome)', (tester) async {
       final rows = _numberedChannels(52);
       _stubChannels(liveTv, rows);
@@ -1080,7 +1080,7 @@ void main() {
       try {
         warm.tuned(first, 'c0');
         await tester.pump(ChannelCarouselPrewarm.settleDelay);
-        warm.tuned(outcome == 'later batch' ? channels.skip(1).toList() : [channels.last], 'c51');
+        warm.tuned([channels.last], 'c51');
         await tester.pump(ChannelCarouselPrewarm.settleDelay);
         expect(attempts, 1);
         expect(warm.viewModel.hasProgramsFor('c51'), isFalse);
@@ -1101,6 +1101,69 @@ void main() {
       }
     });
   }
+
+  testWidgets('opening the carousel during a cold retry keeps recovered cards', (tester) async {
+    final warm = ChannelCarouselPrewarm(client);
+    final channels = _numberedChannels(12).map(GuideChannel.fromRawItem).toList();
+    var first = true;
+    final requests = stubListings((ids, _) {
+      if (first) {
+        first = false;
+        throw TimeoutException('cold load');
+      }
+      return emptyPage;
+    });
+    try {
+      warm.tuned(channels, 'c4');
+      await warm.ensureReady();
+      await warm.ensureVisibleChannels(['c8', 'c9']);
+      expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
+      expect(requests.last, [for (var i = 0; i < 8; i++) 'c$i']);
+    } finally {
+      warm.dispose();
+    }
+  });
+
+  testWidgets('carousel publishes each loaded batch and retries only missing cards', (tester) async {
+    final channels = _numberedChannels(60).map(GuideChannel.fromRawItem).toList();
+    final warm = ChannelCarouselPrewarm(client);
+    final vm = warm.viewModel;
+    var published = false;
+    vm.addListener(() => published = vm.hasProgramsFor('c58'));
+    final requests = stubListings((ids, _) {
+      if (ids.singleOrNull == 'c59') {
+        throw TimeoutException('last batch');
+      }
+      return emptyPage;
+    });
+    try {
+      warm.tuned(channels, 'c4');
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await warm.ensureVisibleChannels(channels.skip(9).map((c) => c.id).toList());
+      expect(requests.map((ids) => ids.length), [9, 50, 1]);
+      expect(published, isTrue);
+      expect(vm.hasProgramsFor('c59'), isFalse);
+      final retried = stubListings((_, _) => emptyPage);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(retried, [['c59']]);
+      expect(vm.hasProgramsFor('c59'), isTrue);
+
+      // A later refresh must also keep its first batch when the next fails.
+      final refresh = stubListings((ids, start) {
+        if (ids.contains('c59')) throw TimeoutException('last refresh batch');
+        return _listings(ids, start: start);
+      });
+      await vm.refreshCarouselPrograms();
+      expect(refresh.map((ids) => ids.length), [50, 10]);
+      expect(vm.programsForChannel('c0').single.id, 'p-c0');
+      expect(vm.hasProgramsFor('c59'), isTrue);
+      expect(vm.programsForChannel('c59'), isEmpty);
+    } finally {
+      warm.dispose();
+    }
+  });
 
   testWidgets('carousel retries a warm batch superseded by a programme boundary', (tester) async {
     final rows = _numberedChannels(52);
@@ -1131,10 +1194,10 @@ void main() {
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
     }
     try {
-      warm.tuned([channels.first], 'c0');
+      warm.tuned([channels[50]], 'c50');
       await tick();
       expect(warm.viewModel.boundaryDueAt?.isAtSameMomentAs(boundary), isTrue);
-      warm.tuned(channels.skip(1).toList(), 'c51');
+      warm.tuned(channels.skip(50).toList(), 'c51');
       await tick();
       expect(lastRequests, 1);
       expect(warm.viewModel.hasProgramsFor('c50'), isTrue);
@@ -1166,7 +1229,7 @@ void main() {
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
       warm.tuned(channels.skip(50).toList(), 'c50');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      expect(requests.first, hasLength(50));
+      expect(requests.first, ['c46', 'c47', 'c48', 'c49', 'c0', 'c1', 'c2', 'c3', 'c4']);
       requests.clear();
       await tester.pump(interval);
       notifyLiveTvRecordingsChanged();

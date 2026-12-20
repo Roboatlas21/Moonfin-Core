@@ -254,6 +254,7 @@ class NativeApplePlayerBackend
       case 'setSpeed':
       case 'setBitrate':
       case 'selectChannel':
+      case 'carouselCentered':
       case 'openGuide':
       case 'guideButton':
       case 'record':

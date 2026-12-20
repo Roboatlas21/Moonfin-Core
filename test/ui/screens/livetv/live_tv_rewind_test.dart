@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moonfin/auth/models/user.dart';
 import 'package:moonfin/auth/repositories/user_repository.dart';
 import 'package:moonfin/data/models/aggregated_item.dart';
+import 'package:moonfin/data/models/live_tv_recording_state.dart';
 import 'package:moonfin/data/services/log_service.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
@@ -441,12 +442,13 @@ void main() {
   const nativeControl = MethodChannel('moonfin/native_apple_player_control');
   const nativeEvents = MethodChannel('moonfin/native_apple_player_events');
 
-  Future<void> sendNativeAction(WidgetTester tester, String event, {String? channelId}) async {
+  Future<void> sendNativeAction(WidgetTester tester, String event, {String? channelId, int? visibleCards}) async {
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
       nativeEvents.name,
       const StandardMethodCodec().encodeSuccessEnvelope({
         'event': event,
         'channelId': ?channelId,
+        'visibleCards': ?visibleCards,
       }),
       (_) {},
     );
@@ -735,24 +737,28 @@ void main() {
   });
 
   testTvPlayer('a late group tune shows carousel cards while old listings are pending', (tester) async {
-    final ready = await startNewsTune(tester, prewarm: false);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 36));
-    await tester.pumpAndSettle();
-
+    await pumpGroupPlayer(tester, native: false);
     final oldListings = Completer<void>();
     var oldRequestStarted = false;
     final api = GetIt.instance<MediaServerClient>().liveTvApi;
     guideRequest(api).thenAnswer((call) async {
       final ids = call.namedArguments[#channelIds] as List<String>?;
-      if (ids?.singleOrNull == 'ard') {
+      if (!oldRequestStarted && ids?.singleOrNull == 'ard') {
         oldRequestStarted = true;
         await oldListings.future;
       }
       return const {'Items': []};
     });
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+    // Single-station groups now start prewarming before the carousel opens.
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
     expect(oldRequestStarted, isTrue);
+    await openNews(tester);
+    final ready = holdNextTune();
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'News 24'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 36));
+    await tester.pumpAndSettle();
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
     expect(find.byType(ChannelCarouselOverlay), findsOneWidget);
     expect(find.byType(ChannelCarousel), findsNothing);
 
@@ -1000,6 +1006,52 @@ void main() {
       if (!firstTune.isCompleted) firstTune.complete();
     });
   }
+
+  testTvPlayer('a single-station carousel retries a failed cold load before opening', (tester) async {
+    await pumpGroupPlayer(tester, native: false);
+    var attempts = 0;
+    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
+      if (++attempts == 1) throw TimeoutException('no listings');
+      return airingProgramme('p', 'ard', 'Recovered', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+    });
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    expect(attempts, 1);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    expect(attempts, 2);
+    await openCarousel(tester, ['ard']);
+    expect(find.text('Recovered'), findsWidgets);
+    expect(attempts, 2);
+  });
+
+  testTvPlayer('native carousel fetches newly visible stations and drops ended programmes', (tester) async {
+    final channels = [ard, for (var i = 1; i < 20; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final controls = await pumpGroupPlayer(tester, channels: channels);
+    final requests = <List<String>>[];
+    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      requests.add(ids);
+      if (requests.length == 2) {
+        return airingProgramme('p', 'c5', 'Live match', DateTime.now(), minutesAgo: 5, minutesLeft: 10);
+      }
+      return const {'Items': []};
+    });
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    expect(requests.single, ['c16', 'c17', 'c18', 'c19', 'ard', 'c1', 'c2', 'c3', 'c4']);
+    await sendNativeAction(tester, 'carouselCentered', channelId: 'c1', visibleCards: 5);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(requests.last, ['c5']);
+    expect(controls.cards[5]['programName'], 'Live match');
+    expect(controls.selected, 'ard');
+    expect(controls.lineup, channels.map((c) => c.id));
+
+    notifyLiveTvRecordingsChanged();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(requests.last, hasLength(10));
+    expect(controls.cards[5]['programName'], isEmpty);
+    expect(controls.cards[5]['isLive'], isFalse);
+    expect(controls.cards[5]['programLoading'], isFalse);
+  });
 
   testTvPlayer('native carousel updates a station logo adopted from the Guide', (tester) async {
     final controls = await pumpGroupPlayer(tester);
