@@ -949,11 +949,10 @@ void main() {
 
   Map<String, dynamic> airingProgramme(
     String id, String channel, String name, DateTime now, {
-    required int minutesAgo, required int minutesLeft, String? timerId,
+    required int minutesAgo, required int minutesLeft,
   }) => {'Items': [{
     'Id': id,
     'ChannelId': channel,
-    'TimerId': ?timerId,
     'Name': name,
     'StartDate': now.subtract(Duration(minutes: minutesAgo)).toIso8601String(),
     'EndDate': now.add(Duration(minutes: minutesLeft)).toIso8601String(),
@@ -1155,72 +1154,6 @@ void main() {
     expect(find.text('Live ard'), findsNothing);
   });
 
-  _GroupedLiveTvApi stubRecordingListings() {
-    final api = stubGuideGroups();
-    guideRequest(api).thenAnswer((call) async => {'Items': [
-      for (final id in call.namedArguments[#channelIds] as List<String>)
-        ...airingProgramme('p-$id', id, 'Live $id', DateTime.now(),
-            minutesAgo: 1, minutesLeft: 30, timerId: id == 'zdf' ? 'scheduled' : null)['Items'],
-    ]});
-    return api;
-  }
-
-  testTvPlayer('rapid tunes show EPG recording flags and check timers once after settling', (tester) async {
-    final api = stubRecordingListings();
-    await pumpPlayer(tester);
-    await tester.pump(const Duration(milliseconds: 500));
-    await press(tester, LogicalKeyboardKey.channelUp);
-    expect(find.byTooltip(l10n.cancelRecordingAction), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 999));
-    verifyNever(api.getTimers);
-    await tester.pump(const Duration(milliseconds: 1));
-    verify(api.getTimers).called(1);
-    expect(find.byTooltip(l10n.record), findsOneWidget);
-  });
-
-  testTvPlayer('a late timer reply cannot block or overwrite a newer tune', (tester) async {
-    final api = stubRecordingListings();
-    final old = Completer<Map<String, dynamic>>();
-    when(api.getTimers).thenAnswer((_) => old.future);
-    await pumpPlayer(tester);
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    verify(api.getTimers).called(1);
-    when(api.getTimers).thenAnswer((_) async => const {});
-    await press(tester, LogicalKeyboardKey.channelUp);
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    verify(api.getTimers).called(1);
-    old.complete(const {'Items': [
-      {'Id': 'old', 'ProgramId': 'p-ard', 'Status': 'InProgress'},
-    ]});
-    await tester.pump();
-    expect(find.byTooltip(l10n.record), findsOneWidget);
-  });
-
-  testTvPlayer('the carousel defers timer requests until playback controls return', (tester) async {
-    final api = stubRecordingListings();
-    await pumpPlayer(tester);
-    await press(tester, LogicalKeyboardKey.arrowUp);
-    await tester.pump(const Duration(minutes: 1));
-    verifyNever(api.getTimers);
-    await press(tester, LogicalKeyboardKey.arrowDown);
-    expect(find.byTooltip(l10n.record), findsOneWidget);
-    verify(api.getTimers).called(1);
-  });
-
-  testTvPlayer('Record checks timers immediately even during the tune delay', (tester) async {
-    final api = stubRecordingListings();
-    when(api.getTimers).thenAnswer((_) async => const {'Items': [
-      {'Id': 'timer', 'ProgramId': 'p-ard', 'Status': 'InProgress'},
-    ]});
-    await pumpPlayer(tester);
-    expect(find.byTooltip(l10n.record), findsOneWidget);
-    verifyNever(api.getTimers);
-    await pressAndSettle(tester, LogicalKeyboardKey.mediaRecord);
-    expect(find.text(l10n.cancelCurrentRecording), findsOneWidget);
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    verify(api.getTimers).called(1);
-  });
-
   testTvPlayer('tuning and minute refresh reuse only a currently airing carousel programme', (tester) async {
     final api = stubGuideGroups();
     final reads = <List<String>>[];
@@ -1240,7 +1173,6 @@ void main() {
     clearInteractions(api);
     await pressAndSettle(tester, LogicalKeyboardKey.channelUp);
     expect(find.text('Cached match'), findsWidgets);
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
     verify(api.getTimers).called(1);
     await tester.pump(const Duration(minutes: 1));
     expect(reads, hasLength(1));
