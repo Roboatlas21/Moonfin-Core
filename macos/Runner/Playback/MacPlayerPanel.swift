@@ -6,6 +6,11 @@ struct MacPlayerPanel: View {
     let panel: MacPlayerModel.Panel
     let accent: Color
     @State private var visibleChannels: Set<String> = []
+    @State private var lastVisibilityReport = ProcessInfo.processInfo.systemUptime
+
+    static func visibilityReportDelay(sinceLastReport elapsed: TimeInterval) -> UInt64 {
+        elapsed >= 0.5 ? 0 : 150_000_000
+    }
 
     private var s: CGFloat { model.meta.uiScale }
 
@@ -170,11 +175,17 @@ struct MacPlayerPanel: View {
             }
         }
         .task(id: visibleChannels) {
-            try? await Task.sleep(nanoseconds: 150_000_000)
+            // Continuous scrolling still needs a report periodically, with a
+            // trailing update once the rows settle.
+            let delay = Self.visibilityReportDelay(
+                sinceLastReport: ProcessInfo.processInfo.systemUptime - lastVisibilityReport)
+            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
             guard !Task.isCancelled else { return }
+            lastVisibilityReport = ProcessInfo.processInfo.systemUptime
             model.send(["event": "carouselVisible", "channelIds": Array(visibleChannels)])
         }
         .onDisappear {
+            lastVisibilityReport = ProcessInfo.processInfo.systemUptime
             model.send(["event": "carouselVisible", "channelIds": [String]()])
         }
     }
