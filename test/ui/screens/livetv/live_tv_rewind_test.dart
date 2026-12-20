@@ -1113,6 +1113,57 @@ void main() {
     });
   }
 
+  for (final action in ['browse', 'close', 'select']) {
+    testTvPlayer('carousel shares listings while the initial tune is pending ($action)', (tester) async {
+      final selectEarly = action == 'select';
+      final ready = holdNextTune();
+      final listings = Completer<Map<String, dynamic>>();
+      final requests = <List<String>>[];
+      await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (call) {
+        requests.add(call.namedArguments[#channelIds] as List<String>);
+        return listings.future;
+      });
+      expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+      expect(requests, isEmpty);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(expectCarousel(tester, ['ard', 'zdf'], selected: ard).channels.first.programLoading, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 300));
+      expectCarousel(tester, ['ard', 'zdf'], selected: zdf);
+      if (selectEarly) await press(tester, LogicalKeyboardKey.select);
+      if (action == 'close') {
+        await pressAndSettle(tester, LogicalKeyboardKey.escape);
+        expect(find.byType(ChannelCarousel), findsNothing);
+      }
+      ready.complete();
+      await tester.pump();
+      expect(requests, [['ard', 'zdf']]);
+      listings.complete({'Items': [
+        for (final id in ['ard', 'zdf'])
+          ...airingProgramme(id, id, 'Live $id', DateTime.now(), minutesAgo: 1, minutesLeft: 30)['Items'],
+      ]});
+      await tester.pumpAndSettle();
+      if (action == 'close') {
+        final reopened = await openCarousel(tester, ['ard', 'zdf'], selected: ard);
+        expect(reopened.channels.first.programTitle, 'Live ard');
+      } else if (!selectEarly) {
+        expect(expectCarousel(tester, ['ard', 'zdf'], selected: zdf).channels.last.programTitle, 'Live zdf');
+      }
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.byType(ChannelCarousel), findsNothing);
+      expect(find.text(selectEarly ? 'Live zdf' : 'Live ard'), findsWidgets);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(requests, [['ard', 'zdf']]);
+      if (selectEarly) {
+        // The superseded initial tune's observer can finish its existing timeout.
+        await tester.pump(const Duration(seconds: 35));
+        expect(manager.playedChannelIds, ['ard', 'zdf']);
+        expect(requests, [['ard', 'zdf']]);
+      }
+    });
+  }
+
   testTvPlayer('the carousel can browse before the first listings arrive', (tester) async {
     final listings = Completer<Map<String, dynamic>>();
     await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (_) => listings.future);

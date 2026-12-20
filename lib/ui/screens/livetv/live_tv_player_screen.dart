@@ -124,6 +124,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   /// Guide data for the channel changer, warmed at tune time so the first UP
   /// press opens onto real cards. TV-only, like the changer itself.
   ChannelCarouselPrewarm? _carouselPrewarm;
+  // An early carousel open can start loading before the current tune is ready.
+  Future<void>? _earlyCarouselListings;
   FocusNode? _carouselPriorFocus;
   bool _carouselPriorInfoVisible = true;
   int _carouselPriorControlIndex = 0;
@@ -919,6 +921,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<bool> _playCurrentChannel() async {
     if (_isStopping) return false;
+    _earlyCarouselListings = null;
     final guideTune = _guideTuneRevision;
     _captions.onNewStream();
     // The old channel is no longer up, and until the new one is, a failure
@@ -1001,7 +1004,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     _clearChannelFailedCard();
     _applySubtitleStyle(force: true);
-    unawaited(_fetchCurrentProgram(tuneListings: _warmChannelCarousel()));
+    final listings = _earlyCarouselListings ?? _warmChannelCarousel();
+    _earlyCarouselListings = null;
+    unawaited(_fetchCurrentProgram(tuneListings: listings));
   }
 
   /// A failure that arrives once a channel is playing is the manager saying
@@ -1505,6 +1510,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         (_isSwitching && _pendingGuideTune != null) ||
         !PlatformDetection.isTV) {
       return;
+    }
+    if (_carouselPrewarm == null) {
+      _earlyCarouselListings = _warmChannelCarousel();
     }
     _hideTimer?.cancel();
     _carouselPriorFocus = FocusManager.instance.primaryFocus;
