@@ -796,8 +796,7 @@ void main() {
     await tester.pump(const Duration(seconds: 36));
     await tester.pumpAndSettle();
     await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
-    expect(find.byType(ChannelCarouselOverlay), findsOneWidget);
-    expect(find.byType(ChannelCarousel), findsNothing);
+    expectCarousel(tester, ['ard'], selected: ard);
 
     await releaseAndSettle(tester, ready);
     expect(find.byType(ChannelCarousel), findsOneWidget);
@@ -1115,6 +1114,46 @@ void main() {
       if (!firstTune.isCompleted) firstTune.complete();
     });
   }
+
+  testTvPlayer('the carousel can browse before the first listings arrive', (tester) async {
+    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf]);
+    final listings = Completer<Map<String, dynamic>>();
+    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((_) => listings.future);
+    final strip = await openCarousel(tester, ['ard', 'zdf'], selected: ard);
+    expect(strip.channels.first.programLoading, isTrue);
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+    expectCarousel(tester, ['ard', 'zdf'], selected: zdf);
+
+    listings.complete(airingProgramme('p', 'zdf', 'Live match', DateTime.now(), minutesAgo: 1, minutesLeft: 30));
+    await tester.pumpAndSettle();
+    final updated = expectCarousel(tester, ['ard', 'zdf'], selected: zdf);
+    expect(updated.channels.last.programTitle, 'Live match');
+    expect(updated.channels.last.programLoading, isFalse);
+  });
+
+  testTvPlayer('tuning and minute refresh reuse only a currently airing carousel programme', (tester) async {
+    final api = stubGuideGroups();
+    final reads = <String>[];
+    guideRequest(api).thenAnswer((_) async => {'Items': [
+      ...airingProgramme('old', 'ard', 'Ended', DateTime.now(), minutesAgo: 30, minutesLeft: -1)['Items'],
+      ...airingProgramme('p', 'zdf', 'Cached match', DateTime.now(), minutesAgo: 1, minutesLeft: 30)['Items'],
+    ]});
+    guideRequest(api, overview: true).thenAnswer((call) async {
+      reads.add((call.namedArguments[#channelIds] as List<String>).single);
+      return airingProgramme('now', 'ard', 'Live news', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+    });
+    await pumpPlayer(tester);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    clearInteractions(api);
+    await pressAndSettle(tester, LogicalKeyboardKey.channelUp);
+    expect(find.text('Cached match'), findsWidgets);
+    verify(api.getTimers).called(1);
+    await tester.pump(const Duration(minutes: 1));
+    expect(reads, ['ard']);
+    await pressAndSettle(tester, LogicalKeyboardKey.channelDown);
+    expect(reads, ['ard', 'ard']);
+    expect(find.text('Live news'), findsWidgets);
+  });
 
   testTvPlayer('a single-station carousel retries a failed cold load before opening', (tester) async {
     await pumpGroupPlayer(tester, native: false);

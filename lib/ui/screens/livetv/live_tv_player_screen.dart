@@ -1171,7 +1171,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   Future<bool> _fetchCurrentProgram({bool withRecording = true}) async {
     final channelId = _currentChannel.id;
     final revision = ++_programRequestRevision;
-    try {
+
+    Future<bool> fetchListings() async {
       final now = DateTime.now();
       final response = await _client.liveTvApi.getGuide(
         startDate: now.subtract(const Duration(minutes: 30)),
@@ -1254,16 +1255,39 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           rawData: selectedMap,
         );
       });
+      return true;
+    }
+
+    try {
+      // Recording actions still need a fresh programme and timer state.
+      final guide = _carouselPrewarm?.viewModel;
+      final cached =
+          !_recordingActionInProgress &&
+              guide != null &&
+              guide.hasUnfilteredListingsFor(channelId, at: DateTime.now())
+          ? guide.nowNextForChannel(channelId).now
+          : null;
+      if (cached == null) {
+        if (!await fetchListings()) return false;
+      } else if (!identical(cached, _currentProgram)) {
+        setState(() {
+          if (cached.id != _currentProgram?.id) _recordingState = null;
+          _currentProgram = cached;
+        });
+      }
       if (!withRecording) return true;
+      final program = _currentProgram;
+      if (program == null) return false;
       final timers = await _client.liveTvApi.getTimers();
       if (!mounted ||
           _currentChannel.id != channelId ||
-          revision != _programRequestRevision) {
+          revision != _programRequestRevision ||
+          !identical(program, _currentProgram)) {
         return false;
       }
       setState(() {
         _recordingState = LiveTvRecordingState.fromProgram(
-          selectedMap,
+          program.rawData,
           (timers['Items'] as List?) ?? const [],
         );
       });

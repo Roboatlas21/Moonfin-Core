@@ -472,12 +472,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _channels = _playbackLineup(widget.channels);
     _center = math.max(0, _playingIndex);
     if (_ownsViewModel) _vm.setCarouselTune(_neighborhood());
-    // Warm data is adopted by assignment only. Nothing here builds entries, so
-    // no localised formatting runs before the first build has a context.
-    if (warm?.isWarm == true && _channels.isNotEmpty) {
-      _updateHeader();
-      _ready = true;
-    }
+    // The player already has the lineup. Only listings need to wait.
+    _updateHeader();
+    _ready = warm?.isWarm == true && _channels.isNotEmpty;
     _vm.addListener(_onDataChanged);
     userDataSync.addListener(_onChannelUserDataChanged);
     if (warm?.isWarm == true) unawaited(warm!.ensureReady());
@@ -1033,7 +1030,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
                 children: [
                   SizedBox(height: _headerExtent(context), child: _header()),
                   const SizedBox(height: 12),
-                  if (_ready && _channels.isNotEmpty)
+                  if (_channels.isNotEmpty)
                     NotificationListener<ScrollNotification>(
                       onNotification: _onScroll,
                       child: ChannelCarousel(
