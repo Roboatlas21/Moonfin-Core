@@ -1123,58 +1123,41 @@ void main() {
     });
   }
 
-  testWidgets('opening the carousel during a cold retry keeps recovered cards', (tester) async {
-    final warm = ChannelCarouselPrewarm(client);
-    final channels = _numberedChannels(12).map(GuideChannel.fromRawItem).toList();
-    var first = true;
-    final requests = stubListings((ids, _) {
-      if (first) {
-        first = false;
-        throw TimeoutException('cold load');
+  for (final changeRecording in [false, true]) {
+    testWidgets('cold carousel retry retains cards (recording change: $changeRecording)', (tester) async {
+      final warm = ChannelCarouselPrewarm(client);
+      final channels = _numberedChannels(12).map(GuideChannel.fromRawItem).toList();
+      var attempts = 0;
+      var recording = false;
+      final requests = stubListings((ids, start) {
+        if (++attempts == 1) throw TimeoutException('cold load');
+        return {'Items': [
+          if (changeRecording && ids.contains('c9'))
+            {..._program('p9', 'c9', start: start), if (recording) 'TimerId': 'timer'},
+        ]};
+      });
+      try {
+        warm.tuned(channels, 'c4');
+        await warm.ensureReady();
+        await warm.ensureVisibleChannels(['c8', 'c9']);
+        expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
+        if (changeRecording) {
+          expect(warm.viewModel.unfilteredProgramsForChannel('c9').single.hasTimer, isFalse);
+          recording = true;
+          notifyLiveTvRecordingsChanged();
+        }
+        await tester.pump(ChannelCarouselPrewarm.settleDelay);
+        expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
+        if (changeRecording) {
+          expect(warm.viewModel.unfilteredProgramsForChannel('c9').single.hasTimer, isTrue);
+        } else {
+          expect(requests.last, [for (var i = 0; i < 8; i++) 'c$i']);
+        }
+      } finally {
+        warm.dispose();
       }
-      return emptyPage;
     });
-    try {
-      warm.tuned(channels, 'c4');
-      await warm.ensureReady();
-      await warm.ensureVisibleChannels(['c8', 'c9']);
-      expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
-      await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
-      expect(requests.last, [for (var i = 0; i < 8; i++) 'c$i']);
-    } finally {
-      warm.dispose();
-    }
-  });
-
-  testWidgets('cold carousel retry refreshes retained cards after a recording change', (tester) async {
-    final warm = ChannelCarouselPrewarm(client);
-    final channels = _numberedChannels(12).map(GuideChannel.fromRawItem).toList();
-    var first = true;
-    var recording = false;
-    stubListings((ids, start) {
-      if (first) {
-        first = false;
-        throw TimeoutException('cold load');
-      }
-      return {'Items': [
-        if (ids.contains('c9'))
-          {..._program('p9', 'c9', start: start), if (recording) 'TimerId': 'timer'},
-      ]};
-    });
-    try {
-      warm.tuned(channels, 'c4');
-      await warm.ensureReady();
-      await warm.ensureVisibleChannels(['c8', 'c9']);
-      expect(warm.viewModel.unfilteredProgramsForChannel('c9').single.hasTimer, isFalse);
-      recording = true;
-      notifyLiveTvRecordingsChanged();
-      await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      expect(warm.viewModel.unfilteredProgramsForChannel('c9').single.hasTimer, isTrue);
-    } finally {
-      warm.dispose();
-    }
-  });
+  }
 
   testWidgets('carousel publishes each loaded batch and retries only missing cards', (tester) async {
     final channels = _numberedChannels(60).map(GuideChannel.fromRawItem).toList();

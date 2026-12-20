@@ -843,63 +843,52 @@ void main() {
     expect(manager.playedChannelIds, ['news24', 'zdf', 'news24', 'news24']);
   });
 
-  testTvPlayer('30k Flutter carousel reuses the player position and favourite update', (tester) async {
-    stubGuideGroups();
-    await pumpPlayer(tester, home: LiveTvPlayerScreen(
-      channels: List<GuideChannel>.generate(30000, _CountedChannel.new),
-      startIndex: 25000,
-    ));
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    _CountedChannel.reads = 0;
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
-    expect(_CountedChannel.reads, lessThan(500));
-    expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, 25000);
+  for (final favoritesFirst in [false, true]) {
+    testTvPlayer('30k Flutter carousel reuses the lineup (Favourites First: $favoritesFirst)', (tester) async {
+      if (favoritesFirst) {
+        final prefs = GetIt.instance<UserPreferences>();
+        await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+      }
+      stubGuideGroups();
+      await pumpPlayer(tester, home: LiveTvPlayerScreen(
+        channels: List<GuideChannel>.generate(30000, _CountedChannel.new),
+        startIndex: 25000,
+      ));
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      if (favoritesFirst) {
+        await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+        await pressAndSettle(tester, LogicalKeyboardKey.escape);
+        expect(find.byType(ChannelCarousel), findsNothing);
+      }
+      _CountedChannel.reads = 0;
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+      expect(_CountedChannel.reads, lessThan(500));
+      expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, 25000);
 
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
-    _CountedChannel.reads = 0;
-    _CountedChannel.syncs = 0;
-    userDataSync.publish('episode', {'Played': true});
-    expect(_CountedChannel.syncs, 0);
-    userDataSync.publish('c25001', {'IsFavorite': true});
-    await tester.pumpAndSettle();
-    expect(_CountedChannel.syncs, 1);
-    expect(_CountedChannel.reads, lessThan(500));
-    final card = tester.widget<ChannelCarouselCard>(
-      find.byWidgetPredicate((w) => w is ChannelCarouselCard && w.centered),
-    );
-    expect(card.channelName, 'Ch 25001');
-    expect(card.isFavorite, isTrue);
-    _CountedChannel.reads = 0;
-    await pressAndSettle(tester, LogicalKeyboardKey.select);
-    expect(manager.playedChannelIds.last, 'c25001');
-    expect(_CountedChannel.reads, lessThan(500));
-  });
-
-  testTvPlayer('30k Favourites First reopens and tunes a moved card without scanning', (tester) async {
-    final prefs = GetIt.instance<UserPreferences>();
-    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
-    stubGuideGroups();
-    await pumpPlayer(tester, home: LiveTvPlayerScreen(
-      channels: List<GuideChannel>.generate(30000, _CountedChannel.new),
-      startIndex: 25000,
-    ));
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
-    await pressAndSettle(tester, LogicalKeyboardKey.escape);
-    expect(find.byType(ChannelCarousel), findsNothing);
-    _CountedChannel.reads = 0;
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
-    expect(_CountedChannel.reads, lessThan(500));
-
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
-    userDataSync.publish('c25001', {'IsFavorite': true});
-    await tester.pumpAndSettle();
-    expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, 0);
-    _CountedChannel.reads = 0;
-    await pressAndSettle(tester, LogicalKeyboardKey.select);
-    expect(manager.playedChannelIds.last, 'c25001');
-    expect(_CountedChannel.reads, lessThan(500));
-  });
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+      _CountedChannel.reads = 0;
+      _CountedChannel.syncs = 0;
+      userDataSync.publish('episode', {'Played': true});
+      expect(_CountedChannel.syncs, 0);
+      userDataSync.publish('c25001', {'IsFavorite': true});
+      await tester.pumpAndSettle();
+      expect(_CountedChannel.syncs, 1);
+      if (favoritesFirst) {
+        expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, 0);
+      } else {
+        expect(_CountedChannel.reads, lessThan(500));
+      }
+      final card = tester.widget<ChannelCarouselCard>(
+        find.byWidgetPredicate((w) => w is ChannelCarouselCard && w.centered),
+      );
+      expect(card.channelName, 'Ch 25001');
+      expect(card.isFavorite, isTrue);
+      _CountedChannel.reads = 0;
+      await pressAndSettle(tester, LogicalKeyboardKey.select);
+      expect(manager.playedChannelIds.last, 'c25001');
+      expect(_CountedChannel.reads, lessThan(500));
+    });
+  }
 
   testTvPlayer('Favourites First keeps the browsed station centred when it moves', (tester) async {
     final prefs = GetIt.instance<UserPreferences>();
@@ -1206,35 +1195,27 @@ void main() {
     expect(requests.skip(1), [['c10']]);
   });
 
-  testTvPlayer('empty listings wait for the hourly carousel refresh and pick up new programmes', (tester) async {
-    final requests = <List<String>>[];
-    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (call) async {
-      requests.add(call.namedArguments[#channelIds] as List<String>);
-      if (requests.length == 1) return const {'Items': []};
-      return airingProgramme('p', 'ard', 'New listings', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+  for (final failed in [false, true]) {
+    testTvPlayer('carousel refresh recovers listings (request failed: $failed)', (tester) async {
+      final requests = <List<String>>[];
+      final title = failed ? 'Back online' : 'New listings';
+      const batch = ['ard', 'zdf'];
+      const single = ['ard'];
+      final initial = failed ? [batch, single, batch] : [batch];
+      await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (call) async {
+        requests.add(call.namedArguments[#channelIds] as List<String>);
+        if (failed && requests.length <= 3) throw TimeoutException('offline');
+        if (!failed && requests.length == 1) return const {'Items': []};
+        return airingProgramme('p', 'ard', title, DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+      });
+      await tester.pump(failed ? ChannelCarouselPrewarm.settleDelay : const Duration(minutes: 59));
+      expect(requests, initial); // Batch, fallback and retry if the request failed.
+      await tester.pump(Duration(minutes: failed ? 1 : 2));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(requests, [...initial, failed ? single : batch]);
+      expect(find.text(title), findsWidgets);
     });
-    await tester.pump(const Duration(minutes: 59));
-    expect(requests, [['ard', 'zdf']]);
-    await tester.pump(const Duration(minutes: 2));
-    await press(tester, LogicalKeyboardKey.arrowDown);
-    expect(requests, [['ard', 'zdf'], ['ard', 'zdf']]);
-    expect(find.text('New listings'), findsWidgets);
-  });
-
-  testTvPlayer('failed listings still retry on the next minute', (tester) async {
-    final requests = <int>[];
-    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (call) async {
-      requests.add((call.namedArguments[#channelIds] as List<String>).length);
-      if (requests.length <= 3) throw TimeoutException('offline');
-      return airingProgramme('p', 'ard', 'Back online', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
-    });
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    expect(requests, [2, 1, 2]); // Batch, player fallback, carousel retry.
-    await tester.pump(const Duration(minutes: 1));
-    await press(tester, LogicalKeyboardKey.arrowDown);
-    expect(requests, [2, 1, 2, 1]);
-    expect(find.text('Back online'), findsWidgets);
-  });
+  }
 
   testTvPlayer('a single-station carousel retries a failed cold load before opening', (tester) async {
     var attempts = 0;
