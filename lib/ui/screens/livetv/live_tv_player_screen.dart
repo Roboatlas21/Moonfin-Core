@@ -135,7 +135,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   GuideProgram? _currentProgram;
   LiveTvRecordingState? _recordingState;
   bool _recordingActionInProgress = false;
-  bool _recordingRefreshInProgress = false;
+  Timer? _recordingSettleTimer;
+  int? _recordingRefreshRevision;
   int _programRequestRevision = 0;
   Timer? _programRefreshTimer;
   StreamSubscription<PlayerBackend>? _backendSub;
@@ -351,6 +352,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _seekCommitTimer?.cancel();
     _rewindWindowTimer?.cancel();
     _programRefreshTimer?.cancel();
+    _recordingSettleTimer?.cancel();
     _backendSub?.cancel();
     _liveFailureSub?.cancel();
     _failureCardReconcilePlayingSub?.cancel();
@@ -919,6 +921,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<bool> _playCurrentChannel() async {
     if (_isStopping) return false;
+    _recordingSettleTimer?.cancel();
     final guideTune = _guideTuneRevision;
     _captions.onNewStream();
     // The old channel is no longer up, and until the new one is, a failure
@@ -1001,6 +1004,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     _clearChannelFailedCard();
     _applySubtitleStyle(force: true);
+    _recordingSettleTimer = Timer(
+      ChannelCarouselPrewarm.settleDelay,
+      () => unawaited(_refreshRecordingStatus()),
+    );
     unawaited(_fetchCurrentProgram(tuneListings: _warmChannelCarousel()));
   }
 
@@ -1167,10 +1174,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
   }
 
-  Future<bool> _fetchCurrentProgram({
-    bool withRecording = true,
-    Future<void>? tuneListings,
-  }) async {
+  Future<bool> _fetchCurrentProgram({Future<void>? tuneListings}) async {
     final channelId = _currentChannel.id;
     final revision = ++_programRequestRevision;
     bool isCurrent() => mounted &&
@@ -1274,24 +1278,19 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           _currentProgram = cached;
         });
       }
-      if (!withRecording) return true;
-      final program = _currentProgram;
-      if (program == null) return false;
-      final timers = await _client.liveTvApi.getTimers();
-      if (!isCurrent() || !identical(program, _currentProgram)) return false;
-      setState(() {
-        _recordingState = LiveTvRecordingState.fromProgram(
-          program.rawData,
-          (timers['Items'] as List?) ?? const [],
-        );
-      });
-      return true;
+      if (!isCurrent()) return false;
+      return await _refreshRecordingStatus(force: _recordingActionInProgress);
     } catch (_) {
       return false;
     }
   }
 
   bool get _canRecordCurrentProgram => canRecordAiring(_currentProgram);
+
+  // The guide supplies the initial indicator while the timer request waits.
+  bool get _hasProgramTimer => _recordingState == null
+      ? _currentProgram?.hasTimer == true
+      : _currentProgram != null && _recordingState!.timerId != null;
 
   Future<void> _showRecordingDialog() async {
     if (_recordingActionInProgress ||
@@ -1302,6 +1301,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     final l10n = AppLocalizations.of(context);
     _recordingActionInProgress = true;
+    _recordingSettleTimer?.cancel();
     _hideTimer?.cancel();
     String? message;
     try {
@@ -1347,34 +1347,37 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
   }
 
-  // The record button only shows while the overlay is up, which refreshes
-  // the timers when it opens, so a hidden overlay skips them.
   void _startProgramRefresh() {
     _programRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (!_recordingActionInProgress) {
-        unawaited(_fetchCurrentProgram(withRecording: _infoVisible));
-      }
+      if (!_recordingActionInProgress) unawaited(_fetchCurrentProgram());
     });
   }
 
-  Future<void> _refreshRecordingStatus() async {
-    if (_recordingRefreshInProgress) return;
+  bool get _controlsVisible =>
+      _infoVisible && !_isGuidePickerOpen && !_isCarouselOpen;
+
+  Future<bool> _refreshRecordingStatus({bool force = false}) async {
     final program = _currentProgram;
-    if (program == null) return;
-    if (!DateTime.now().isBefore(program.endDate)) {
-      await _fetchCurrentProgram();
-      return;
-    }
     final revision = _programRequestRevision;
-    _recordingRefreshInProgress = true;
+    if (_isStopping || program == null || _recordingRefreshRevision == revision) {
+      return false;
+    }
+    // Recording actions always need fresh timers, even during rapid tuning.
+    if (!force &&
+        (_recordingSettleTimer?.isActive == true ||
+            !_controlsVisible ||
+            _recordingActionInProgress ||
+            !_canRecordCurrentProgram)) {
+      return false;
+    }
+    _recordingRefreshRevision = revision;
     try {
       final timers = await _client.liveTvApi.getTimers();
       if (!mounted ||
-          _recordingActionInProgress ||
           revision != _programRequestRevision ||
           _currentChannel.id != program.channelId ||
-          _currentProgram?.id != program.id) {
-        return;
+          !identical(program, _currentProgram)) {
+        return false;
       }
       setState(() {
         _recordingState = LiveTvRecordingState.fromProgram(
@@ -1382,9 +1385,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           (timers['Items'] as List?) ?? const [],
         );
       });
+      return true;
     } catch (_) {
+      return false;
     } finally {
-      _recordingRefreshInProgress = false;
+      if (_recordingRefreshRevision == revision) _recordingRefreshRevision = null;
     }
   }
 
@@ -1461,7 +1466,12 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final wasHidden = !_infoVisible;
     setState(() => _infoVisible = true);
     if (wasHidden && !_recordingActionInProgress) {
-      unawaited(_refreshRecordingStatus());
+      final program = _currentProgram;
+      if (program != null && !DateTime.now().isBefore(program.endDate)) {
+        unawaited(_fetchCurrentProgram());
+      } else {
+        unawaited(_refreshRecordingStatus());
+      }
     }
     if (PlatformDetection.isTV && focusButtons) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1533,6 +1543,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     // overlay has left the tree and Android turns that into a route pop.
     _suppressBackNavigation();
     if (_infoVisible) {
+      if (_recordingState == null) unawaited(_refreshRecordingStatus());
       _scheduleHide();
     } else {
       _hideTimer?.cancel();
@@ -1992,12 +2003,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _suppressBackNavigation();
     if (_infoVisible) {
       _scheduleHide();
-      if (PlatformDetection.isTV) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_infoVisible) return;
-          _tvGuideFocus.requestFocus();
-        });
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_controlsVisible) return;
+        if (_recordingState == null) unawaited(_refreshRecordingStatus());
+        if (PlatformDetection.isTV) _tvGuideFocus.requestFocus();
+      });
     }
   }
 
@@ -2386,9 +2396,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
                       if (PlatformDetection.isMobile) _buildVolumeOverlay(),
                       if (_isGuidePickerOpen) _buildGuideOverlay(),
                       if (_isCarouselOpen) _buildChannelCarouselOverlay(),
-                      if (_infoVisible &&
-                          !_isGuidePickerOpen &&
-                          !_isCarouselOpen) ...[
+                      if (_controlsVisible) ...[
                         const Positioned.fill(
                           child: IgnorePointer(
                             child: ColoredBox(color: Color(0x4D000000)),
@@ -2730,7 +2738,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
                 ],
               ),
             ),
-            if (_currentProgram?.hasTimer == true)
+            if (_hasProgramTimer)
               const Padding(
                 padding: EdgeInsets.only(left: AppSpacing.spaceSm),
                 child: Icon(
@@ -2795,6 +2803,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Widget _buildPlaybackControlsRow() {
     final l10n = AppLocalizations.of(context);
+    final hasTimer = _hasProgramTimer;
+    final hasSeriesTimer = _recordingState == null
+        ? _currentProgram?.hasSeriesTimer == true
+        : _recordingState!.seriesTimerId != null;
     final hasAudioChoices = _streamsOfType('Audio').length > 1;
     final hasSubtitles = _hasSubtitleChoices;
     return Padding(
@@ -2924,19 +2936,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
             const SizedBox(width: AppSpacing.spaceSm),
             _buildOverlayControlButton(
               focusNode: PlatformDetection.isTV ? _tvRecordFocus : null,
-              icon: _recordingState?.seriesTimerId != null
+              icon: hasSeriesTimer
                   ? Icons.fiber_smart_record
                   : Icons.fiber_manual_record,
-              iconColor: _recordingState?.seriesTimerId != null
-                  ? (_recordingState?.timerId != null
-                        ? Colors.red
-                        : LiveTvRecordingIcon.skippedColor)
-                  : (_recordingState?.isRecording == true
+              iconColor: hasSeriesTimer
+                  ? (hasTimer ? Colors.red : LiveTvRecordingIcon.skippedColor)
+                  : ((_recordingState?.isRecording ?? hasTimer)
                         ? Colors.red
                         : Colors.white),
-              tooltip: _recordingState?.timerId != null
-                  ? l10n.cancelRecordingAction
-                  : l10n.record,
+              tooltip: hasTimer ? l10n.cancelRecordingAction : l10n.record,
               onPressed: () => unawaited(_showRecordingDialog()),
             ),
           ],
