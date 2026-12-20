@@ -873,6 +873,32 @@ void main() {
     expect(_CountedChannel.reads, lessThan(500));
   });
 
+  testTvPlayer('30k Favourites First reopens and tunes a moved card without scanning', (tester) async {
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    stubGuideGroups();
+    await pumpPlayer(tester, home: LiveTvPlayerScreen(
+      channels: List<GuideChannel>.generate(30000, _CountedChannel.new),
+      startIndex: 25000,
+    ));
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+    await pressAndSettle(tester, LogicalKeyboardKey.escape);
+    expect(find.byType(ChannelCarousel), findsNothing);
+    _CountedChannel.reads = 0;
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+    expect(_CountedChannel.reads, lessThan(500));
+
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+    userDataSync.publish('c25001', {'IsFavorite': true});
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, 0);
+    _CountedChannel.reads = 0;
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
+    expect(manager.playedChannelIds.last, 'c25001');
+    expect(_CountedChannel.reads, lessThan(500));
+  });
+
   testTvPlayer('Favourites First keeps the browsed station centred when it moves', (tester) async {
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
@@ -1106,8 +1132,8 @@ void main() {
     expect(attempts, 2);
   });
 
-  testTvPlayer('closing the Flutter carousel stops refreshing browsed stations', (tester) async {
-    final channels = [ard, for (var i = 1; i < 20; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+  testTvPlayer('Flutter batches consecutive steps and stops refreshing browsed stations on close', (tester) async {
+    final channels = [ard, for (var i = 1; i < 30; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     await pumpGroupPlayer(tester, native: false, channels: channels);
     final requests = <List<String>>[];
     guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
@@ -1117,11 +1143,15 @@ void main() {
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
     final tuned = requests.single;
     await openCarousel(tester, channels.map((c) => c.id).toList());
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < 10; i++) {
       await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 200));
     }
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(requests.expand((ids) => ids), contains('c6'));
+    expect(requests.skip(1), [
+      ['c5', 'c6', 'c7', 'c8'],
+      ['c9', 'c10', 'c11', 'c12'],
+      ['c13', 'c14', 'c15', 'c16'],
+    ]);
     await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
     expect(find.byType(ChannelCarousel), findsNothing);
     requests.clear();
@@ -1140,13 +1170,14 @@ void main() {
       if (requests.length == 2) {
         return airingProgramme('p', 'c5', 'Live match', DateTime.now(), minutesAgo: 5, minutesLeft: 10);
       }
+      if (ids.contains('c12')) throw TimeoutException('reverse batch');
       return const {'Items': []};
     });
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
     expect(requests.single, ['c16', 'c17', 'c18', 'c19', 'ard', 'c1', 'c2', 'c3', 'c4']);
     await sendNativeAction(tester, 'carouselCentered', channelId: 'c1', visibleCards: 5);
     await tester.pump(const Duration(milliseconds: 500));
-    expect(requests.last, ['c5']);
+    expect(requests.last, ['c5', 'c6', 'c7', 'c8']);
     expect(controls.card('c5')['programName'], 'Live match');
     expect(controls.selected, 'ard');
     expect(controls.lineup, channels.map((c) => c.id));
@@ -1158,6 +1189,14 @@ void main() {
     expect(controls.card('c5')['programName'], isEmpty);
     expect(controls.card('c5')['isLive'], isFalse);
     expect(controls.card('c5')['programLoading'], isFalse);
+
+    for (final id in ['ard', 'c19']) {
+      await sendNativeAction(tester, 'carouselCentered', channelId: id, visibleCards: 5);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(requests.last, ['c15', 'c14', 'c13', 'c12']);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    expect(requests.last, ['c15']); // Retry only the missing card on screen.
   });
 
   testTvPlayer('30k native carousel keeps the lineup when refreshing a distant station', (tester) async {

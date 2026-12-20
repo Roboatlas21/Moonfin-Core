@@ -1538,10 +1538,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _dismissChannelCarousel(showControls: true);
   }
 
-  Future<void> _onCarouselChannelSelected(({String id, int index}) card) async {
+  Future<void> _onCarouselChannelSelected(String channelId) async {
     if (_isSwitching || _isStopping) return;
-    final selectedIndex = carouselIndex(_syncedChannels, card.id, card.index);
-    if (selectedIndex < 0 || !_isCarouselOpen) return;
+    final selectedIndex = _channelIndices[channelId];
+    if (selectedIndex == null || !_isCarouselOpen) return;
     if (_pendingGuideTune == null && selectedIndex == _currentIndex) {
       _dismissChannelCarousel();
       return;

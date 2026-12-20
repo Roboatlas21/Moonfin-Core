@@ -705,7 +705,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     });
   }
 
-  Future<void> _loadCarouselCards(List<String> ids) async {
+  Future<void> _loadCarouselCards(List<String> ids, {int? center}) async {
     _visibleChannelIds = ids.isEmpty ? null : ids;
     // A previously loaded window needs to be sent again even on a cache hit.
     _onScheduleChanged();
@@ -719,6 +719,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     if (!mounted || !identical(_visibleChannelIds, ids)) return;
     await warm.ensureVisibleChannels(
       ids,
+      strip: center == null ? null : (channels: _syncedChannels, center: center),
       isVisible: () => identical(_visibleChannelIds, ids),
     );
   }
@@ -1120,6 +1121,7 @@ class _AppleTvLiveTvPlayerHostScreenState
           } else if (index != null && count > 0) {
             unawaited(_loadCarouselCards(
               carouselNeighborhood(_syncedChannels, index, count),
+              center: index,
             ));
           }
         }
