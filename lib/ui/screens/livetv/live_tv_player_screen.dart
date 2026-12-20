@@ -1271,7 +1271,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       // in a populated schedule and retry failed requests as before.
       final gap = loaded && cached == null &&
           guide.unfilteredProgramsForChannel(channelId).isNotEmpty;
-      if (!loaded || (gap && tuneListings == null)) {
+      // Timer lists alone cannot tell whether a cached series rule was removed.
+      // Refresh the tuned programme when its recording metadata may be stale.
+      final recordingMetadata = cached != null &&
+          (_hasRecordingMetadata(cached) ||
+           (_currentProgram?.id == cached.id &&
+            (_hasRecordingMetadata(_currentProgram) ||
+             _recordingState?.timerId != null ||
+             _recordingState?.seriesTimerId != null)));
+      if (!loaded || ((gap || recordingMetadata) && tuneListings == null)) {
         if (!await fetchListings()) return false;
       } else if (!identical(cached, _currentProgram)) {
         setState(() {
@@ -1297,6 +1305,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   bool get _canRecordCurrentProgram => canRecordAiring(_currentProgram);
+
+  bool _hasRecordingMetadata(GuideProgram? program) =>
+      program?.hasTimer == true || program?.hasSeriesTimer == true;
 
   Future<void> _showRecordingDialog() async {
     if (_recordingActionInProgress ||
@@ -1366,7 +1377,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (_recordingRefreshInProgress) return;
     final program = _currentProgram;
     if (program == null) return;
-    if (!DateTime.now().isBefore(program.endDate)) {
+    if (_hasRecordingMetadata(program) || !DateTime.now().isBefore(program.endDate)) {
       await _fetchCurrentProgram();
       return;
     }
@@ -2738,7 +2749,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
                 ],
               ),
             ),
-            if (_currentProgram?.hasTimer == true)
+            if (_currentProgram != null &&
+                (_currentProgram!.hasTimer || _recordingState?.timerId != null))
               const Padding(
                 padding: EdgeInsets.only(left: AppSpacing.spaceSm),
                 child: Icon(

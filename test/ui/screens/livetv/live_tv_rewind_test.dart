@@ -1226,6 +1226,42 @@ void main() {
     expect(find.text('Live news'), findsWidgets);
   });
 
+  for (final initiallyScheduled in [false, true]) {
+    testTvPlayer('cached programme reflects external recording changes (cancel: $initiallyScheduled)', (tester) async {
+      final api = stubGuideGroups();
+      var scheduled = initiallyScheduled;
+      final reads = <List<String>>[];
+      guideRequest(api).thenAnswer((call) async {
+        final ids = call.namedArguments[#channelIds] as List<String>;
+        reads.add(ids);
+        final page = airingProgramme('p', 'ard', 'Live news', DateTime.now(),
+            minutesAgo: 1, minutesLeft: 30);
+        return {'Items': [
+          if (ids.contains('ard')) {
+            ...(page['Items'] as List).single as Map<String, dynamic>,
+            if (scheduled) 'TimerId': 'timer',
+            if (scheduled) 'SeriesTimerId': 'series',
+          },
+        ]};
+      });
+      when(api.getTimers).thenAnswer((_) async => {'Items': [
+        if (scheduled) {'Id': 'timer', 'ProgramId': 'p', 'SeriesTimerId': 'series', 'Status': 'InProgress'},
+      ]});
+      await pumpPlayer(tester);
+      final badge = find.byWidgetPredicate((w) => w is Icon &&
+          w.icon == Icons.fiber_manual_record && w.size == 14 && w.color == Colors.red);
+      expect(badge, initiallyScheduled ? findsOneWidget : findsNothing);
+      expect(reads.single, ['ard', 'zdf']);
+      scheduled = !scheduled;
+      await tester.pump(const Duration(minutes: 1));
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(badge, scheduled ? findsOneWidget : findsNothing);
+      expect(find.byIcon(Icons.fiber_smart_record), scheduled ? findsOneWidget : findsNothing);
+      expect(find.byTooltip(scheduled ? l10n.cancelRecordingAction : l10n.record), findsOneWidget);
+      expect(reads, initiallyScheduled ? [['ard', 'zdf'], ['ard']] : [['ard', 'zdf']]);
+    });
+  }
+
   testTvPlayer('tuning to a cached empty station fetches only the new neighbour after a second', (tester) async {
     final channels = [for (var i = 1; i <= 10; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final requests = <List<String>>[];
