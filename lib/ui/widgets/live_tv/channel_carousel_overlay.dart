@@ -30,6 +30,18 @@ const Duration kCarouselExitDuration = Duration(milliseconds: 140);
 /// Viewport capacity assumed before the strip has been laid out once.
 const int _defaultVisibleCards = 5;
 
+/// The player and strip normally share an order. Favourites First can move
+/// a station in the strip while the player's surfing order stays the same.
+int carouselIndex(List<GuideChannel> channels, String id, int? index) {
+  if (index != null &&
+      index >= 0 &&
+      index < channels.length &&
+      channels[index].id == id) {
+    return index;
+  }
+  return channels.indexWhere((c) => c.id == id);
+}
+
 /// The run of channels around [center] the strip can show, wrapping at
 /// both ends. Shared so a warm fetch asks for exactly what an open one would.
 List<String> carouselNeighborhood(
@@ -106,7 +118,7 @@ class ChannelCarouselPrewarm {
     if (_disposed) return;
     _timer?.cancel();
     _visibleRetry?.cancel();
-    final center = index ?? channels.indexWhere((c) => c.id == channelId);
+    final center = carouselIndex(channels, channelId, index);
     _warmIds = carouselNeighborhood(channels, math.max(0, center));
     viewModel.setCarouselTune(_warmIds);
     _warmPending = false;
@@ -303,9 +315,12 @@ class ChannelCarouselOverlay extends StatefulWidget {
   final MediaServerClient client;
   final List<GuideChannel> channels;
   final String currentChannelId;
+
+  /// When present, the player supplies the ordered lineup and favourite changes.
+  final int? playbackIndex;
   final bool preservePlaybackOrder;
   final int selectionRevision;
-  final ValueChanged<String> onChannelSelected;
+  final ValueChanged<({String id, int index})> onChannelSelected;
   final VoidCallback onDismiss;
   final VoidCallback onShowControls;
   final Duration inactivityDuration;
@@ -320,6 +335,7 @@ class ChannelCarouselOverlay extends StatefulWidget {
     required this.client,
     required this.channels,
     required this.currentChannelId,
+    this.playbackIndex,
     this.preservePlaybackOrder = false,
     this.selectionRevision = 0,
     required this.onChannelSelected,
@@ -421,11 +437,8 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     );
     _slide.addStatusListener(_onSlideStatus);
     _slide.forward();
-    _channels = _playbackLineup();
-    _center = math.max(
-      0,
-      _channels.indexWhere((c) => c.id == widget.currentChannelId),
-    );
+    _channels = _playbackLineup(widget.channels);
+    _center = math.max(0, _playingIndex);
     if (_ownsViewModel) _vm.setCarouselTune(_neighborhood());
     // Warm data is adopted by assignment only. Nothing here builds entries, so
     // no localised formatting runs before the first build has a context.
@@ -454,12 +467,20 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     }
   }
 
-  List<GuideChannel> _playbackLineup() {
-    // The player already keeps the active lineup's favourites in sync.
-    if (widget.preservePlaybackOrder) return widget.channels;
+  int get _playingIndex =>
+      carouselIndex(_channels, widget.currentChannelId, widget.playbackIndex);
+
+  bool get _sortFavorites =>
+      !widget.preservePlaybackOrder && _vm.sortBy == ChannelSortBy.favoritesFirst;
+
+  List<GuideChannel> _playbackLineup(List<GuideChannel> channels) {
+    if (widget.preservePlaybackOrder ||
+        (widget.playbackIndex != null && !_sortFavorites)) {
+      return channels;
+    }
     final compare = LiveTvGuideViewModel.comparatorFor(_vm.sortBy);
-    if (widget.channels.isSorted(compare)) return widget.channels;
-    return widget.channels.toList()..sort(compare);
+    if (channels.isSorted(compare)) return channels;
+    return channels.toList()..sort(compare);
   }
 
   @override
@@ -474,18 +495,18 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _restoreCarouselFocus();
     final selectionChanged =
         oldWidget.selectionRevision != widget.selectionRevision;
+    final lineupChanged = oldWidget.channels != widget.channels;
     if (oldWidget.currentChannelId == widget.currentChannelId &&
         !selectionChanged) {
+      if (lineupChanged) _updateFavorites(widget.channels);
       return;
     }
-    final lineupChanged =
-        selectionChanged && oldWidget.channels != widget.channels;
     if (lineupChanged) {
-      _channels = _playbackLineup();
+      _channels = _playbackLineup(widget.channels);
       if (_channels.isNotEmpty) _ready = true;
       _invalidateEntries();
     }
-    final index = _channels.indexWhere((c) => c.id == widget.currentChannelId);
+    final index = _playingIndex;
     if (index < 0 && !lineupChanged) return;
     _center = math.max(0, index);
     if (_ownsViewModel) _vm.setCarouselTune(_neighborhood());
@@ -554,20 +575,17 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       carouselNeighborhood(_channels, _center, _visibleCards);
 
   void _onChannelUserDataChanged() {
-    if (!mounted) return;
+    if (!mounted || widget.playbackIndex != null) return;
     final updated = GuideChannel.withSyncedUserDataAll(_channels);
-    if (updated == null) return;
-    if (!widget.preservePlaybackOrder &&
-        _vm.sortBy == ChannelSortBy.favoritesFirst) {
-      updated.sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
-      final id = _centeredId;
-      _center = math.max(0, updated.indexWhere((c) => c.id == id));
-    }
-    setState(() {
-      _channels = updated;
-      _invalidateEntries();
-    });
-    _scheduleVisibleLoad();
+    if (updated != null) setState(() => _updateFavorites(updated));
+  }
+
+  void _updateFavorites(List<GuideChannel> updated) {
+    final id = _centeredId;
+    _channels = _playbackLineup(updated);
+    _center = math.max(0, carouselIndex(_channels, id, _center));
+    _invalidateEntries();
+    if (_sortFavorites) _scheduleVisibleLoad();
   }
 
   void _onDataChanged() {
@@ -981,8 +999,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
                         selectionRevision: widget.selectionRevision,
                         initialIndex: _center,
                         onChannelCentered: _centered,
-                        onChannelSelected: (entry) =>
-                            widget.onChannelSelected(entry.channelId),
+                        onChannelSelected: (entry) => widget.onChannelSelected(
+                          (id: entry.channelId, index: _center),
+                        ),
                         onBack: _dismiss,
                         onKeyInteraction: _resetInactivity,
                       ),

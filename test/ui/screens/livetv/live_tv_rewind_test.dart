@@ -46,6 +46,31 @@ class _GroupedLiveTvApi extends _LiveTvApi implements ChannelGroupApi {}
 
 class _UserLibraryApi extends Mock implements UserLibraryApi {}
 
+class _CountedChannel extends GuideChannel {
+  _CountedChannel(int i) : super(id: 'c$i', name: 'Ch $i', number: '$i', rawData: const {});
+
+  static int reads = 0;
+  static int syncs = 0;
+
+  @override
+  String get id {
+    reads++;
+    return super.id;
+  }
+
+  @override
+  String? get number {
+    reads++;
+    return super.number;
+  }
+
+  @override
+  GuideChannel withSyncedUserData() {
+    syncs++;
+    return super.withSyncedUserData();
+  }
+}
+
 class _Log extends Fake implements LogService {
   @override
   void playback(
@@ -814,6 +839,48 @@ void main() {
     manager.failedChannel = null;
     await pressAndSettle(tester, LogicalKeyboardKey.select);
     expect(manager.playedChannelIds, ['news24', 'zdf', 'news24', 'news24']);
+  });
+
+  testTvPlayer('30k Flutter carousel reuses the player position and favourite update', (tester) async {
+    stubGuideGroups();
+    await pumpPlayer(tester, home: LiveTvPlayerScreen(
+      channels: List<GuideChannel>.generate(30000, _CountedChannel.new),
+      startIndex: 25000,
+    ));
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    _CountedChannel.reads = 0;
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+    expect(_CountedChannel.reads, lessThan(500));
+    expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, 25000);
+
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+    _CountedChannel.syncs = 0;
+    userDataSync.publish('c25001', {'IsFavorite': true});
+    await tester.pumpAndSettle();
+    expect(_CountedChannel.syncs, lessThanOrEqualTo(30000));
+    final card = tester.widget<ChannelCarouselCard>(
+      find.byWidgetPredicate((w) => w is ChannelCarouselCard && w.centered),
+    );
+    expect(card.channelName, 'Ch 25001');
+    expect(card.isFavorite, isTrue);
+    _CountedChannel.reads = 0;
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
+    expect(manager.playedChannelIds.last, 'c25001');
+    expect(_CountedChannel.reads, lessThan(500));
+  });
+
+  testTvPlayer('Favourites First keeps the browsed station centred when it moves', (tester) async {
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    await pumpGroupPlayer(tester, native: false, channels: const [ard, news24, zdf],
+        guideFilter: (GuideFilter.all, null));
+    await openCarousel(tester, ['ard', 'news24', 'zdf']);
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+    userDataSync.publish('news24', {'IsFavorite': true});
+    await tester.pumpAndSettle();
+    expectCarousel(tester, ['news24', 'ard', 'zdf'], selected: news24);
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
+    expect(manager.playedChannelIds.last, 'news24');
   });
 
   testTvPlayer('named group carousel follows the supplied surfing order', (tester) async {
