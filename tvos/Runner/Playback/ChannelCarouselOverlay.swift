@@ -39,7 +39,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     /// had on screen when the changer opened.
     var onDismissed: (() -> Void)?
 
-    private var entries: [ChannelCarouselEntry]
+    private var entries: ChannelCarouselLineup
     private var theme: ChannelCarouselTheme
 
     private let scrim = UIView()
@@ -87,7 +87,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
         CarouselIndex.channelIndex(for: centerIndex, count: count)
     }
 
-    init(entries: [ChannelCarouselEntry], startIndex: Int, theme: ChannelCarouselTheme) {
+    init(entries: ChannelCarouselLineup, startIndex: Int, theme: ChannelCarouselTheme) {
         self.entries = entries
         self.theme = theme
         super.init(nibName: nil, bundle: nil)
@@ -258,22 +258,22 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
 
     /// Adopts a fresh lineup. Cards are rebound in place so a schedule arriving
     /// mid scroll cannot move the selection.
-    func update(entries: [ChannelCarouselEntry], theme: ChannelCarouselTheme) {
+    func update(entries: ChannelCarouselLineup, theme: ChannelCarouselTheme) {
         let previousId = self.entries.indices.contains(centeredIndex)
             ? self.entries[centeredIndex].channelId : ""
         self.theme = theme
         let countChanged = entries.count != self.entries.count
         self.entries = entries
+        if entries.replaced {
+            centerIndex = entries.stations.firstIndex { $0.id == previousId } ?? entries.selectedIndex
+        }
         if countChanged {
-            centerIndex = entries.firstIndex { $0.channelId == previousId } ?? 0
             rebuildCards()
         } else {
             for card in cards { card.applyTheme(theme) }
             bindCards()
         }
-        if countChanged || (entries.indices.contains(centeredIndex) && entries[centeredIndex].channelId != previousId) {
-            reportCenter()
-        }
+        if entries.replaced { reportCenter() }
         updateHeader()
     }
 

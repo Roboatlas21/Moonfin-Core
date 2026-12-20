@@ -5,6 +5,7 @@ struct MacPlayerPanel: View {
     let model: MacPlayerModel
     let panel: MacPlayerModel.Panel
     let accent: Color
+    @State private var visibleChannels: Set<String> = []
 
     private var s: CGFloat { model.meta.uiScale }
 
@@ -124,7 +125,8 @@ struct MacPlayerPanel: View {
 
     private var channels: some View {
         list(at: model.meta.currentChannelId) {
-            ForEach(model.meta.channels, id: \.channelId) { channel in
+            ForEach(model.meta.channels.stations, id: \.id) { station in
+                let channel = model.meta.channels.entry(for: station)
                 PanelRow(isCurrent: channel.channelId == model.meta.currentChannelId, scale: s) {
                     model.panel = nil
                     model.send(["event": "selectChannel", "channelId": channel.channelId])
@@ -163,7 +165,17 @@ struct MacPlayerPanel: View {
                 }
                 .help(channel.overview)
                 .id(channel.channelId)
+                .onAppear { _ = visibleChannels.insert(channel.channelId) }
+                .onDisappear { _ = visibleChannels.remove(channel.channelId) }
             }
+        }
+        .task(id: visibleChannels) {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled else { return }
+            model.send(["event": "carouselVisible", "channelIds": Array(visibleChannels)])
+        }
+        .onDisappear {
+            model.send(["event": "carouselVisible", "channelIds": [String]()])
         }
     }
 

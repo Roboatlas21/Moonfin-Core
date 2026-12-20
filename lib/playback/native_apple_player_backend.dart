@@ -255,6 +255,7 @@ class NativeApplePlayerBackend
       case 'setBitrate':
       case 'selectChannel':
       case 'carouselCentered':
+      case 'carouselVisible':
       case 'openGuide':
       case 'guideButton':
       case 'record':
@@ -745,6 +746,8 @@ class NativeApplePlayerBackend
     bool? orientationLocked,
     bool splitAtFold = false,
     String liveChannelNumber = '',
+    List<List<String>>? channelLineup,
+    int? selectedChannelIndex,
     List<Map<String, dynamic>> channelList = const [],
     List<Map<String, dynamic>> streamStats = const [],
     List<String>? osdButtons,
@@ -792,6 +795,8 @@ class NativeApplePlayerBackend
       'orientationLocked': ?orientationLocked,
       'splitAtFold': splitAtFold,
       'liveChannelNumber': liveChannelNumber,
+      'channelLineup': ?channelLineup,
+      'selectedChannelIndex': ?selectedChannelIndex,
       'channelList': channelList,
       'streamStats': streamStats,
       // The buttons the user left switched on, in their order. A caller with

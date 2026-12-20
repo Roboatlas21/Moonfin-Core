@@ -2072,25 +2072,32 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   // Keep earlier groups cached, but only refresh the current playback lineup.
-  Iterable<String>? _carouselIds;
+  List<GuideChannel>? _carouselLineup;
+  Set<String>? _carouselIds;
 
   void setCarouselLineup(List<GuideChannel> channels) {
-    _carouselIds = channels.map((channel) => channel.id);
+    if (identical(channels, _carouselLineup)) return;
+    _carouselLineup = channels;
+    _carouselIds = {for (final channel in channels) channel.id};
   }
 
   List<String> _prepareRefreshIds() {
     final lineup = _carouselIds;
     if (lineup == null) return _programsLoadedWindows.keys.toList();
-    final active = lineup.where(_programsByChannel.containsKey).toSet();
+    final active = _programsByChannel.keys.where(lineup.contains);
     // Keep old listings visible, but recheck stations that missed this refresh
     // the next time their group becomes active.
-    _programsLoadedWindows.removeWhere((id, _) => !active.contains(id));
+    _programsLoadedWindows.removeWhere((id, _) => !lineup.contains(id));
     return active.toList();
   }
 
-  Iterable<List<GuideProgram>> get _refreshPrograms =>
-      _carouselIds?.map((id) => _programsByChannel[id]).nonNulls ??
-      _programsByChannel.values;
+  Iterable<List<GuideProgram>> get _refreshPrograms {
+    final lineup = _carouselIds;
+    if (lineup == null) return _programsByChannel.values;
+    return _programsByChannel.entries
+        .where((entry) => lineup.contains(entry.key))
+        .map((entry) => entry.value);
+  }
 
   Future<void> _refreshCarouselPrograms() async {
     final now = _now();

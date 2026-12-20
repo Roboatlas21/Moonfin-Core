@@ -226,6 +226,51 @@ struct EpisodeBrowserContent {
     }
 }
 
+/// The station order is shared across metadata pushes. Only the tuned station
+/// and the visible cards carry programme data, which can expire between visits.
+struct ChannelCarouselLineup: RandomAccessCollection {
+    struct Station {
+        let id: String
+        let number: String
+        let name: String
+    }
+
+    let stations: [Station]
+    let selectedIndex: Int
+    let replaced: Bool
+    private var cards: [String: ChannelCarouselEntry] = [:]
+
+    init(_ args: [String: Any] = [:], previous: ChannelCarouselLineup? = nil) {
+        if let rows = args["channelLineup"] as? [[String]] {
+            stations = rows.compactMap { row in
+                guard row.count == 3 else { return nil }
+                return Station(id: row[0], number: row[1], name: row[2])
+            }
+            replaced = true
+        } else {
+            stations = previous?.stations ?? []
+            replaced = false
+        }
+        let index = args["selectedChannelIndex"] as? Int ?? 0
+        selectedIndex = stations.indices.contains(index) ? index : 0
+        for card in (args["channelList"] as? [[String: Any]]) ?? [] {
+            let entry = ChannelCarouselEntry(dictionary: card)
+            cards[entry.channelId] = entry
+        }
+    }
+
+    var startIndex: Int { 0 }
+    var endIndex: Int { stations.count }
+    subscript(index: Int) -> ChannelCarouselEntry { entry(for: stations[index]) }
+
+    func entry(for station: Station) -> ChannelCarouselEntry {
+        cards[station.id] ?? ChannelCarouselEntry(dictionary: [
+            "id": station.id, "number": station.number, "name": station.name,
+            "programLoading": true
+        ])
+    }
+}
+
 /// One channel's already resolved presentation data. The strip does no
 /// fetching and no formatting: the host precomputes every field.
 struct ChannelCarouselEntry {

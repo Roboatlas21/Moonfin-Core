@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:collection/collection.dart' show IterableExtension;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:moonfin_design/moonfin_design.dart';
@@ -28,18 +30,14 @@ const Duration kCarouselExitDuration = Duration(milliseconds: 140);
 /// Viewport capacity assumed before the strip has been laid out once.
 const int _defaultVisibleCards = 5;
 
-/// The run of channels around [centeredId] the strip can show, wrapping at
+/// The run of channels around [center] the strip can show, wrapping at
 /// both ends. Shared so a warm fetch asks for exactly what an open one would.
 List<String> carouselNeighborhood(
   List<GuideChannel> channels,
-  String centeredId,
-  int visibleCards,
-) {
+  int center, [
+  int visibleCards = _defaultVisibleCards,
+]) {
   if (channels.isEmpty) return const [];
-  final center = math.max(
-    0,
-    channels.indexWhere((channel) => channel.id == centeredId),
-  );
   final radius = (visibleCards / 2).ceil() + 1;
   return {
     for (var offset = -radius; offset <= radius; offset++)
@@ -104,11 +102,12 @@ class ChannelCarouselPrewarm {
 
   List<String> _warmIds = const [];
 
-  void tuned(List<GuideChannel> channels, String channelId) {
+  void tuned(List<GuideChannel> channels, String channelId, {int? index}) {
     if (_disposed) return;
     _timer?.cancel();
     _visibleRetry?.cancel();
-    _warmIds = carouselNeighborhood(channels, channelId, _defaultVisibleCards);
+    final center = index ?? channels.indexWhere((c) => c.id == channelId);
+    _warmIds = carouselNeighborhood(channels, math.max(0, center));
     viewModel.setCarouselLineup(channels);
     _warmPending = false;
     _canRetryWarm = true;
@@ -377,12 +376,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   late final Animation<Offset> _offset;
   late List<GuideChannel> _channels;
 
-  /// Presentation entries, recomputed only when the guide data changes.
-  /// Building them per frame would walk the whole lineup, reformatting times
-  /// and image URLs it already had.
-  List<ChannelCarouselEntry> _entries = const [];
-  bool _entriesDirty = true;
-  late String _centeredId;
+  List<ChannelCarouselEntry>? _entries;
+  int _center = 0;
+  String get _centeredId => _channels.isEmpty ? '' : _channels[_center].id;
   Timer? _headerTimer;
   Timer? _loadTimer;
   Timer? _hideTimer;
@@ -426,11 +422,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _slide.forward();
     _channels = _playbackLineup();
     if (_ownsViewModel) _vm.setCarouselLineup(_channels);
-    _centeredId = widget.currentChannelId;
-    if (_channels.isNotEmpty &&
-        !_channels.any((channel) => channel.id == _centeredId)) {
-      _centeredId = _channels.first.id;
-    }
+    _center = math.max(
+      0,
+      _channels.indexWhere((c) => c.id == widget.currentChannelId),
+    );
     // Warm data is adopted by assignment only. Nothing here builds entries, so
     // no localised formatting runs before the first build has a context.
     if (warm?.isWarm == true && _channels.isNotEmpty) {
@@ -459,13 +454,11 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   List<GuideChannel> _playbackLineup() {
-    final channels = [
-      for (final channel in widget.channels) channel.withSyncedUserData(),
-    ];
-    if (!widget.preservePlaybackOrder) {
-      channels.sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
-    }
-    return channels;
+    // The player already keeps the active lineup's favourites in sync.
+    if (widget.preservePlaybackOrder) return widget.channels;
+    final compare = LiveTvGuideViewModel.comparatorFor(_vm.sortBy);
+    if (widget.channels.isSorted(compare)) return widget.channels;
+    return widget.channels.toList()..sort(compare);
   }
 
   @override
@@ -492,10 +485,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       if (_channels.isNotEmpty) _ready = true;
       _invalidateEntries();
     }
-    if (!_channels.any((channel) => channel.id == widget.currentChannelId)) {
-      return;
-    }
-    _centeredId = widget.currentChannelId;
+    final index = _channels.indexWhere((c) => c.id == widget.currentChannelId);
+    if (index < 0 && !lineupChanged) return;
+    _center = math.max(0, index);
+    if (_channels.isEmpty) return;
     if (lineupChanged) _updateHeader();
     _scheduleHeader();
     _scheduleVisibleLoad();
@@ -544,10 +537,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     if (!mounted) return;
     setState(() {
       _ready = true;
-      if (_channels.isNotEmpty &&
-          !_channels.any((channel) => channel.id == _centeredId)) {
-        _centeredId = _channels.first.id;
-      }
       _invalidateEntries();
     });
     if (_channels.isEmpty) {
@@ -560,7 +549,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   List<String> _neighborhood() =>
-      carouselNeighborhood(_channels, _centeredId, _visibleCards);
+      carouselNeighborhood(_channels, _center, _visibleCards);
 
   void _onChannelUserDataChanged() {
     if (!mounted) return;
@@ -569,11 +558,14 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     if (!widget.preservePlaybackOrder &&
         _vm.sortBy == ChannelSortBy.favoritesFirst) {
       updated.sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
+      final id = _centeredId;
+      _center = math.max(0, updated.indexWhere((c) => c.id == id));
     }
     setState(() {
       _channels = updated;
       _invalidateEntries();
     });
+    _scheduleVisibleLoad();
   }
 
   void _onDataChanged() {
@@ -587,9 +579,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   void _updateHeader() {
-    _headerChannel = _channels
-        .where((channel) => channel.id == _centeredId)
-        .firstOrNull;
+    _headerChannel = _channels.isEmpty ? null : _channels[_center];
     _headerProgram = _currentProgram(_centeredId);
   }
 
@@ -609,35 +599,14 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     });
   }
 
-  void _invalidateEntries() => _entriesDirty = true;
+  void _invalidateEntries() => _entries = null;
 
-  /// Rebuilt lazily from `build`, where localisations are available, with one
-  /// `now` for the whole lineup. The list identity is stable between data
-  /// changes, which is what lets the strip reuse its card widgets.
-  List<ChannelCarouselEntry> get _currentEntries {
-    if (!_entriesDirty) return _entries;
-    _entriesDirty = false;
-    final now = DateTime.now();
-    var changed = _entries.length != _channels.length;
-    final next = <ChannelCarouselEntry>[];
-    for (var i = 0; i < _channels.length; i++) {
-      final fresh = _entry(_channels[i], now);
-      final previous = i < _entries.length ? _entries[i] : null;
-      if (previous != null && previous == fresh) {
-        next.add(previous);
-      } else {
-        changed = true;
-        next.add(fresh);
-      }
-    }
-    // An unchanged lineup keeps its list identity, which is what lets the
-    // strip reuse every built card instead of rebuilding the visible run.
-    if (changed) _entries = next;
-    return _entries;
-  }
+  // List.map supports indexed access. Only format the cards the strip builds.
+  List<ChannelCarouselEntry> get _currentEntries => _entries ??=
+      UnmodifiableListView(_channels.map((c) => _entry(c, DateTime.now())));
 
   void _centered(int index) {
-    _centeredId = _channels[index].id;
+    _center = index;
     _clearHeader();
     _scheduleHeader();
     _scheduleVisibleLoad();
@@ -1006,12 +975,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
                         focusNode: _carouselFocus,
                         channels: _currentEntries,
                         selectionRevision: widget.selectionRevision,
-                        initialIndex: math.max(
-                          0,
-                          _channels.indexWhere(
-                            (channel) => channel.id == _centeredId,
-                          ),
-                        ),
+                        initialIndex: _center,
                         onChannelCentered: _centered,
                         onChannelSelected: (entry) =>
                             widget.onChannelSelected(entry.channelId),

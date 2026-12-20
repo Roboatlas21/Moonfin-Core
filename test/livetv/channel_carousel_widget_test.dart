@@ -224,6 +224,7 @@ void main() {
 
   Future<_CarouselGuide> pumpOverlay(
     WidgetTester tester, {
+    int channelCount = 20,
     VoidCallback? onDismiss,
     VoidCallback? onShowControls,
     Duration inactivity = const Duration(seconds: 5),
@@ -234,7 +235,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = _CarouselClient();
     final channels = List.generate(
-      20,
+      channelCount,
       (i) => GuideChannel(
         id: 'ch$i',
         name: 'Channel $i',
@@ -267,6 +268,20 @@ void main() {
     await tester.pump();
     return vm;
   }
+
+  testWidgets('30k carousel only resolves programmes near the viewport', (tester) async {
+    final vm = await pumpOverlay(tester, channelCount: 30000);
+    await tester.pumpAndSettle();
+    final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+    expect(strip.channels, hasLength(30000));
+    final initial = vm.programLookups;
+    vm.changeProgram();
+    await tester.pump();
+    expect(initial, lessThan(30));
+    expect(vm.programLookups - initial, lessThan(30));
+    expect(find.text('Show ch10 updated (S6:E19)'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('group carousel uses the adopted lineup metadata and order', (tester) async {
     final client = _CarouselClient();

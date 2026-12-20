@@ -101,7 +101,9 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   GuideProgram? get _currentProgram =>
       _carouselPrewarm?.viewModel.nowNextForChannel(_currentChannel.id).now;
-  String? _carouselCenter;
+  final _channelIndices = <String, int>{};
+  bool _sendLineup = true;
+  List<String>? _visibleChannelIds;
   final _logoUrlCache = <(String, String?), String>{};
 
   /// Holds the lineup's schedule for the header and the channel list, and
@@ -126,11 +128,21 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
 
+  void _indexLineup() {
+    _channelIndices.clear();
+    for (var i = 0; i < _syncedChannels.length; i++) {
+      _channelIndices[_syncedChannels[i].id] = i;
+    }
+    _sendLineup = true;
+    _visibleChannelIds = null;
+  }
+
   void _adoptGuideSelection(GuidePlaybackSelection selection) {
     _syncedChannels = [
       for (final channel in selection.channels) channel.withSyncedUserData(),
     ];
     _currentIndex = selection.index;
+    _indexLineup();
     _guideFilter = selection.filter;
     _pendingGuideSelection = null;
     _clearTuneTimeout();
@@ -524,8 +536,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     GuidePlaybackSelection? selection,
   }) async {
     if (_switching || _exiting) return;
-    final index =
-        selection?.index ?? _syncedChannels.indexWhere((c) => c.id == channelId);
+    final index = selection?.index ?? _channelIndices[channelId] ?? -1;
     final sameChannel = channelId == _currentChannel.id;
     if (index < 0 ||
         (selection == null && sameChannel && _pendingGuideSelection == null)) {
@@ -675,37 +686,36 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   void _warmSchedule() {
     if (_syncedChannels.isEmpty) return;
-    _carouselCenter = null;
     var prewarm = _carouselPrewarm;
     if (prewarm == null) {
       prewarm = ChannelCarouselPrewarm(_client);
       prewarm.viewModel.addListener(_onScheduleChanged);
       _carouselPrewarm = prewarm;
     }
-    prewarm.tuned(_syncedChannels, _currentChannel.id);
+    prewarm.tuned(_syncedChannels, _currentChannel.id, index: _currentIndex);
+    if (_visibleChannelIds case final ids?) unawaited(_loadCarouselCards(ids));
   }
 
-  /// The schedule notifies several times a second while artwork loads, and
-  /// each push sends the whole lineup, so a burst becomes one push.
+  /// Combine notifications from the same batch of listings.
   void _onScheduleChanged() {
-    _schedulePushDebounce?.cancel();
-    _schedulePushDebounce = Timer(const Duration(milliseconds: 500), () {
+    _schedulePushDebounce ??= Timer(const Duration(milliseconds: 100), () {
+      _schedulePushDebounce = null;
       if (!mounted) return;
       _pushMetadata();
     });
   }
 
-  Future<void> _loadCarouselCards(String id, int count) async {
+  Future<void> _loadCarouselCards(List<String> ids) async {
+    _visibleChannelIds = ids.isEmpty ? null : ids;
+    // A previously loaded window needs to be sent again even on a cache hit.
+    _onScheduleChanged();
     final warm = _carouselPrewarm;
-    _carouselCenter = id;
-    if (warm == null || count <= 0 || !_syncedChannels.any((c) => c.id == id)) {
-      return;
-    }
+    if (warm == null || ids.isEmpty) return;
     if (!warm.isWarm) await warm.ensureReady();
-    if (!mounted || _carouselCenter != id) return;
+    if (!mounted || !identical(_visibleChannelIds, ids)) return;
     await warm.ensureVisibleChannels(
-      carouselNeighborhood(_syncedChannels, id, count),
-      isVisible: () => _carouselCenter == id,
+      ids,
+      isVisible: () => identical(_visibleChannelIds, ids),
     );
   }
 
@@ -728,23 +738,26 @@ class _AppleTvLiveTvPlayerHostScreenState
     }
   }
 
-  /// One carousel card per channel, fully resolved. The native strip does no
-  /// fetching and no formatting, so every label is built here where the
-  /// localizations are.
+  /// Keep the tuned station available even when browsing far from it.
   List<Map<String, dynamic>> _channelListPayload() {
     final viewModel = _carouselPrewarm?.viewModel;
     final currentId = _currentChannel.id;
     final l10n = AppLocalizations.of(context);
     final now = DateTime.now();
+    final ids = _visibleChannelIds ??
+        carouselNeighborhood(_syncedChannels, _currentIndex);
+    final channels = [
+      for (final id in {currentId, ...ids})
+        if (_channelIndices[id] case final index?) _syncedChannels[index],
+    ];
     return [
-      for (final channel in _syncedChannels)
+      for (final channel in channels)
         {
           'id': channel.id,
           'number': channel.number ?? '',
           'name': channel.name,
           'logoUrl': _channelLogoUrl(channel),
           'isFavorite': channel.isFavorite,
-          'selected': channel.id == currentId,
           ..._programPayload(
             viewModel?.nowNextForChannel(channel.id).now,
             viewModel?.loadStateFor(channel.id) == GuideChannelLoadState.loaded,
@@ -994,12 +1007,17 @@ class _AppleTvLiveTvPlayerHostScreenState
       liveChannelNumber: channel.number ?? '',
       canFavorite: true,
       isFavorite: channel.isFavorite,
+      channelLineup: _sendLineup
+          ? [for (final c in _syncedChannels) [c.id, c.number ?? '', c.name]]
+          : null,
+      selectedChannelIndex: _currentIndex,
       channelList: _channelListPayload(),
       streamStats: _streamStatsPayload(),
       osdButtons: visibleOsdButtonIds(_prefs),
       transportDocked: nativeTransportDocked(_prefs),
       shortcuts: nativePlayerShortcuts(AppLocalizations.of(context)),
     );
+    _sendLineup = false;
   }
 
   List<Map<String, dynamic>> _trackOptions(
@@ -1092,7 +1110,21 @@ class _AppleTvLiveTvPlayerHostScreenState
         );
       case 'carouselCentered':
         if (action case {'channelId': String id, 'visibleCards': int count}) {
-          unawaited(_loadCarouselCards(id, count));
+          final index = _channelIndices[id];
+          if (count == 0) {
+            unawaited(_loadCarouselCards(const []));
+          } else if (index != null && count > 0) {
+            unawaited(_loadCarouselCards(
+              carouselNeighborhood(_syncedChannels, index, count),
+            ));
+          }
+        }
+        return;
+      case 'carouselVisible':
+        if (action['channelIds'] case final List ids) {
+          unawaited(_loadCarouselCards(
+            ids.whereType<String>().where(_channelIndices.containsKey).toList(),
+          ));
         }
         return;
       case 'selectChannel':
@@ -1125,8 +1157,9 @@ class _AppleTvLiveTvPlayerHostScreenState
     if (!mounted) return;
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
     if (updated == null) return;
-    if (_guideFilter.$2 == null &&
-        _carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst) {
+    final reorder = _guideFilter.$2 == null &&
+        _carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst;
+    if (reorder) {
       final currentId = _currentChannel.id;
       updated.sort(
         LiveTvGuideViewModel.comparatorFor(ChannelSortBy.favoritesFirst),
@@ -1134,6 +1167,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       _currentIndex = updated.indexWhere((c) => c.id == currentId);
     }
     _syncedChannels = updated;
+    if (reorder) _indexLineup();
     _pushMetadata();
   }
 

@@ -174,8 +174,15 @@ final class NativeApplePlayerChannel: NSObject, FlutterStreamHandler {
             ClientIdentityStore.setClientCertificates(
                 (args["certificates"] as? [[String: Any]]) ?? [])
         case "setUiMetadata":
-            lastMetadata = args
-            playerVC?.applyUiMetadata(args)
+            var metadata = args
+            if args["isLive"] as? Bool == true {
+                // A recreated player receives the complete order as well as the latest cards.
+                metadata["channelList"] = ChannelCarouselLineup(
+                    args, previous: lastMetadata?["channelList"] as? ChannelCarouselLineup)
+                metadata.removeValue(forKey: "channelLineup")
+            }
+            lastMetadata = metadata
+            playerVC?.applyUiMetadata(metadata)
             player?.applyNowPlayingMetadata(args)
         case "showNextUp":
             playerVC?.showNextUpCard(args)

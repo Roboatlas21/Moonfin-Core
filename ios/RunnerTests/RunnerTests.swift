@@ -74,6 +74,29 @@ private final class OverlayPair {
 
 final class RunnerTests: XCTestCase {
     @MainActor
+    func testCarouselRefreshReusesTheLineupUntilTheGroupChanges() {
+        let initial = ChannelCarouselLineup([
+            "channelLineup": [["a", "1", "A"], ["b", "2", "B"]],
+            "channelList": [["id": "a", "programName": "Ended"]]
+        ])
+        let refreshed = ChannelCarouselLineup([
+            "selectedChannelIndex": 1,
+            "channelList": [["id": "b", "programName": "Live"]]
+        ], previous: initial)
+        XCTAssertFalse(refreshed.replaced)
+        XCTAssertEqual(refreshed.count, 2)
+        XCTAssertEqual(refreshed[0].channelName, "A")
+        XCTAssertTrue(refreshed[0].programLoading)
+        XCTAssertEqual(refreshed[refreshed.selectedIndex].programTitle, "Live")
+
+        let next = ChannelCarouselLineup([
+            "channelLineup": [["c", "3", "C"], ["d", "4", "D"]]
+        ], previous: refreshed)
+        XCTAssertTrue(next.replaced)
+        XCTAssertEqual(next.map(\.channelId), ["c", "d"])
+    }
+
+    @MainActor
     private func image() -> CGImage {
         UIGraphicsImageRenderer(size: CGSize(width: 100, height: 40)).image { context in
             UIColor.white.setFill()

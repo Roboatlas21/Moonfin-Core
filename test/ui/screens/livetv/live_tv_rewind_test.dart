@@ -246,13 +246,22 @@ class _Manager extends PlaybackManager {
 // Native callbacks can publish a replacement lineup after a late tune.
 class _NativeControls {
   List<Map> cards = [];
+  List<String> lineup = [];
+  int lineupSends = 0;
+  int selectedIndex = 0;
   final messages = <Object?>[];
   Completer<void>? pendingResume;
   bool resuming = false;
 
   Future<void> record(MethodCall call) async {
     if (call.method == 'setUiMetadata') {
-      cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
+      final args = call.arguments as Map;
+      if (args['channelLineup'] case final List rows) {
+        lineupSends++;
+        lineup = [for (final row in rows) row[0] as String];
+      }
+      selectedIndex = args['selectedChannelIndex'] as int;
+      cards = (args['channelList'] as List).cast<Map>();
     } else if (call.method == 'showMessage') {
       messages.add((call.arguments as Map)['actionLabel']);
     } else if (call.method == 'resume' && pendingResume != null) {
@@ -261,8 +270,8 @@ class _NativeControls {
     }
   }
 
-  Iterable<Object?> get lineup => cards.map((card) => card['id']);
-  Object? get selected => cards.singleWhere((card) => card['selected'] == true)['id'];
+  Map card(String id) => cards.singleWhere((c) => c['id'] == id);
+  String get selected => lineup[selectedIndex];
 }
 
 // Issue #1189: a live stream that keeps a window, like an internet channel's
@@ -442,13 +451,16 @@ void main() {
   const nativeControl = MethodChannel('moonfin/native_apple_player_control');
   const nativeEvents = MethodChannel('moonfin/native_apple_player_events');
 
-  Future<void> sendNativeAction(WidgetTester tester, String event, {String? channelId, int? visibleCards}) async {
+  Future<void> sendNativeAction(WidgetTester tester, String event, {
+    String? channelId, int? visibleCards, List<String>? channelIds,
+  }) async {
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
       nativeEvents.name,
       const StandardMethodCodec().encodeSuccessEnvelope({
         'event': event,
         'channelId': ?channelId,
         'visibleCards': ?visibleCards,
+        'channelIds': ?channelIds,
       }),
       (_) {},
     );
@@ -1040,7 +1052,7 @@ void main() {
     await sendNativeAction(tester, 'carouselCentered', channelId: 'c1', visibleCards: 5);
     await tester.pump(const Duration(milliseconds: 500));
     expect(requests.last, ['c5']);
-    expect(controls.cards[5]['programName'], 'Live match');
+    expect(controls.card('c5')['programName'], 'Live match');
     expect(controls.selected, 'ard');
     expect(controls.lineup, channels.map((c) => c.id));
 
@@ -1048,9 +1060,42 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(requests.last, hasLength(10));
-    expect(controls.cards[5]['programName'], isEmpty);
-    expect(controls.cards[5]['isLive'], isFalse);
-    expect(controls.cards[5]['programLoading'], isFalse);
+    expect(controls.card('c5')['programName'], isEmpty);
+    expect(controls.card('c5')['isLive'], isFalse);
+    expect(controls.card('c5')['programLoading'], isFalse);
+  });
+
+  testTvPlayer('30k native carousel keeps the lineup when refreshing a distant station', (tester) async {
+    final channels = [ard, for (var i = 1; i < 30000; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final controls = await pumpGroupPlayer(tester, channels: channels);
+    final requests = <List<String>>[];
+    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      requests.add(ids);
+      return ids.contains('c25000')
+          ? airingProgramme('p', 'c25000', 'Live match', DateTime.now(), minutesAgo: 5, minutesLeft: 10)
+          : const {'Items': []};
+    });
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controls.cards, hasLength(9));
+    await sendNativeAction(tester, 'carouselCentered', channelId: 'c25000', visibleCards: 5);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(requests.map((ids) => ids.length), [9, 9]);
+    expect(controls.card('c25000')['programName'], 'Live match');
+    expect(controls.cards, hasLength(10)); // The visible neighbourhood plus ARD.
+
+    // The scrolling Mac panel reports visible rows. Revisit a cached station.
+    await sendNativeAction(tester, 'carouselVisible', channelIds: ['c1', 'c2']);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controls.cards.map((c) => c['id']), ['ard', 'c1', 'c2']);
+    await sendNativeAction(tester, 'carouselVisible', channelIds: ['c25000']);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controls.card('c25000')['programName'], 'Live match');
+    expect(requests, hasLength(2));
+    expect(controls.selected, 'ard');
+    expect(controls.lineup, hasLength(30000));
+    expect(controls.lineupSends, 1);
   });
 
   testTvPlayer('native carousel updates a station logo adopted from the Guide', (tester) async {
