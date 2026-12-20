@@ -1084,6 +1084,45 @@ void main() {
     warm.dispose();
   });
 
+  testWidgets('a cached tune catches up a superseded recording refresh', (tester) async {
+    final channels = _numberedChannels(2).map(GuideChannel.fromRawItem).toList();
+    final pending = Completer<Map<String, dynamic>>();
+    var recording = false;
+    var holdRefresh = false;
+    Map<String, dynamic>? heldPage;
+    final requests = stubListings((ids, start) {
+      final page = {'Items': [
+        for (final id in ids)
+          {..._program('p-$id', id, start: start), if (recording) 'TimerId': 'timer'},
+      ]};
+      if (holdRefresh) {
+        holdRefresh = false;
+        heldPage = page;
+        return pending.future;
+      }
+      return page;
+    });
+    final warm = ChannelCarouselPrewarm(client);
+    try {
+      warm.tuned(channels, 'c0');
+      await tester.pump();
+      recording = true;
+      holdRefresh = true;
+      notifyLiveTvRecordingsChanged();
+      await tester.pump();
+      expect(requests, hasLength(2));
+      warm.tuned(channels, 'c1');
+      pending.complete(heldPage!);
+      await tester.pump();
+      expect(warm.viewModel.unfilteredProgramsForChannel('c1').single.hasTimer, isFalse);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(requests, hasLength(3));
+      expect(warm.viewModel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
+    } finally {
+      warm.dispose();
+    }
+  });
+
   for (final outcome in ['recovers', 'fails again', 'switches group', 'disposed']) {
     testWidgets('carousel retries missing listings once after a group change ($outcome)', (tester) async {
       final rows = _numberedChannels(52);

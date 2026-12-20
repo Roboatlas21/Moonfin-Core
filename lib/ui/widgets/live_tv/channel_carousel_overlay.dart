@@ -172,16 +172,18 @@ class ChannelCarouselPrewarm {
         } else {
           await viewModel.ensureProgramsForChannels(ids, fromPlaybackLineup: true);
         }
-        return;
+      } else {
+        await viewModel.load(
+          initialChannelIds: ids,
+          windowStart: guideLeftEdge(_now()),
+          livePosition: true,
+        );
       }
-      await viewModel.load(
-        initialChannelIds: ids,
-        windowStart: guideLeftEdge(_now()),
-        livePosition: true,
-      );
-      // A recording changed during the first load was ignored, since nothing
-      // was warm yet to refresh.
-      if (!_disposed && isWarm) await viewModel.reloadIfRecordingsChanged();
+      // A recording change may have occurred before warming or its refresh
+      // may have been superseded by the latest tune.
+      if (!_disposed && isWarm && !_hourlyPending) {
+        await viewModel.reloadIfRecordingsChanged();
+      }
     });
     if (_disposed) return;
     // Hourly refresh only covers cached rows. Retry a missing first page too.
