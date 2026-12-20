@@ -1082,7 +1082,7 @@ void main() {
     }
   });
 
-  testWidgets('carousel preloads 50 when 20 cached stations remain in either direction', (tester) async {
+  testWidgets('carousel preloads 50 when 40 cached stations remain in either direction', (tester) async {
     final channels = _numberedChannels(150).map(GuideChannel.fromRawItem).toList();
     for (final step in [-1, 1]) {
       final requests = stubListings((_, _) => emptyPage);
@@ -1090,15 +1090,18 @@ void main() {
       try {
         warm.tuned(channels, 'c0');
         await warm.ensureReady();
-        for (var offset = 1; offset <= 5; offset++) {
+        for (var offset = 1; offset <= 35; offset++) {
           final center = (step * offset) % channels.length;
           await warm.ensureVisibleChannels(
             carouselNeighborhood(channels, center),
             strip: (channels: channels, center: center),
           );
-          expect(requests, hasLength(offset < 4 ? 1 : 2));
+          expect(requests, hasLength(offset < 34 ? 2 : 3));
         }
-        expect(requests.last, List.generate(50, (i) => channels[(step * (25 + i)) % channels.length].id));
+        expect(requests.skip(1), [
+          List.generate(50, (i) => channels[(step * (25 + i)) % channels.length].id),
+          List.generate(50, (i) => channels[(step * (75 + i)) % channels.length].id),
+        ]);
       } finally {
         warm.dispose();
       }

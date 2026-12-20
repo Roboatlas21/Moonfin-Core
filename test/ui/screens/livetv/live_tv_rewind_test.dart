@@ -1334,10 +1334,10 @@ void main() {
     final tuned = carouselNeighborhood(channels, 0);
     expect(requests.single, [...channels.skip(86), ...channels.take(25)].map((c) => c.id));
     await openCarousel(tester, channels.map((c) => c.id).toList());
-    for (var i = 1; i <= 54; i++) {
+    for (var i = 1; i <= 34; i++) {
       await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
       await tester.pump(const Duration(milliseconds: 200));
-      expect(requests, hasLength(i < 4 ? 1 : i < 54 ? 2 : 3));
+      expect(requests, hasLength(i < 34 ? 2 : 3));
     }
     expect(requests.skip(1), [
       List.generate(50, (i) => 'c${25 + i}'),
@@ -1351,12 +1351,14 @@ void main() {
     expect(requests, [tuned]);
   });
 
-  testTvPlayer('held carousel scrolling starts preloading at the lookahead threshold', (tester) async {
-    final channels = [ard, for (var i = 1; i < 150; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+  testTvPlayer('held carousel scrolling retains its direction during a slow preload', (tester) async {
+    final channels = [ard, for (var i = 1; i < 200; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final pending = Completer<void>();
     final requests = <List<String>>[];
     await pumpGroupPlayer(tester, native: false, channels: channels, listings: (call) async {
       final ids = call.namedArguments[#channelIds] as List<String>;
       requests.add(ids);
+      if (requests.length == 2) await pending.future;
       return {'Items': [
         for (final id in ids)
           ...airingProgramme('p-$id', id, 'Live $id', DateTime.now(), minutesAgo: 5, minutesLeft: 30)['Items'],
@@ -1364,14 +1366,28 @@ void main() {
     });
     await openCarousel(tester, channels.map((c) => c.id).toList());
     await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    var held = true;
     try {
-      await tester.pump(kCarouselHoldStartDelay);
-      await tester.pump(kCarouselHoldRepeatInterval);
-      expect(requests, hasLength(1));
-      await tester.pump(kCarouselHoldRepeatInterval);
+      await tester.pump();
       expect(requests.skip(1), [List.generate(50, (i) => 'c${25 + i}')]);
-    } finally {
+      await tester.pump(kCarouselHoldStartDelay);
+      for (var i = 0; i < 43; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump(kCarouselHoldRepeatInterval);
+      }
       await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      held = false;
+      await tester.pumpAndSettle();
+      final centered = find.byWidgetPredicate((w) => w is ChannelCarouselCard && w.centered);
+      expect(tester.widget<ChannelCarouselCard>(centered).channelName, channels[45].name);
+      expect(requests, hasLength(2));
+      pending.complete();
+      await tester.pump();
+      expect(requests.last, List.generate(50, (i) => 'c${75 + i}'));
+      expect(requests, hasLength(3));
+    } finally {
+      if (!pending.isCompleted) pending.complete();
+      if (held) await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
     }
   });
@@ -1390,10 +1406,7 @@ void main() {
     });
     await tester.pump(const Duration(milliseconds: 100));
     expect(requests.single, [...channels.skip(176), ...channels.take(25)].map((c) => c.id));
-    await sendNativeAction(tester, 'carouselCentered', channelId: 'c3', visibleCards: 5);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(requests, hasLength(1));
-    await sendNativeAction(tester, 'carouselCentered', channelId: 'c4', visibleCards: 5);
+    await sendNativeAction(tester, 'carouselCentered', channelId: 'c1', visibleCards: 5);
     await tester.pump(const Duration(milliseconds: 500));
     expect(requests.last, List.generate(50, (i) => 'c${25 + i}'));
     await sendNativeAction(tester, 'carouselCentered', channelId: 'c21', visibleCards: 5);

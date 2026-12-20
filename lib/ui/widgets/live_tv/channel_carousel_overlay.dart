@@ -120,6 +120,7 @@ class ChannelCarouselPrewarm {
   List<String> _warmIds = const [];
   String? _refreshChannel;
   int _lastCenter = 0;
+  int _browseStep = 0;
   ({List<GuideChannel> source, List<GuideChannel> sorted})? _favoriteOrder;
 
   // A confirmed empty schedule is reusable. A gap in a populated one isn't.
@@ -135,6 +136,7 @@ class ChannelCarouselPrewarm {
     _visibleRetry?.cancel();
     if (!identical(_favoriteOrder?.source, channels)) _favoriteOrder = null;
     _lastCenter = math.max(0, carouselIndex(channels, channelId, index));
+    _browseStep = 0;
     final nearby = carouselNeighborhood(channels, _lastCenter);
     // Cold playback preloads 49 stations, but only the usual neighbourhood
     // participates in recurring refreshes.
@@ -284,27 +286,39 @@ class ChannelCarouselPrewarm {
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
-  static const _browseLookahead = 20;
+  static const _browseLookahead = 40;
   static const _browseBatchSize = 50;
+  static const _maxCoalescedBrowseStep = 20;
 
-  // Small coalesced moves still have a browsing direction. Leave distant
-  // jumps to the visible-card loader.
+  // Track movement even while a listings request is in flight. Small
+  // coalesced moves have a direction; distant jumps load only visible cards.
+  void _observeBrowseCenter(int count, int center) {
+    if (count <= 1) {
+      _lastCenter = center;
+      _browseStep = 0;
+      return;
+    }
+    final forward = (center - _lastCenter) % count;
+    _lastCenter = center;
+    if (forward == 0) return;
+    final backward = count - forward;
+    if (forward == backward ||
+        math.min(forward, backward) > _maxCoalescedBrowseStep) {
+      _browseStep = 0;
+    } else {
+      _browseStep = forward < backward ? 1 : -1;
+    }
+  }
+
   ({int step, int offset})? _browsePreload(
     List<GuideChannel> channels,
     int center,
   ) {
     final count = channels.length;
-    if (count <= 1) return null;
-    final forward = (center - _lastCenter) % count;
-    final backward = count - forward;
-    if (forward == 0 ||
-        forward == backward ||
-        math.min(forward, backward) > _browseLookahead) {
-      return null;
-    }
-    final step = forward < backward ? 1 : -1;
+    final step = _browseStep;
+    if (count <= 1 || step == 0) return null;
     final now = _now();
-    // Start at the first missing station when at most 20 remain ahead.
+    // Start at the first missing station when at most 40 remain ahead.
     final limit = math.min(_browseLookahead + 1, count - 1);
     for (var offset = 1; offset <= limit; offset++) {
       final id = channels[(center + step * offset) % count].id;
@@ -321,8 +335,9 @@ class ChannelCarouselPrewarm {
     List<GuideChannel> channels,
     int center,
   ) {
+    _observeBrowseCenter(channels.length, center);
     final preload = _browsePreload(channels, center);
-    _lastCenter = center;
+    _browseStep = 0;
     final count = channels.length;
     if (preload == null || ids.isEmpty || ids.length >= count) return ids;
     final end = math.min(preload.offset + _browseBatchSize, count);
@@ -729,6 +744,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   void _scheduleVisibleLoad() {
     _loadTimer?.cancel();
+    _prewarm._observeBrowseCenter(_channels.length, _center);
     // A held scroll can keep the debounce from firing. Start the next batch
     // as soon as it reaches the lookahead threshold instead.
     if (_ready && _prewarm._browsePreload(_channels, _center) != null) {
