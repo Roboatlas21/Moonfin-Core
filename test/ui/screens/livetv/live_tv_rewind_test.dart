@@ -1177,6 +1177,36 @@ void main() {
     expect(find.text('Live news'), findsWidgets);
   });
 
+  testTvPlayer('empty listings wait for the hourly carousel refresh and pick up new programmes', (tester) async {
+    final requests = <List<String>>[];
+    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      if (requests.length == 1) return const {'Items': []};
+      return airingProgramme('p', 'ard', 'New listings', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+    });
+    await tester.pump(const Duration(minutes: 59));
+    expect(requests, [['ard', 'zdf']]);
+    await tester.pump(const Duration(minutes: 2));
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(requests, [['ard', 'zdf'], ['ard', 'zdf']]);
+    expect(find.text('New listings'), findsWidgets);
+  });
+
+  testTvPlayer('failed listings still retry on the next minute', (tester) async {
+    final requests = <int>[];
+    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (call) async {
+      requests.add((call.namedArguments[#channelIds] as List<String>).length);
+      if (requests.length <= 3) throw TimeoutException('offline');
+      return airingProgramme('p', 'ard', 'Back online', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+    });
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    expect(requests, [2, 1, 2]); // Batch, player fallback, carousel retry.
+    await tester.pump(const Duration(minutes: 1));
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(requests, [2, 1, 2, 1]);
+    expect(find.text('Back online'), findsWidgets);
+  });
+
   testTvPlayer('a single-station carousel retries a failed cold load before opening', (tester) async {
     var attempts = 0;
     await pumpGroupPlayer(tester, native: false, listings: (call) async {

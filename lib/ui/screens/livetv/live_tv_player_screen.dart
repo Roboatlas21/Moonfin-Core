@@ -1262,8 +1262,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           guide != null &&
           guide.hasUnfilteredListingsFor(channelId, at: DateTime.now());
       final cached = loaded ? guide.nowNextForChannel(channelId).now : null;
-      // A successful tune batch can be empty. Only fall back if it failed.
-      if (!loaded || (cached == null && tuneListings == null)) {
+      // The carousel refreshes empty schedules hourly. Keep checking gaps
+      // in a populated schedule and retry failed requests as before.
+      final gap = loaded && cached == null &&
+          guide.unfilteredProgramsForChannel(channelId).isNotEmpty;
+      if (!loaded || (gap && tuneListings == null)) {
         if (!await fetchListings()) return false;
       } else if (!identical(cached, _currentProgram)) {
         setState(() {
