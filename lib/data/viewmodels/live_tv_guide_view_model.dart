@@ -1085,6 +1085,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // A carousel retry reuses both the player's lineup and any cards loaded
     // while the first request was waiting to retry.
     final usePlaybackLineup = initialChannelIds != null && _carouselIds != null;
+    final reuseCachedPrograms = usePlaybackLineup && _programsByChannel.isNotEmpty;
     if (initialChannelIds != null && !usePlaybackLineup) _resetPrograms();
     _notifyListeners();
 
@@ -1142,7 +1143,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (!ownsLoad()) return;
       _state = GuideState.ready;
       _reloadOnEntry = false;
-      _loadedRecordingRevision = recordingRevision;
+      if (!reuseCachedPrograms) _loadedRecordingRevision = recordingRevision;
     } catch (e) {
       if (!ownsLoad()) return;
       _setGuideLoadError(e);

@@ -1409,6 +1409,16 @@ void main() {
     expect(controls.card('zdf')['isFavorite'], isTrue);
   });
 
+  testTvPlayer('native carousel selects the first occurrence of a repeated station', (tester) async {
+    final controls = await pumpGroupPlayer(tester, channels: const [ard, zdf, ard, news24]);
+    await sendNativeAction(tester, 'selectChannel', channelId: 'zdf');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controls.selectedIndex, 1);
+    await sendNativeAction(tester, 'selectChannel', channelId: 'ard');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controls.selectedIndex, 0);
+  });
+
   for (final native in [false, true]) {
     for (final late in [false, true]) {
       testWidgets('Guide ignores a ready event during stop (native: $native, late: $late)', (tester) async {

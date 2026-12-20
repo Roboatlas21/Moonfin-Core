@@ -101,7 +101,7 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   GuideProgram? get _currentProgram =>
       _carouselPrewarm?.viewModel.nowNextForChannel(_currentChannel.id).now;
-  final _channelIndices = <String, int>{};
+  Map<String, int> _channelIndices = {};
   bool _sendLineup = true;
   List<String>? _visibleChannelIds;
   final _logoUrlCache = <(String, String?), String>{};
@@ -129,10 +129,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
 
   void _indexLineup() {
-    _channelIndices.clear();
-    for (var i = 0; i < _syncedChannels.length; i++) {
-      _channelIndices[_syncedChannels[i].id] = i;
-    }
+    _channelIndices = GuideChannel.indexById(_syncedChannels);
     _sendLineup = true;
   }
 
