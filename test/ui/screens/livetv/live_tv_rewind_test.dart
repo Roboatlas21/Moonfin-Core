@@ -1263,23 +1263,25 @@ void main() {
   }
 
   testTvPlayer('tuning to a cached empty station fetches only the new neighbour after a second', (tester) async {
-    final channels = [for (var i = 1; i <= 10; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final channels = [for (var i = 1; i <= 60; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final requests = <List<String>>[];
     guideRequest(stubGuideGroups()).thenAnswer((call) async {
       requests.add(call.namedArguments[#channelIds] as List<String>);
       if (requests.length > 1) return const {'Items': []};
-      return airingProgramme('p', 'c5', 'Live news', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+      return airingProgramme('p', 'c25', 'Live news', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
     });
-    await pumpPlayer(tester, home: LiveTvPlayerScreen(channels: channels, startIndex: 4));
-    expect(requests.single, [for (var i = 1; i <= 9; i++) 'c$i']);
+    await pumpPlayer(tester, home: LiveTvPlayerScreen(channels: channels, startIndex: 24));
+    expect(requests.single, [for (var i = 1; i <= 49; i++) 'c$i']);
     expect(find.text('Live news'), findsWidgets);
-    await press(tester, LogicalKeyboardKey.channelUp);
+    for (var i = 0; i < 21; i++) {
+      await press(tester, LogicalKeyboardKey.channelUp);
+    }
     await tester.pump(const Duration(milliseconds: 999));
-    expect(manager.playedChannelIds, ['c5', 'c6']);
+    expect(manager.playedChannelIds, List.generate(22, (i) => 'c${i + 25}'));
     expect(find.text('Live news'), findsNothing);
     expect(requests, hasLength(1));
     await tester.pump(const Duration(milliseconds: 1));
-    expect(requests.skip(1), [['c10']]);
+    expect(requests.skip(1), [['c50']]);
   });
 
   for (final failed in [false, true]) {
@@ -1323,22 +1325,22 @@ void main() {
   });
 
   testTvPlayer('Flutter batches consecutive steps and stops refreshing browsed stations on close', (tester) async {
-    final channels = [ard, for (var i = 1; i < 30; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final channels = [ard, for (var i = 1; i < 110; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final requests = <List<String>>[];
     await pumpGroupPlayer(tester, native: false, channels: channels, listings: (call) async {
       requests.add(call.namedArguments[#channelIds] as List<String>);
       return const {'Items': []};
     });
-    final tuned = requests.single;
-    expect(tuned, ['c26', 'c27', 'c28', 'c29', 'ard', 'c1', 'c2', 'c3', 'c4']);
+    final tuned = carouselNeighborhood(channels, 0);
+    expect(requests.single, [...channels.skip(86), ...channels.take(25)].map((c) => c.id));
     await openCarousel(tester, channels.map((c) => c.id).toList());
-    for (var i = 0; i < 17; i++) {
+    for (var i = 0; i < 71; i++) {
       await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(requests.skip(1), [
-      List.generate(16, (i) => 'c${5 + i}'),
-      ['c21', 'c22', 'c23', 'c24', 'c25'], // The rest are already cached.
+      List.generate(50, (i) => 'c${25 + i}'),
+      List.generate(11, (i) => 'c${75 + i}'), // The rest are already cached.
     ]);
     await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
     expect(find.byType(ChannelCarousel), findsNothing);
@@ -1349,41 +1351,43 @@ void main() {
   });
 
   testTvPlayer('native carousel fetches newly visible stations and drops ended programmes', (tester) async {
-    final channels = [ard, for (var i = 1; i < 41; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final channels = [ard, for (var i = 1; i < 200; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final requests = <List<String>>[];
     final controls = await pumpGroupPlayer(tester, channels: channels, listings: (call) async {
       final ids = call.namedArguments[#channelIds] as List<String>;
       requests.add(ids);
       if (requests.length == 2) {
-        return airingProgramme('p', 'c5', 'Live match', DateTime.now(), minutesAgo: 5, minutesLeft: 10);
+        return airingProgramme('p', 'c25', 'Live match', DateTime.now(), minutesAgo: 5, minutesLeft: 10);
       }
-      if (ids.contains('c21')) throw TimeoutException('reverse batch');
+      if (ids.contains('c175')) throw TimeoutException('reverse batch');
       return const {'Items': []};
     });
     await tester.pump(const Duration(milliseconds: 100));
-    expect(requests.single, ['c37', 'c38', 'c39', 'c40', 'ard', 'c1', 'c2', 'c3', 'c4']);
-    await sendNativeAction(tester, 'carouselCentered', channelId: 'c1', visibleCards: 5);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(requests.last, List.generate(16, (i) => 'c${5 + i}'));
-    expect(controls.card('c5')['programName'], 'Live match');
+    expect(requests.single, [...channels.skip(176), ...channels.take(25)].map((c) => c.id));
+    for (final id in ['c20', 'c21']) {
+      await sendNativeAction(tester, 'carouselCentered', channelId: id, visibleCards: 5);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(requests.last, List.generate(50, (i) => 'c${25 + i}'));
+    expect(controls.card('c25')['programName'], 'Live match');
     expect(controls.selected, 'ard');
     expect(controls.lineup, channels.map((c) => c.id));
 
     notifyLiveTvRecordingsChanged();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(requests.last, hasLength(10));
-    expect(controls.card('c5')['programName'], isEmpty);
-    expect(controls.card('c5')['isLive'], isFalse);
-    expect(controls.card('c5')['programLoading'], isFalse);
+    expect(requests.last, hasLength(18));
+    expect(controls.card('c25')['programName'], isEmpty);
+    expect(controls.card('c25')['isLive'], isFalse);
+    expect(controls.card('c25')['programLoading'], isFalse);
 
-    for (final id in ['ard', 'c40']) {
+    for (final id in ['c180', 'c179']) {
       await sendNativeAction(tester, 'carouselCentered', channelId: id, visibleCards: 5);
       await tester.pump(const Duration(milliseconds: 500));
     }
-    expect(requests.last, List.generate(16, (i) => 'c${36 - i}'));
+    expect(requests.last, List.generate(50, (i) => 'c${175 - i}'));
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    expect(requests.last, ['c36']); // Retry only the missing card on screen.
+    expect(requests.last, ['c175']); // Retry only the missing card on screen.
   });
 
   testTvPlayer('30k native carousel keeps the lineup when refreshing a distant station', (tester) async {
@@ -1400,7 +1404,7 @@ void main() {
     expect(controls.cards, hasLength(9));
     await sendNativeAction(tester, 'carouselCentered', channelId: 'c25000', visibleCards: 5);
     await tester.pump(const Duration(milliseconds: 500));
-    expect(requests.map((ids) => ids.length), [9, 9]);
+    expect(requests.map((ids) => ids.length), [49, 9]);
     expect(controls.card('c25000')['programName'], 'Live match');
     expect(controls.cards, hasLength(10)); // The visible neighbourhood plus ARD.
 
@@ -1428,7 +1432,7 @@ void main() {
     notifyLiveTvRecordingsChanged();
     await tester.pump();
     expect(requests, hasLength(3));
-    expect(requests.last, requests.first);
+    expect(requests.last, carouselNeighborhood(channels, 0));
   });
 
   testTvPlayer('native carousel updates a station logo adopted from the Guide', (tester) async {

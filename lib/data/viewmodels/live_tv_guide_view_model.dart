@@ -2106,10 +2106,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   /// Refresh the whole neighbourhood without invalidating its other cards.
-  Future<bool> refreshCarouselTune(String channelId) {
+  Future<bool> refreshCarouselTune(String channelId, List<String> channelIds) {
     _programsLoadedWindows.remove(channelId);
     final (from, to) = _rollingWindow(_now());
-    return replacePrograms(channelIds: _tunedIds, from: from, to: to);
+    return replacePrograms(channelIds: channelIds, from: from, to: to);
   }
 
   void setVisibleCarouselChannels(List<String> ids) {

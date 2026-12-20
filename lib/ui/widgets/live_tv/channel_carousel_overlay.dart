@@ -48,9 +48,14 @@ List<String> carouselNeighborhood(
   List<GuideChannel> channels,
   int center, [
   int visibleCards = _defaultVisibleCards,
-]) {
+]) => _channelIdsAround(channels, center, (visibleCards / 2).ceil() + 1);
+
+List<String> _channelIdsAround(
+  List<GuideChannel> channels,
+  int center,
+  int radius,
+) {
   if (channels.isEmpty) return const [];
-  final radius = (visibleCards / 2).ceil() + 1;
   return {
     for (var offset = -radius; offset <= radius; offset++)
       channels[(center + offset) % channels.length].id,
@@ -130,8 +135,13 @@ class ChannelCarouselPrewarm {
     _visibleRetry?.cancel();
     if (!identical(_favoriteOrder?.source, channels)) _favoriteOrder = null;
     _lastCenter = math.max(0, carouselIndex(channels, channelId, index));
-    _warmIds = carouselNeighborhood(channels, _lastCenter);
-    viewModel.setCarouselTune(_warmIds);
+    final nearby = carouselNeighborhood(channels, _lastCenter);
+    // Cold playback preloads 49 stations, but only the usual neighbourhood
+    // participates in recurring refreshes.
+    _warmIds = !isWarm && nearby.length < channels.length
+        ? _channelIdsAround(channels, _lastCenter, math.min(24, channels.length ~/ 2))
+        : nearby;
+    viewModel.setCarouselTune(nearby);
     _refreshChannel = null;
     _warmPending = false;
     _canRetryWarm = true;
@@ -168,7 +178,7 @@ class ChannelCarouselPrewarm {
       if (isWarm) {
         // A preceding batch may already have supplied a queued tune.
         if (refresh != null && !_canReuseListings(refresh)) {
-          await viewModel.refreshCarouselTune(refresh);
+          await viewModel.refreshCarouselTune(refresh, ids);
         } else {
           await viewModel.ensureProgramsForChannels(ids, fromPlaybackLineup: true);
         }
@@ -290,7 +300,7 @@ class ChannelCarouselPrewarm {
     final edge = delta == 1 ? ids.last : ids.first;
     if (viewModel.hasUnfilteredListingsFor(edge, at: _now())) return ids;
     final step = delta == 1 ? 1 : -1;
-    const batchSize = 16;
+    const batchSize = 50;
     final extra = math.min(batchSize - 1, count - ids.length);
     return {
       ...ids,
