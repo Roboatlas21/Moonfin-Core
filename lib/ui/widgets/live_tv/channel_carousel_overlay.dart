@@ -117,9 +117,11 @@ class ChannelCarouselPrewarm {
   int _lastCenter = 0;
   ({List<GuideChannel> source, List<GuideChannel> sorted})? _favoriteOrder;
 
-  bool _hasCurrentProgram(String id) =>
+  // A confirmed empty schedule is reusable. A gap in a populated one isn't.
+  bool _canReuseListings(String id) =>
       viewModel.hasUnfilteredListingsFor(id, at: _now()) &&
-      viewModel.nowNextForChannel(id).now != null;
+      (viewModel.unfilteredProgramsForChannel(id).isEmpty ||
+          viewModel.nowNextForChannel(id).now != null);
 
   /// A cache miss starts one batch that the player can also use for its title.
   Future<void>? tuned(List<GuideChannel> channels, String channelId, {int? index}) {
@@ -134,7 +136,7 @@ class ChannelCarouselPrewarm {
     _warmPending = false;
     _canRetryWarm = true;
     if (_warmIds.isEmpty) return null;
-    if (_hasCurrentProgram(channelId)) {
+    if (_canReuseListings(channelId)) {
       _timer = Timer(settleDelay, _requestWarm);
       return null;
     }
@@ -165,7 +167,7 @@ class ChannelCarouselPrewarm {
     await _runExclusive(() async {
       if (isWarm) {
         // A preceding batch may already have supplied a queued tune.
-        if (refresh != null && !_hasCurrentProgram(refresh)) {
+        if (refresh != null && !_canReuseListings(refresh)) {
           await viewModel.refreshCarouselTune(refresh);
         } else {
           await viewModel.ensureProgramsForChannels(ids, fromPlaybackLineup: true);

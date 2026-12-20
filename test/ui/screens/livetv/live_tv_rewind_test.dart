@@ -968,7 +968,11 @@ void main() {
     var requestedRestoredProgramme = false;
     guideRequest(api).thenAnswer((call) async {
       final ids = call.namedArguments[#channelIds] as List<String>;
-      if (ids.length > 1 && !holdRestoredProgramme) return const {'Items': []};
+      if (ids.length > 1 && !holdRestoredProgramme) {
+        // A gap before ARD's next programme requires a fresh lookup on rollback.
+        if (!ids.contains('ard')) return const {'Items': []};
+        return airingProgramme('later', 'ard', 'Later', DateTime.now(), minutesAgo: -30, minutesLeft: 60);
+      }
       final id = ids.contains('ard') ? 'ard' : ids.single;
       if (id == 'ard' && holdRestoredProgramme) {
         requestedRestoredProgramme = true;
@@ -1175,6 +1179,26 @@ void main() {
     await pressAndSettle(tester, LogicalKeyboardKey.channelDown);
     expect(reads, [['ard', 'zdf'], ['ard', 'zdf']]);
     expect(find.text('Live news'), findsWidgets);
+  });
+
+  testTvPlayer('tuning to a cached empty station fetches only the new neighbour after a second', (tester) async {
+    final channels = [for (var i = 1; i <= 10; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final requests = <List<String>>[];
+    guideRequest(stubGuideGroups()).thenAnswer((call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      if (requests.length > 1) return const {'Items': []};
+      return airingProgramme('p', 'c5', 'Live news', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+    });
+    await pumpPlayer(tester, home: LiveTvPlayerScreen(channels: channels, startIndex: 4));
+    expect(requests.single, [for (var i = 1; i <= 9; i++) 'c$i']);
+    expect(find.text('Live news'), findsWidgets);
+    await press(tester, LogicalKeyboardKey.channelUp);
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(manager.playedChannelIds, ['c5', 'c6']);
+    expect(find.text('Live news'), findsNothing);
+    expect(requests, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(requests.skip(1), [['c10']]);
   });
 
   testTvPlayer('empty listings wait for the hourly carousel refresh and pick up new programmes', (tester) async {
