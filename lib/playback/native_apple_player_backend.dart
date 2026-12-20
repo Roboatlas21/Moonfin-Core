@@ -100,10 +100,15 @@ class NativeApplePlayerBackend
 
   Stream<Map<String, dynamic>> get uiActionStream => _uiActionStream.stream;
 
-  Future<T?> _invoke<T>(String method, [dynamic arguments]) async {
+  Future<T?> _invoke<T>(String method, [
+    dynamic arguments,
+    VoidCallback? onSuccess,
+  ]) async {
     if (_disposed) return null;
     try {
-      return await _control.invokeMethod<T>(method, arguments);
+      final result = await _control.invokeMethod<T>(method, arguments);
+      onSuccess?.call();
+      return result;
     } on PlatformException catch (error) {
       _log(
         'Channel call $method failed code=${error.code}',
@@ -749,6 +754,7 @@ class NativeApplePlayerBackend
     List<List<String>>? channelLineup,
     int? selectedChannelIndex,
     List<Map<String, dynamic>> channelList = const [],
+    VoidCallback? onSent,
     List<Map<String, dynamic>> streamStats = const [],
     List<String>? osdButtons,
     bool canBrowseEpisodes = false,
@@ -833,7 +839,7 @@ class NativeApplePlayerBackend
       'keepClearOfIsland': _prefs.get(
         UserPreferences.keepVideoClearOfDynamicIsland,
       ),
-    });
+    }, onSent);
   }
 
   Future<void> showEpisodeBrowser(Map<String, dynamic> content) async {

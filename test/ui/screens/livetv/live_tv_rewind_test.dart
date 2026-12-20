@@ -273,6 +273,7 @@ class _NativeControls {
   List<Map> cards = [];
   List<String> lineup = [];
   int lineupSends = 0;
+  bool failNextLineup = false;
   int selectedIndex = 0;
   final messages = <Object?>[];
   Completer<void>? pendingResume;
@@ -282,6 +283,10 @@ class _NativeControls {
     if (call.method == 'setUiMetadata') {
       final args = call.arguments as Map;
       if (args['channelLineup'] case final List rows) {
+        if (failNextLineup) {
+          failNextLineup = false;
+          throw PlatformException(code: 'metadata_failed');
+        }
         lineupSends++;
         lineup = [for (final row in rows) row[0] as String];
       }
@@ -1417,6 +1422,24 @@ void main() {
     await sendNativeAction(tester, 'selectChannel', channelId: 'ard');
     await tester.pump(const Duration(milliseconds: 300));
     expect(controls.selectedIndex, 0);
+  });
+
+  testTvPlayer('native metadata resends the lineup after delivery fails', (tester) async {
+    stubGuideGroups();
+    final controls = _NativeControls()..failNextLineup = true;
+    stubNativeBackend(tester, controls);
+    await pumpPlayer(tester, home: const AppleTvLiveTvPlayerHostScreen(
+      channels: [ard, zdf], startIndex: 0, guideFilter: sports,
+    ));
+    await sendNativeAction(tester, 'presented');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controls.failNextLineup, isFalse);
+    expect(controls.lineup, ['ard', 'zdf']);
+    expect(controls.lineupSends, 1);
+    userDataSync.publish('zdf', {'IsFavorite': true});
+    await tester.pump();
+    expect(controls.card('zdf')['isFavorite'], isTrue);
+    expect(controls.lineupSends, 1);
   });
 
   for (final native in [false, true]) {

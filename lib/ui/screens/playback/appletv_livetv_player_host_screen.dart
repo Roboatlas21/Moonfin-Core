@@ -958,6 +958,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     final backend = _backend;
     if (backend == null || !mounted) return;
     final channel = _currentChannel;
+    final pendingLineup = _sendLineup ? _channelIndices : null;
 
     final audioStreams =
         (_manager.currentResolution?.mediaStreams ??
@@ -1009,17 +1010,19 @@ class _AppleTvLiveTvPlayerHostScreenState
       liveChannelNumber: channel.number ?? '',
       canFavorite: true,
       isFavorite: channel.isFavorite,
-      channelLineup: _sendLineup
+      channelLineup: pendingLineup != null
           ? [for (final c in _syncedChannels) [c.id, c.number ?? '', c.name]]
           : null,
       selectedChannelIndex: _currentIndex,
       channelList: _channelListPayload(),
+      onSent: pendingLineup == null ? null : () {
+        if (identical(_channelIndices, pendingLineup)) _sendLineup = false;
+      },
       streamStats: _streamStatsPayload(),
       osdButtons: visibleOsdButtonIds(_prefs),
       transportDocked: nativeTransportDocked(_prefs),
       shortcuts: nativePlayerShortcuts(AppLocalizations.of(context)),
     );
-    _sendLineup = false;
   }
 
   List<Map<String, dynamic>> _trackOptions(
