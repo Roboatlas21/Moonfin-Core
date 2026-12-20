@@ -74,7 +74,7 @@ private final class OverlayPair {
 
 final class RunnerTests: XCTestCase {
     @MainActor
-    func testCarouselDisappearanceClearsVisibilityOnce() {
+    func testCarouselDisappearanceClearsVisibilityAndReappearanceRestoresNavigation() {
         let lineup = ChannelCarouselLineup([
             "channelLineup": [["a", "1", "A"], ["b", "2", "B"]]
         ])
@@ -84,7 +84,11 @@ final class RunnerTests: XCTestCase {
         let overlay = ChannelCarouselOverlayViewController(
             entries: lineup, startIndex: 0, theme: theme)
         var counts: [Int] = []
-        overlay.onChannelCentered = { _, count in counts.append(count) }
+        var centeredIds: [String] = []
+        overlay.onChannelCentered = { id, count in
+            centeredIds.append(id)
+            counts.append(count)
+        }
         overlay.loadViewIfNeeded()
         overlay.view.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         overlay.viewDidLayoutSubviews()
@@ -93,6 +97,15 @@ final class RunnerTests: XCTestCase {
         overlay.handleRemoteNavigation("moveright")
         overlay.viewDidDisappear(false)
         XCTAssertEqual(counts.filter { $0 == 0 }.count, 1)
+        XCTAssertEqual(counts.last, 0)
+        overlay.viewDidAppear(false)
+        XCTAssertEqual(centeredIds.last, "a")
+        XCTAssertGreaterThan(counts.last ?? 0, 0)
+        overlay.handleRemoteNavigation("moveright")
+        overlay.update(entries: lineup, theme: theme)
+        XCTAssertEqual(centeredIds.last, "b")
+        overlay.viewDidDisappear(false)
+        XCTAssertEqual(counts.filter { $0 == 0 }.count, 2)
         XCTAssertEqual(counts.last, 0)
     }
 

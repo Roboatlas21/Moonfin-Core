@@ -69,6 +69,9 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     private var inactivityTimer: Timer?
     private var headerTimer: Timer?
     private var dismissed = false
+    // A covering controller can hide the carousel without dismissing it.
+    private var disappeared = false
+    private var isCarouselActive: Bool { !dismissed && !disappeared }
 
     private static let overlayPadding = UIEdgeInsets(top: 48, left: 48, bottom: 48, right: 48)
     private static let headerPadding = UIEdgeInsets(top: 12, left: 32, bottom: 0, right: 32)
@@ -215,6 +218,14 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        guard !dismissed else { return }
+        if disappeared {
+            disappeared = false
+            resetInactivity()
+            updateHeader()
+            reportCenter()
+            return
+        }
         guard scrim.transform.isIdentity, scrim.frame.height > 0 else { return }
         scrim.transform = CGAffineTransform(translationX: 0, y: scrim.frame.height)
         UIView.animate(
@@ -227,8 +238,8 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        guard !dismissed else { return }
-        dismissed = true
+        guard isCarouselActive else { return }
+        disappeared = true
         stopTimers()
     }
 
@@ -240,7 +251,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     private func dismissCarousel(showingControls: Bool = false) {
-        guard !dismissed else { return }
+        guard isCarouselActive else { return }
         dismissed = true
         stopTimers()
         UIView.animate(
@@ -299,7 +310,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     private func reportCenter() {
-        guard !dismissed, entries.indices.contains(centeredIndex) else { return }
+        guard isCarouselActive, entries.indices.contains(centeredIndex) else { return }
         onChannelCentered?(entries[centeredIndex].channelId, visibleCards)
     }
 
@@ -341,7 +352,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     /// arriving mid flight measures from where the strip actually is, which is
     /// what keeps a held press reading as one continuous run.
     private func move(by delta: Int) {
-        guard count > 1, delta != 0, !cards.isEmpty else { return }
+        guard isCarouselActive, count > 1, delta != 0, !cards.isEmpty else { return }
         let current =
             stripContainer.layer.presentation()?.frame.origin.x
             ?? stripContainer.frame.origin.x
@@ -449,7 +460,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     func handleRemoteNavigation(_ command: String) {
-        guard !dismissed else { return }
+        guard isCarouselActive else { return }
         resetInactivity()
         switch command {
         case "moveleft": move(by: -1)
@@ -462,7 +473,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     private func tuneCenteredChannel() {
-        guard entries.indices.contains(centeredIndex) else { return }
+        guard isCarouselActive, entries.indices.contains(centeredIndex) else { return }
         let id = entries[centeredIndex].channelId
         dismissed = true
         stopTimers()
@@ -472,6 +483,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard isCarouselActive else { return }
         resetInactivity()
         for press in presses {
             switch press.type {
@@ -571,7 +583,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     @objc private func handleTouchTap(_ recognizer: UITapGestureRecognizer) {
-        guard !dismissed else { return }
+        guard isCarouselActive else { return }
         resetInactivity()
         guard scrim.bounds.contains(recognizer.location(in: scrim)) else {
             dismissCarousel()
@@ -590,7 +602,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
 
     private func resetInactivity() {
         inactivityTimer?.invalidate()
-        guard !dismissed else { return }
+        guard isCarouselActive else { return }
         inactivityTimer = Timer.scheduledTimer(
             withTimeInterval: carouselInactivity, repeats: false
         ) { [weak self] _ in
