@@ -284,28 +284,52 @@ class ChannelCarouselPrewarm {
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
-  // A single step exposes one new station. Preload ahead in that direction
-  // without adding the extra stations to the hourly refresh or retry.
+  static const _browseLookahead = 20;
+  static const _browseBatchSize = 50;
+
+  // Small coalesced moves still have a browsing direction. Leave distant
+  // jumps to the visible-card loader.
+  ({int step, int offset})? _browsePreload(
+    List<GuideChannel> channels,
+    int center,
+  ) {
+    final count = channels.length;
+    if (count <= 1) return null;
+    final forward = (center - _lastCenter) % count;
+    final backward = count - forward;
+    if (forward == 0 ||
+        forward == backward ||
+        math.min(forward, backward) > _browseLookahead) {
+      return null;
+    }
+    final step = forward < backward ? 1 : -1;
+    final now = _now();
+    // Start at the first missing station when at most 20 remain ahead.
+    final limit = math.min(_browseLookahead + 1, count - 1);
+    for (var offset = 1; offset <= limit; offset++) {
+      final id = channels[(center + step * offset) % count].id;
+      if (!viewModel.hasUnfilteredListingsFor(id, at: now)) {
+        return (step: step, offset: offset);
+      }
+    }
+    return null;
+  }
+
+  // Preload ahead without adding the extra stations to the hourly refresh or retry.
   List<String> _browseBatch(
     List<String> ids,
     List<GuideChannel> channels,
     int center,
   ) {
-    final previous = _lastCenter;
+    final preload = _browsePreload(channels, center);
     _lastCenter = center;
     final count = channels.length;
-    if (ids.isEmpty || ids.length >= count) return ids;
-    final delta = (center - previous) % count;
-    if (delta != 1 && delta != count - 1) return ids;
-    final edge = delta == 1 ? ids.last : ids.first;
-    if (viewModel.hasUnfilteredListingsFor(edge, at: _now())) return ids;
-    final step = delta == 1 ? 1 : -1;
-    const batchSize = 50;
-    final extra = math.min(batchSize - 1, count - ids.length);
+    if (preload == null || ids.isEmpty || ids.length >= count) return ids;
+    final end = math.min(preload.offset + _browseBatchSize, count);
     return {
       ...ids,
-      for (var i = 1; i <= extra; i++)
-        channels[(center + step * (ids.length ~/ 2 + i)) % count].id,
+      for (var i = preload.offset; i < end; i++)
+        channels[(center + preload.step * i) % count].id,
     }.toList();
   }
 
@@ -705,6 +729,12 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   void _scheduleVisibleLoad() {
     _loadTimer?.cancel();
+    // A held scroll can keep the debounce from firing. Start the next batch
+    // as soon as it reaches the lookahead threshold instead.
+    if (_ready && _prewarm._browsePreload(_channels, _center) != null) {
+      unawaited(_loadVisible());
+      return;
+    }
     if (_ready && _vm.unfilteredProgramsForChannel(_centeredId).isEmpty) {
       final now = DateTime.now();
       final last = _lastBlindLoad;
