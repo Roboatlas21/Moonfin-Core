@@ -1392,6 +1392,23 @@ void main() {
     expect(controls.cards.last['isFavorite'], isTrue);
   });
 
+  testTvPlayer('native carousel preserves visible listings when favourites reorder the lineup', (tester) async {
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    final controls = await pumpGroupPlayer(tester, channels: const [ard, news24, zdf],
+        guideFilter: (GuideFilter.all, null));
+    await sendNativeAction(tester, 'carouselVisible', channelIds: ['zdf']);
+    await tester.pumpAndSettle();
+    expect(controls.cards.map((c) => c['id']), ['ard', 'zdf']);
+    userDataSync.publish('ard', {'IsFavorite': true});
+    await tester.pumpAndSettle();
+    expect(controls.cards.map((c) => c['id']), ['ard', 'zdf']);
+    userDataSync.publish('zdf', {'IsFavorite': true});
+    await tester.pumpAndSettle();
+    expect(controls.cards.map((c) => c['id']), ['ard', 'zdf']);
+    expect(controls.card('zdf')['isFavorite'], isTrue);
+  });
+
   for (final native in [false, true]) {
     for (final late in [false, true]) {
       testWidgets('Guide ignores a ready event during stop (native: $native, late: $late)', (tester) async {

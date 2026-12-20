@@ -74,6 +74,29 @@ private final class OverlayPair {
 
 final class RunnerTests: XCTestCase {
     @MainActor
+    func testCarouselDisappearanceClearsVisibilityOnce() {
+        let lineup = ChannelCarouselLineup([
+            "channelLineup": [["a", "1", "A"], ["b", "2", "B"]]
+        ])
+        let theme = ChannelCarouselTheme(
+            accent: .blue, surface: .black, surfaceVariant: .gray, onSurface: .white,
+            rangeTrack: .gray, rangeProgress: .blue, isGlass: false)
+        let overlay = ChannelCarouselOverlayViewController(
+            entries: lineup, startIndex: 0, theme: theme)
+        var counts: [Int] = []
+        overlay.onChannelCentered = { _, count in counts.append(count) }
+        overlay.loadViewIfNeeded()
+        overlay.view.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        overlay.viewDidLayoutSubviews()
+        XCTAssertGreaterThan(counts.last ?? 0, 0)
+        overlay.viewDidDisappear(false)
+        overlay.handleRemoteNavigation("moveright")
+        overlay.viewDidDisappear(false)
+        XCTAssertEqual(counts.filter { $0 == 0 }.count, 1)
+        XCTAssertEqual(counts.last, 0)
+    }
+
+    @MainActor
     func testCarouselRefreshReusesTheLineupUntilTheGroupChanges() {
         let initial = ChannelCarouselLineup([
             "channelLineup": [["a", "1", "A"], ["b", "2", "B"]],

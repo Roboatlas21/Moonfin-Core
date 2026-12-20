@@ -134,7 +134,6 @@ class _AppleTvLiveTvPlayerHostScreenState
       _channelIndices[_syncedChannels[i].id] = i;
     }
     _sendLineup = true;
-    _visibleChannelIds = null;
   }
 
   void _adoptGuideSelection(GuidePlaybackSelection selection) {
@@ -142,6 +141,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       for (final channel in selection.channels) channel.withSyncedUserData(),
     ];
     _currentIndex = selection.index;
+    _visibleChannelIds = null;
     _indexLineup();
     _guideFilter = selection.filter;
     _pendingGuideSelection = null;

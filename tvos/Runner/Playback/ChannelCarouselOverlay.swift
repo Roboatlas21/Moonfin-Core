@@ -225,6 +225,13 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
         }
     }
 
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard !dismissed else { return }
+        dismissed = true
+        stopTimers()
+    }
+
     private func stopTimers() {
         endHold()
         inactivityTimer?.invalidate()

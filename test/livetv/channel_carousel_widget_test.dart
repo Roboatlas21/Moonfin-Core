@@ -287,8 +287,10 @@ void main() {
     final initial = vm.programLookups;
     vm.changeProgram();
     await tester.pump();
-    expect(initial, lessThan(30));
-    expect(vm.programLookups - initial, lessThan(30));
+    // Cached cards are rechecked as visible widgets rebuild. Even several
+    // viewport builds must resolve only a tiny fraction of the lineup.
+    expect(initial, lessThan(50));
+    expect(vm.programLookups - initial, lessThan(50));
     expect(find.text('Show ch10 updated (S6:E19)'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -1002,6 +1004,7 @@ void main() {
     int initialIndex = 0,
     int selectionRevision = 0,
     double width = _stripWidth,
+    List<ChannelCarouselEntry>? channels,
   }) async {
     await tester.binding.setSurfaceSize(const Size(_surfaceWidth, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1014,7 +1017,7 @@ void main() {
             child: SizedBox(
               width: width,
               child: ChannelCarousel(
-                channels: _lineup(channelCount),
+                channels: channels ?? _lineup(channelCount),
                 initialIndex: initialIndex,
                 selectionRevision: selectionRevision,
                 onChannelCentered: centred.add,
@@ -1027,6 +1030,28 @@ void main() {
     await tester.pump();
     return centred;
   }
+
+  testWidgets('revisiting a cached card uses its updated programme', (tester) async {
+    final channels = _lineup(3);
+    await pumpCarousel(tester, channels.length, channels: channels);
+    ChannelCarouselCard card() => tester.widget(find.byWidgetPredicate(
+      (widget) => widget is ChannelCarouselCard && widget.channelName == 'Channel 0',
+    ));
+    expect(card().programTitle, 'Program 0');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(card().centered, isFalse);
+    channels[0] = const ChannelCarouselEntry(
+      channelId: 'ch0', channelName: 'Channel 0', programTitle: 'Next programme',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(card().centered, isTrue);
+    expect(card().programTitle, 'Next programme');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(card().programTitle, 'Next programme');
+  });
 
   testWidgets('changed initial index restores the centered channel', (
     tester,
