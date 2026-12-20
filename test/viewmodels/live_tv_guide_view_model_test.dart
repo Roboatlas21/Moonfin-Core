@@ -2107,6 +2107,30 @@ void main() {
     expect(vm.programsHighWater, 120);
   });
 
+  test('larger Guide pages preserve targeted batches and refresh the loaded pages', () async {
+    _stubChannels(liveTv, _numberedChannels(620));
+    final requests = stubListings((ids, start) => _listings(ids, start: start));
+    final vm = LiveTvGuideViewModel(client, guidePageSize: 256, now: () => firstWindow);
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: firstWindow);
+    expect(requests.map((ids) => ids.length), [256]);
+    expect(vm.programsHighWater, 256);
+    await vm.loadMorePrograms();
+    expect(requests.map((ids) => ids.length), [256, 256]);
+    expect(vm.programsHighWater, 512);
+
+    requests.clear();
+    await vm.setWindowStart(nextWindow);
+    expect(requests.map((ids) => ids.length), [256, 256]);
+    requests.clear();
+    await vm.recordingChanged();
+    expect(requests.map((ids) => ids.length), [256, 256]);
+
+    requests.clear();
+    await vm.ensureProgramsForChannels(List.generate(51, (i) => 'c${512 + i}'));
+    expect(requests.map((ids) => ids.length), [50, 1]);
+  });
+
   test('a stale response for a superseded window is discarded', () async {
     final pending = <Completer<Map<String, dynamic>>>[];
     when(

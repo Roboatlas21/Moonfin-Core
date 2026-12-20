@@ -23,10 +23,11 @@ class _MockLiveTvApi extends Mock implements LiveTvApi {}
 
 class _MockPlaybackManager extends Mock implements PlaybackManager {}
 
-/// One batch is 50 channels. A lineup past that leaves the tail genuinely
+/// One batch is 256 channels. A lineup past that leaves the tail genuinely
 /// unloaded, which is the only honest way to observe a loading cell.
-const _deferredChannelCount = 60;
-const _firstDeferredChannelId = 'ch50';
+const _guidePageSize = 256;
+const _deferredChannelCount = _guidePageSize + 10;
+const _firstDeferredChannelId = 'ch$_guidePageSize';
 
 /// The window's left edge, computed exactly as the screen computes it: the
 /// previous quarter hour less the fifteen-minute back-slice.
@@ -352,9 +353,17 @@ void main() {
     // it is mounted, without waiting on its still-open request.
     _nodeLabelled(tester, 'GuideProgramRow0:0').requestFocus();
     await _pumpFrames(tester);
-    for (var i = 0; i < 49; i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    var row = 0;
+    while (row < _guidePageSize - 1) {
+      final key = row < _guidePageSize - 21
+          ? LogicalKeyboardKey.pageDown
+          : LogicalKeyboardKey.arrowDown;
+      await tester.sendKeyEvent(key);
       await _pumpFrames(tester);
+      final label = FocusManager.instance.primaryFocus!.debugLabel!;
+      final next = int.parse(label.substring('GuideProgramRow'.length).split(':').first);
+      expect(next, greaterThan(row));
+      row = next;
     }
     expect(
       releaseDeferredGuide,
@@ -362,7 +371,7 @@ void main() {
       reason: 'the second batch was never requested, so no row is loading',
     );
 
-    final loadingNode = _nodeLabelled(tester, 'GuideProgramRow50:0');
+    final loadingNode = _nodeLabelled(tester, 'GuideProgramRow$_guidePageSize:0');
     loadingNode.requestFocus();
     await _pumpFrames(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);

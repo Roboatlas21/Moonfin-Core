@@ -292,9 +292,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   // images disabled, so the image-related fields come back empty anyway.
   static const _fields = 'Overview';
 
-  // Programs are loaded lazily in batches of this many channels as the guide is
-  // scrolled, instead of one giant all-channels request (issue #666 timeout).
+  // Keep targeted requests bounded. The Guide can choose larger ordinary
+  // pages without expanding carousel, category or Favorites requests.
   static const _programBatchSize = 50;
+  final int _guidePageSize;
+  int get _listingPageSize =>
+      _filter == GuideFilter.all && _carouselIds == null
+      ? _guidePageSize
+      : _programBatchSize;
 
   Duration _guideWindow = _defaultGuideWindow;
   Duration get guideWindow => _guideWindow;
@@ -383,6 +388,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     DateTime Function()? now,
     this._includeChannelGroups = false,
     this._previewChannelId,
+    this._guidePageSize = _programBatchSize,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
   }) : _filter = initialFilter.$1,
        _selectedGroup = initialFilter.$2,
@@ -1503,8 +1509,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (ids.isEmpty) return;
 
     final replacements = <String, List<GuideProgram>>{};
-    for (var i = 0; i < ids.length; i += _programBatchSize) {
-      final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
+    final batchSize = _listingPageSize;
+    for (var i = 0; i < ids.length; i += batchSize) {
+      final chunk = ids.sublist(i, min(i + batchSize, ids.length));
       final response = await _fetchGuide(
         channelIds: chunk,
         from: start,
@@ -1545,8 +1552,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // Re-fetch as many channels as were already loaded (at least the first
       // batch) so the user keeps the rows they had scrolled to.
       final target = retryPage
-          ? _programsHighWater + _programBatchSize
-          : max(_programsHighWater, _programBatchSize);
+          ? _programsHighWater + _listingPageSize
+          : max(_programsHighWater, _listingPageSize);
       final categoryTarget = _categoryLoadedFor == _filter
           ? _categoryHighWater
           : 0;
@@ -1806,7 +1813,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final channels = _listingChannels;
     if (_programsHighWater >= channels.length) return;
     final revision = _listingScope;
-    final end = min(_programsHighWater + _programBatchSize, channels.length);
+    final end = min(_programsHighWater + _listingPageSize, channels.length);
     // A re-sort can move already-fetched channels back into the unwalked
     // suffix. Fetching them again would append duplicate programs.
     final batch = channels
@@ -2194,12 +2201,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             rolling.isAfter(_windowEnd) ? rolling : _windowEnd,
           );
 
-    for (var i = 0; i < ids.length; i += _programBatchSize) {
+    final batchSize = _listingPageSize;
+    for (var i = 0; i < ids.length; i += batchSize) {
       if (additionalChannelId != null &&
           (_disposed || scope != _categoryWindowScope)) {
         return false;
       }
-      final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
+      final chunk = ids.sublist(i, min(i + batchSize, ids.length));
       final replaced = await replacePrograms(
         channelIds: chunk,
         from: from,
