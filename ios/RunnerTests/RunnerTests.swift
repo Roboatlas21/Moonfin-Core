@@ -110,6 +110,44 @@ final class RunnerTests: XCTestCase {
     }
 
     @MainActor
+    func testCarouselReportsUnloadedCardsDuringAHeldScroll() async {
+        let lineup = ChannelCarouselLineup([
+            "channelLineup": (0..<24).map { ["c\($0)", "\($0)", "Channel \($0)"] },
+            "channelList": (0..<9).map { ["id": "c\($0)", "programLoading": false] as [String: Any] }
+        ])
+        let theme = ChannelCarouselTheme(
+            accent: .blue, surface: .black, surfaceVariant: .gray, onSurface: .white,
+            rangeTrack: .gray, rangeProgress: .blue, isGlass: false)
+        var now: TimeInterval = 0
+        let overlay = ChannelCarouselOverlayViewController(
+            entries: lineup, startIndex: 0, theme: theme, now: { now })
+        let settled = XCTestExpectation(description: "Isolated press reports its center")
+        var centers: [String] = []
+        overlay.onChannelCentered = { id, _ in
+            centers.append(id)
+            if id == "c1" { settled.fulfill() }
+        }
+        overlay.loadViewIfNeeded()
+        overlay.view.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        overlay.viewDidLayoutSubviews()
+        defer { overlay.viewDidDisappear(false) }
+        overlay.handleRemoteNavigation("moveright")
+        let result = await XCTWaiter.fulfillment(of: [settled], timeout: 2)
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(centers, ["c0", "c1"])
+        for _ in 2...9 { overlay.handleRemoteNavigation("moveright") }
+        XCTAssertEqual(centers, ["c0", "c1", "c9"])
+        for _ in 0..<4 {
+            now += 0.11
+            overlay.handleRemoteNavigation("moveright")
+        }
+        XCTAssertEqual(centers, ["c0", "c1", "c9"])
+        now += 0.11
+        overlay.handleRemoteNavigation("moveright")
+        XCTAssertEqual(centers, ["c0", "c1", "c9", "c14"])
+    }
+
+    @MainActor
     func testCarouselRefreshReusesTheLineupUntilTheGroupChanges() {
         let initial = ChannelCarouselLineup([
             "channelLineup": [["a", "1", "A"], ["b", "2", "B"]],

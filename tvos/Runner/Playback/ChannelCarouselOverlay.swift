@@ -41,6 +41,8 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
 
     private var entries: ChannelCarouselLineup
     private var theme: ChannelCarouselTheme
+    private let now: () -> TimeInterval
+    private var lastUnloadedReport: TimeInterval = -.infinity
 
     private let scrim = UIView()
     private let gradient = CAGradientLayer()
@@ -80,6 +82,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     private static let overviewLines = 2
     private static let stripGap: CGFloat = 24
     private static let headerDebounce: TimeInterval = 0.15
+    private static let unloadedReportInterval: TimeInterval = 0.5
 
     /// The strip clips horizontally so cards cannot spill past its edges. It
     /// is given room above and below so the centered card's glow is not cut.
@@ -90,9 +93,13 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
         CarouselIndex.channelIndex(for: centerIndex, count: count)
     }
 
-    init(entries: ChannelCarouselLineup, startIndex: Int, theme: ChannelCarouselTheme) {
+    init(
+        entries: ChannelCarouselLineup, startIndex: Int, theme: ChannelCarouselTheme,
+        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
         self.entries = entries
         self.theme = theme
+        self.now = now
         super.init(nibName: nil, bundle: nil)
         centerIndex = min(max(0, startIndex), max(0, entries.count - 1))
     }
@@ -376,12 +383,22 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     private func scheduleHeader() {
         headerTimer?.invalidate()
         clearHeader()
+        // Keep loading cards moving during a sustained hold, while the header
+        // stays debounced until the viewer settles on a station.
+        let time = now()
+        let reportImmediately = entries.indices.contains(centeredIndex)
+            && entries[centeredIndex].programLoading
+            && time - lastUnloadedReport >= Self.unloadedReportInterval
+        if reportImmediately {
+            lastUnloadedReport = time
+            reportCenter()
+        }
         headerTimer = Timer.scheduledTimer(
             withTimeInterval: Self.headerDebounce, repeats: false
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.updateHeader()
-                self?.reportCenter()
+                if !reportImmediately { self?.reportCenter() }
             }
         }
     }
