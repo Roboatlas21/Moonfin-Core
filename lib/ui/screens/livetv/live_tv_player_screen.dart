@@ -76,6 +76,7 @@ class LiveTvPlayerScreen extends StatefulWidget {
 class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     with WidgetsBindingObserver, ImmersiveSystemUi, WindowListener {
   late List<GuideChannel> _syncedChannels;
+  late Map<String, int> _channelIndices;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideTune;
   int? _channelTuneRequest;
@@ -255,9 +256,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   @override
   void initState() {
     super.initState();
-    _syncedChannels = [
-      for (final channel in widget.channels) channel.withSyncedUserData(),
-    ];
+    _setLineup(widget.channels);
     userDataSync.addListener(_onChannelUserDataChanged);
     _screensaverController.setPlaybackActive(true);
     _screensaverPlayingSub = _state.playingStream.listen(
@@ -856,10 +855,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       _pendingGuideTune?.channel.withSyncedUserData() ??
       _syncedChannels[_currentIndex];
 
+  void _setLineup(List<GuideChannel> channels) {
+    _syncedChannels = [for (final c in channels) c.withSyncedUserData()];
+    _channelIndices = GuideChannel.indexById(_syncedChannels);
+  }
+
   void _adoptGuideSelection(GuidePlaybackSelection selection) {
-    _syncedChannels = [
-      for (final channel in selection.channels) channel.withSyncedUserData(),
-    ];
+    _setLineup(selection.channels);
     _currentIndex = selection.index;
     _guideFilter = selection.filter;
     _carouselSelectionRevision++;
@@ -886,7 +888,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   void _onChannelUserDataChanged() {
     if (!mounted) return;
-    final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
+    final updated = GuideChannel.withSyncedUserDataAll(
+      _syncedChannels,
+      indices: _channelIndices,
+    );
     if (updated != null || _pendingGuideTune != null) {
       setState(() => _syncedChannels = updated ?? _syncedChannels);
     }

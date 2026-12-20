@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -34,6 +35,21 @@ class UserDataSync extends ChangeNotifier {
   int _revision = 0;
   int get revision => _revision;
   int revisionFor(String itemId) => _itemRevisions[itemId] ?? 0;
+
+  /// IDs changed by this notification. Null on reset or outside a notification.
+  Iterable<String>? get changedItemIds => _changedItemIds;
+  Iterable<String>? _changedItemIds;
+
+  void _notifyChanges(List<String>? ids) {
+    // A listener can publish another batch before the remaining listeners run.
+    final previous = _changedItemIds;
+    _changedItemIds = ids == null ? null : UnmodifiableListView(ids);
+    try {
+      notifyListeners();
+    } finally {
+      _changedItemIds = previous;
+    }
+  }
 
   /// Bumped by [reset], so work queued for one user can tell it is stale.
   int get session => _session;
@@ -94,7 +110,7 @@ class UserDataSync extends ChangeNotifier {
     bool replace = false,
   }) {
     if (changes.isEmpty) return;
-    var changed = false;
+    final changed = <String>[];
     changes.forEach((itemId, patch) {
       if (itemId.isEmpty || patch.isEmpty) return;
       final existing = _userData[itemId];
@@ -116,11 +132,11 @@ class UserDataSync extends ChangeNotifier {
       if (existing != null && mapEquals(existing, merged)) return;
       _userData[itemId] = merged;
       _itemRevisions[itemId] = ++_revision;
-      changed = true;
+      changed.add(itemId);
     });
-    if (!changed) return;
+    if (changed.isEmpty) return;
     _evictOverflow();
-    notifyListeners();
+    _notifyChanges(changed);
   }
 
   /// Returns [item] itself when nothing newer is known, so callers can compare
@@ -243,7 +259,7 @@ class UserDataSync extends ChangeNotifier {
     _pendingFavorites.clear();
     _confirmedFavorites.clear();
     _revision++;
-    notifyListeners();
+    _notifyChanges(null);
   }
 
   void _evictOverflow() {

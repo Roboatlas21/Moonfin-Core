@@ -854,10 +854,14 @@ void main() {
     expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, 25000);
 
     await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+    _CountedChannel.reads = 0;
     _CountedChannel.syncs = 0;
+    userDataSync.publish('episode', {'Played': true});
+    expect(_CountedChannel.syncs, 0);
     userDataSync.publish('c25001', {'IsFavorite': true});
     await tester.pumpAndSettle();
-    expect(_CountedChannel.syncs, lessThanOrEqualTo(30000));
+    expect(_CountedChannel.syncs, 1);
+    expect(_CountedChannel.reads, lessThan(500));
     final card = tester.widget<ChannelCarouselCard>(
       find.byWidgetPredicate((w) => w is ChannelCarouselCard && w.centered),
     );
@@ -1157,7 +1161,7 @@ void main() {
   });
 
   testTvPlayer('30k native carousel keeps the lineup when refreshing a distant station', (tester) async {
-    final channels = [ard, for (var i = 1; i < 30000; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final channels = [ard, for (var i = 1; i < 30000; i++) _CountedChannel(i)];
     final controls = await pumpGroupPlayer(tester, channels: channels);
     final requests = <List<String>>[];
     guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
@@ -1175,6 +1179,14 @@ void main() {
     expect(requests.map((ids) => ids.length), [9, 9]);
     expect(controls.card('c25000')['programName'], 'Live match');
     expect(controls.cards, hasLength(10)); // The visible neighbourhood plus ARD.
+
+    _CountedChannel.reads = 0;
+    _CountedChannel.syncs = 0;
+    userDataSync.publish('c25000', {'IsFavorite': true});
+    await tester.pump();
+    expect(_CountedChannel.syncs, 1);
+    expect(_CountedChannel.reads, lessThan(500));
+    expect(controls.card('c25000')['isFavorite'], isTrue);
 
     // The scrolling Mac panel reports visible rows. Revisit a cached station.
     await sendNativeAction(tester, 'carouselVisible', channelIds: ['c1', 'c2']);

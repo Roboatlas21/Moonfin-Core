@@ -1159,7 +1159,10 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   void _onChannelUserDataChanged() {
     if (!mounted) return;
-    final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
+    final updated = GuideChannel.withSyncedUserDataAll(
+      _syncedChannels,
+      indices: _channelIndices,
+    );
     if (updated == null) return;
     final reorder = _guideFilter.$2 == null &&
         _carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst;

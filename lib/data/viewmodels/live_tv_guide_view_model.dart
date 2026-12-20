@@ -51,15 +51,31 @@ class GuideChannel {
     );
   }
 
-  /// [channels] with synced user data applied, or null when none changed.
+  // The Guide uses the first row if a server repeats a channel ID.
+  static Map<String, int> indexById(List<GuideChannel> channels) => {
+    for (var i = channels.length - 1; i >= 0; i--) channels[i].id: i,
+  };
+
+  /// Only copy the lineup when a station's favourite flag actually changes.
   static List<GuideChannel>? withSyncedUserDataAll(
-    List<GuideChannel> channels,
-  ) {
-    final updated = [for (final c in channels) c.withSyncedUserData()];
-    for (var i = 0; i < updated.length; i++) {
-      if (!identical(updated[i], channels[i])) return updated;
+    List<GuideChannel> channels, {
+    Map<String, int>? indices,
+  }) {
+    final ids = userDataSync.changedItemIds;
+    // Scan the smaller list. Duplicate IDs and manual syncs need every row.
+    var positions = channels.asMap().keys;
+    if (ids != null && ids.length < channels.length &&
+        indices != null && indices.length == channels.length) {
+      positions = ids.map((id) => indices[id]).whereType<int>();
     }
-    return null;
+    List<GuideChannel>? updated;
+    for (final i in positions) {
+      final channel = channels[i].withSyncedUserData();
+      if (identical(channel, channels[i])) continue;
+      updated ??= List.of(channels);
+      updated[i] = channel;
+    }
+    return updated;
   }
 
   factory GuideChannel.fromRawItem(Map<String, dynamic> raw) => GuideChannel(
@@ -396,7 +412,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final restoreFavorites = _hasCurrentFavoritesRestore;
     _programGeneration++;
     _sortBy = value;
-    _channels = List<GuideChannel>.from(_channels)..sort(comparatorFor(value));
+    _setChannels(List.of(_channels));
     // The lazy-load prefix follows list order, so walk it again from the top.
     // Already-fetched channels are skipped in _loadNextBatch.
     _programsHighWater = 0;
@@ -505,6 +521,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Object? get error => _state == GuideState.ready ? _listingLoadError : _error;
 
   List<GuideChannel> _channels = const [];
+  Map<String, int> _channelIndices = const {};
+
+  void _setChannels(List<GuideChannel> channels, {bool sort = true}) {
+    if (sort) {
+      channels.sort(comparatorFor(_sortBy));
+      _channelIndices = GuideChannel.indexById(channels);
+    }
+    _channels = channels;
+  }
+
   final _channelSearchKeys = <String, String>{};
   int? _lineupSession;
 
@@ -761,10 +787,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _programsByChannel[channelId] ?? const [];
 
   GuideChannel? channelForId(String channelId) {
-    for (final channel in _channels) {
-      if (channel.id == channelId) return channel;
-    }
-    return null;
+    final index = _channelIndices[channelId];
+    return index == null ? null : _channels[index];
   }
 
   /// The currently-airing program and the next upcoming one for a channel,
@@ -801,10 +825,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void syncChannelUserData() {
     if (_publishingFetchedUserData) return;
-    final updated = GuideChannel.withSyncedUserDataAll(_channels);
+    final updated = GuideChannel.withSyncedUserDataAll(
+      _channels,
+      indices: _channelIndices,
+    );
     if (updated == null) return;
-    if (_sortReadsFavorite) updated.sort(comparatorFor(_sortBy));
-    _channels = updated;
+    _setChannels(updated, sort: _sortReadsFavorite);
     if (_favoriteChangeReordersListings) {
       _resetListingCursor();
     } else if (_sortReadsFavorite) {
@@ -821,10 +847,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   Future<void> toggleChannelFavorite(String channelId) async {
-    final index = _channels.indexWhere((c) => c.id == channelId);
-    if (index < 0) return;
-
-    final current = _channels[index];
+    final current = channelForId(channelId);
+    if (current == null) return;
     final next = !current.isFavorite;
 
     final optimisticRaw = Map<String, dynamic>.from(current.rawData);
@@ -860,13 +884,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// Replaces one channel by id and re-sorts when the active sort depends on
   /// what changed. Selection is resolved by id by the screen, so it survives.
   void _applyChannelUpdate(GuideChannel updated) {
-    final channels = List<GuideChannel>.from(_channels);
-    final at = channels.indexWhere((c) => c.id == updated.id);
-    if (at < 0) return;
-    channels[at] = updated;
+    final at = _channelIndices[updated.id];
+    if (at == null) return;
+    final channels = List.of(_channels)..[at] = updated;
     final resort = _sortReadsFavorite;
-    if (resort) channels.sort(comparatorFor(_sortBy));
-    _channels = channels;
+    _setChannels(channels, sort: resort);
     if (_favoriteChangeReordersListings) {
       _resetListingCursor();
     } else if (resort) {
@@ -1655,12 +1677,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _publishingFetchedUserData = false;
     }
     _channelSearchKeys.clear();
-    _channels =
-        items
-            .map(GuideChannel.fromRawItem)
-            .map((channel) => channel.withSyncedUserData())
-            .toList()
-          ..sort(comparatorFor(_sortBy));
+    _setChannels([
+      for (final item in items)
+        GuideChannel.fromRawItem(item).withSyncedUserData(),
+    ]);
     _applyChannelGroups(groups, (session, userId));
     _lineupSession = session;
     return true;

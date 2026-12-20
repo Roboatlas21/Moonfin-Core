@@ -2885,6 +2885,26 @@ void main() {
     },
   );
 
+  test('synced favourites follow channel IDs across Guide reorders and rollback', () async {
+    _stubChannels(liveTv, [_channel('a', number: '2'), _channel('b', number: '1')]);
+    final vm = await loadGuide(sortBy: ChannelSortBy.name);
+    userDataSync.addListener(vm.syncChannelUserData);
+    addTearDown(() => userDataSync.removeListener(vm.syncChannelUserData));
+    vm.setSortBy(ChannelSortBy.favoritesFirst);
+    final original = vm.filteredChannels;
+    userDataSync.requestFavorite('a', true);
+    expect(vm.filteredChannels.first.id, 'a');
+    expect(original.last.isFavorite, isFalse);
+    userDataSync.failFavoriteChange('a');
+    expect(vm.filteredChannels.first.id, 'b');
+    expect(vm.channelForId('a')!.isFavorite, isFalse);
+    userDataSync.publishAll({
+      'a': {'IsFavorite': true},
+      'b': {'IsFavorite': true},
+    });
+    expect(vm.filteredChannels.every((c) => c.isFavorite), isTrue);
+  });
+
   test('channel favorites follow user-data updates and the favorites filter', () async {
     _stubChannels(liveTv, [_channel('c1'), _channel('c2')]);
     final vm = LiveTvGuideViewModel(client);
