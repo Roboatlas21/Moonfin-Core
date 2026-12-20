@@ -101,6 +101,16 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   }
 
   @override
+  Future<bool> replacePrograms({
+    required List<String> channelIds,
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    await ensureProgramsForChannels(channelIds, fromPlaybackLineup: true);
+    return true;
+  }
+
+  @override
   Future<void> refreshCarouselPrograms() async {
     refreshCalls++;
     notifyListeners();
@@ -618,7 +628,7 @@ void main() {
       now: () => now,
     );
     prewarm.tuned(channels, 'ch1');
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(vm.refreshCalls, 1);
 

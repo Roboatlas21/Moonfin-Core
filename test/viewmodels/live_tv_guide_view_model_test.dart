@@ -1063,6 +1063,27 @@ void main() {
     }
   }
 
+  testWidgets('only cached tunes wait a second and rapid steps warm the final station', (tester) async {
+    final channels = _numberedChannels(20).map(GuideChannel.fromRawItem).toList();
+    final requests = stubListings((ids, start) => _listings(ids, start: start));
+    final warm = ChannelCarouselPrewarm(client);
+    warm.tuned(channels, 'c4');
+    await tester.pump();
+    expect(requests.single, carouselNeighborhood(channels, 4));
+    warm.tuned(channels, 'c5');
+    await tester.pump(const Duration(milliseconds: 500));
+    warm.tuned(channels, 'c6');
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(requests, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(requests.last, ['c9', 'c10']);
+    warm.tuned(channels, 'c11');
+    await tester.pump();
+    expect(requests, hasLength(3));
+    expect(requests.last, carouselNeighborhood(channels, 11));
+    warm.dispose();
+  });
+
   for (final outcome in ['recovers', 'fails again', 'switches group', 'disposed']) {
     testWidgets('carousel retries missing listings once after a group change ($outcome)', (tester) async {
       final rows = _numberedChannels(52);
@@ -1079,9 +1100,9 @@ void main() {
       final first = [channels.first];
       try {
         warm.tuned(first, 'c0');
-        await tester.pump(ChannelCarouselPrewarm.settleDelay);
+        await tester.pump();
         warm.tuned([channels.last], 'c51');
-        await tester.pump(ChannelCarouselPrewarm.settleDelay);
+        await tester.pump();
         expect(attempts, 1);
         expect(warm.viewModel.hasProgramsFor('c51'), isFalse);
         requests.clear();
@@ -1204,8 +1225,8 @@ void main() {
       expect(warm.viewModel.hasProgramsFor('c51'), isFalse);
       // The scheduled boundary refresh retires the outstanding last batch.
       await tick();
-      expect(requests.where((ids) => ids.contains('c50')), hasLength(2));
-      pending.complete(schedule(['c51']));
+      expect(requests, [['c50'], ['c51', 'c50'], ['c50']]);
+      pending.complete(schedule(['c51', 'c50']));
       await tester.pump();
       expect(warm.viewModel.hasProgramsFor('c51'), isFalse);
       await tick();
@@ -1279,7 +1300,7 @@ void main() {
   testWidgets('carousel refresh skips the previous group after a tune', (tester) async {
     final rows = _numberedChannels(52);
     _stubChannels(liveTv, rows);
-    final requests = stubListings((_, _) => emptyPage);
+    final requests = stubListings((ids, start) => _listings(ids, start: start));
     final channels = rows.map(GuideChannel.fromRawItem).toList();
     const interval = Duration(seconds: 5);
     final warm = ChannelCarouselPrewarm(client, hourlyRefreshInterval: interval);
@@ -1297,13 +1318,13 @@ void main() {
       const active = ['c50', 'c51'];
       expect(requests, [active, active, active]);
 
-      // Only c0 missed the refresh. Switching back again reuses both cached rows.
+      // c0 missed the refresh. Switching back again reuses both cached rows.
       requests.clear();
       warm.tuned([channels.first, channels[50]], 'c0');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
       warm.tuned(channels.skip(50).toList(), 'c50');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      expect(requests, [['c0']]);
+      expect(requests, [['c0', 'c50']]);
     } finally {
       warm.dispose();
     }

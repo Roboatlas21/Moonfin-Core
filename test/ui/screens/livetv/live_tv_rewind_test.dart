@@ -531,12 +531,12 @@ void main() {
     expect(lastChannel(), 'ard');
   }
 
-  When<Future<Map<String, dynamic>>> guideRequest(LiveTvApi api, {bool sports = false, bool overview = false}) =>
+  When<Future<Map<String, dynamic>>> guideRequest(LiveTvApi api, {bool sports = false}) =>
       when(() => api.getGuide(
-        fields: overview ? 'Overview' : any(named: 'fields'),
+        fields: any(named: 'fields'),
         enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        enableImages: overview ? null : any(named: 'enableImages'),
-        enableUserData: overview ? null : any(named: 'enableUserData'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
         channelIds: any(named: 'channelIds'),
         startDate: any(named: 'startDate'),
         endDate: any(named: 'endDate'),
@@ -589,10 +589,12 @@ void main() {
     GuideFilterChoice guideFilter = sports,
     List<GuideChannel> channels = const [ard],
     List<Map<String, dynamic>>? carouselChannels,
+    Future<Map<String, dynamic>> Function(Invocation)? listings,
     bool presented = true,
     bool native = true,
   }) async {
-    stubGuideGroups(carouselChannels: carouselChannels);
+    final api = stubGuideGroups(carouselChannels: carouselChannels);
+    if (listings != null) guideRequest(api).thenAnswer(listings);
     final controls = _NativeControls();
     if (native) stubNativeBackend(tester, controls);
     await pumpPlayer(
@@ -774,11 +776,9 @@ void main() {
   });
 
   testTvPlayer('a late group tune shows carousel cards while old listings are pending', (tester) async {
-    await pumpGroupPlayer(tester, native: false);
     final oldListings = Completer<void>();
     var oldRequestStarted = false;
-    final api = GetIt.instance<MediaServerClient>().liveTvApi;
-    guideRequest(api).thenAnswer((call) async {
+    await pumpGroupPlayer(tester, native: false, listings: (call) async {
       final ids = call.namedArguments[#channelIds] as List<String>?;
       if (!oldRequestStarted && ids?.singleOrNull == 'ard') {
         oldRequestStarted = true;
@@ -786,8 +786,6 @@ void main() {
       }
       return const {'Items': []};
     });
-    // Single-station groups now start prewarming before the carousel opens.
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
     expect(oldRequestStarted, isTrue);
     await openNews(tester);
     final ready = holdNextTune();
@@ -968,8 +966,10 @@ void main() {
     final resumedProgramme = Completer<void>();
     var holdRestoredProgramme = false;
     var requestedRestoredProgramme = false;
-    guideRequest(api, overview: true).thenAnswer((call) async {
-      final id = (call.namedArguments[#channelIds] as List<String>).single;
+    guideRequest(api).thenAnswer((call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      if (ids.length > 1 && !holdRestoredProgramme) return const {'Items': []};
+      final id = ids.contains('ard') ? 'ard' : ids.single;
       if (id == 'ard' && holdRestoredProgramme) {
         requestedRestoredProgramme = true;
         await resumedProgramme.future;
@@ -1116,9 +1116,8 @@ void main() {
   }
 
   testTvPlayer('the carousel can browse before the first listings arrive', (tester) async {
-    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf]);
     final listings = Completer<Map<String, dynamic>>();
-    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((_) => listings.future);
+    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (_) => listings.future);
     final strip = await openCarousel(tester, ['ard', 'zdf'], selected: ard);
     expect(strip.channels.first.programLoading, isTrue);
     await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
@@ -1131,38 +1130,63 @@ void main() {
     expect(updated.channels.last.programLoading, isFalse);
   });
 
+  testTvPlayer('a rapid channel change shares the pending batch and shows the latest title', (tester) async {
+    final listings = Completer<Map<String, dynamic>>();
+    var requests = 0;
+    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (_) {
+      requests++;
+      return listings.future;
+    });
+    await press(tester, LogicalKeyboardKey.channelUp);
+    expect(manager.playedChannelIds, ['ard', 'zdf']);
+    listings.complete({'Items': [
+      for (final id in ['ard', 'zdf'])
+        ...airingProgramme(id, id, 'Live $id', DateTime.now(), minutesAgo: 1, minutesLeft: 30)['Items'],
+    ]});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(requests, 1);
+    expect(find.text('Live zdf'), findsWidgets);
+    expect(find.text('Live ard'), findsNothing);
+  });
+
   testTvPlayer('tuning and minute refresh reuse only a currently airing carousel programme', (tester) async {
     final api = stubGuideGroups();
-    final reads = <String>[];
-    guideRequest(api).thenAnswer((_) async => {'Items': [
-      ...airingProgramme('old', 'ard', 'Ended', DateTime.now(), minutesAgo: 30, minutesLeft: -1)['Items'],
-      ...airingProgramme('p', 'zdf', 'Cached match', DateTime.now(), minutesAgo: 1, minutesLeft: 30)['Items'],
-    ]});
-    guideRequest(api, overview: true).thenAnswer((call) async {
-      reads.add((call.namedArguments[#channelIds] as List<String>).single);
+    final reads = <List<String>>[];
+    guideRequest(api).thenAnswer((call) async {
+      reads.add(call.namedArguments[#channelIds] as List<String>);
+      if (reads.length == 1) {
+        return {'Items': [
+          ...airingProgramme('old', 'ard', 'Ended', DateTime.now(), minutesAgo: 30, minutesLeft: -1)['Items'],
+          ...airingProgramme('p', 'zdf', 'Cached match', DateTime.now(), minutesAgo: 1, minutesLeft: 30)['Items'],
+        ]};
+      }
       return airingProgramme('now', 'ard', 'Live news', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
     });
     await pumpPlayer(tester);
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    expect(reads.single, ['ard', 'zdf']);
+    expect(find.text('Ended'), findsNothing);
     clearInteractions(api);
     await pressAndSettle(tester, LogicalKeyboardKey.channelUp);
     expect(find.text('Cached match'), findsWidgets);
     verify(api.getTimers).called(1);
     await tester.pump(const Duration(minutes: 1));
-    expect(reads, ['ard']);
+    expect(reads, hasLength(1));
     await pressAndSettle(tester, LogicalKeyboardKey.channelDown);
-    expect(reads, ['ard', 'ard']);
+    expect(reads, [['ard', 'zdf'], ['ard', 'zdf']]);
     expect(find.text('Live news'), findsWidgets);
   });
 
   testTvPlayer('a single-station carousel retries a failed cold load before opening', (tester) async {
-    await pumpGroupPlayer(tester, native: false);
     var attempts = 0;
-    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
+    await pumpGroupPlayer(tester, native: false, listings: (call) async {
+      if (call.namedArguments[#enableImages] == null) {
+        return airingProgramme('p', 'ard', 'Fallback', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+      }
       if (++attempts == 1) throw TimeoutException('no listings');
       return airingProgramme('p', 'ard', 'Recovered', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
     });
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    expect(find.text('Fallback'), findsWidgets);
     expect(attempts, 1);
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
     expect(attempts, 2);
@@ -1173,14 +1197,13 @@ void main() {
 
   testTvPlayer('Flutter batches consecutive steps and stops refreshing browsed stations on close', (tester) async {
     final channels = [ard, for (var i = 1; i < 30; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
-    await pumpGroupPlayer(tester, native: false, channels: channels);
     final requests = <List<String>>[];
-    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
+    await pumpGroupPlayer(tester, native: false, channels: channels, listings: (call) async {
       requests.add(call.namedArguments[#channelIds] as List<String>);
       return const {'Items': []};
     });
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
     final tuned = requests.single;
+    expect(tuned, ['c26', 'c27', 'c28', 'c29', 'ard', 'c1', 'c2', 'c3', 'c4']);
     await openCarousel(tester, channels.map((c) => c.id).toList());
     for (var i = 0; i < 17; i++) {
       await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
@@ -1200,9 +1223,8 @@ void main() {
 
   testTvPlayer('native carousel fetches newly visible stations and drops ended programmes', (tester) async {
     final channels = [ard, for (var i = 1; i < 41; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
-    final controls = await pumpGroupPlayer(tester, channels: channels);
     final requests = <List<String>>[];
-    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
+    final controls = await pumpGroupPlayer(tester, channels: channels, listings: (call) async {
       final ids = call.namedArguments[#channelIds] as List<String>;
       requests.add(ids);
       if (requests.length == 2) {
@@ -1211,7 +1233,7 @@ void main() {
       if (ids.contains('c21')) throw TimeoutException('reverse batch');
       return const {'Items': []};
     });
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    await tester.pump(const Duration(milliseconds: 100));
     expect(requests.single, ['c37', 'c38', 'c39', 'c40', 'ard', 'c1', 'c2', 'c3', 'c4']);
     await sendNativeAction(tester, 'carouselCentered', channelId: 'c1', visibleCards: 5);
     await tester.pump(const Duration(milliseconds: 500));
@@ -1239,16 +1261,14 @@ void main() {
 
   testTvPlayer('30k native carousel keeps the lineup when refreshing a distant station', (tester) async {
     final channels = [ard, for (var i = 1; i < 30000; i++) _CountedChannel(i)];
-    final controls = await pumpGroupPlayer(tester, channels: channels);
     final requests = <List<String>>[];
-    guideRequest(GetIt.instance<MediaServerClient>().liveTvApi).thenAnswer((call) async {
+    final controls = await pumpGroupPlayer(tester, channels: channels, listings: (call) async {
       final ids = call.namedArguments[#channelIds] as List<String>;
       requests.add(ids);
       return ids.contains('c25000')
           ? airingProgramme('p', 'c25000', 'Live match', DateTime.now(), minutesAgo: 5, minutesLeft: 10)
           : const {'Items': []};
     });
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
     await tester.pump(const Duration(milliseconds: 500));
     expect(controls.cards, hasLength(9));
     await sendNativeAction(tester, 'carouselCentered', channelId: 'c25000', visibleCards: 5);
@@ -1361,19 +1381,19 @@ void main() {
   });
 
   testTvPlayer('native category Guide shows the playing programme', (tester) async {
-    await pumpGroupPlayer(tester, guideFilter: (GuideFilter.sports, null),
-        carouselChannels: const [{'Id': 'ard', 'Name': 'Das Erste'}]);
-    final api = GetIt.instance<MediaServerClient>().liveTvApi;
     final now = DateTime.now();
+    final news = airingProgramme('local-news', 'ard', 'Local News', now, minutesAgo: 10, minutesLeft: 20);
+    await pumpGroupPlayer(tester, guideFilter: (GuideFilter.sports, null),
+        carouselChannels: const [{'Id': 'ard', 'Name': 'Das Erste'}], listings: (_) async => news);
+    final api = GetIt.instance<MediaServerClient>().liveTvApi;
     var requestedSports = false;
     guideRequest(api, sports: true).thenAnswer((call) async {
       if (call.namedArguments[#isSports] == true) {
         requestedSports = true;
         return {'Items': []};
       }
-      return airingProgramme('local-news', 'ard', 'Local News', now, minutesAgo: 10, minutesLeft: 20);
+      return news;
     });
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
     await tester.pump(const Duration(seconds: 1));
     final guide = await openGuide(tester, native: true);
     expect(requestedSports, isTrue);

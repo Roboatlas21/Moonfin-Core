@@ -1001,8 +1001,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     _clearChannelFailedCard();
     _applySubtitleStyle(force: true);
-    unawaited(_fetchCurrentProgram());
-    _warmChannelCarousel();
+    unawaited(_fetchCurrentProgram(tuneListings: _warmChannelCarousel()));
   }
 
   /// A failure that arrives once a channel is playing is the manager saying
@@ -1168,9 +1167,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
   }
 
-  Future<bool> _fetchCurrentProgram({bool withRecording = true}) async {
+  Future<bool> _fetchCurrentProgram({
+    bool withRecording = true,
+    Future<void>? tuneListings,
+  }) async {
     final channelId = _currentChannel.id;
     final revision = ++_programRequestRevision;
+    bool isCurrent() => mounted &&
+        _currentChannel.id == channelId &&
+        revision == _programRequestRevision;
 
     Future<bool> fetchListings() async {
       final now = DateTime.now();
@@ -1183,11 +1188,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         userId: _client.userId,
       );
       final items = (response['Items'] as List?) ?? [];
-      if (!mounted ||
-          _currentChannel.id != channelId ||
-          revision != _programRequestRevision) {
-        return false;
-      }
+      if (!isCurrent()) return false;
       if (items.isEmpty) {
         setState(() {
           _currentProgram = null;
@@ -1217,14 +1218,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       }
 
       if (selected == null || selectedStart == null || selectedEnd == null) {
-        return false;
-      }
-
-      // A channel switch can complete while this request is in flight. Don't
-      // let an older response overwrite the newly selected channel's OSD.
-      if (!mounted ||
-          _currentChannel.id != channelId ||
-          revision != _programRequestRevision) {
         return false;
       }
 
@@ -1259,19 +1252,22 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
 
     try {
+      if (tuneListings != null) {
+        await tuneListings;
+        if (!isCurrent() || _isStopping) return false;
+      }
       // Recording actions still need a fresh programme and timer state.
       final guide = _carouselPrewarm?.viewModel;
-      final cached =
-          !_recordingActionInProgress &&
-              guide != null &&
-              guide.hasUnfilteredListingsFor(channelId, at: DateTime.now())
-          ? guide.nowNextForChannel(channelId).now
-          : null;
-      if (cached == null) {
+      final loaded = !_recordingActionInProgress &&
+          guide != null &&
+          guide.hasUnfilteredListingsFor(channelId, at: DateTime.now());
+      final cached = loaded ? guide.nowNextForChannel(channelId).now : null;
+      // A successful tune batch can be empty. Only fall back if it failed.
+      if (!loaded || (cached == null && tuneListings == null)) {
         if (!await fetchListings()) return false;
       } else if (!identical(cached, _currentProgram)) {
         setState(() {
-          if (cached.id != _currentProgram?.id) _recordingState = null;
+          if (cached?.id != _currentProgram?.id) _recordingState = null;
           _currentProgram = cached;
         });
       }
@@ -1279,12 +1275,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       final program = _currentProgram;
       if (program == null) return false;
       final timers = await _client.liveTvApi.getTimers();
-      if (!mounted ||
-          _currentChannel.id != channelId ||
-          revision != _programRequestRevision ||
-          !identical(program, _currentProgram)) {
-        return false;
-      }
+      if (!isCurrent() || !identical(program, _currentProgram)) return false;
       setState(() {
         _recordingState = LiveTvRecordingState.fromProgram(
           program.rawData,
@@ -1498,10 +1489,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
   }
 
-  void _warmChannelCarousel() {
-    if (!PlatformDetection.isTV || _syncedChannels.isEmpty) return;
+  Future<void>? _warmChannelCarousel() {
+    if (!PlatformDetection.isTV || _syncedChannels.isEmpty) return null;
     final prewarm = _carouselPrewarm ??= ChannelCarouselPrewarm(_client);
-    prewarm.tuned(_syncedChannels, _currentChannel.id, index: _currentIndex);
+    return prewarm.tuned(_syncedChannels, _currentChannel.id, index: _currentIndex);
   }
 
   void _showChannelCarousel() {

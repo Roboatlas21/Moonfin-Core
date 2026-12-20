@@ -113,21 +113,34 @@ class ChannelCarouselPrewarm {
   DateTime? get hourlyDueAt => _hourlyDueAt;
 
   List<String> _warmIds = const [];
+  String? _refreshChannel;
   int _lastCenter = 0;
   ({List<GuideChannel> source, List<GuideChannel> sorted})? _favoriteOrder;
 
-  void tuned(List<GuideChannel> channels, String channelId, {int? index}) {
-    if (_disposed) return;
+  bool _hasCurrentProgram(String id) =>
+      viewModel.hasUnfilteredListingsFor(id, at: _now()) &&
+      viewModel.nowNextForChannel(id).now != null;
+
+  /// A cache miss starts one batch that the player can also use for its title.
+  Future<void>? tuned(List<GuideChannel> channels, String channelId, {int? index}) {
+    if (_disposed) return null;
     _timer?.cancel();
     _visibleRetry?.cancel();
     if (!identical(_favoriteOrder?.source, channels)) _favoriteOrder = null;
     _lastCenter = math.max(0, carouselIndex(channels, channelId, index));
     _warmIds = carouselNeighborhood(channels, _lastCenter);
     viewModel.setCarouselTune(_warmIds);
+    _refreshChannel = null;
     _warmPending = false;
     _canRetryWarm = true;
-    if (_warmIds.isEmpty) return;
-    _timer = Timer(settleDelay, _requestWarm);
+    if (_warmIds.isEmpty) return null;
+    if (_hasCurrentProgram(channelId)) {
+      _timer = Timer(settleDelay, _requestWarm);
+      return null;
+    }
+    _refreshChannel = channelId;
+    _requestWarm();
+    return _waitForExclusiveWork();
   }
 
   bool _missing(List<String> ids) {
@@ -147,9 +160,16 @@ class ChannelCarouselPrewarm {
   Future<void> _warm() async {
     if (_disposed || _warmIds.isEmpty) return;
     final ids = _warmIds;
+    final refresh = _refreshChannel;
+    _refreshChannel = null;
     await _runExclusive(() async {
       if (isWarm) {
-        await viewModel.ensureProgramsForChannels(ids, fromPlaybackLineup: true);
+        // A preceding batch may already have supplied a queued tune.
+        if (refresh != null && !_hasCurrentProgram(refresh)) {
+          await viewModel.refreshCarouselTune(refresh);
+        } else {
+          await viewModel.ensureProgramsForChannels(ids, fromPlaybackLineup: true);
+        }
         return;
       }
       await viewModel.load(
