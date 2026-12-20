@@ -247,8 +247,8 @@ class ChannelCarouselPrewarm {
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
-  // A single step exposes one new station. Fetch up to three more in the
-  // same direction, without adding them to the hourly refresh or retry.
+  // A single step exposes one new station. Preload ahead in that direction
+  // without adding the extra stations to the hourly refresh or retry.
   List<String> _browseBatch(
     List<String> ids,
     List<GuideChannel> channels,
@@ -263,7 +263,8 @@ class ChannelCarouselPrewarm {
     final edge = delta == 1 ? ids.last : ids.first;
     if (viewModel.hasUnfilteredListingsFor(edge, at: _now())) return ids;
     final step = delta == 1 ? 1 : -1;
-    final extra = math.min(3, count - ids.length);
+    const batchSize = 16;
+    final extra = math.min(batchSize - 1, count - ids.length);
     return {
       ...ids,
       for (var i = 1; i <= extra; i++)
