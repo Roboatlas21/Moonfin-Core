@@ -138,10 +138,13 @@ class ChannelCarouselPrewarm {
     _lastCenter = math.max(0, carouselIndex(channels, channelId, index));
     _browseStep = 0;
     final nearby = carouselNeighborhood(channels, _lastCenter);
-    // Cold playback preloads 49 stations, but only the usual neighbourhood
+    // Cold playback preloads 255 stations, but only the usual neighbourhood
     // participates in recurring refreshes.
     _warmIds = !isWarm && nearby.length < channels.length
-        ? _channelIdsAround(channels, _lastCenter, math.min(24, channels.length ~/ 2))
+        ? _channelIdsAround(
+            channels, _lastCenter,
+            math.min((_browseBatchSize - 1) ~/ 2, channels.length ~/ 2),
+          )
         : nearby;
     viewModel.setCarouselTune(nearby);
     _refreshChannel = null;
@@ -286,8 +289,8 @@ class ChannelCarouselPrewarm {
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
-  static const _browseLookahead = 40;
-  static const _browseBatchSize = 50;
+  static const _browseLookahead = 120;
+  static const _browseBatchSize = LiveTvGuideViewModel.carouselPreloadBatchSize;
   static const _maxCoalescedBrowseStep = 20;
 
   // Track movement even while a listings request is in flight. Small
@@ -318,7 +321,7 @@ class ChannelCarouselPrewarm {
     final step = _browseStep;
     if (count <= 1 || step == 0) return null;
     final now = _now();
-    // Start at the first missing station when at most 40 remain ahead.
+    // Start at the first missing station when at most 120 remain ahead.
     final limit = math.min(_browseLookahead + 1, count - 1);
     for (var offset = 1; offset <= limit; offset++) {
       final id = channels[(center + step * offset) % count].id;
@@ -343,7 +346,8 @@ class ChannelCarouselPrewarm {
     final end = math.min(preload.offset + _browseBatchSize, count);
     return {
       ...ids,
-      for (var i = preload.offset; i < end; i++)
+      // Include the cached lookahead so loading the next batch keeps it recent.
+      for (var i = 1; i < end; i++)
         channels[(center + preload.step * i) % count].id,
     }.toList();
   }

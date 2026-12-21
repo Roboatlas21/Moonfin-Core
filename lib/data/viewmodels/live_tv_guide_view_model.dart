@@ -292,9 +292,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   // images disabled, so the image-related fields come back empty anyway.
   static const _fields = 'Overview';
 
-  // Keep targeted requests bounded. The Guide can choose larger ordinary
-  // pages without expanding carousel, category or Favorites requests.
+  // Keep category and Favorites requests bounded separately from carousel
+  // preloads and ordinary Guide pages.
   static const _programBatchSize = 50;
+  static const carouselPreloadBatchSize = 256;
   final int _guidePageSize;
   int get _listingPageSize =>
       _filter == GuideFilter.all && _carouselIds == null
@@ -1867,9 +1868,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         .where((id) => !_hasLoadedPrograms(id, now))
         .toList();
     if (missing.isEmpty) return;
-    for (var i = 0; i < missing.length; i += _programBatchSize) {
+    if (fromPlaybackLineup && _carouselIds != null) {
+      // Keep cached lookahead rows recent before adding the next batch.
+      for (final id in channelIds) {
+        final programs = _programsByChannel.remove(id);
+        if (programs != null) _programsByChannel[id] = programs;
+      }
+    }
+    final batchSize = fromPlaybackLineup
+        ? carouselPreloadBatchSize
+        : _programBatchSize;
+    for (var i = 0; i < missing.length; i += batchSize) {
       if (_disposed || isCurrent?.call() == false) return;
-      final ids = missing.sublist(i, min(i + _programBatchSize, missing.length));
+      final ids = missing.sublist(i, min(i + batchSize, missing.length));
       final chunk = fromPlaybackLineup
           ? ids
           : ids.where((id) => channelForId(id) != null).toList();
@@ -2101,7 +2112,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     scheduleBoundaryRefresh();
   }
 
-  static const _carouselCacheLimit = 500;
+  static const _carouselCacheLimit = 512;
 
   // Browsing adds a second neighbourhood without displacing the playing one.
   List<String> _tunedIds = const [];

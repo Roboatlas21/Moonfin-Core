@@ -498,10 +498,10 @@ void main() {
   testWidgets('overlay owns and disposes its guide and forwards resume', (
     tester,
   ) async {
-    final vm = await pumpOverlay(tester, channelCount: 60);
+    final vm = await pumpOverlay(tester, channelCount: 300);
     expect(vm.listening, isTrue);
     expect(vm.requests.first, contains('ch10'));
-    expect(vm.requests.first, hasLength(49));
+    expect(vm.requests.first, hasLength(255));
     final before = vm.schedules;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -517,7 +517,7 @@ void main() {
   ) async {
     final client = _CarouselClient();
     final channels = List.generate(
-      60,
+      300,
       (i) => GuideChannel(
         id: 'ch$i',
         name: 'Channel $i',
@@ -533,12 +533,12 @@ void main() {
       hourlyRefreshInterval: const Duration(seconds: 2),
       now: () => now,
     );
-    prewarm.tuned(channels, 'ch30');
+    prewarm.tuned(channels, 'ch150');
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
     await tester.pump();
 
     expect(vm.requests, hasLength(1));
-    expect(vm.requests.single, channels.skip(6).take(49).map((channel) => channel.id));
+    expect(vm.requests.single, channels.skip(23).take(255).map((channel) => channel.id));
     expect(vm.schedules, greaterThanOrEqualTo(1));
     expect(prewarm.hourlyDueAt, now.add(const Duration(seconds: 2)));
     const newStation = GuideChannel(id: 'new', name: 'New', rawData: {});
