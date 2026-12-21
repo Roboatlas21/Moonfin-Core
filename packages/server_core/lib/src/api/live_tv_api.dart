@@ -7,6 +7,21 @@ abstract interface class ChannelGroupApi {
 /// plugin lookup. Failures must not fetch the same channels a second time.
 abstract interface class DirectChannelGroupApi implements ChannelGroupApi {}
 
+/// Publishes completed channel listings while a larger guide request runs.
+typedef GuideBatchCallback = bool Function(List<String>, Map<String, dynamic>);
+
+abstract interface class ProgressiveGuideApi {
+  bool supportsProgressiveGuide(List<String> channelIds);
+
+  /// Returning false from [onBatch] stops further progressive requests.
+  Future<void> getGuideProgressively({
+    required DateTime startDate,
+    required DateTime endDate,
+    required List<String> channelIds,
+    required GuideBatchCallback onBatch,
+  });
+}
+
 class ChannelGroupLineup {
   static const unavailable = ChannelGroupLineup({}, endpointAvailable: false);
 

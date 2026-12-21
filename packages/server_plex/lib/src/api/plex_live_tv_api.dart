@@ -55,7 +55,7 @@ typedef _Grab = ({Map op, Map<String, dynamic> program});
 
 /// Live TV from the server's own DVRs, each a tuner with its guide, and from
 /// Plex's free channels, which plex.tv serves itself.
-class PlexLiveTvApi implements LiveTvApi {
+class PlexLiveTvApi implements LiveTvApi, ProgressiveGuideApi {
   final Dio _dio;
 
   PlexLiveTvApi(this._dio);
@@ -455,6 +455,39 @@ class PlexLiveTvApi implements LiveTvApi {
         channelIds: channelIds,
       ),
     );
+  }
+
+  @override
+  bool supportsProgressiveGuide(List<String> channelIds) =>
+      channelIds.any((id) => plexChannelOf(id)?.source == plexCloudSource);
+
+  @override
+  Future<void> getGuideProgressively({
+    required DateTime startDate,
+    required DateTime endDate,
+    required List<String> channelIds,
+    required GuideBatchCallback onBatch,
+  }) async {
+    final free = <String>[], dvr = <String>[];
+    for (final id in channelIds) {
+      (plexChannelOf(id)?.source == plexCloudSource ? free : dvr).add(id);
+    }
+    Future<bool> load(List<String> ids) async => onBatch(
+      ids,
+      await getGuide(startDate: startDate, endDate: endDate, channelIds: ids),
+    );
+
+    Future<void> loadFreeChannels() async {
+      for (var i = 0; i < free.length; i += _cloudGuideRequests) {
+        final ids = free.skip(i).take(_cloudGuideRequests).toList();
+        if (!await load(ids)) return;
+      }
+    }
+
+    await Future.wait<void>([
+      if (dvr.isNotEmpty) load(dvr).then<void>((_) {}),
+      if (free.isNotEmpty) loadFreeChannels(),
+    ]);
   }
 
   /// What's on the tuner right now. The free channels would take a guide

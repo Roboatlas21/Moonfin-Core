@@ -2688,10 +2688,31 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _programsPending[id] = (generation: generation, done: done.future);
       }
       try {
-        final response = await _fetchGuide(channelIds: ids, from: from, to: to);
-        if (!current()) return false;
-
-        _cacheProgramBatch(ids, response, from, to);
+        final api = _client.liveTvApi;
+        if (window == null &&
+            _carouselIds == null &&
+            api is ProgressiveGuideApi &&
+            (api as ProgressiveGuideApi).supportsProgressiveGuide(ids)) {
+          bool ownsBatch() =>
+              current() &&
+              selection == (_listingRevision, _searchRevision, _filter);
+          await (api as ProgressiveGuideApi).getGuideProgressively(
+            startDate: from,
+            endDate: to,
+            channelIds: ids,
+            onBatch: (completed, response) {
+              if (!ownsBatch()) return false;
+              _cacheProgramBatch(completed, response, from, to);
+              if (completed.length < ids.length) _notifyListeners();
+              return ownsBatch();
+            },
+          );
+          if (!ownsBatch()) return false;
+        } else {
+          final response = await _fetchGuide(channelIds: ids, from: from, to: to);
+          if (!current()) return false;
+          _cacheProgramBatch(ids, response, from, to);
+        }
       } catch (_) {
         if (!current() ||
             selection != (_listingRevision, _searchRevision, _filter)) {

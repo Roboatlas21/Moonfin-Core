@@ -355,6 +355,39 @@ void main() {
     expect(grid.queryParameters['date'], '2026-10-22');
   });
 
+  for (final cancel in [false, true]) {
+    test('free guide publishes complete three-channel batches across midnight (cancel: $cancel)', () async {
+      final (dio, server) = _server();
+      final api = PlexLiveTvApi(dio);
+      final free = List.generate(7, (i) => 'channel-plex-free-$i');
+      final published = <List<String>>[];
+      expect(api.supportsProgressiveGuide(['channel-2-4']), isFalse);
+      expect(api.supportsProgressiveGuide(free), isTrue);
+
+      await api.getGuideProgressively(
+        startDate: DateTime.utc(2026, 10, 22, 20),
+        endDate: DateTime.utc(2026, 10, 23, 1),
+        channelIds: ['channel-2-4', 'channel-2-9', ...free],
+        onBatch: (ids, response) {
+          expect((response['Items'] as List).map((p) => p['ChannelId']).toSet(),
+              ids.toSet());
+          if (!ids.first.startsWith('channel-plex-')) {
+            expect(ids, ['channel-2-4', 'channel-2-9']);
+            return true;
+          }
+          published.add(ids);
+          // Both days for each channel must finish before its row is published.
+          expect(server.requests.where((r) => r.uri.path == '/grid').length,
+              published.expand((batch) => batch).length * 2);
+          return !cancel;
+        },
+      );
+      expect(published, [free.sublist(0, 3), if (!cancel) ...[free.sublist(3, 6), free.sublist(6)]]);
+      expect(server.requests.where((r) => r.uri.path == '/tv.plex.providers.epg.xmltv:2/grid'), hasLength(1));
+      expect(server.requests.where((r) => r.uri.path == '/grid'), hasLength(cancel ? 6 : 14));
+    });
+  }
+
   test('a free channel plays straight from plex.tv', () async {
     final (dio, server) = _server();
     final info = await PlexPlaybackApi(dio, const {

@@ -15,6 +15,8 @@ class _MockLiveTvApi extends Mock implements LiveTvApi {}
 
 class _GroupedLiveTvApi extends _MockLiveTvApi implements ChannelGroupApi {}
 
+class _ProgressiveLiveTvApi extends _MockLiveTvApi implements ProgressiveGuideApi {}
+
 _GroupedLiveTvApi _useGroupedApi(MediaServerClient client) {
   final api = _GroupedLiveTvApi();
   when(() => client.liveTvApi).thenReturn(api);
@@ -137,6 +139,7 @@ Map<String, dynamic> _listings(
 };
 
 void main() {
+  registerFallbackValue((List<String> _, Map<String, dynamic> _) => true);
   late _MockClient client;
   late _MockLiveTvApi liveTv;
 
@@ -2079,6 +2082,43 @@ void main() {
     expect(vm.programsHighWater, 50);
     expect(requests, hasLength(2));
     expect(requests.last, vm.filteredChannels.take(50).map((c) => c.id));
+  });
+
+  test('changing Search stops an obsolete progressive opening page', () async {
+    final api = _ProgressiveLiveTvApi();
+    when(() => client.liveTvApi).thenReturn(api);
+    when(() => client.serverType).thenReturn(ServerType.plex);
+    when(() => api.supportsProgressiveGuide(any())).thenReturn(true);
+    _stubChannels(api, _numberedChannels(60));
+    final pending = Completer<void>();
+    final pages = <List<String>>[];
+    when(() => api.getGuideProgressively(
+      startDate: any(named: 'startDate'), endDate: any(named: 'endDate'),
+      channelIds: any(named: 'channelIds'), onBatch: any(named: 'onBatch'),
+    )).thenAnswer((call) async {
+      final ids = _requestedIds(call);
+      pages.add(ids);
+      final publish = call.namedArguments[#onBatch] as GuideBatchCallback;
+      if (pages.length == 1) {
+        final first = ids.take(3).toList();
+        expect(publish(first, _listings(first)), isTrue);
+        await pending.future;
+        final next = ids.skip(3).take(3).toList();
+        expect(publish(next, _listings(next)), isFalse);
+      } else {
+        expect(publish(ids, _listings(ids)), isTrue);
+      }
+    });
+    final (vm, opening) = await startGuide(all);
+    expect(vm.hasProgramsFor('c2'), isTrue);
+    expect(vm.hasProgramsFor('c3'), isFalse);
+    vm.setChannelQuery('Ch c59');
+    pending.complete();
+    await opening;
+    expect(pages, [List.generate(50, (i) => 'c$i'), ['c59']]);
+    expect(vm.filteredChannels.single.id, 'c59');
+    expect(vm.hasProgramsFor('c59'), isTrue);
+    expect(vm.hasProgramsFor('c3'), isFalse);
   });
 
   test('load() fetches only the first batch; loadMorePrograms() paginates the rest', () async {

@@ -32,7 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _MockMediaServerClient extends Mock implements MediaServerClient {}
 
-class _MockLiveTvApi extends Mock implements LiveTvApi, ChannelGroupApi {}
+class _MockLiveTvApi extends Mock implements LiveTvApi, ChannelGroupApi, ProgressiveGuideApi {}
 
 class _MockPlaybackManager extends Mock implements PlaybackManager {}
 
@@ -164,6 +164,7 @@ void _useLayout(InterfaceLayout layout) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  registerFallbackValue((List<String> _, Map<String, dynamic> _) => true);
 
   late _MockMediaServerClient client;
   late _MockLiveTvApi liveTvApi;
@@ -207,6 +208,7 @@ void main() {
     when(() => client.liveTvApi).thenReturn(liveTvApi);
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.userId).thenReturn('user');
+    when(() => liveTvApi.supportsProgressiveGuide(any())).thenReturn(false);
     when(() => liveTvApi.getChannelGroups(userId: 'user'))
         .thenAnswer((_) async => ChannelGroupLineup.unavailable);
 
@@ -656,6 +658,45 @@ void main() {
       }
       expect(channelCells, findsWidgets);
       expect(loading, findsNothing);
+    });
+  }
+
+  for (final mini in [false, true]) {
+    testTvGuide('Plex guide renders the first three programmes before its page completes (mini: $mini)', (tester) async {
+      channelCount = 50;
+      when(() => client.serverType).thenReturn(ServerType.plex);
+      when(() => liveTvApi.supportsProgressiveGuide(any())).thenReturn(true);
+      final remaining = Completer<void>();
+      final pages = <List<String>>[];
+      when(() => liveTvApi.getGuideProgressively(
+        startDate: any(named: 'startDate'), endDate: any(named: 'endDate'),
+        channelIds: any(named: 'channelIds'), onBatch: any(named: 'onBatch'),
+      )).thenAnswer((call) async {
+        final ids = _ids(call);
+        pages.add(ids);
+        final publish = call.namedArguments[#onBatch] as GuideBatchCallback;
+        final first = ids.take(3).toList();
+        expect(publish(first, _schedule(first)), isTrue);
+        await remaining.future;
+        for (var i = 3; i < ids.length; i += 3) {
+          final batch = ids.skip(i).take(3).toList();
+          if (!publish(batch, _schedule(batch))) break;
+        }
+      });
+      Finder programme(int row) => find.byWidgetPredicate(
+          (w) => w is EpgProgramCell && w.title.startsWith('ch$row show '));
+      final loading = find.byWidgetPredicate((w) => w is EpgProgramCell && w.loading);
+      await pumpGuide(tester, miniPlayerMode: mini, currentStation: mini ? 0 : null, settle: false);
+      expect(programme(0), findsWidgets);
+      expect(programme(2), findsWidgets);
+      expect(programme(3), findsNothing);
+      expect(loading, findsWidgets);
+      expect(pages.single, List.generate(50, (i) => 'ch$i'));
+
+      await releasePage(tester, remaining);
+      expect(programme(3), findsWidgets);
+      expect(loading, findsNothing);
+      expect(pages, hasLength(1));
     });
   }
 
