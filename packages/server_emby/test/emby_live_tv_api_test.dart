@@ -48,22 +48,24 @@ void main() {
       expect(cap.last!.queryParameters['ChannelIds'], 'a,b,c');
     });
 
-    test('large channel list → POST with ChannelIds as a JSON array', () async {
-      final ids = List.generate(
-        60,
-        (i) => '0000000000000000000000000000${i.toString().padLeft(8, '0')}',
-      );
-      final cap = _Capture();
-      final api = EmbyLiveTvApi(Dio()..interceptors.add(cap));
+    for (final ids in [
+      List.generate(60, (i) => i.toRadixString(16).padLeft(32, '0')),
+      List.generate(512, (i) => (800000 + i).toString()),
+    ]) {
+      test('${ids.length} channels → POST with comma-joined ChannelIds string', () async {
+        final cap = _Capture();
+        final api = EmbyLiveTvApi(Dio()..interceptors.add(cap));
 
-      await api.getGuide(channelIds: ids);
+        await api.getGuide(channelIds: ids, enableImages: false, enableUserData: false);
 
-      expect(cap.last!.method, 'POST');
-      expect(cap.last!.path, '/LiveTv/Programs');
-      final body = cap.last!.data as Map<String, dynamic>;
-      expect(body['ChannelIds'], isA<List<String>>());
-      expect((body['ChannelIds'] as List).length, 60);
-    });
+        expect(cap.last!.method, 'POST');
+        expect(cap.last!.path, '/LiveTv/Programs');
+        final body = cap.last!.data as Map<String, dynamic>;
+        expect(body['ChannelIds'], ids.join(','));
+        expect(body['EnableImages'], false);
+        expect(body['EnableUserData'], false);
+      });
+    }
 
     test('a genre flag with no channel list searches the whole lineup', () async {
       final cap = _Capture();
