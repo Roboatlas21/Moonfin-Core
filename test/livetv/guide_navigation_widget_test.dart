@@ -2273,7 +2273,7 @@ void main() {
   for (final (type, pageSize, lookahead) in [
     (ServerType.jellyfin, _guidePageSize, 350),
     (ServerType.emby, _guidePageSize, 350),
-    (ServerType.plex, 50, 12),
+    (ServerType.plex, 50, 40),
   ]) {
     for (final mini in [false, true]) {
       testTvGuide('Guide prefetches ${type.name} listings with the correct page size and lookahead (mini: $mini)', (tester) async {
@@ -2286,7 +2286,9 @@ void main() {
         });
         await pumpGuide(tester, miniPlayerMode: mini, currentStation: mini ? 0 : null);
         List<List<String>> pages() => requests.where((ids) => ids.length > 1).toList();
-        expect(pages().single, List.generate(pageSize, (i) => 'ch$i'));
+        expect(pages().first, List.generate(pageSize, (i) => 'ch$i'));
+        // Plex can reach the 40-row lookahead within its initial viewport.
+        if (type != ServerType.plex) expect(pages(), hasLength(1));
         await focus(tester, 'GuideChannel:0');
         var row = 0;
         while (pages().length == 1 && row <= prefetchRow) {

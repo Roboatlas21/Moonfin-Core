@@ -60,6 +60,7 @@ import 'recording_from_start.dart';
 const _kProgramPrefetchRows = 12;
 const _kGuidePageSize = 512;
 const _kGuidePrefetchRows = 350;
+const _kPlexGuidePrefetchRows = 40;
 const _kGuideScrollLead = 24.0;
 const _kGuideLogoPrecacheRows = 24;
 // Extra rows of slack above/below the viewport carried into the artwork
@@ -1460,9 +1461,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _maybeLoadMore(int index) {
     if (_suppressPickerRestorePrefetch) return;
-    final margin = _vm.filter == GuideFilter.all && _client.serverType != ServerType.plex
-        ? _kGuidePrefetchRows
-        : _kProgramPrefetchRows;
+    final margin = _vm.filter != GuideFilter.all
+        ? _kProgramPrefetchRows
+        : (_client.serverType == ServerType.plex
+              ? _kPlexGuidePrefetchRows
+              : _kGuidePrefetchRows);
     if (index + margin >= _vm.programsHighWater) {
       unawaited(_vm.loadMorePrograms());
     }
