@@ -1636,6 +1636,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _scheduleGuideWindowUpdate(Duration window) {
     if (_vm.state != GuideState.ready ||
+        _vm.showingChannelsWhileLoading ||
         window == _vm.guideWindow ||
         window == _pendingGuideWindow) {
       return;

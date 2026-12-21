@@ -605,23 +605,59 @@ void main() {
     await press(tester, LogicalKeyboardKey.arrowUp, from: 'GuideProgramRow0:0', to: 'GuideBrowse');
   });
 
-  testTvGuide('mini-player Down reaches Browse while the first listings page loads', (tester) async {
+  testTvGuide('mini-player Down reaches Browse and the channels while the first listings page loads', (tester) async {
     stubLocalGroup();
     final listings = Completer<void>();
     final requests = stubListings((ids, _) async {
       await listings.future;
       return _schedule(ids);
     });
-    await pumpGuide(tester, miniPlayerMode: true, currentStation: 0, settle: false);
-    expect(requests, isNotEmpty);
-    expect(channelCells, findsNothing);
+    GuidePlaybackSelection? selection;
+    await pumpGuide(tester, miniPlayerMode: true, currentStation: 0, settle: false,
+        onChannelSelected: (value) => selection = value);
+    expect(requests, hasLength(1));
+    expect(channelCells, findsWidgets);
+    expect(find.byWidgetPredicate((w) => w is EpgProgramCell && w.loading), findsWidgets);
 
     await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideMiniPlayer', to: 'GuideBrowse');
-    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideBrowse');
-
-    await releasePage(tester, listings, focus: 'GuideBrowse');
     await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:0');
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:1');
+    await press(tester, LogicalKeyboardKey.select);
+    expect(selection?.channel.id, 'ch1');
+    expect(selection?.channels, hasLength(channelCount));
+    expect(requests, hasLength(1));
+
+    await releasePage(tester, listings, focus: 'GuideChannel:1');
+    expect(find.byWidgetPredicate((w) => w is EpgProgramCell && w.loading), findsNothing);
   });
+
+  for (final fail in [false, true]) {
+    testTvGuide('Guide shows and focuses channels before programmes (first page fails: $fail)', (tester) async {
+      final listings = Completer<void>();
+      final requests = stubListings((ids, _) async {
+        if (ids.contains('ch0') && !listings.isCompleted) await listings.future;
+        return _schedule(ids);
+      });
+      final loading = find.byWidgetPredicate((w) => w is EpgProgramCell && w.loading);
+      await pumpGuide(tester, settle: false);
+      expect(channelCells, findsWidgets);
+      expect(loading, findsWidgets);
+      expect(_focusedLabel(), 'GuideChannel:0');
+      await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:1');
+      expect(requests, hasLength(1));
+
+      if (fail) {
+        listings.completeError(TimeoutException('first listings page'));
+        await _pumpFrames(tester);
+        await tapAndPump(tester, find.widgetWithText(OutlinedButton, 'Retry'));
+        expect(requests, hasLength(2));
+      } else {
+        await releasePage(tester, listings, focus: 'GuideChannel:1');
+      }
+      expect(channelCells, findsWidgets);
+      expect(loading, findsNothing);
+    });
+  }
 
   testTvGuide('Down from the mini-player reaches Guide Retry via Browse', (tester) async {
     when(() => liveTvApi.getChannels(

@@ -572,7 +572,7 @@ void main() {
           : vm.load(windowStart: nextWindow);
       await pumpEventQueue();
       expect(held, isTrue);
-      expect(vm.state, GuideState.loading);
+      expect(vm.state, reloading ? GuideState.loading : GuideState.ready);
       if (favoriting) {
         syncFavorite(vm, 'c60', true);
       } else {
@@ -1550,7 +1550,7 @@ void main() {
         }, windows: windows);
         final (vm, opening) = await startGuide(choice,
             query: choice == all ? 'Channel 1' : null, windowStart: firstWindow);
-        expect(vm.state, GuideState.loading);
+        expect(vm.state, GuideState.ready);
         await vm.setWindowStart(next, livePosition: true);
         pending.complete();
         await opening;
@@ -2058,6 +2058,27 @@ void main() {
 
     expectGuide(vm, all, ids: []);
     verifyNever(() => _guide(liveTv));
+  });
+
+  test('opening rows stay visible and the first page owns prefetch after sorting', () async {
+    _stubChannels(liveTv, _numberedChannels(60));
+    final first = Completer<void>();
+    final requests = holdFirstPage(first);
+    final (vm, opening) = await startGuide(all);
+    expect(vm.state, GuideState.ready);
+    expect(vm.filteredChannels, hasLength(60));
+    expect(vm.hasProgramsFor('c0'), isFalse);
+
+    await vm.loadMorePrograms();
+    vm.setSortBy(ChannelSortBy.name);
+    await pumpEventQueue();
+    expect(requests, hasLength(1));
+
+    first.complete();
+    await opening;
+    expect(vm.programsHighWater, 50);
+    expect(requests, hasLength(2));
+    expect(requests.last, vm.filteredChannels.take(50).map((c) => c.id));
   });
 
   test('load() fetches only the first batch; loadMorePrograms() paginates the rest', () async {
