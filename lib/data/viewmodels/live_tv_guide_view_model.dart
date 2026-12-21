@@ -295,7 +295,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   // Keep category and Favorites requests bounded separately from carousel
   // preloads and ordinary Guide pages.
   static const _programBatchSize = 50;
-  static const carouselPreloadBatchSize = 256;
+  // Plex free listings require one network request per channel and day.
+  int get carouselPreloadBatchSize =>
+      _client.serverType == ServerType.plex ? 16 : 256;
   final int _guidePageSize;
   int get _listingPageSize =>
       _filter == GuideFilter.all && _carouselIds == null

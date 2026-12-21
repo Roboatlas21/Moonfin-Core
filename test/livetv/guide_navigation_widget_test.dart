@@ -2234,29 +2234,36 @@ void main() {
     await pressDown(tester, _lastLoadedRow - _focusedCell()!.row);
   }
 
-  for (final mini in [false, true]) {
-    testTvGuide('Guide prefetches 512 listings with 350 rows of lookahead (mini: $mini)', (tester) async {
-      channelCount = 2 * _guidePageSize + 8;
-      const prefetchRow = _guidePageSize - 350;
-      final requests = stubListings((ids, start) {
-        _fixtureWindowStart = start;
-        return _schedule(ids);
+  for (final (type, pageSize, lookahead) in [
+    (ServerType.jellyfin, _guidePageSize, 350),
+    (ServerType.emby, _guidePageSize, 350),
+    (ServerType.plex, 50, 12),
+  ]) {
+    for (final mini in [false, true]) {
+      testTvGuide('Guide prefetches ${type.name} listings with the correct page size and lookahead (mini: $mini)', (tester) async {
+        when(() => client.serverType).thenReturn(type);
+        channelCount = 2 * pageSize + 8;
+        final prefetchRow = pageSize - lookahead;
+        final requests = stubListings((ids, start) {
+          _fixtureWindowStart = start;
+          return _schedule(ids);
+        });
+        await pumpGuide(tester, miniPlayerMode: mini, currentStation: mini ? 0 : null);
+        List<List<String>> pages() => requests.where((ids) => ids.length > 1).toList();
+        expect(pages().single, List.generate(pageSize, (i) => 'ch$i'));
+        await focus(tester, 'GuideChannel:0');
+        var row = 0;
+        while (pages().length == 1 && row <= prefetchRow) {
+          await press(tester, LogicalKeyboardKey.pageDown);
+          final next = int.parse(_focusedLabel()!.split(':').last);
+          expect(next, greaterThan(row));
+          row = next;
+        }
+        expect(row, inInclusiveRange(prefetchRow - 32, prefetchRow));
+        expect(pages().map((ids) => ids.length), [pageSize, pageSize]);
+        expect(pages().last, List.generate(pageSize, (i) => 'ch${pageSize + i}'));
       });
-      await pumpGuide(tester, miniPlayerMode: mini, currentStation: mini ? 0 : null);
-      List<List<String>> pages() => requests.where((ids) => ids.length > 1).toList();
-      expect(pages().single, List.generate(_guidePageSize, (i) => 'ch$i'));
-      await focus(tester, 'GuideChannel:0');
-      var row = 0;
-      while (pages().length == 1 && row <= prefetchRow) {
-        await press(tester, LogicalKeyboardKey.pageDown);
-        final next = int.parse(_focusedLabel()!.split(':').last);
-        expect(next, greaterThan(row));
-        row = next;
-      }
-      expect(row, inInclusiveRange(prefetchRow - 32, prefetchRow));
-      expect(pages().map((ids) => ids.length), [_guidePageSize, _guidePageSize]);
-      expect(pages().last, List.generate(_guidePageSize, (i) => 'ch${_guidePageSize + i}'));
-    });
+    }
   }
 
   /// Pumps a lineup one batch longer than the loader fetches, walks focus to

@@ -77,6 +77,7 @@ class ChannelCarouselPrewarm {
   final LiveTvGuideViewModel viewModel;
   final Duration _hourlyRefreshInterval;
   final DateTime Function() _now;
+  final bool _isPlex;
 
   Timer? _timer;
   Timer? _visibleRetry;
@@ -94,6 +95,7 @@ class ChannelCarouselPrewarm {
     this._hourlyRefreshInterval = const Duration(hours: 1),
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now,
+       _isPlex = client.serverType == ServerType.plex,
        viewModel =
            viewModelFactory?.call(client) ?? LiveTvGuideViewModel(client) {
     liveTvRecordingRevision.addListener(_onRecordingsChanged);
@@ -138,9 +140,9 @@ class ChannelCarouselPrewarm {
     _lastCenter = math.max(0, carouselIndex(channels, channelId, index));
     _browseStep = 0;
     final nearby = carouselNeighborhood(channels, _lastCenter);
-    // Cold playback preloads 255 stations, but only the usual neighbourhood
-    // participates in recurring refreshes.
-    _warmIds = !isWarm && nearby.length < channels.length
+    // Keep Plex free-channel requests near the viewport. Other servers preload
+    // 255 stations on cold playback; recurring refreshes stay local.
+    _warmIds = !_isPlex && !isWarm && nearby.length < channels.length
         ? _channelIdsAround(
             channels, _lastCenter,
             math.min((_browseBatchSize - 1) ~/ 2, channels.length ~/ 2),
@@ -289,8 +291,8 @@ class ChannelCarouselPrewarm {
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
-  static const _browseLookahead = 120;
-  static const _browseBatchSize = LiveTvGuideViewModel.carouselPreloadBatchSize;
+  int get _browseLookahead => _isPlex ? 8 : 120;
+  int get _browseBatchSize => viewModel.carouselPreloadBatchSize;
   static const _maxCoalescedBrowseStep = 20;
 
   // Track movement even while a listings request is in flight. Small
@@ -321,7 +323,7 @@ class ChannelCarouselPrewarm {
     final step = _browseStep;
     if (count <= 1 || step == 0) return null;
     final now = _now();
-    // Start at the first missing station when at most 120 remain ahead.
+    // Start at the first missing station within the backend’s lookahead.
     final limit = math.min(_browseLookahead + 1, count - 1);
     for (var offset = 1; offset <= limit; offset++) {
       final id = channels[(center + step * offset) % count].id;

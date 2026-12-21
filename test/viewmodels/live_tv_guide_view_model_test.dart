@@ -145,6 +145,7 @@ void main() {
     client = _MockClient();
     liveTv = _MockLiveTvApi();
     when(() => client.liveTvApi).thenReturn(liveTv);
+    when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.userId).thenReturn('user');
     when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': <dynamic>[]});
   });
@@ -1082,31 +1083,44 @@ void main() {
     }
   });
 
-  testWidgets('carousel preloads 256 when 120 cached stations remain in either direction', (tester) async {
-    final channels = _numberedChannels(1024).map(GuideChannel.fromRawItem).toList();
-    for (final step in [-1, 1]) {
-      final requests = stubListings((_, _) => emptyPage);
-      final warm = ChannelCarouselPrewarm(client);
-      try {
-        warm.tuned(channels, 'c0');
-        await warm.ensureReady();
-        for (var offset = 1; offset <= 264; offset++) {
-          final center = (step * offset) % channels.length;
-          await warm.ensureVisibleChannels(
-            carouselNeighborhood(channels, center),
-            strip: (channels: channels, center: center),
-          );
-          expect(requests, hasLength(offset < 7 ? 1 : offset < 263 ? 2 : 3));
+  for (final (type, radius, batchSize, lookahead) in [
+    (ServerType.jellyfin, 127, 256, 120),
+    (ServerType.emby, 127, 256, 120),
+    (ServerType.plex, 4, 16, 8),
+  ]) {
+    testWidgets('carousel keeps ${type.name} preloads ahead in either direction', (tester) async {
+      when(() => client.serverType).thenReturn(type);
+      final channels = _numberedChannels(1024).map(GuideChannel.fromRawItem).toList();
+      final first = radius > lookahead ? radius - lookahead : 1;
+      final second = radius + batchSize - lookahead;
+      for (final step in [-1, 1]) {
+        final requests = stubListings((_, _) => emptyPage);
+        final warm = ChannelCarouselPrewarm(client);
+        try {
+          warm.tuned(channels, 'c0');
+          await warm.ensureReady();
+          expect(requests.single, [
+            for (var offset = -radius; offset <= radius; offset++)
+              channels[offset % channels.length].id,
+          ]);
+          for (var offset = 1; offset <= second + 1; offset++) {
+            final center = (step * offset) % channels.length;
+            await warm.ensureVisibleChannels(
+              carouselNeighborhood(channels, center),
+              strip: (channels: channels, center: center),
+            );
+            expect(requests, hasLength(offset < first ? 1 : offset < second ? 2 : 3));
+          }
+          expect(requests.skip(1), [
+            List.generate(batchSize, (i) => channels[(step * (radius + 1 + i)) % channels.length].id),
+            List.generate(batchSize, (i) => channels[(step * (radius + 1 + batchSize + i)) % channels.length].id),
+          ]);
+        } finally {
+          warm.dispose();
         }
-        expect(requests.skip(1), [
-          List.generate(256, (i) => channels[(step * (128 + i)) % channels.length].id),
-          List.generate(256, (i) => channels[(step * (384 + i)) % channels.length].id),
-        ]);
-      } finally {
-        warm.dispose();
       }
-    }
-  });
+    });
+  }
 
   testWidgets('only cached tunes wait a second and rapid steps warm the final station', (tester) async {
     final channels = _numberedChannels(300).map(GuideChannel.fromRawItem).toList();

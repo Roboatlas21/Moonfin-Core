@@ -15,7 +15,10 @@ import 'package:moonfin/util/tv_ui_scale.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 import 'package:server_core/server_core.dart';
 
-class _CarouselClient extends Mock implements MediaServerClient {}
+class _CarouselClient extends Mock implements MediaServerClient {
+  @override
+  ServerType get serverType => ServerType.jellyfin;
+}
 
 class _CarouselImages extends Mock implements ImageApi {}
 

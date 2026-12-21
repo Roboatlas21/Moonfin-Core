@@ -387,7 +387,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       now: widget.now,
       initialSortBy: _prefs.get(UserPreferences.liveTvChannelSortBy),
       includeChannelGroups: true,
-      guidePageSize: _kGuidePageSize,
+      guidePageSize: _client.serverType == ServerType.plex ? 50 : _kGuidePageSize,
       previewChannelId: widget.miniPlayerMode
           ? widget.currentChannel?.id
           : null,
@@ -1460,7 +1460,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _maybeLoadMore(int index) {
     if (_suppressPickerRestorePrefetch) return;
-    final margin = _vm.filter == GuideFilter.all
+    final margin = _vm.filter == GuideFilter.all && _client.serverType != ServerType.plex
         ? _kGuidePrefetchRows
         : _kProgramPrefetchRows;
     if (index + margin >= _vm.programsHighWater) {
