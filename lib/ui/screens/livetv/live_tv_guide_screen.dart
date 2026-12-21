@@ -58,8 +58,8 @@ import 'recording_from_start.dart';
 // Start fetching the next batch of channel programs this many rows before the
 // lazily-loaded edge, so rows are usually populated by the time they're visible.
 const _kProgramPrefetchRows = 12;
-const _kGuidePageSize = 256;
-const _kGuidePrefetchRows = 120;
+const _kGuidePageSize = 512;
+const _kGuidePrefetchRows = 350;
 const _kGuideScrollLead = 24.0;
 const _kGuideLogoPrecacheRows = 24;
 // Extra rows of slack above/below the viewport carried into the artwork

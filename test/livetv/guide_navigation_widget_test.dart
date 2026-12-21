@@ -43,9 +43,9 @@ const _durations = <int>[20, 30, 45, 60, 180];
 
 const _channelCount = 48;
 
-/// One batch is 256 channels, so a lineup past that leaves the tail rows
+/// One batch is 512 channels, so a lineup past that leaves the tail rows
 /// genuinely unloaded, the only honest way to observe a loading row.
-const _guidePageSize = 256;
+const _guidePageSize = 512;
 const _lastLoadedRow = _guidePageSize - 1;
 const _deferredChannelCount = _guidePageSize + 10;
 const _firstDeferredChannelId = 'ch$_guidePageSize';
@@ -2235,8 +2235,9 @@ void main() {
   }
 
   for (final mini in [false, true]) {
-    testTvGuide('Guide prefetches 256 listings before the loaded edge (mini: $mini)', (tester) async {
-      channelCount = 520;
+    testTvGuide('Guide prefetches 512 listings with 350 rows of lookahead (mini: $mini)', (tester) async {
+      channelCount = 2 * _guidePageSize + 8;
+      const prefetchRow = _guidePageSize - 350;
       final requests = stubListings((ids, start) {
         _fixtureWindowStart = start;
         return _schedule(ids);
@@ -2246,15 +2247,15 @@ void main() {
       expect(pages().single, List.generate(_guidePageSize, (i) => 'ch$i'));
       await focus(tester, 'GuideChannel:0');
       var row = 0;
-      while (pages().length == 1 && row < 137) {
+      while (pages().length == 1 && row <= prefetchRow) {
         await press(tester, LogicalKeyboardKey.pageDown);
         final next = int.parse(_focusedLabel()!.split(':').last);
         expect(next, greaterThan(row));
         row = next;
       }
-      expect(row, lessThan(137));
+      expect(row, inInclusiveRange(prefetchRow - 32, prefetchRow));
       expect(pages().map((ids) => ids.length), [_guidePageSize, _guidePageSize]);
-      expect(pages().last.first, _firstDeferredChannelId);
+      expect(pages().last, List.generate(_guidePageSize, (i) => 'ch${_guidePageSize + i}'));
     });
   }
 

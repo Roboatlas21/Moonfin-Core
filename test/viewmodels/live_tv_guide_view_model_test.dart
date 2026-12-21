@@ -2108,26 +2108,26 @@ void main() {
   });
 
   test('larger Guide pages preserve targeted batches and refresh the loaded pages', () async {
-    _stubChannels(liveTv, _numberedChannels(620));
+    _stubChannels(liveTv, _numberedChannels(1132));
     final requests = stubListings((ids, start) => _listings(ids, start: start));
-    final vm = LiveTvGuideViewModel(client, guidePageSize: 256, now: () => firstWindow);
+    final vm = LiveTvGuideViewModel(client, guidePageSize: 512, now: () => firstWindow);
     addTearDown(vm.dispose);
     await vm.load(windowStart: firstWindow);
-    expect(requests.map((ids) => ids.length), [256]);
-    expect(vm.programsHighWater, 256);
-    await vm.loadMorePrograms();
-    expect(requests.map((ids) => ids.length), [256, 256]);
+    expect(requests.map((ids) => ids.length), [512]);
     expect(vm.programsHighWater, 512);
+    await vm.loadMorePrograms();
+    expect(requests.map((ids) => ids.length), [512, 512]);
+    expect(vm.programsHighWater, 1024);
 
     requests.clear();
     await vm.setWindowStart(nextWindow);
-    expect(requests.map((ids) => ids.length), [256, 256]);
+    expect(requests.map((ids) => ids.length), [512, 512]);
     requests.clear();
     await vm.recordingChanged();
-    expect(requests.map((ids) => ids.length), [256, 256]);
+    expect(requests.map((ids) => ids.length), [512, 512]);
 
     requests.clear();
-    await vm.ensureProgramsForChannels(List.generate(51, (i) => 'c${512 + i}'));
+    await vm.ensureProgramsForChannels(List.generate(51, (i) => 'c${1024 + i}'));
     expect(requests.map((ids) => ids.length), [50, 1]);
   });
 

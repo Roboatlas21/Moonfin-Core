@@ -23,9 +23,9 @@ class _MockLiveTvApi extends Mock implements LiveTvApi {}
 
 class _MockPlaybackManager extends Mock implements PlaybackManager {}
 
-/// One batch is 256 channels. A lineup past that leaves the tail genuinely
+/// One batch is 512 channels. A lineup past that leaves the tail genuinely
 /// unloaded, which is the only honest way to observe a loading cell.
-const _guidePageSize = 256;
+const _guidePageSize = 512;
 const _deferredChannelCount = _guidePageSize + 10;
 const _firstDeferredChannelId = 'ch$_guidePageSize';
 
