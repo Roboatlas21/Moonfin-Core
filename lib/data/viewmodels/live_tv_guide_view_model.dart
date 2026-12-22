@@ -2076,6 +2076,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void>? _carouselRefreshInFlight;
   bool _boundaryRefreshInFlight = false;
   bool _boundarySchedulingEnabled = false;
+  bool _forceBoundaryRefresh = false;
 
   // Boundaries already handled, so one can never be selected twice.
   final Set<DateTime> _processedBoundaries = <DateTime>{};
@@ -2098,9 +2099,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   void scheduleBoundaryRefresh() {
     if (_disposed) return;
     _boundarySchedulingEnabled = true;
+    final now = _now();
+    if (_forceBoundaryRefresh && _boundaryDueAt?.isAfter(now) == true) return;
     _boundaryTimer?.cancel();
     _boundaryTimer = null;
-    final now = _now();
     _processedBoundaries.removeWhere(
       (b) => b.isBefore(now.subtract(const Duration(hours: 1))),
     );
@@ -2110,7 +2112,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final due = _boundaryDueAt;
     if (due != null && !due.isAfter(now)) {
       _boundaryDueAt = null;
-      unawaited(handleBoundaryElapsed());
+      unawaited(handleBoundaryElapsed(forceRefresh: _forceBoundaryRefresh));
       return;
     }
     _boundaryDueAt = null;
@@ -2156,6 +2158,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// Stops the boundary refresh. Call when the surface is torn down.
   void cancelBoundaryRefresh() {
     _boundarySchedulingEnabled = false;
+    _forceBoundaryRefresh = false;
     _boundaryTimer?.cancel();
     _boundaryTimer = null;
     _boundaryDueAt = null;
@@ -2178,6 +2181,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void _arm(Duration delay, DateTime dueAt, {bool forceRefresh = false}) {
     if (_disposed) return;
+    _boundaryTimer?.cancel();
+    _forceBoundaryRefresh = forceRefresh;
     _boundaryDueAt = dueAt;
     _boundaryTimer = Timer(delay, () => unawaited(handleBoundaryElapsed(forceRefresh: forceRefresh)));
   }
@@ -2191,6 +2196,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   Future<void> handleBoundaryElapsed({bool forceRefresh = false}) async {
     if (_disposed || _boundaryRefreshInFlight) return;
     _boundaryRefreshInFlight = true;
+    _forceBoundaryRefresh = false;
     _boundaryTimer?.cancel();
     _boundaryTimer = null;
     _boundaryDueAt = null;

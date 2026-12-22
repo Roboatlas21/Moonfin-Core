@@ -1461,7 +1461,8 @@ void main() {
         expect(warm.viewModel.unfilteredProgramsForChannel('c0').single.hasTimer, !failAgain);
         expect(requests, [['c0'], ['c0'], ['c0']]);
         if (failAgain) {
-          await warm.viewModel.reloadIfRecordingsChanged();
+          await tester.pump(LiveTvGuideViewModel.failureBackoff);
+          expect(requests, hasLength(4));
           expect(requests.last, ['c0']);
           expect(warm.viewModel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
         }
