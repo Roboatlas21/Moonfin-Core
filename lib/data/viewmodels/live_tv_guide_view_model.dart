@@ -259,15 +259,10 @@ typedef GuidePlaybackResult = ({String channelId, GuideFilterChoice filter});
 /// The unfiltered listings already read for the playback neighbourhood.
 class GuideListingsSnapshot {
   final MediaServerClient _client;
-  final String? _userId;
-  final int _session;
-  final int _recordingRevision;
+  final (String?, int, int) _scope;
   final Map<String, (List<GuideProgram>, (DateTime, DateTime))> _listings;
 
-  const GuideListingsSnapshot._(
-    this._client, this._userId, this._session, this._recordingRevision,
-    this._listings,
-  );
+  const GuideListingsSnapshot._(this._client, this._scope, this._listings);
 }
 
 /// A tune request and the guide lineup it came from.
@@ -311,7 +306,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   // Keep category and Favorites requests bounded separately from carousel
   // preloads and ordinary Guide pages.
   static const _programBatchSize = 50;
+
   // Plex free listings require one network request per channel and day.
+  static int guidePageSizeFor(ServerType type) =>
+      type == ServerType.plex ? _programBatchSize : 512;
+  int get guidePrefetchRows => _filter != GuideFilter.all
+      ? 12
+      : (_client.serverType == ServerType.plex ? 40 : 350);
   int get carouselPreloadBatchSize =>
       _client.serverType == ServerType.plex ? 16 : 256;
   int get carouselInitialPreloadRadius =>
@@ -850,15 +851,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     return listings.isEmpty ? null : GuideListingsSnapshot._(
-      _client, _client.userId, userDataSync.session, _loadedRecordingRevision, listings,
+      _client, (_client.userId, userDataSync.session, _loadedRecordingRevision), listings,
     );
   }
 
   void seedCarouselListings(GuideListingsSnapshot? snapshot) {
     if (snapshot == null || _carouselIds == null ||
-        !identical(snapshot._client, _client) || snapshot._userId != _client.userId ||
-        snapshot._session != userDataSync.session ||
-        snapshot._recordingRevision != liveTvRecordingRevision.value) {
+        !identical(snapshot._client, _client) ||
+        snapshot._scope != (_client.userId, userDataSync.session, liveTvRecordingRevision.value)) {
       return;
     }
     final now = _now();

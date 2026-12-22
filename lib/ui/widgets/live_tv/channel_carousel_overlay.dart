@@ -191,20 +191,7 @@ class ChannelCarouselPrewarm {
     final refresh = _refreshChannel;
     _refreshChannel = null;
     await _runExclusive(() async {
-      if (isWarm) {
-        // A preceding batch may already have supplied a queued tune.
-        if (refresh != null && !_canReuseListings(refresh)) {
-          await viewModel.refreshCarouselTune(refresh, ids);
-        } else {
-          await viewModel.ensureProgramsForChannels(ids, fromPlaybackLineup: true);
-        }
-      } else {
-        await viewModel.load(
-          initialChannelIds: ids,
-          windowStart: guideLeftEdge(_now()),
-          livePosition: true,
-        );
-      }
+      await _warmPrograms(ids, refresh);
       // A recording change may have occurred before warming or its refresh
       // may have been superseded by the latest tune.
       if (!_disposed && isWarm && !_hourlyPending) {
@@ -219,6 +206,23 @@ class ChannelCarouselPrewarm {
     }
     viewModel.scheduleBoundaryRefresh();
     if (_hourlyDueAt == null) _armHourly();
+  }
+
+  Future<void> _warmPrograms(List<String> ids, String? refresh) async {
+    if (isWarm) {
+      // A preceding batch may already have supplied a queued tune.
+      if (refresh != null && !_canReuseListings(refresh)) {
+        await viewModel.refreshCarouselTune(refresh, ids);
+      } else {
+        await viewModel.ensureProgramsForChannels(ids, fromPlaybackLineup: true);
+      }
+      return;
+    }
+    await viewModel.load(
+      initialChannelIds: ids,
+      windowStart: guideLeftEdge(_now()),
+      livePosition: true,
+    );
   }
 
   Future<void> _runExclusive(Future<void> Function() work, {
@@ -307,7 +311,6 @@ class ChannelCarouselPrewarm {
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
-  int get _browseBatchSize => viewModel.carouselPreloadBatchSize;
   static const _maxCoalescedBrowseStep = 20;
 
   // Track movement even while a listings request is in flight. Small
@@ -360,7 +363,7 @@ class ChannelCarouselPrewarm {
     _browseStep = 0;
     final count = channels.length;
     if (preload == null || ids.isEmpty || ids.length >= count) return ids;
-    final end = math.min(preload.offset + _browseBatchSize, count);
+    final end = math.min(preload.offset + viewModel.carouselPreloadBatchSize, count);
     return {
       ...ids,
       // Include the cached lookahead so loading the next batch keeps it recent.

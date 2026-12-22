@@ -56,12 +56,6 @@ import 'guide/guide_window.dart';
 import 'live_tv_channel_player_loader.dart';
 import 'recording_from_start.dart';
 
-// Start fetching the next batch of channel programs this many rows before the
-// lazily-loaded edge, so rows are usually populated by the time they're visible.
-const _kProgramPrefetchRows = 12;
-const _kGuidePageSize = 512;
-const _kGuidePrefetchRows = 350;
-const _kPlexGuidePrefetchRows = 40;
 const _kGuideScrollLead = 24.0;
 const _kGuideLogoPrecacheRows = 24;
 // Extra rows of slack above/below the viewport carried into the artwork
@@ -390,7 +384,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       now: widget.now,
       initialSortBy: _prefs.get(UserPreferences.liveTvChannelSortBy),
       includeChannelGroups: true,
-      guidePageSize: _client.serverType == ServerType.plex ? 50 : _kGuidePageSize,
+      guidePageSize: LiveTvGuideViewModel.guidePageSizeFor(_client.serverType),
       previewChannelId: widget.miniPlayerMode
           ? widget.currentChannel?.id
           : null,
@@ -1468,12 +1462,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _maybeLoadMore(int index) {
     if (_suppressPickerRestorePrefetch) return;
-    final margin = _vm.filter != GuideFilter.all
-        ? _kProgramPrefetchRows
-        : (_client.serverType == ServerType.plex
-              ? _kPlexGuidePrefetchRows
-              : _kGuidePrefetchRows);
-    if (index + margin >= _vm.programsHighWater) {
+    if (index + _vm.guidePrefetchRows >= _vm.programsHighWater) {
       unawaited(_vm.loadMorePrograms());
     }
   }

@@ -178,6 +178,19 @@ void main() {
     return vm;
   }
 
+  ChannelCarouselPrewarm warmAt(DateTime Function() now) =>
+      ChannelCarouselPrewarm(client, now: now,
+          viewModelFactory: (client) => LiveTvGuideViewModel(client, now: now));
+
+  Future<void> withWarm(ChannelCarouselPrewarm warm,
+      Future<void> Function(ChannelCarouselPrewarm) run) async {
+    try {
+      await run(warm);
+    } finally {
+      warm.dispose();
+    }
+  }
+
   _GroupedLiveTvApi stubGroups(
     List<Map<String, dynamic>> channels, {
     Map<String, Set<String>>? groups,
@@ -1118,9 +1131,7 @@ void main() {
       final snapshot = guide.snapshotListings(
         carouselInitialNeighborhood(channels, 25, guide.carouselInitialPreloadRadius),
       );
-      final warm = ChannelCarouselPrewarm(client, now: () => firstWindow,
-          viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => firstWindow));
-      try {
+      await withWarm(warmAt(() => firstWindow), (warm) async {
         requests.clear();
         warm.tuned(channels, 'c25', index: 25, listings: snapshot);
         expect(warm.viewModel.nowNextForChannel('c25').now?.id, 'p-c25');
@@ -1129,9 +1140,7 @@ void main() {
         await warm.ensureReady();
         expect(requests, complete ? isEmpty : hasLength(1));
         if (!complete) expect(requests.single, unorderedEquals(List.generate(10, (i) => 'c${50 + i}')));
-      } finally {
-        warm.dispose();
-      }
+      });
     });
   }
 
@@ -1150,16 +1159,12 @@ void main() {
       if (reason == 'recording') notifyLiveTvRecordingsChanged();
       if (reason == 'session') userDataSync.reset();
       if (reason == 'viewer') when(() => client.userId).thenReturn('other');
-      final warm = ChannelCarouselPrewarm(client, now: () => now,
-          viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => now));
-      try {
+      await withWarm(warmAt(() => now), (warm) async {
         requests.clear();
         warm.tuned(channels, 'c0', listings: snapshot);
         await warm.ensureReady();
         expect(requests.single, unorderedEquals(['c0', 'c1', 'c2']));
-      } finally {
-        warm.dispose();
-      }
+      });
     });
   }
 
@@ -1167,8 +1172,7 @@ void main() {
     for (final count in [8, 30, 255, 256]) {
       final channels = _numberedChannels(count).map(GuideChannel.fromRawItem).toList();
       final requests = stubListings((_, _) => emptyPage);
-      final warm = ChannelCarouselPrewarm(client);
-      try {
+      await withWarm(ChannelCarouselPrewarm(client), (warm) async {
         warm.tuned(channels, 'c0');
         await warm.ensureReady();
         final expected = {for (var i = -127; i <= 127; i++) channels[i % count].id};
@@ -1176,9 +1180,7 @@ void main() {
         await warm.viewModel.refreshCarouselPrograms();
         expect(requests.last, unorderedEquals(carouselNeighborhood(channels, 0)));
         expect(requests, hasLength(2));
-      } finally {
-        warm.dispose();
-      }
+      });
     }
   });
 
@@ -1194,8 +1196,7 @@ void main() {
       final second = radius + batchSize - lookahead;
       for (final step in [-1, 1]) {
         final requests = stubListings((_, _) => emptyPage);
-        final warm = ChannelCarouselPrewarm(client);
-        try {
+        await withWarm(ChannelCarouselPrewarm(client), (warm) async {
           warm.tuned(channels, 'c0');
           await warm.ensureReady();
           expect(requests.single, [
@@ -1214,9 +1215,7 @@ void main() {
             List.generate(batchSize, (i) => channels[(step * (radius + 1 + i)) % channels.length].id),
             List.generate(batchSize, (i) => channels[(step * (radius + 1 + batchSize + i)) % channels.length].id),
           ]);
-        } finally {
-          warm.dispose();
-        }
+        });
       }
     });
   }
@@ -1250,10 +1249,7 @@ void main() {
       await (ids.contains('c255') ? neighbour.future : first.future);
       return _listings(ids, start: start);
     });
-    final warm = ChannelCarouselPrewarm(
-      client, now: () => firstWindow,
-      viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => firstWindow),
-    );
+    final warm = warmAt(() => firstWindow);
     try {
       warm.tuned(channels, 'c127');
       await tester.pump();
@@ -1291,8 +1287,7 @@ void main() {
       }
       return page;
     });
-    final warm = ChannelCarouselPrewarm(client);
-    try {
+    await withWarm(ChannelCarouselPrewarm(client), (warm) async {
       warm.tuned(channels, 'c0');
       await tester.pump();
       recording = true;
@@ -1307,9 +1302,7 @@ void main() {
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
       expect(requests, hasLength(3));
       expect(warm.viewModel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
-    } finally {
-      warm.dispose();
-    }
+    });
   });
 
   for (final outcome in ['recovers', 'fails again', 'switches group', 'disposed']) {
@@ -1324,9 +1317,8 @@ void main() {
         }
         return _listings(ids, start: start);
       });
-      final warm = ChannelCarouselPrewarm(client);
       final first = [channels.first];
-      try {
+      await withWarm(ChannelCarouselPrewarm(client), (warm) async {
         warm.tuned(first, 'c0');
         await tester.pump();
         warm.tuned([channels.last], 'c51');
@@ -1345,15 +1337,12 @@ void main() {
           expect(requests, [['c51']]);
           expect(warm.viewModel.hasProgramsFor('c51'), outcome != 'fails again');
         }
-      } finally {
-        warm.dispose();
-      }
+      });
     });
   }
 
   for (final changeRecording in [false, true]) {
     testWidgets('cold carousel retry retains cards (recording change: $changeRecording)', (tester) async {
-      final warm = ChannelCarouselPrewarm(client);
       final channels = _numberedChannels(12).map(GuideChannel.fromRawItem).toList();
       var attempts = 0;
       var recording = false;
@@ -1364,7 +1353,7 @@ void main() {
             {..._program('p9', 'c9', start: start), if (recording) 'TimerId': 'timer'},
         ]};
       });
-      try {
+      await withWarm(ChannelCarouselPrewarm(client), (warm) async {
         warm.tuned(channels, 'c4');
         await warm.ensureReady();
         await warm.ensureVisibleChannels(['c8', 'c9']);
@@ -1381,9 +1370,7 @@ void main() {
         } else {
           expect(requests.last, unorderedEquals(['c10', 'c11', for (var i = 0; i < 8; i++) 'c$i']));
         }
-      } finally {
-        warm.dispose();
-      }
+      });
     });
   }
 
@@ -1445,16 +1432,11 @@ void main() {
       if (ids.contains('c51') && ++lastRequests == 1) return pending.future;
       return schedule(ids);
     });
-    final warm = ChannelCarouselPrewarm(
-      client,
-      now: () => now,
-      viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => now),
-    );
     Future<void> tick() async {
       now = now.add(ChannelCarouselPrewarm.settleDelay);
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
     }
-    try {
+    await withWarm(warmAt(() => now), (warm) async {
       warm.tuned([channels[50]], 'c50');
       await tick();
       expect(warm.viewModel.boundaryDueAt?.isAtSameMomentAs(boundary), isTrue);
@@ -1473,9 +1455,7 @@ void main() {
       expect(lastRequests, 2, reason: 'the superseded batch should be retried');
       expect(requests.last, ['c51']);
       expect(warm.viewModel.hasProgramsFor('c51'), isTrue);
-    } finally {
-      warm.dispose();
-    }
+    });
   });
 
   test('the full Guide keeps pages beyond the carousel cache limit', () async {
@@ -1495,12 +1475,7 @@ void main() {
       'Items': [for (final id in ids) _span('p-$id', id, firstWindow, end)],
     });
     var now = firstWindow;
-    final warm = ChannelCarouselPrewarm(
-      client,
-      now: () => now,
-      viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => now),
-    );
-    try {
+    await withWarm(warmAt(() => now), (warm) async {
       warm.tuned(channels, 'c127');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
       expect(requests.single, List.generate(255, (i) => 'c$i'));
@@ -1533,9 +1508,7 @@ void main() {
       notifyLiveTvRecordingsChanged();
       await tester.pump();
       expect(requests.last, unorderedEquals([...tuned, 'c100', 'c101']));
-    } finally {
-      warm.dispose();
-    }
+    });
   });
 
   testWidgets('carousel refresh skips the previous group after a tune', (tester) async {
@@ -1544,8 +1517,7 @@ void main() {
     final requests = stubListings((ids, start) => _listings(ids, start: start));
     final channels = rows.map(GuideChannel.fromRawItem).toList();
     const interval = Duration(seconds: 5);
-    final warm = ChannelCarouselPrewarm(client, hourlyRefreshInterval: interval);
-    try {
+    await withWarm(ChannelCarouselPrewarm(client, hourlyRefreshInterval: interval), (warm) async {
       warm.tuned(channels.take(50).toList(), 'c0');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
       warm.tuned(channels.skip(50).toList(), 'c50');
@@ -1566,9 +1538,7 @@ void main() {
       warm.tuned(channels.skip(50).toList(), 'c50');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
       expect(requests, [['c0', 'c50']]);
-    } finally {
-      warm.dispose();
-    }
+    });
   });
 
   test('group Retry refreshes the lineup after a viewer session change', () async {
@@ -2754,11 +2724,7 @@ void main() {
 
     test('carousel boundary refresh stays near live after six hours', () async {
       seedLapsingSchedule();
-      final warm = ChannelCarouselPrewarm(
-        client,
-        now: () => clock,
-        viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => clock),
-      );
+      final warm = warmAt(() => clock);
       addTearDown(warm.dispose);
       warm.tuned([GuideChannel.fromRawItem(_channel('c0'))], 'c0');
       await warm.ensureReady();
