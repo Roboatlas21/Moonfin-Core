@@ -2340,6 +2340,30 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testTvPlayer('a direct recording refresh outlives an older empty carousel cache', (tester) async {
+    var available = false;
+    final requests = <List<String>>[];
+    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      return available
+          ? airingProgramme('p', 'ard', 'New listings', DateTime.now(), minutesAgo: 1, minutesLeft: 30)
+          : const {'Items': []};
+    });
+    expect(requests.single, ['ard', 'zdf']);
+    available = true;
+    await pressUnmapped(tester, LogicalKeyboardKey.mediaRecord);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.recordCurrentProgram), findsOneWidget);
+    await tester.tap(find.text(l10n.close));
+    await tester.pumpAndSettle();
+    expect(find.text('New listings'), findsWidgets);
+
+    await tester.pump(const Duration(minutes: 1));
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+    expect(find.text('New listings'), findsWidgets);
+    expect(find.byTooltip(l10n.record), findsOneWidget);
+  });
+
   testWidgets('Record with nothing airing says so', (tester) async {
     await pumpPlayer(tester);
     await pressUnmapped(tester, LogicalKeyboardKey.mediaRecord);

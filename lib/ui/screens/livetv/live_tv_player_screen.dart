@@ -1282,7 +1282,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       // The carousel refreshes empty schedules hourly. Keep checking gaps
       // in a populated schedule and retry failed requests as before.
       final gap = loaded && cached == null &&
-          guide.unfilteredProgramsForChannel(channelId).isNotEmpty;
+          (guide.unfilteredProgramsForChannel(channelId).isNotEmpty ||
+           _currentProgram?.channelId == channelId);
       // Timer lists alone cannot tell whether a cached series rule was removed.
       // Refresh the tuned programme when its recording metadata may be stale.
       final recordingMetadata = cached != null &&
