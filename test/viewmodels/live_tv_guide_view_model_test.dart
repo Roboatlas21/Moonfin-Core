@@ -1170,6 +1170,31 @@ void main() {
     expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
   });
 
+  test('pending carousel listings cannot overwrite a newer Guide snapshot', () async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    final pending = Completer<Map<String, dynamic>>();
+    var attempts = 0;
+    final requests = stubListings((ids, start) {
+      if (++attempts == 1) return pending.future;
+      return {'Items': [for (final id in ids) {..._program('p-$id', id, start: start), 'TimerId': 'timer'}]};
+    });
+    final carousel = makeGuide(now: () => firstWindow);
+    carousel.setCarouselTune(['c0', 'c1']);
+    final opening = carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+    await pumpEventQueue();
+    expect(requests, [['c0', 'c1']]);
+    notifyLiveTvRecordingsChanged();
+    final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
+    carousel.seedCarouselListings(guide.snapshotListings(['c0']));
+    pending.complete(_listings(['c0', 'c1'], start: firstWindow));
+    await opening;
+    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
+    expect(carousel.hasProgramsFor('c1'), isFalse);
+    await carousel.ensureProgramsForChannels(['c0', 'c1'], fromPlaybackLineup: true);
+    expect(requests.last, ['c1']);
+    expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
+  });
+
   for (final reason in ['window', 'recording', 'session', 'viewer', 'category']) {
     testWidgets('carousel fetches listings when Guide cache cannot be used ($reason)', (tester) async {
       _stubChannels(liveTv, _numberedChannels(3));

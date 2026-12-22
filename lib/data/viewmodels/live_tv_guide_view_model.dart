@@ -881,6 +881,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       changed = true;
     }
     if (!changed) return;
+    _programGeneration++;
     _trimCarouselCache();
     _notifyListeners();
   }
