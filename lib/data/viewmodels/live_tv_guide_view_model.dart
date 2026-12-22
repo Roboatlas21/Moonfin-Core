@@ -1227,6 +1227,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // A carousel retry reuses both the player's lineup and any cards loaded
     // while the first request was waiting to retry.
     final usePlaybackLineup = initialChannelIds != null && _carouselIds != null;
+    if (usePlaybackLineup) _ensureCarouselViewer();
     final reuseCachedPrograms = usePlaybackLineup && _programsByChannel.isNotEmpty;
     if (initialChannelIds != null && !usePlaybackLineup) _resetPrograms();
     _notifyListeners();
@@ -2006,6 +2007,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool Function()? isCurrent,
     bool fromPlaybackLineup = false,
   }) async {
+    if (fromPlaybackLineup && _carouselIds != null) _ensureCarouselViewer();
     final now = fromPlaybackLineup ? _now() : null;
     final window = now == null
         ? null
@@ -2280,8 +2282,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   // Browsing adds a second neighbourhood without displacing the playing one.
   List<String> _tunedIds = const [];
   Set<String>? _carouselIds;
+  (int, String?)? _carouselViewer;
+
+  void _ensureCarouselViewer() {
+    final viewer = (userDataSync.session, _client.userId);
+    if (_carouselViewer != null && _carouselViewer != viewer) _resetPrograms();
+    _carouselViewer = viewer;
+  }
 
   void setCarouselTune(List<String> ids) {
+    _ensureCarouselViewer();
     _tunedIds = ids;
     setVisibleCarouselChannels(const []);
   }

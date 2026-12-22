@@ -1617,6 +1617,27 @@ void main() {
     });
   });
 
+  for (final resetSession in [false, true]) {
+    test('a targeted carousel reload clears listings after a viewer change (session reset: $resetSession)', () async {
+      _stubChannels(liveTv, _numberedChannels(1));
+      var title = 'old';
+      final requests = stubListings((ids, start) => {'Items': [_program(title, 'c0', start: start)]});
+      final carousel = makeGuide(now: () => firstWindow);
+      carousel.setCarouselTune(['c0']);
+      await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
+      expect(carousel.unfilteredProgramsForChannel('c0').single.id, 'old');
+      if (resetSession) {
+        userDataSync.reset();
+      } else {
+        when(() => client.userId).thenReturn('next');
+      }
+      title = 'new';
+      await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
+      expect(requests, [['c0'], ['c0']]);
+      expect(carousel.unfilteredProgramsForChannel('c0').single.id, 'new');
+    });
+  }
+
   test('the full Guide keeps pages beyond the carousel cache limit', () async {
     _stubChannels(liveTv, _numberedChannels(550));
     stubListings((ids, start) => _listings(ids, start: start));
