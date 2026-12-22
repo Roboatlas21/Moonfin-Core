@@ -1185,6 +1185,26 @@ void main() {
     });
   }
 
+  test('an older direct response cannot cancel a recording refresh', () async {
+    _stubChannels(liveTv, _numberedChannels(1));
+    final pending = Completer<Map<String, dynamic>>();
+    var attempts = 0;
+    stubListings((ids, start) => ++attempts == 2 ? pending.future : _listings(ids, start: start));
+    final carousel = makeGuide(now: () => firstWindow);
+    carousel.setCarouselTune(['c0']);
+    await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
+    final previous = carousel.unfilteredProgramsForChannel('c0');
+    final recordingRevision = liveTvRecordingRevision.value;
+    notifyLiveTvRecordingsChanged();
+    final refresh = carousel.reloadIfRecordingsChanged();
+    await pumpEventQueue();
+    carousel.cacheDirectCarouselListings('c0', _listings(['c0'], start: firstWindow),
+        from: firstWindow, to: nextWindow, previous: previous, recordingRevision: recordingRevision);
+    pending.complete({'Items': [{..._program('p-c0', 'c0', start: firstWindow), 'TimerId': 'timer'}]});
+    await refresh;
+    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
+  });
+
   test('pending carousel listings cannot overwrite a newer Guide snapshot', () async {
     _stubChannels(liveTv, _numberedChannels(2));
     final pending = Completer<Map<String, dynamic>>();

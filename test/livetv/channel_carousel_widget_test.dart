@@ -285,7 +285,10 @@ void main() {
 
   testWidgets('lazy carousel entries share a timestamp until listings change', (tester) async {
     final client = _CarouselClient();
-    const channels = [GuideChannel(id: 'a', name: 'A', rawData: {})];
+    const channels = [
+      GuideChannel(id: 'a', name: 'A', rawData: {}),
+      GuideChannel(id: 'b', name: 'B', rawData: {}),
+    ];
     var now = DateTime.now();
     final vm = _CarouselGuide(client, channels)..programmeNow = now;
     final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm, now: () => now);
@@ -311,13 +314,19 @@ void main() {
       expect(entries(), same(original));
       expect(original.first.progress, progress);
 
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      final browsedProgress = entries().last.progress;
+      expect(browsedProgress, greaterThan(progress));
+      now = now.add(const Duration(minutes: 1));
+
       final refreshCalls = vm.refreshCalls;
       final lifecycle = tester.binding.handleAppLifecycleStateChanged;
       lifecycle(AppLifecycleState.inactive);
       lifecycle(AppLifecycleState.resumed);
       await tester.pump();
       final resumedProgress = entries().first.progress;
-      expect(resumedProgress, greaterThan(progress));
+      expect(resumedProgress, greaterThan(browsedProgress));
       expect(vm.refreshCalls, refreshCalls);
 
       now = now.add(const Duration(minutes: 1));

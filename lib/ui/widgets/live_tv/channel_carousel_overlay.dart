@@ -750,8 +750,12 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   void _centered(int index) {
-    _center = index;
-    _clearHeader();
+    setState(() {
+      _center = index;
+      _invalidateEntries();
+      _headerChannel = null;
+      _headerProgram = null;
+    });
     _scheduleHeader();
     _scheduleVisibleLoad();
   }

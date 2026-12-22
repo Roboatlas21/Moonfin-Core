@@ -894,8 +894,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     required DateTime from,
     required DateTime to,
     required List<GuideProgram>? previous,
+    required int recordingRevision,
   }) {
     if (_disposed || _carouselIds == null || previous == null ||
+        recordingRevision != liveTvRecordingRevision.value ||
         !identical(_programsByChannel[channelId], previous)) {
       return;
     }
