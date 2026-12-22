@@ -128,7 +128,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   /// press opens onto real cards. TV-only, like the changer itself.
   ChannelCarouselPrewarm? _carouselPrewarm;
   // An early carousel open can start loading before the current tune is ready.
-  Future<void>? _earlyCarouselListings;
+  ({Future<void>? listings})? _earlyCarouselPrewarm;
   FocusNode? _carouselPriorFocus;
   bool _carouselPriorInfoVisible = true;
   int _carouselPriorControlIndex = 0;
@@ -927,7 +927,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<bool> _playCurrentChannel() async {
     if (_isStopping) return false;
-    _earlyCarouselListings = null;
+    _earlyCarouselPrewarm = null;
     final guideTune = _guideTuneRevision;
     _captions.onNewStream();
     // The old channel is no longer up, and until the new one is, a failure
@@ -1012,9 +1012,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     _clearChannelFailedCard();
     _applySubtitleStyle(force: true);
-    final listings = _earlyCarouselListings ??
-        (keepCarouselBrowse ? null : _warmChannelCarousel());
-    _earlyCarouselListings = null;
+    final early = _earlyCarouselPrewarm;
+    final listings = early != null || keepCarouselBrowse
+        ? early?.listings
+        : _warmChannelCarousel();
+    _earlyCarouselPrewarm = null;
     unawaited(_fetchCurrentProgram(tuneListings: listings));
   }
 
@@ -1535,7 +1537,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       return;
     }
     if (_carouselPrewarm == null) {
-      _earlyCarouselListings = _warmChannelCarousel();
+      _earlyCarouselPrewarm = (listings: _warmChannelCarousel());
     }
     _hideTimer?.cancel();
     _carouselPriorFocus = FocusManager.instance.primaryFocus;

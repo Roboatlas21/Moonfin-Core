@@ -1203,6 +1203,42 @@ void main() {
     });
   }
 
+  testTvPlayer('initial playback preserves early carousel browsing with cached Guide listings', (tester) async {
+    final channels = [ard, for (var i = 1; i < 30; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final requests = <List<String>>[];
+    guideRequest(stubGuideGroups()).thenAnswer((call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      return const {'Items': []};
+    });
+    final guide = LiveTvGuideViewModel(GetIt.instance<MediaServerClient>(), includeChannelGroups: true);
+    await guide.load(initialChannelIds: [ard.id]);
+    final snapshot = guide.snapshotListings([ard.id]);
+    guide.dispose();
+    expect(snapshot, isNotNull);
+    requests.clear();
+
+    final ready = holdNextTune();
+    await pumpPlayer(tester, home: LiveTvPlayerScreen(
+      channels: channels, startIndex: 0, initialListings: snapshot,
+    ));
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+    for (var i = 0; i < 10; i++) {
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expectCarousel(tester, channels.map((c) => c.id).toList(), selected: channels[10]);
+    expect(requests.expand((ids) => ids), isNot(contains(ard.id)));
+    ready.complete();
+    await tester.pump();
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    requests.clear();
+    notifyLiveTvRecordingsChanged();
+    await tester.pump();
+    expect(requests.single, containsAll([ard.id, 'c10']));
+  });
+
   for (final distant in [false, true]) {
     testTvPlayer(distant
         ? 'an uncached tune gets its programme during an unrelated preload'
