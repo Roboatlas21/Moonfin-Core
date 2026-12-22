@@ -569,8 +569,8 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _ready = _prewarm.isWarm && _channels.isNotEmpty;
     _vm.addListener(_onDataChanged);
     userDataSync.addListener(_onChannelUserDataChanged);
+    WidgetsBinding.instance.addObserver(this);
     if (_ownsPrewarm) {
-      WidgetsBinding.instance.addObserver(this);
       _prewarm.tuned(_channels, _centeredId, index: _center);
     }
     _resetInactivity();
@@ -650,7 +650,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   @override
   void dispose() {
-    if (_ownsPrewarm) WidgetsBinding.instance.removeObserver(this);
+    WidgetsBinding.instance.removeObserver(this);
     _headerTimer?.cancel();
     _loadTimer?.cancel();
     _hideTimer?.cancel();

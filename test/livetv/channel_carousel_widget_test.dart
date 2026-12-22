@@ -311,9 +311,19 @@ void main() {
       expect(entries(), same(original));
       expect(original.first.progress, progress);
 
+      final refreshCalls = vm.refreshCalls;
+      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.resumed);
+      await tester.pump();
+      final resumedProgress = entries().first.progress;
+      expect(resumedProgress, greaterThan(progress));
+      expect(vm.refreshCalls, refreshCalls);
+
+      now = now.add(const Duration(minutes: 1));
       vm.changeProgram();
       await tester.pump();
-      expect(entries().first.progress, greaterThan(progress));
+      expect(entries().first.progress, greaterThan(resumedProgress));
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       prewarm.dispose();
