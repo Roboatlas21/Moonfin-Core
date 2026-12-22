@@ -674,7 +674,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   bool get _favoriteChangeReordersListings =>
       _searchingFavorites ||
-      (_sortReadsFavorite && _hasListingFilter && !_filter.isProgrammeCategory);
+      (_sortReadsFavorite && !_filter.isProgrammeCategory &&
+          (_hasListingFilter || showingChannelsWhileLoading));
 
   void _clearSelectionError() {
     _listingLoadError = null;
@@ -2255,7 +2256,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     } catch (_) {
       // Keep the data we hold. A failed refresh must not blank the guide.
       _boundaryRefreshInFlight = false;
-      _armRetry(failureBackoff);
+      _armRetry(failureBackoff, forceRefresh: _carouselIds != null && forceRefresh);
       return;
     }
 

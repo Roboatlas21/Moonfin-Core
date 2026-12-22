@@ -1499,7 +1499,7 @@ void main() {
       final requests = stubListings((ids, start) {
         final attempt = ++attempts;
         if (attempt == 1) notifyLiveTvRecordingsChanged();
-        if (attempt > 1 && attempt <= (failAgain ? 3 : 2)) {
+        if (attempt > 1 && attempt <= (failAgain ? 4 : 2)) {
           throw TimeoutException('recording refresh');
         }
         return {'Items': [
@@ -1515,6 +1515,9 @@ void main() {
         if (failAgain) {
           await tester.pump(LiveTvGuideViewModel.failureBackoff);
           expect(requests, hasLength(4));
+          expect(warm.viewModel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
+          await tester.pump(LiveTvGuideViewModel.failureBackoff);
+          expect(requests, hasLength(5));
           expect(requests.last, ['c0']);
           expect(warm.viewModel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
         }
@@ -3313,6 +3316,32 @@ void main() {
       ]);
     },
   );
+
+  for (final sync in [false, true]) {
+    test('favouriting during initial Guide paging loads the promoted station (sync: $sync)', () async {
+      _stubChannels(liveTv, _numberedChannels(600));
+      final library = _MockUserLibraryApi();
+      when(() => client.userLibraryApi).thenReturn(library);
+      when(() => library.markFavorite('c550')).thenAnswer((_) async {});
+      final first = Completer<void>();
+      final requests = holdFirstPage(first);
+      final vm = LiveTvGuideViewModel(client, initialSortBy: ChannelSortBy.favoritesFirst, guidePageSize: 512);
+      addTearDown(vm.dispose);
+      final opening = vm.load();
+      await pumpEventQueue();
+      expect(vm.showingChannelsWhileLoading, isTrue);
+      if (sync) {
+        syncFavorite(vm, 'c550', true);
+      } else {
+        await vm.toggleChannelFavorite('c550');
+      }
+      expect(vm.filteredChannels.first.id, 'c550');
+      first.complete();
+      await opening;
+      expect(vm.hasProgramsFor('c550'), isTrue);
+      expect(requests.last, ['c550']);
+    });
+  }
 
   test('synced favourites follow channel IDs across Guide reorders and rollback', () async {
     _stubChannels(liveTv, [_channel('a', number: '2'), _channel('b', number: '1')]);
