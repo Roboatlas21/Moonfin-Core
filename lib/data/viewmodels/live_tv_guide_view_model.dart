@@ -626,27 +626,39 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   String _channelSearchKey(String value) =>
       _channelSearchKeys.putIfAbsent(value, () => foldForSearch(value));
 
-  // Search the full channel list first, so a match appears even if its
-  // guide data hasn't loaded.
+  (List<GuideChannel>, Map<String, Set<String>>, String?, bool)? _channelRowsScope;
+  List<GuideChannel> _unsearchedRows = const [];
+  (String, List<GuideChannel>)? _searchedRows;
+
+  // Reuse the selected lineup while listings load and viewers browse.
   List<GuideChannel> _channelRows(String query) {
-    Iterable<GuideChannel> rows = _channels;
     final group = _selectedGroup;
-    if (group != null) {
-      rows = rows.where(
-        (channel) => _channelGroups[channel.id]?.contains(group) == true,
-      );
+    final favorites = _filter == GuideFilter.favorites;
+    final scope = (_channels, _channelGroups, group, favorites);
+    if (_channelRowsScope != scope) {
+      _channelRowsScope = scope;
+      Iterable<GuideChannel> rows = _channels;
+      if (group != null) {
+        rows = rows.where(
+          (channel) => _channelGroups[channel.id]?.contains(group) == true,
+        );
+      }
+      if (favorites) rows = rows.where((channel) => channel.isFavorite);
+      _unsearchedRows = identical(rows, _channels)
+          ? _channels
+          : List.unmodifiable(rows);
+      _searchedRows = null;
     }
-    if (_filter == GuideFilter.favorites) {
-      rows = rows.where((channel) => channel.isFavorite);
-    }
-    if (query.isNotEmpty) {
-      rows = rows.where((channel) {
-        final number = channel.number;
-        return _channelSearchKey(channel.name).contains(query) ||
-            (number != null && _channelSearchKey(number).contains(query));
-      });
-    }
-    return identical(rows, _channels) ? _channels : rows.toList();
+    if (query.isEmpty) return _unsearchedRows;
+    final cached = _searchedRows;
+    if (cached != null && cached.$1 == query) return cached.$2;
+    final matches = List<GuideChannel>.unmodifiable(_unsearchedRows.where((channel) {
+      final number = channel.number;
+      return _channelSearchKey(channel.name).contains(query) ||
+          (number != null && _channelSearchKey(number).contains(query));
+    }));
+    _searchedRows = (query, matches);
+    return matches;
   }
 
   bool get _hasListingFilter =>

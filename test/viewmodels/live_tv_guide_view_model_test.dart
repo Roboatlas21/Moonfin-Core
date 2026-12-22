@@ -313,6 +313,49 @@ void main() {
     }
   });
 
+  test('filtered lineup is reused until its channels or selection change', () async {
+    final channels = _numberedChannels(65);
+    final api = stubGroups(channels, groups: {
+      for (var i = 0; i < channels.length; i++) 'c$i': {i < 60 ? 'Local' : 'Other'},
+    });
+    stubListings((_, _) => emptyPage);
+    final vm = await loadGuide(filter: local, sortBy: ChannelSortBy.number);
+
+    final localRows = vm.filteredChannels;
+    expect(localRows, hasLength(60));
+    await vm.loadMorePrograms();
+    expect(vm.filteredChannels, same(localRows));
+    await searchFor(vm, 'Ch c5');
+    final searchRows = vm.filteredChannels;
+    expect(searchRows.map((c) => c.id), ['c5', for (var i = 50; i < 60; i++) 'c$i']);
+    expect(vm.filteredChannels, same(searchRows));
+    expect(vm.surfingChannels, same(localRows));
+    await searchFor(vm, 'Ch c6');
+    expect(vm.filteredChannels.map((c) => c.id), ['c6']);
+    await searchFor(vm, '');
+    expect(vm.filteredChannels, same(localRows));
+
+    vm.setSortBy(ChannelSortBy.favoritesFirst);
+    await pumpEventQueue();
+    final sortedRows = vm.filteredChannels;
+    expect(sortedRows, isNot(same(localRows)));
+    syncFavorite(vm, 'c59', true);
+    await pumpEventQueue();
+    expect(vm.filteredChannels.first.id, 'c59');
+    expect(vm.filteredChannels.first.isFavorite, isTrue);
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    expect(vm.filteredChannels.map((c) => c.id), ['c59']);
+
+    vm.setFilter(GuideFilter.all, group: 'Other');
+    await pumpEventQueue();
+    expect(vm.filteredChannels.map((c) => c.id), [for (var i = 60; i < 65; i++) 'c$i']);
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async =>
+        ChannelGroupLineup(const {'c0': {'Other'}}, channels: channels));
+    await vm.load();
+    expect(vm.filteredChannels.map((c) => c.id), ['c0']);
+  });
+
   test('category Search rechecks a listing when a recording changes during lookup', () async {
     _stubChannels(liveTv, _numberedChannels(201));
     final beforeRecording = Completer<Map<String, dynamic>>();
