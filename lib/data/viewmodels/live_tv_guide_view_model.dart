@@ -2176,13 +2176,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     super.dispose();
   }
 
-  void _arm(Duration delay, DateTime dueAt) {
+  void _arm(Duration delay, DateTime dueAt, {bool forceRefresh = false}) {
     if (_disposed) return;
     _boundaryDueAt = dueAt;
-    _boundaryTimer = Timer(delay, () => unawaited(handleBoundaryElapsed()));
+    _boundaryTimer = Timer(delay, () => unawaited(handleBoundaryElapsed(forceRefresh: forceRefresh)));
   }
 
-  void _armRetry(Duration delay) => _arm(delay, _now().add(delay));
+  void _armRetry(Duration delay, {bool forceRefresh = false}) =>
+      _arm(delay, _now().add(delay), forceRefresh: forceRefresh);
 
   /// Runs the boundary refresh: promote from cache where the schedule already
   /// covers the new time, request only where coverage must be extended.
@@ -2307,7 +2308,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     } catch (_) {
       // Keep the previous listings for any batches that didn't finish.
-      if (_boundarySchedulingEnabled) _armRetry(failureBackoff);
+      if (_boundarySchedulingEnabled) _armRetry(failureBackoff, forceRefresh: true);
       return;
     }
 

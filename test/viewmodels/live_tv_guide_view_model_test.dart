@@ -1494,8 +1494,12 @@ void main() {
       expect(vm.hasProgramsFor('c511'), isTrue);
 
       // A later refresh must also keep its first batch when the next fails.
+      var failRefresh = true;
       final refresh = stubListings((ids, start) {
-        if (ids.contains('c511')) throw TimeoutException('last refresh batch');
+        if (ids.contains('c511') && failRefresh) {
+          failRefresh = false;
+          throw TimeoutException('last refresh batch');
+        }
         return _listings(ids, start: start);
       });
       await vm.refreshCarouselPrograms();
@@ -1503,6 +1507,10 @@ void main() {
       expect(vm.programsForChannel('c123').single.id, 'p-c123');
       expect(vm.hasProgramsFor('c511'), isTrue);
       expect(vm.programsForChannel('c511'), isEmpty);
+      refresh.clear();
+      await tester.pump(LiveTvGuideViewModel.failureBackoff);
+      expect(refresh.expand((ids) => ids), contains('c511'));
+      expect(vm.programsForChannel('c511').single.id, 'p-c511');
     } finally {
       warm.dispose();
     }
