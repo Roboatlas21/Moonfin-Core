@@ -306,6 +306,8 @@ void main() {
       final progress = original.first.progress;
 
       now = now.add(const Duration(minutes: 1));
+      tester.element(find.byType(ChannelCarouselOverlay)).markNeedsBuild();
+      await tester.pump();
       expect(entries(), same(original));
       expect(original.first.progress, progress);
 
