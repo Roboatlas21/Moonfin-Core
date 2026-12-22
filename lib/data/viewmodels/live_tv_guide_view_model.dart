@@ -2346,12 +2346,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final (from, to) = _rollingWindow(now);
 
     final tune = _tunedIds;
+    bool ownsRefresh() =>
+        !_disposed && generation == _programGeneration && tune == _tunedIds;
     try {
       for (var i = 0; i < ids.length; i += _programBatchSize) {
         final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
         final read = beginCarouselRead();
         final response = await _fetchGuide(channelIds: chunk, from: from, to: to);
-        if (_disposed || generation != _programGeneration || tune != _tunedIds) {
+        if (!ownsRefresh()) {
           _rearmBoundaryIfEnabled();
           return;
         }
@@ -2360,7 +2362,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     } catch (_) {
       // Keep the previous listings for any batches that didn't finish.
-      if (_boundarySchedulingEnabled) _armRetry(failureBackoff, forceRefresh: true);
+      if (!ownsRefresh()) {
+        _rearmBoundaryIfEnabled();
+      } else if (_boundarySchedulingEnabled) {
+        _armRetry(failureBackoff, forceRefresh: true);
+      }
       return;
     }
 
