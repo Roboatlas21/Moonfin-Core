@@ -1693,6 +1693,26 @@ void main() {
     });
   }
 
+  testTvGuide('programme updates keep the channel focus until the lineup reorders', (tester) async {
+    channelCount = 12;
+    stubGroups(const {'ch2': {'Local'}, 'ch10': {'Local'}});
+    await pumpGuide(tester, initialFilter: local);
+    final vm = await openPicker(tester, close: true);
+    await focus(tester, 'GuideChannel:1');
+    final channels = vm.filteredChannels;
+    expect(channels.map((c) => c.id), ['ch2', 'ch10']);
+
+    await vm.setWindowStart(vm.windowStart.add(const Duration(hours: 1)));
+    await _pumpFrames(tester);
+    expect(vm.filteredChannels, same(channels));
+    expect(_focusedLabel(), 'GuideChannel:1');
+
+    vm.setSortBy(ChannelSortBy.name);
+    await _pumpFrames(tester);
+    expect(vm.filteredChannels.map((c) => c.id), ['ch10', 'ch2']);
+    expect(_focusedLabel(), 'GuideChannel:0');
+  });
+
   testTvGuide('Search keeps a focused station visible when only later rows disappear', (tester) async {
     channelCount = 48;
     when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(

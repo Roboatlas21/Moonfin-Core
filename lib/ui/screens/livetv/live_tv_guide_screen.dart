@@ -338,6 +338,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// Mounted program rows by row index, so the screen can focus a cell in a
   /// row whose focus nodes are private to that row's state.
   final Map<int, _GuideProgramRowState> _rowStates = {};
+  List<GuideChannel>? _visibleChannels;
   List<String> _visibleChannelIds = const [];
   final Set<String> _precachedGuideLogoUrls = <String>{};
 
@@ -529,14 +530,19 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_vm.state == GuideState.ready) _vm.scheduleBoundaryRefresh();
     _syncFilterControlFocus();
     final channels = _vm.filteredChannels;
-    final channelIds = [for (final channel in channels) channel.id];
     _precacheGuideLogos(channels);
     // The whole lineup is submitted on ordinary lineups; only large ones
     // are bounded to the rows around the current viewport.
     _queueArtworkPrefetch();
     final previousIds = _visibleChannelIds;
-    final lineupChanged = !listEquals(channelIds, previousIds);
-    _visibleChannelIds = channelIds;
+    // Programme changes normally reuse the same channel list.
+    if (!identical(channels, _visibleChannels)) {
+      _visibleChannels = channels;
+      final ids = [for (final channel in channels) channel.id];
+      if (!listEquals(ids, previousIds)) _visibleChannelIds = ids;
+    }
+    final channelIds = _visibleChannelIds;
+    final lineupChanged = !identical(channelIds, previousIds);
     setState(() {});
     unawaited(_initializeMiniPlayerMode());
     if (lineupChanged) {
