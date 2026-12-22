@@ -871,6 +871,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _currentIndex = selection.index;
     _guideFilter = selection.filter;
     _guideListings = selection.listings;
+    _earlyCarouselPrewarm = null;
     _carouselSelectionRevision++;
     _pendingGuideTune = null;
   }

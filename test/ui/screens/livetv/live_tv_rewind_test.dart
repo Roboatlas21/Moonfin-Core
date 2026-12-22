@@ -782,6 +782,32 @@ void main() {
     expect(manager.playedChannelIds, ['ard', 'news24']);
   });
 
+  testTvPlayer('a late group tune replaces the early carousel refresh lineup', (tester) async {
+    final initial = holdNextTune();
+    final requests = <List<String>>[];
+    await pumpGroupPlayer(tester, native: false, carouselChannels: const [ardRow, zdfRow], listings: (call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      return const {'Items': []};
+    });
+    await openNews(tester);
+    final ready = holdNextTune();
+    await tapZdf(tester);
+    await tester.pump();
+    await expireTune(tester);
+    await openCarousel(tester, ['ard']);
+    await releaseAndSettle(tester, ready);
+    expectCarousel(tester, ['zdf', 'news24'], selected: zdf);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
+    expect(find.byType(ChannelCarousel), findsNothing);
+    requests.clear();
+    notifyLiveTvRecordingsChanged();
+    await tester.pump();
+    expect(requests.single, unorderedEquals(['zdf', 'news24']));
+    initial.complete();
+    await tester.pump();
+  });
+
   testTvPlayer('a late group tune shows carousel cards while old listings are pending', (tester) async {
     final oldListings = Completer<void>();
     var oldRequestStarted = false;
