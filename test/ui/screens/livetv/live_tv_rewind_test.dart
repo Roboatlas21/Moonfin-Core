@@ -918,18 +918,27 @@ void main() {
     });
   }
 
-  testTvPlayer('Favourites First keeps the browsed station centred when it moves', (tester) async {
+  testTvPlayer('Favourites First keeps the browsed station centred without a directional preload', (tester) async {
     final prefs = GetIt.instance<UserPreferences>();
     await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
-    await pumpGroupPlayer(tester, native: false, channels: const [ard, news24, zdf],
-        guideFilter: (GuideFilter.all, null));
-    await openCarousel(tester, ['ard', 'news24', 'zdf']);
+    final channels = List<GuideChannel>.generate(600, _CountedChannel.new);
+    final requests = <List<String>>[];
+    guideRequest(stubGuideGroups()).thenAnswer((call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      return const {'Items': []};
+    });
+    await pumpPlayer(tester, home: LiveTvPlayerScreen(channels: channels, startIndex: 15));
+    await openCarousel(tester, channels.map((c) => c.id).toList());
     await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
-    userDataSync.publish('news24', {'IsFavorite': true});
+    await tester.pump(const Duration(milliseconds: 200));
+    requests.clear();
+    userDataSync.publish('c16', {'IsFavorite': true});
     await tester.pumpAndSettle();
-    expectCarousel(tester, ['news24', 'ard', 'zdf'], selected: news24);
+    await tester.pump(const Duration(milliseconds: 200));
+    expectCarousel(tester, ['c16', for (final c in channels) if (c.id != 'c16') c.id], selected: channels[16]);
+    expect(requests, isEmpty);
     await pressAndSettle(tester, LogicalKeyboardKey.select);
-    expect(manager.playedChannelIds.last, 'news24');
+    expect(manager.playedChannelIds.last, 'c16');
   });
 
   testTvPlayer('named group carousel follows the supplied surfing order', (tester) async {

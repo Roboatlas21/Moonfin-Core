@@ -705,7 +705,11 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _channels = _playbackLineup(updated);
     _center = math.max(0, carouselIndex(_channels, id, _center));
     _invalidateEntries();
-    if (_sortFavorites) _scheduleVisibleLoad();
+    if (_sortFavorites) {
+      _prewarm._lastCenter = _center;
+      _prewarm._browseStep = 0;
+      _scheduleVisibleLoad();
+    }
   }
 
   void _onDataChanged() {
