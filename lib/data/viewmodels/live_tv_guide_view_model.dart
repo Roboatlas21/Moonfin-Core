@@ -2132,7 +2132,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_disposed) return;
     _boundarySchedulingEnabled = true;
     final now = _now();
-    if (_forceBoundaryRefresh && _boundaryDueAt?.isAfter(now) == true) return;
+    final due = _boundaryDueAt;
+    if (_forceBoundaryRefresh && due != null && due.isAfter(now)) {
+      final next = _nextBoundary(now);
+      if (next != null && next.isBefore(due)) {
+        _arm(next.difference(now), next, forceRefresh: true);
+      }
+      return;
+    }
     _boundaryTimer?.cancel();
     _boundaryTimer = null;
     _processedBoundaries.removeWhere(
@@ -2141,7 +2148,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
     // The armed boundary has passed without firing (suspension, or data that
     // was already expired): refresh once now rather than scheduling in the past.
-    final due = _boundaryDueAt;
     if (due != null && !due.isAfter(now)) {
       _boundaryDueAt = null;
       unawaited(handleBoundaryElapsed(forceRefresh: _forceBoundaryRefresh));

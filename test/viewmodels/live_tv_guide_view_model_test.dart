@@ -1674,6 +1674,34 @@ void main() {
     vm.cancelBoundaryRefresh();
   });
 
+  testWidgets('a pending carousel retry preserves an earlier tune boundary', (tester) async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    final boundary = firstWindow.add(const Duration(seconds: 10));
+    var now = firstWindow;
+    var attempts = 0;
+    final requests = stubListings((ids, _) {
+      if (++attempts == 2) throw TimeoutException('refresh');
+      return {'Items': [
+        _span('old', 'c0', firstWindow, nextWindow),
+        _span('current', 'c1', firstWindow, boundary),
+        _span('next', 'c1', boundary, nextWindow),
+      ]};
+    });
+    final vm = makeGuide(now: () => now);
+    vm.setCarouselTune(['c0']);
+    await vm.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+    await vm.refreshCarouselPrograms();
+    expect(vm.boundaryDueAt?.toUtc(), firstWindow.add(LiveTvGuideViewModel.failureBackoff));
+    vm.setCarouselTune(['c1']);
+    vm.scheduleBoundaryRefresh();
+    expect(vm.boundaryDueAt?.toUtc(), boundary);
+
+    now = boundary;
+    await tester.pump(const Duration(seconds: 10));
+    expect(requests, [['c0', 'c1'], ['c0'], ['c1']]);
+    vm.cancelBoundaryRefresh();
+  });
+
   testWidgets('carousel refresh stays local after browsing 1000 stations', (tester) async {
     final channels = _numberedChannels(30000).map(GuideChannel.fromRawItem).toList();
     final end = firstWindow.add(const Duration(hours: 2));
