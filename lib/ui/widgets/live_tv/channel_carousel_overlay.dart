@@ -85,7 +85,6 @@ class ChannelCarouselPrewarm {
   final LiveTvGuideViewModel viewModel;
   final Duration _hourlyRefreshInterval;
   final DateTime Function() _now;
-  final bool _isPlex;
 
   Timer? _timer;
   Timer? _visibleRetry;
@@ -103,7 +102,6 @@ class ChannelCarouselPrewarm {
     this._hourlyRefreshInterval = const Duration(hours: 1),
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now,
-       _isPlex = client.serverType == ServerType.plex,
        viewModel =
            viewModelFactory?.call(client) ?? LiveTvGuideViewModel(client) {
     liveTvRecordingRevision.addListener(_onRecordingsChanged);
@@ -299,7 +297,6 @@ class ChannelCarouselPrewarm {
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
-  int get _browseLookahead => _isPlex ? 8 : 120;
   int get _browseBatchSize => viewModel.carouselPreloadBatchSize;
   static const _maxCoalescedBrowseStep = 20;
 
@@ -332,7 +329,7 @@ class ChannelCarouselPrewarm {
     if (count <= 1 || step == 0) return null;
     final now = _now();
     // Start at the first missing station within the backend’s lookahead.
-    final limit = math.min(_browseLookahead + 1, count - 1);
+    final limit = math.min(viewModel.carouselBrowseLookahead + 1, count - 1);
     for (var offset = 1; offset <= limit; offset++) {
       final id = channels[(center + step * offset) % count].id;
       if (!viewModel.hasUnfilteredListingsFor(id, at: now)) {
@@ -732,8 +729,12 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   void _invalidateEntries() => _entries = null;
 
   // List.map supports indexed access. Only format the cards the strip builds.
-  List<ChannelCarouselEntry> get _currentEntries => _entries ??=
-      UnmodifiableListView(_channels.map((c) => _entry(c, DateTime.now())));
+  List<ChannelCarouselEntry> get _currentEntries {
+    final cached = _entries;
+    if (cached != null) return cached;
+    final now = _prewarm._now();
+    return _entries = UnmodifiableListView(_channels.map((c) => _entry(c, now)));
+  }
 
   void _centered(int index) {
     _center = index;

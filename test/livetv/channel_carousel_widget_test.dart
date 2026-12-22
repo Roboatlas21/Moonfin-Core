@@ -40,6 +40,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
       _loaded.contains(channelId);
   String titleSuffix = '';
   bool showPrograms = true;
+  DateTime? programmeNow;
 
   void changeProgram() {
     titleSuffix = ' updated';
@@ -62,7 +63,7 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   List<GuideProgram> unfilteredProgramsForChannel(String channelId) {
     programLookups++;
     if (!showPrograms) return const [];
-    final now = DateTime.now();
+    final now = programmeNow ?? DateTime.now();
     return [
       GuideProgram(
         id: '$channelId-program',
@@ -281,6 +282,41 @@ void main() {
     await tester.pump();
     return vm;
   }
+
+  testWidgets('lazy carousel entries share a timestamp until listings change', (tester) async {
+    final client = _CarouselClient();
+    const channels = [GuideChannel(id: 'a', name: 'A', rawData: {})];
+    var now = DateTime.now();
+    final vm = _CarouselGuide(client, channels)..programmeNow = now;
+    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm, now: () => now);
+    try {
+      prewarm.tuned(channels, 'a');
+      await prewarm.ensureReady();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.buildTheme(ThemeRegistry.active),
+        home: Scaffold(body: ChannelCarouselOverlay(
+          client: client, channels: channels, currentChannelId: 'a', prewarm: prewarm,
+          onChannelSelected: (_) {}, onDismiss: () {}, onShowControls: () {},
+        )),
+      ));
+      await tester.pumpAndSettle();
+      List<ChannelCarouselEntry> entries() =>
+          tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels;
+      final original = entries();
+      final progress = original.first.progress;
+
+      now = now.add(const Duration(minutes: 1));
+      expect(entries(), same(original));
+      expect(original.first.progress, progress);
+
+      vm.changeProgram();
+      await tester.pump();
+      expect(entries().first.progress, greaterThan(progress));
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      prewarm.dispose();
+    }
+  });
 
   testWidgets('30k carousel only resolves programmes near the viewport', (tester) async {
     final vm = await pumpOverlay(tester, channelCount: 30000);

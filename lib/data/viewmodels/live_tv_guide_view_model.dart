@@ -316,6 +316,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _client.serverType == ServerType.plex ? 16 : 256;
   int get carouselInitialPreloadRadius =>
       _client.serverType == ServerType.plex ? 4 : (carouselPreloadBatchSize - 1) ~/ 2;
+  int get carouselBrowseLookahead => _client.serverType == ServerType.plex ? 8 : 120;
   final int _guidePageSize;
   int get _listingPageSize =>
       _filter == GuideFilter.all && _carouselIds == null
