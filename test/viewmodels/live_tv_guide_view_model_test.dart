@@ -1224,6 +1224,37 @@ void main() {
     expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'p-c1');
   });
 
+  test('a pending boundary refresh cannot restore an evicted carousel row', () async {
+    _stubChannels(liveTv, _numberedChannels(513));
+    final pending = Completer<Map<String, dynamic>>();
+    var holdRefresh = false;
+    final requests = stubListings((ids, start) => holdRefresh && ids.singleOrNull == 'c0'
+        ? pending.future : _listings(ids, start: start));
+    final carousel = makeGuide(now: () => firstWindow);
+    carousel.setCarouselTune(['c0']);
+    await carousel.load(initialChannelIds: List.generate(512, (i) => 'c$i'), windowStart: firstWindow);
+    holdRefresh = true;
+    final refresh = carousel.handleBoundaryElapsed(forceRefresh: true);
+    await pumpEventQueue();
+    carousel.cacheDirectCarouselListings('c0', {
+      'Items': [_program('fresh-c0', 'c0', start: firstWindow)],
+    }, from: firstWindow, to: nextWindow, read: carousel.beginCarouselRead(),
+        recordingRevision: liveTvRecordingRevision.value);
+    carousel.setCarouselTune(['c511']);
+    await carousel.ensureProgramsForChannels(['c512'], fromPlaybackLineup: true);
+    expect(carousel.hasProgramsFor('c0'), isFalse);
+    pending.complete(_listings(['c0'], start: firstWindow));
+    await refresh;
+    expect(carousel.hasProgramsFor('c0'), isFalse);
+    holdRefresh = false;
+    final beforeReturn = requests.length;
+    carousel.setCarouselTune(['c0']);
+    await carousel.ensureProgramsForChannels(['c0'], fromPlaybackLineup: true);
+    expect(requests, hasLength(beforeReturn + 1));
+    expect(requests.last, ['c0']);
+    carousel.cancelBoundaryRefresh();
+  });
+
   for (final directOlder in [false, true]) {
     for (final directCompletesFirst in [false, true]) {
       test('carousel preserves request order (direct older: $directOlder, completes first: $directCompletesFirst)', () async {

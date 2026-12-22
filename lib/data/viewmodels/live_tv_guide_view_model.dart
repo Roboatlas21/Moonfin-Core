@@ -2070,16 +2070,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }) async {
     if (channelIds.isEmpty) return false;
     final ids = List<String>.from(channelIds);
+    final requestedCount = ids.length;
+    final resident = _carouselIds == null
+        ? null : ids.where(_programsByChannel.containsKey).toSet();
     final generation = ++_programGeneration;
     final read = beginCarouselRead();
 
     final response = await _fetchGuide(channelIds: ids, from: from, to: to);
     // A later replacement or any cache reset supersedes this reply.
     if (generation != _programGeneration) return false;
+    // A boundary refresh can finish after browsing evicts an old carousel row.
+    if (resident != null) {
+      ids.removeWhere((id) => resident.contains(id) && !_programsByChannel.containsKey(id));
+      if (ids.isEmpty) return false;
+    }
 
     _cacheProgramBatch(ids, response, from, to, read: read);
     _notifyListeners();
-    return true;
+    return ids.length == requestedCount;
   }
 
   // --- Next-future-boundary refresh -----------------------------------------
