@@ -1669,6 +1669,36 @@ void main() {
     expect(controls.card('zdf')['isFavorite'], isTrue);
   });
 
+  testTvPlayer('native carousel resets browse direction after a favourites reorder', (tester) async {
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    final channels = [
+      const GuideChannel(id: 'c16', name: 'Ch 16', number: '16', isFavorite: true, rawData: {}),
+      for (var i = 0; i < 600; i++) if (i != 16) _CountedChannel(i),
+    ];
+    final requests = <List<String>>[];
+    guideRequest(stubGuideGroups()).thenAnswer((call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      return const {'Items': []};
+    });
+    final controls = _NativeControls();
+    stubNativeBackend(tester, controls);
+    await pumpPlayer(tester, home: AppleTvLiveTvPlayerHostScreen(channels: channels, startIndex: 1));
+    await sendNativeAction(tester, 'presented');
+    await sendNativeAction(tester, 'carouselCentered', channelId: 'c16', visibleCards: 5);
+    await tester.pump(const Duration(milliseconds: 500));
+    requests.clear();
+    userDataSync.publish('c16', {'IsFavorite': false});
+    await tester.pumpAndSettle();
+    expect(controls.lineup[16], 'c16');
+    await sendNativeAction(tester, 'carouselCentered', channelId: 'c16', visibleCards: 5);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(requests, isEmpty);
+    await sendNativeAction(tester, 'carouselCentered', channelId: 'c17', visibleCards: 5);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(requests.single, contains('c136'));
+  });
+
   testTvPlayer('native carousel selects the first occurrence of a repeated station', (tester) async {
     final controls = await pumpGroupPlayer(tester, channels: const [ard, zdf, ard, news24]);
     await sendNativeAction(tester, 'selectChannel', channelId: 'zdf');

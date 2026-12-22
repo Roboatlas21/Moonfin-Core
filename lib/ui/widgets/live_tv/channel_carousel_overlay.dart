@@ -128,7 +128,7 @@ class ChannelCarouselPrewarm {
 
   List<String> _warmIds = const [];
   String? _refreshChannel;
-  int _lastCenter = 0;
+  int? _lastCenter;
   int _browseStep = 0;
   ({List<GuideChannel> source, List<GuideChannel> sorted})? _favoriteOrder;
 
@@ -146,14 +146,14 @@ class ChannelCarouselPrewarm {
     _timer?.cancel();
     _visibleRetry?.cancel();
     if (!identical(_favoriteOrder?.source, channels)) _favoriteOrder = null;
-    _lastCenter = math.max(0, carouselIndex(channels, channelId, index));
-    _browseStep = 0;
-    final nearby = carouselNeighborhood(channels, _lastCenter);
+    final center = math.max(0, carouselIndex(channels, channelId, index));
+    resetBrowseCenter(center);
+    final nearby = carouselNeighborhood(channels, center);
     // Keep Plex free-channel requests near the viewport. Other servers preload
     // 255 stations on cold playback; recurring refreshes stay local.
     _warmIds = isWarm
         ? nearby
-        : carouselInitialNeighborhood(channels, _lastCenter, viewModel.carouselInitialPreloadRadius);
+        : carouselInitialNeighborhood(channels, center, viewModel.carouselInitialPreloadRadius);
     viewModel.setCarouselTune(nearby);
     viewModel.seedCarouselListings(listings);
     _refreshChannel = null;
@@ -313,16 +313,21 @@ class ChannelCarouselPrewarm {
 
   static const _maxCoalescedBrowseStep = 20;
 
+  void resetBrowseCenter([int? center]) {
+    _lastCenter = center;
+    _browseStep = 0;
+  }
+
   // Track movement even while a listings request is in flight. Small
   // coalesced moves have a direction; distant jumps load only visible cards.
   void _observeBrowseCenter(int count, int center) {
-    if (count <= 1) {
-      _lastCenter = center;
+    final previous = _lastCenter;
+    _lastCenter = center;
+    if (count <= 1 || previous == null) {
       _browseStep = 0;
       return;
     }
-    final forward = (center - _lastCenter) % count;
-    _lastCenter = center;
+    final forward = (center - previous) % count;
     if (forward == 0) return;
     final backward = count - forward;
     if (forward == backward ||
@@ -706,8 +711,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _center = math.max(0, carouselIndex(_channels, id, _center));
     _invalidateEntries();
     if (_sortFavorites) {
-      _prewarm._lastCenter = _center;
-      _prewarm._browseStep = 0;
+      _prewarm.resetBrowseCenter(_center);
       _scheduleVisibleLoad();
     }
   }

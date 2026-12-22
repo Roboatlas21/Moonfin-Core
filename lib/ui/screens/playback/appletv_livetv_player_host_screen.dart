@@ -1185,7 +1185,10 @@ class _AppleTvLiveTvPlayerHostScreenState
       _currentIndex = updated.indexWhere((c) => c.id == currentId);
     }
     _syncedChannels = updated;
-    if (reorder) _indexLineup();
+    if (reorder) {
+      _indexLineup();
+      _carouselPrewarm?.resetBrowseCenter();
+    }
     _pushMetadata();
   }
 
