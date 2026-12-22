@@ -1374,6 +1374,35 @@ void main() {
     });
   }
 
+  for (final failAgain in [false, true]) {
+    testWidgets('cold carousel recording recovery retains listings (fails again: $failAgain)', (tester) async {
+      final channels = _numberedChannels(1).map(GuideChannel.fromRawItem).toList();
+      var attempts = 0;
+      final requests = stubListings((ids, start) {
+        final attempt = ++attempts;
+        if (attempt == 1) notifyLiveTvRecordingsChanged();
+        if (attempt > 1 && attempt <= (failAgain ? 3 : 2)) {
+          throw TimeoutException('recording refresh');
+        }
+        return {'Items': [
+          {..._program('p0', 'c0', start: start), if (attempt > 1) 'TimerId': 'timer'},
+        ]};
+      });
+      await withWarm(ChannelCarouselPrewarm(client), (warm) async {
+        warm.tuned(channels, 'c0');
+        await tester.pump();
+        expect(warm.viewModel.hasProgramsFor('c0'), isTrue);
+        expect(warm.viewModel.unfilteredProgramsForChannel('c0').single.hasTimer, !failAgain);
+        expect(requests, [['c0'], ['c0'], ['c0']]);
+        if (failAgain) {
+          await warm.viewModel.reloadIfRecordingsChanged();
+          expect(requests.last, ['c0']);
+          expect(warm.viewModel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
+        }
+      });
+    });
+  }
+
   testWidgets('carousel publishes each loaded batch and retries only missing cards', (tester) async {
     final channels = _numberedChannels(512).map(GuideChannel.fromRawItem).toList();
     final warm = ChannelCarouselPrewarm(client);

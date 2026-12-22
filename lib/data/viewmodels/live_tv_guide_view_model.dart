@@ -1075,7 +1075,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     } catch (_) {
       if (!_disposed && scope == _categoryWindowScope) {
-        await _reloadPrograms();
+        if (_carouselIds != null) {
+          await refreshCarouselPrograms();
+        } else {
+          await _reloadPrograms();
+        }
       }
     }
   }
