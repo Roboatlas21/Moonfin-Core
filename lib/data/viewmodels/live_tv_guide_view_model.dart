@@ -886,6 +886,28 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
   }
 
+  /// Replace an existing carousel row with a direct player response, provided
+  /// another listings request has not replaced that row in the meantime.
+  void cacheDirectCarouselListings(
+    String channelId,
+    Map<String, dynamic> response, {
+    required DateTime from,
+    required DateTime to,
+    required List<GuideProgram>? previous,
+  }) {
+    if (_disposed || _carouselIds == null || previous == null ||
+        !identical(_programsByChannel[channelId], previous)) {
+      return;
+    }
+    try {
+      _cacheProgramBatch([channelId], response, from, to);
+    } catch (_) {
+      return;
+    }
+    _programGeneration++;
+    _notifyListeners();
+  }
+
   bool _coversPlayback(List<GuideProgram> programs, DateTime now) =>
       programs.isEmpty || programs.any(
         (p) => !now.isBefore(p.startDate) && now.isBefore(p.endDate),

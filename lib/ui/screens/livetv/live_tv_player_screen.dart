@@ -1196,9 +1196,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
     Future<bool> fetchListings() async {
       final now = DateTime.now();
+      final from = now.subtract(const Duration(minutes: 30));
+      final to = now.add(const Duration(hours: 3));
+      final guide = _carouselPrewarm?.viewModel;
+      final previous = guide?.unfilteredProgramsForChannel(channelId);
       final response = await _client.liveTvApi.getGuide(
-        startDate: now.subtract(const Duration(minutes: 30)),
-        endDate: now.add(const Duration(hours: 3)),
+        startDate: from,
+        endDate: to,
         channelIds: [channelId],
         fields: 'Overview',
         enableTotalRecordCount: false,
@@ -1206,6 +1210,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       );
       final items = (response['Items'] as List?) ?? [];
       if (!isCurrent()) return false;
+      guide?.cacheDirectCarouselListings(channelId, response,
+          from: from, to: to, previous: previous);
       if (items.isEmpty) {
         setState(() {
           _currentProgram = null;

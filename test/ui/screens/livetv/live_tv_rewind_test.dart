@@ -2340,29 +2340,39 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testTvPlayer('a direct recording refresh outlives an older empty carousel cache', (tester) async {
-    var available = false;
-    final requests = <List<String>>[];
-    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (call) async {
-      requests.add(call.namedArguments[#channelIds] as List<String>);
-      return available
-          ? airingProgramme('p', 'ard', 'New listings', DateTime.now(), minutesAgo: 1, minutesLeft: 30)
-          : const {'Items': []};
+  for (final (initialPresent, updatedPresent) in [(false, true), (true, true), (true, false)]) {
+    testTvPlayer('a direct recording refresh outlives older carousel coverage ($initialPresent to $updatedPresent)', (tester) async {
+      var updated = false;
+      final requests = <List<String>>[];
+      await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: (call) async {
+        requests.add(call.namedArguments[#channelIds] as List<String>);
+        final present = updated ? updatedPresent : initialPresent;
+        return present
+            ? airingProgramme(updated ? 'new' : 'old', 'ard', updated ? 'New listings' : 'Old listings', DateTime.now(), minutesAgo: 1, minutesLeft: 30)
+            : const {'Items': []};
+      });
+      expect(requests.single, ['ard', 'zdf']);
+      updated = true;
+      await pressUnmapped(tester, LogicalKeyboardKey.mediaRecord);
+      await tester.pump(const Duration(milliseconds: 100));
+      if (updatedPresent) {
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.recordCurrentProgram), findsOneWidget);
+        await tester.tap(find.text(l10n.close));
+        await tester.pumpAndSettle();
+        expect(find.text('New listings'), findsWidgets);
+      } else {
+        expect(find.text(l10n.noProgramData), findsOneWidget);
+      }
+      final before = requests.length;
+      await tester.pump(const Duration(minutes: 1));
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Old listings'), findsNothing);
+      expect(find.text('New listings'), updatedPresent ? findsWidgets : findsNothing);
+      expect(find.byTooltip(l10n.record), updatedPresent ? findsOneWidget : findsNothing);
+      expect(requests, hasLength(before));
     });
-    expect(requests.single, ['ard', 'zdf']);
-    available = true;
-    await pressUnmapped(tester, LogicalKeyboardKey.mediaRecord);
-    await tester.pumpAndSettle();
-    expect(find.text(l10n.recordCurrentProgram), findsOneWidget);
-    await tester.tap(find.text(l10n.close));
-    await tester.pumpAndSettle();
-    expect(find.text('New listings'), findsWidgets);
-
-    await tester.pump(const Duration(minutes: 1));
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
-    expect(find.text('New listings'), findsWidgets);
-    expect(find.byTooltip(l10n.record), findsOneWidget);
-  });
+  }
 
   testWidgets('Record with nothing airing says so', (tester) async {
     await pumpPlayer(tester);
