@@ -1144,6 +1144,32 @@ void main() {
     });
   }
 
+  test('a current Guide snapshot replaces stale carousel recording badges', () async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    var recording = false;
+    final requests = stubListings((ids, start) => {'Items': [
+      for (final id in ids)
+        {..._program('p-$id', id, start: start), if (recording) 'TimerId': 'timer'},
+    ]});
+    final carousel = makeGuide(now: () => firstWindow);
+    carousel.setCarouselTune(['c0', 'c1']);
+    await carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
+
+    recording = true;
+    notifyLiveTvRecordingsChanged();
+    final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
+    final snapshot = guide.snapshotListings(['c0']);
+    expect(snapshot, isNotNull);
+    carousel.seedCarouselListings(snapshot);
+    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
+    expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isFalse);
+
+    await carousel.reloadIfRecordingsChanged();
+    expect(requests.last, ['c0', 'c1']);
+    expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
+  });
+
   for (final reason in ['window', 'recording', 'session', 'viewer', 'category']) {
     testWidgets('carousel fetches listings when Guide cache cannot be used ($reason)', (tester) async {
       _stubChannels(liveTv, _numberedChannels(3));

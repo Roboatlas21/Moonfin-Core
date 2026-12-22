@@ -871,7 +871,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         continue;
       }
       final cached = _programsByChannel[id];
-      if (_hasLoadedPrograms(id, now) && cached != null &&
+      if (_loadedRecordingRevision == liveTvRecordingRevision.value &&
+          _hasLoadedPrograms(id, now) && cached != null &&
           _coversPlayback(cached, now)) {
         continue;
       }
