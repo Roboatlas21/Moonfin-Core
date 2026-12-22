@@ -1144,31 +1144,46 @@ void main() {
     });
   }
 
-  test('a current Guide snapshot replaces stale carousel recording badges', () async {
-    _stubChannels(liveTv, _numberedChannels(2));
-    var recording = false;
-    final requests = stubListings((ids, start) => {'Items': [
-      for (final id in ids)
-        {..._program('p-$id', id, start: start), if (recording) 'TimerId': 'timer'},
-    ]});
-    final carousel = makeGuide(now: () => firstWindow);
-    carousel.setCarouselTune(['c0', 'c1']);
-    await carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
-    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
+  for (final interrupted in [false, true]) {
+    test('a current Guide snapshot replaces stale carousel recording badges (interrupted: $interrupted)', () async {
+      _stubChannels(liveTv, _numberedChannels(2));
+      var recording = false;
+      var calls = 0;
+      final pending = Completer<Map<String, dynamic>>();
+      final requests = stubListings((ids, start) {
+        if (++calls == 2 && interrupted) return pending.future;
+        return {'Items': [
+          for (final id in ids)
+            {..._program('p-$id', id, start: start), if (recording) 'TimerId': 'timer'},
+        ]};
+      });
+      final carousel = makeGuide(now: () => firstWindow);
+      carousel.setCarouselTune(['c0', 'c1']);
+      await carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+      expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
 
-    recording = true;
-    notifyLiveTvRecordingsChanged();
-    final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
-    final snapshot = guide.snapshotListings(['c0']);
-    expect(snapshot, isNotNull);
-    carousel.seedCarouselListings(snapshot);
-    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
-    expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isFalse);
+      recording = true;
+      notifyLiveTvRecordingsChanged();
+      final refresh = interrupted ? carousel.reloadIfRecordingsChanged() : null;
+      if (interrupted) await pumpEventQueue();
+      final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
+      final snapshot = guide.snapshotListings(['c0']);
+      expect(snapshot, isNotNull);
+      carousel.seedCarouselListings(snapshot);
+      if (refresh != null) {
+        pending.complete(_listings(['c0', 'c1'], start: firstWindow));
+        await refresh;
+      }
+      expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
+      expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isFalse);
 
-    await carousel.reloadIfRecordingsChanged();
-    expect(requests.last, ['c0', 'c1']);
-    expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
-  });
+      final before = requests.length;
+      await carousel.reloadIfRecordingsChanged();
+      expect(requests, hasLength(before + 1));
+      expect(requests.last, ['c0', 'c1']);
+      expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
+    });
+  }
 
   test('pending carousel listings cannot overwrite a newer Guide snapshot', () async {
     _stubChannels(liveTv, _numberedChannels(2));

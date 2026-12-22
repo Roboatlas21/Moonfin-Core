@@ -2345,7 +2345,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         from: from,
         to: to,
       );
-      if (!replaced && chunk.contains(additionalChannelId)) return false;
+      if (!replaced &&
+          (_carouselIds != null || chunk.contains(additionalChannelId))) {
+        return false;
+      }
     }
     if (!includesPreview) return true;
     if (_disposed || scope != _categoryWindowScope) return false;
