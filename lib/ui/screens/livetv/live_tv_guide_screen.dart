@@ -25,6 +25,7 @@ import '../../navigation/destinations.dart';
 import '../../widgets/adaptive/adaptive_dialog.dart';
 import '../../widgets/bounded_network_image.dart';
 import '../../widgets/horizontal_scroll_section.dart';
+import '../../widgets/live_tv/channel_carousel_overlay.dart';
 import '../../widgets/live_tv/incomplete_recording.dart';
 import '../../widgets/live_tv/live_tv_mini_player.dart';
 import '../../widgets/live_tv/live_tv_recording_icon.dart';
@@ -4142,11 +4143,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       index = channels.indexOf(channel);
     }
     final filter = _vm.filterChoice;
+    final listings = _vm.snapshotListings(
+      carouselInitialNeighborhood(channels, index, _vm.carouselInitialPreloadRadius),
+    );
     if (widget.embedded || widget.miniPlayerMode) {
       final selection = GuidePlaybackSelection(
         channels: channels,
         index: index,
         filter: filter,
+        listings: listings,
       );
       if (widget.embedded) {
         widget.onChannelSelected?.call(selection);
@@ -4179,7 +4184,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     } else {
       result = await context.push<GuidePlaybackResult>(
         Destinations.liveTvPlayer,
-        extra: {'channels': channels, 'startIndex': index, 'guideFilter': filter},
+        extra: {'channels': channels, 'startIndex': index, 'guideFilter': filter, 'guideListings': listings},
       );
     }
     if (!mounted || _navigationRevision != navigation) return;

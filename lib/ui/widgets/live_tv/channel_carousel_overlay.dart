@@ -50,6 +50,14 @@ List<String> carouselNeighborhood(
   int visibleCards = _defaultVisibleCards,
 ]) => _channelIdsAround(channels, center, (visibleCards / 2).ceil() + 1);
 
+List<String> carouselInitialNeighborhood(
+  List<GuideChannel> channels, int center, int radius,
+) {
+  final nearby = carouselNeighborhood(channels, center);
+  if (radius <= 4 || nearby.length >= channels.length) return nearby;
+  return _channelIdsAround(channels, center, math.min(radius, channels.length ~/ 2));
+}
+
 List<String> _channelIdsAround(
   List<GuideChannel> channels,
   int center,
@@ -132,7 +140,9 @@ class ChannelCarouselPrewarm {
           viewModel.nowNextForChannel(id).now != null);
 
   /// A cache miss starts one batch that the player can also use for its title.
-  Future<void>? tuned(List<GuideChannel> channels, String channelId, {int? index}) {
+  Future<void>? tuned(List<GuideChannel> channels, String channelId, {
+    int? index, GuideListingsSnapshot? listings,
+  }) {
     if (_disposed) return null;
     _timer?.cancel();
     _visibleRetry?.cancel();
@@ -142,13 +152,11 @@ class ChannelCarouselPrewarm {
     final nearby = carouselNeighborhood(channels, _lastCenter);
     // Keep Plex free-channel requests near the viewport. Other servers preload
     // 255 stations on cold playback; recurring refreshes stay local.
-    _warmIds = !_isPlex && !isWarm && nearby.length < channels.length
-        ? _channelIdsAround(
-            channels, _lastCenter,
-            math.min((_browseBatchSize - 1) ~/ 2, channels.length ~/ 2),
-          )
-        : nearby;
+    _warmIds = isWarm
+        ? nearby
+        : carouselInitialNeighborhood(channels, _lastCenter, viewModel.carouselInitialPreloadRadius);
     viewModel.setCarouselTune(nearby);
+    viewModel.seedCarouselListings(listings);
     _refreshChannel = null;
     _warmPending = false;
     _canRetryWarm = true;

@@ -721,6 +721,7 @@ final appRouter = GoRouter(
             final startIndex = extra['startIndex'] as int? ?? 0;
             final guideFilter =
                 extra['guideFilter'] as GuideFilterChoice? ?? (GuideFilter.all, null);
+            final guideListings = extra['guideListings'] as GuideListingsSnapshot?;
             // Decided before branching so the channel loader below reads the
             // same answer this route latched.
             final useNativePlayer = useNativeApplePlayerForRoute(state.pageKey);
@@ -731,11 +732,13 @@ final appRouter = GoRouter(
                       channels: channels,
                       startIndex: startIndex,
                       guideFilter: guideFilter,
+                      initialListings: guideListings,
                     )
                   : LiveTvPlayerScreen(
                       channels: channels,
                       startIndex: startIndex,
                       guideFilter: guideFilter,
+                      initialListings: guideListings,
                     );
             } else {
               // Entered by channel id (favorites, search, deep links). The

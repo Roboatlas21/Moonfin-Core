@@ -61,12 +61,14 @@ class LiveTvPlayerScreen extends StatefulWidget {
   final List<GuideChannel> channels;
   final int startIndex;
   final GuideFilterChoice guideFilter;
+  final GuideListingsSnapshot? initialListings;
 
   const LiveTvPlayerScreen({
     super.key,
     required this.channels,
     required this.startIndex,
     this.guideFilter = (GuideFilter.all, null),
+    this.initialListings,
   });
 
   @override
@@ -79,6 +81,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   late Map<String, int> _channelIndices;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideTune;
+  GuideListingsSnapshot? _guideListings;
   int? _channelTuneRequest;
   int? _channelTuneSession;
   final _manager = GetIt.instance<PlaybackManager>();
@@ -266,6 +269,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     );
     _currentIndex = widget.startIndex;
     _guideFilter = widget.guideFilter;
+    _guideListings = widget.initialListings;
     _applyPlayerDisplayMode();
     if (PlatformDetection.useDesktopUi) {
       unawaited(_syncFullscreen());
@@ -866,6 +870,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     _setLineup(selection.channels);
     _currentIndex = selection.index;
     _guideFilter = selection.filter;
+    _guideListings = selection.listings;
     _carouselSelectionRevision++;
     _pendingGuideTune = null;
   }
@@ -883,6 +888,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           channels: widget.channels,
           index: index < 0 ? widget.startIndex : index,
           filter: widget.guideFilter,
+          listings: widget.initialListings,
         ),
       );
     }
@@ -1511,7 +1517,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   Future<void>? _warmChannelCarousel() {
     if (!PlatformDetection.isTV || _syncedChannels.isEmpty) return null;
     final prewarm = _carouselPrewarm ??= ChannelCarouselPrewarm(_client);
-    return prewarm.tuned(_syncedChannels, _currentChannel.id, index: _currentIndex);
+    final listings = _guideListings;
+    _guideListings = null;
+    return prewarm.tuned(_syncedChannels, _currentChannel.id,
+        index: _currentIndex, listings: listings);
   }
 
   void _showChannelCarousel() {

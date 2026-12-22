@@ -952,6 +952,36 @@ void main() {
     'EndDate': now.add(Duration(minutes: minutesLeft)).toIso8601String(),
   }]};
 
+  for (final native in [false, true]) {
+    testTvPlayer('group tune reuses the mini Guide listings (native: $native)', (tester) async {
+      final requests = <List<String>>[];
+      final controls = await pumpGroupPlayer(tester, native: native, listings: (call) async {
+        final ids = call.namedArguments[#channelIds] as List<String>;
+        requests.add(ids);
+        return ids.contains('zdf')
+            ? airingProgramme('zdf-program', 'zdf', 'Live match', DateTime.now(),
+                minutesAgo: 5, minutesLeft: 25)
+            : const {'Items': []};
+      });
+      await openNews(tester, native: native);
+      expect(requests.any((ids) => ids.contains('zdf')), isTrue);
+      requests.clear();
+      await tapZdf(tester);
+      await tester.pumpAndSettle();
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await tester.pump(const Duration(milliseconds: 150));
+      if (native) {
+        expect(controls.card('zdf')['programName'], 'Live match');
+      } else {
+        await openCarousel(tester, ['zdf', 'news24'], selected: zdf);
+        expect(find.descendant(of: find.byKey(const ValueKey('carousel-program-header')),
+            matching: find.text('Live match')), findsOneWidget);
+      }
+      expect(requests, isEmpty);
+    });
+
+  }
+
   testTvPlayer('recovering from a failed carousel tune clears stale programme metadata', (tester) async {
     final api = stubGuideGroups(
       carouselChannels: const [ardRow, zdfRow, newsRow],

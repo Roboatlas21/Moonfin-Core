@@ -1064,6 +1064,62 @@ void main() {
     }
   }
 
+  for (final complete in [false, true]) {
+    testWidgets('carousel reuses live Guide rows (complete: $complete)', (tester) async {
+      _stubChannels(liveTv, _numberedChannels(60));
+      final requests = stubListings((ids, start) =>
+          _listings(ids.where((id) => id != 'c0'), start: start));
+      final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
+      if (complete) await guide.loadMorePrograms();
+      final channels = guide.surfingChannels;
+      final snapshot = guide.snapshotListings(
+        carouselInitialNeighborhood(channels, 25, guide.carouselInitialPreloadRadius),
+      );
+      final warm = ChannelCarouselPrewarm(client, now: () => firstWindow,
+          viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => firstWindow));
+      try {
+        requests.clear();
+        warm.tuned(channels, 'c25', index: 25, listings: snapshot);
+        expect(warm.viewModel.nowNextForChannel('c25').now?.id, 'p-c25');
+        expect(warm.viewModel.hasUnfilteredListingsFor('c0', at: firstWindow), isTrue);
+        expect(warm.viewModel.unfilteredProgramsForChannel('c0'), isEmpty);
+        await warm.ensureReady();
+        expect(requests, complete ? isEmpty : hasLength(1));
+        if (!complete) expect(requests.single, unorderedEquals(List.generate(10, (i) => 'c${50 + i}')));
+      } finally {
+        warm.dispose();
+      }
+    });
+  }
+
+  for (final reason in ['window', 'recording', 'session', 'viewer', 'category']) {
+    testWidgets('carousel fetches listings when Guide cache cannot be used ($reason)', (tester) async {
+      _stubChannels(liveTv, _numberedChannels(3));
+      var now = firstWindow;
+      final requests = stubListings((ids, start) => _listings(ids, start: start, sports: true));
+      final guide = await loadGuide(
+        now: () => firstWindow, windowStart: firstWindow,
+        filter: reason == 'category' ? sportsFilter : all,
+      );
+      final channels = guide.surfingChannels;
+      final snapshot = guide.snapshotListings(channels.map((c) => c.id).toList());
+      if (reason == 'window') now = now.add(const Duration(hours: 3));
+      if (reason == 'recording') notifyLiveTvRecordingsChanged();
+      if (reason == 'session') userDataSync.reset();
+      if (reason == 'viewer') when(() => client.userId).thenReturn('other');
+      final warm = ChannelCarouselPrewarm(client, now: () => now,
+          viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => now));
+      try {
+        requests.clear();
+        warm.tuned(channels, 'c0', listings: snapshot);
+        await warm.ensureReady();
+        expect(requests.single, unorderedEquals(['c0', 'c1', 'c2']));
+      } finally {
+        warm.dispose();
+      }
+    });
+  }
+
   testWidgets('initial carousel preload wraps without refetching small lineups or expanding refreshes', (tester) async {
     for (final count in [8, 30, 255, 256]) {
       final channels = _numberedChannels(count).map(GuideChannel.fromRawItem).toList();

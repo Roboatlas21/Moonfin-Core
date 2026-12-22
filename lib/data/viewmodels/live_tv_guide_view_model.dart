@@ -256,16 +256,32 @@ enum GuideFilter {
 typedef GuideFilterChoice = (GuideFilter, String?);
 typedef GuidePlaybackResult = ({String channelId, GuideFilterChoice filter});
 
+/// The unfiltered listings already read for the playback neighbourhood.
+class GuideListingsSnapshot {
+  final MediaServerClient _client;
+  final String? _userId;
+  final int _session;
+  final int _recordingRevision;
+  final Map<String, (List<GuideProgram>, (DateTime, DateTime))> _listings;
+
+  const GuideListingsSnapshot._(
+    this._client, this._userId, this._session, this._recordingRevision,
+    this._listings,
+  );
+}
+
 /// A tune request and the guide lineup it came from.
 class GuidePlaybackSelection {
   final List<GuideChannel> channels;
   final int index;
   final GuideFilterChoice filter;
+  final GuideListingsSnapshot? listings;
 
   const GuidePlaybackSelection({
     required this.channels,
     required this.index,
     required this.filter,
+    this.listings,
   });
 
   GuideChannel get channel => channels[index];
@@ -298,6 +314,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   // Plex free listings require one network request per channel and day.
   int get carouselPreloadBatchSize =>
       _client.serverType == ServerType.plex ? 16 : 256;
+  int get carouselInitialPreloadRadius =>
+      _client.serverType == ServerType.plex ? 4 : (carouselPreloadBatchSize - 1) ~/ 2;
   final int _guidePageSize;
   int get _listingPageSize =>
       _filter == GuideFilter.all && _carouselIds == null
@@ -801,6 +819,62 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _filter.isProgrammeCategory
       ? _categoryPrograms[channelId] ?? const []
       : _programsByChannel[channelId] ?? [];
+
+  /// Only transfer unfiltered, live coverage for this viewer and recording state.
+  GuideListingsSnapshot? snapshotListings(List<String> ids) {
+    if (_lineupSession != userDataSync.session ||
+        _loadedRecordingRevision != liveTvRecordingRevision.value) {
+      return null;
+    }
+    final now = _now();
+    final listings = <String, (List<GuideProgram>, (DateTime, DateTime))>{};
+    for (final id in ids) {
+      final window = _programsLoadedWindows[id];
+      final programs = _programsByChannel[id];
+      if (window != null && programs != null &&
+          _hasLoadedPrograms(id, now) && _coversPlayback(programs, now)) {
+        listings[id] = (List.unmodifiable(programs), window);
+      }
+    }
+    return listings.isEmpty ? null : GuideListingsSnapshot._(
+      _client, _client.userId, userDataSync.session, _loadedRecordingRevision, listings,
+    );
+  }
+
+  void seedCarouselListings(GuideListingsSnapshot? snapshot) {
+    if (snapshot == null || _carouselIds == null ||
+        !identical(snapshot._client, _client) || snapshot._userId != _client.userId ||
+        snapshot._session != userDataSync.session ||
+        snapshot._recordingRevision != liveTvRecordingRevision.value) {
+      return;
+    }
+    final now = _now();
+    var changed = false;
+    for (final entry in snapshot._listings.entries) {
+      final id = entry.key;
+      final (programs, window) = entry.value;
+      if (now.isBefore(window.$1) || !now.isBefore(window.$2) ||
+          !_coversPlayback(programs, now)) {
+        continue;
+      }
+      final cached = _programsByChannel[id];
+      if (_hasLoadedPrograms(id, now) && cached != null &&
+          _coversPlayback(cached, now)) {
+        continue;
+      }
+      _programsByChannel[id] = programs;
+      _programsLoadedWindows[id] = window;
+      changed = true;
+    }
+    if (!changed) return;
+    _trimCarouselCache();
+    _notifyListeners();
+  }
+
+  bool _coversPlayback(List<GuideProgram> programs, DateTime now) =>
+      programs.isEmpty || programs.any(
+        (p) => !now.isBefore(p.startDate) && now.isBefore(p.endDate),
+      );
 
   /// The raw cached programs for a channel, unfiltered, so a hole can be told
   /// apart as filtered rather than missing.
@@ -2633,6 +2707,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
       _programsLoadedWindows[id] = (from, to);
     }
+    _trimCarouselCache();
+  }
+
+  void _trimCarouselCache() {
     // The full Guide keeps every loaded page. Only the carousel evicts rows.
     final active = _carouselIds;
     if (active == null) return;
