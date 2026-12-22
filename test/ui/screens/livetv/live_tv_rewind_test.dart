@@ -274,6 +274,7 @@ class _NativeControls {
   List<String> lineup = [];
   int lineupSends = 0;
   bool failNextLineup = false;
+  Completer<void>? lineupAcknowledgement;
   int selectedIndex = 0;
   final messages = <Object?>[];
   Completer<void>? pendingResume;
@@ -289,6 +290,7 @@ class _NativeControls {
         }
         lineupSends++;
         lineup = [for (final row in rows) row[0] as String];
+        if (lineupAcknowledgement != null) await lineupAcknowledgement!.future;
       }
       selectedIndex = args['selectedChannelIndex'] as int;
       cards = (args['channelList'] as List).cast<Map>();
@@ -1566,6 +1568,36 @@ void main() {
     await sendNativeAction(tester, 'selectChannel', channelId: 'ard');
     await tester.pump(const Duration(milliseconds: 300));
     expect(controls.selectedIndex, 0);
+  });
+
+  testTvPlayer('native metadata retains the full lineup until acknowledged', (tester) async {
+    stubGuideGroups();
+    final acknowledgement = Completer<void>();
+    final controls = _NativeControls()..lineupAcknowledgement = acknowledgement;
+    stubNativeBackend(tester, controls);
+    try {
+      await pumpPlayer(tester, home: const AppleTvLiveTvPlayerHostScreen(
+        channels: [ard, zdf], startIndex: 0, guideFilter: sports,
+      ));
+      await sendNativeAction(tester, 'presented');
+      await tester.pump(const Duration(milliseconds: 300));
+      final waiting = controls.lineupSends;
+      expect(waiting, greaterThan(0));
+
+      userDataSync.publish('zdf', {'IsFavorite': true});
+      await tester.pump();
+      expect(controls.lineupSends, greaterThan(waiting));
+
+      acknowledgement.complete();
+      await tester.pump();
+      final acknowledged = controls.lineupSends;
+      userDataSync.publish('zdf', {'IsFavorite': false});
+      await tester.pump();
+      expect(controls.card('zdf')['isFavorite'], isFalse);
+      expect(controls.lineupSends, acknowledged);
+    } finally {
+      if (!acknowledgement.isCompleted) acknowledgement.complete();
+    }
   });
 
   testTvPlayer('native metadata resends the lineup after delivery fails', (tester) async {

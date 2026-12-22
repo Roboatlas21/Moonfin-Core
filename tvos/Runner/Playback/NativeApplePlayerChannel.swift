@@ -101,6 +101,16 @@ final class NativeApplePlayerChannel: NSObject, FlutterStreamHandler {
                 }
                 return
             }
+            if call.method == "setUiMetadata",
+                (call.arguments as? [String: Any])?["isLive"] as? Bool == true
+            {
+                // Apply Live TV metadata in channel order before acknowledging a lineup.
+                DispatchQueue.main.async {
+                    self?.handle(call)
+                    result(nil)
+                }
+                return
+            }
             result(nil)
             Task { @MainActor in self?.handle(call) }
         }
