@@ -1193,17 +1193,49 @@ void main() {
     final carousel = makeGuide(now: () => firstWindow);
     carousel.setCarouselTune(['c0']);
     await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
-    final previous = carousel.unfilteredProgramsForChannel('c0');
+    final read = carousel.beginCarouselRead();
     final recordingRevision = liveTvRecordingRevision.value;
     notifyLiveTvRecordingsChanged();
     final refresh = carousel.reloadIfRecordingsChanged();
     await pumpEventQueue();
     carousel.cacheDirectCarouselListings('c0', _listings(['c0'], start: firstWindow),
-        from: firstWindow, to: nextWindow, previous: previous, recordingRevision: recordingRevision);
+        from: firstWindow, to: nextWindow, read: read, recordingRevision: recordingRevision);
     pending.complete({'Items': [{..._program('p-c0', 'c0', start: firstWindow), 'TimerId': 'timer'}]});
     await refresh;
     expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
   });
+
+  for (final directOlder in [false, true]) {
+    for (final directCompletesFirst in [false, true]) {
+      test('carousel preserves request order (direct older: $directOlder, completes first: $directCompletesFirst)', () async {
+        _stubChannels(liveTv, _numberedChannels(2));
+        final pending = Completer<Map<String, dynamic>>();
+        var attempts = 0;
+        stubListings((ids, start) => ++attempts == 2 ? pending.future : _listings(ids, start: start));
+        final carousel = makeGuide(now: () => firstWindow);
+        carousel.setCarouselTune(['c0', 'c1']);
+        await carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+        final revision = liveTvRecordingRevision.value;
+        var read = directOlder ? carousel.beginCarouselRead() : null;
+        final refresh = carousel.replacePrograms(channelIds: ['c0', 'c1'], from: firstWindow, to: nextWindow);
+        await pumpEventQueue();
+        read ??= carousel.beginCarouselRead();
+        Future<void> finishRefresh() async {
+          pending.complete({'Items': [
+            _program('p-c0', 'c0', start: firstWindow),
+            _program('fresh-c1', 'c1', start: firstWindow),
+          ]});
+          await refresh;
+        }
+        if (!directCompletesFirst) await finishRefresh();
+        carousel.cacheDirectCarouselListings('c0', emptyPage, from: firstWindow, to: nextWindow,
+            read: read, recordingRevision: revision);
+        if (directCompletesFirst) await finishRefresh();
+        expect(carousel.unfilteredProgramsForChannel('c0'), directOlder ? isNotEmpty : isEmpty);
+        expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'fresh-c1');
+      });
+    }
+  }
 
   test('pending carousel listings cannot overwrite a newer Guide snapshot', () async {
     _stubChannels(liveTv, _numberedChannels(2));

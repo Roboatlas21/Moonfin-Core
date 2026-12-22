@@ -862,6 +862,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
     final now = _now();
+    final read = beginCarouselRead();
     var changed = false;
     for (final entry in snapshot._listings.entries) {
       final id = entry.key;
@@ -878,6 +879,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       _programsByChannel[id] = programs;
       _programsLoadedWindows[id] = window;
+      _carouselReadsByChannel[id] = read;
       changed = true;
     }
     if (!changed) return;
@@ -886,27 +888,27 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
   }
 
-  /// Replace an existing carousel row with a direct player response, provided
-  /// another listings request has not replaced that row in the meantime.
+  /// Apply a direct player response if no newer read has already populated
+  /// this carousel row.
   void cacheDirectCarouselListings(
     String channelId,
     Map<String, dynamic> response, {
     required DateTime from,
     required DateTime to,
-    required List<GuideProgram>? previous,
+    required int read,
     required int recordingRevision,
   }) {
-    if (_disposed || _carouselIds == null || previous == null ||
+    if (_disposed || _carouselIds == null || read <= _carouselReadFloor ||
+        !_programsByChannel.containsKey(channelId) ||
         recordingRevision != liveTvRecordingRevision.value ||
-        !identical(_programsByChannel[channelId], previous)) {
+        read < (_carouselReadsByChannel[channelId] ?? 0)) {
       return;
     }
     try {
-      _cacheProgramBatch([channelId], response, from, to);
+      _cacheProgramBatch([channelId], response, from, to, read: read);
     } catch (_) {
       return;
     }
-    _programGeneration++;
     _notifyListeners();
   }
 
@@ -1884,6 +1886,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _programGeneration++;
     _programsByChannel.clear();
     _programsLoadedWindows.clear();
+    _carouselReadsByChannel.clear();
+    _carouselReadFloor = _carouselRead;
     _programsHighWater = 0;
     _processedBoundaries.clear();
     _resetCategory();
@@ -2061,12 +2065,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (channelIds.isEmpty) return false;
     final ids = List<String>.from(channelIds);
     final generation = ++_programGeneration;
+    final read = beginCarouselRead();
 
     final response = await _fetchGuide(channelIds: ids, from: from, to: to);
     // A later replacement or any cache reset supersedes this reply.
     if (generation != _programGeneration) return false;
 
-    _cacheProgramBatch(ids, response, from, to);
+    _cacheProgramBatch(ids, response, from, to, read: read);
     _notifyListeners();
     return true;
   }
@@ -2265,6 +2270,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   static const _carouselCacheLimit = 512;
+  final _carouselReadsByChannel = <String, int>{};
+  int _carouselRead = 0;
+  int _carouselReadFloor = 0;
+
+  int beginCarouselRead() => ++_carouselRead;
 
   // Browsing adds a second neighbourhood without displacing the playing one.
   List<String> _tunedIds = const [];
@@ -2328,12 +2338,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     try {
       for (var i = 0; i < ids.length; i += _programBatchSize) {
         final chunk = ids.sublist(i, min(i + _programBatchSize, ids.length));
+        final read = beginCarouselRead();
         final response = await _fetchGuide(channelIds: chunk, from: from, to: to);
         if (_disposed || generation != _programGeneration || tune != _tunedIds) {
           _rearmBoundaryIfEnabled();
           return;
         }
-        _cacheProgramBatch(chunk, response, from, to);
+        _cacheProgramBatch(chunk, response, from, to, read: read);
         _notifyListeners();
       }
     } catch (_) {
@@ -2753,10 +2764,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     List<String> ids,
     Map<String, dynamic> response,
     DateTime from,
-    DateTime to,
-  ) {
+    DateTime to, {
+    required int read,
+  }) {
     final parsed = _parsePrograms(response);
     for (final id in ids) {
+      if (_carouselIds != null) {
+        if (read < (_carouselReadsByChannel[id] ?? 0)) continue;
+        _carouselReadsByChannel[id] = read;
+      }
       _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
       _programsLoadedWindows[id] = (from, to);
     }
@@ -2774,6 +2790,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       );
       _programsByChannel.remove(oldest);
       _programsLoadedWindows.remove(oldest);
+      _carouselReadsByChannel.remove(oldest);
     }
   }
 
@@ -2819,10 +2836,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _programsPending[id] = (generation: generation, done: done.future);
       }
       try {
+        final read = beginCarouselRead();
         final response = await _fetchGuide(channelIds: ids, from: from, to: to);
         if (!current()) return false;
 
-        _cacheProgramBatch(ids, response, from, to);
+        _cacheProgramBatch(ids, response, from, to, read: read);
       } catch (_) {
         if (!current() ||
             selection != (_listingRevision, _searchRevision, _filter)) {
