@@ -1211,6 +1211,38 @@ void main() {
     expect(updated.channels.last.programLoading, isFalse);
   });
 
+  testTvPlayer('an uncached tune gets its programme during an unrelated preload', (tester) async {
+    final channels = [ard, for (var i = 1; i < 800; i++)
+      GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final pending = Completer<Map<String, dynamic>>();
+    final requests = <List<String>>[];
+    try {
+      await pumpGroupPlayer(tester, native: false, channels: channels, listings: (call) async {
+        final ids = call.namedArguments[#channelIds] as List<String>;
+        requests.add(ids);
+        if (requests.length == 1) return pending.future;
+        return ids.contains('c400')
+            ? airingProgramme('p', 'c400', 'Target programme', DateTime.now(),
+                minutesAgo: 1, minutesLeft: 30)
+            : const {'Items': []};
+      });
+      expect(requests.single, isNot(contains('c400')));
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pump(const Duration(milliseconds: 300));
+      tester.widget<ChannelCarouselOverlay>(find.byType(ChannelCarouselOverlay))
+          .onChannelSelected('c400');
+      await tester.pumpAndSettle();
+      expect(manager.playedChannelIds.last, 'c400');
+      expect(requests, hasLength(2));
+      expect(requests.last, ['c400']);
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Target programme'), findsWidgets);
+    } finally {
+      pending.complete(const {'Items': []});
+      await tester.pumpAndSettle();
+    }
+  });
+
   testTvPlayer('a rapid channel change shares the pending batch and shows the latest title', (tester) async {
     final listings = Completer<Map<String, dynamic>>();
     var requests = 0;

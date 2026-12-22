@@ -91,6 +91,7 @@ class ChannelCarouselPrewarm {
   Timer? _hourlyTimer;
   DateTime? _hourlyDueAt;
   Future<void>? _inFlight;
+  List<String> _inFlightWarmIds = const [];
   bool _warmPending = false;
   bool _canRetryWarm = false;
   bool _hourlyPending = false;
@@ -165,7 +166,9 @@ class ChannelCarouselPrewarm {
     }
     _refreshChannel = channelId;
     _requestWarm();
-    return _waitForExclusiveWork(channelId: channelId);
+    return _inFlightWarmIds.contains(channelId)
+        ? _waitForExclusiveWork(channelId: channelId)
+        : null;
   }
 
   bool _missing(List<String> ids) {
@@ -207,7 +210,7 @@ class ChannelCarouselPrewarm {
       if (!_disposed && isWarm && !_hourlyPending) {
         await viewModel.reloadIfRecordingsChanged();
       }
-    });
+    }, warmIds: ids);
     if (_disposed) return;
     // Hourly refresh only covers cached rows. Retry a missing first page too.
     if (identical(ids, _warmIds) && _canRetryWarm && _missing(ids)) {
@@ -218,12 +221,15 @@ class ChannelCarouselPrewarm {
     if (_hourlyDueAt == null) _armHourly();
   }
 
-  Future<void> _runExclusive(Future<void> Function() work) async {
+  Future<void> _runExclusive(Future<void> Function() work, {
+    List<String> warmIds = const [],
+  }) async {
     final inFlight = _inFlight;
     if (inFlight != null) {
       await inFlight;
       return;
     }
+    _inFlightWarmIds = warmIds;
     late Future<void> tracked;
     tracked = Future<void>.sync(work)
         .catchError((Object _) {
@@ -232,6 +238,7 @@ class ChannelCarouselPrewarm {
         .whenComplete(() {
           if (identical(_inFlight, tracked)) {
             _inFlight = null;
+            _inFlightWarmIds = const [];
             _drainPending();
           }
         });
@@ -277,7 +284,10 @@ class ChannelCarouselPrewarm {
     while (!_disposed) {
       // A tune only needs its own listings, even if the next warm batch has
       // already started fetching the surrounding stations.
-      if (channelId != null && _canReuseListings(channelId)) return;
+      if (channelId != null &&
+          (_canReuseListings(channelId) || !_inFlightWarmIds.contains(channelId))) {
+        return;
+      }
       final inFlight = _inFlight;
       if (inFlight == null) return;
       await inFlight;
