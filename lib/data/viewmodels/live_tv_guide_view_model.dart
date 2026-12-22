@@ -899,8 +899,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     required int read,
     required int recordingRevision,
   }) {
+    // An active first batch may still return an older programme for this row.
+    final pending = _carouselIds?.contains(channelId) == true &&
+        _programsPending[channelId]?.generation == _programGeneration;
     if (_disposed || _carouselIds == null || read <= _carouselReadFloor ||
-        !_programsByChannel.containsKey(channelId) ||
+        (!_programsByChannel.containsKey(channelId) && !pending) ||
         recordingRevision != liveTvRecordingRevision.value ||
         read < (_carouselReadsByChannel[channelId] ?? 0)) {
       return;

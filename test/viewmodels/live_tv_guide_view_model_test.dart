@@ -1205,6 +1205,25 @@ void main() {
     expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
   });
 
+  test('the first carousel batch cannot overwrite a newer direct response', () async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    final pending = Completer<Map<String, dynamic>>();
+    stubListings((ids, start) => pending.future);
+    final carousel = makeGuide(now: () => firstWindow);
+    carousel.setCarouselTune(['c0', 'c1']);
+    final opening = carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+    await pumpEventQueue();
+    expect(carousel.hasProgramsFor('c0'), isFalse);
+    carousel.cacheDirectCarouselListings('c0', {
+      'Items': [_program('fresh-c0', 'c0', start: firstWindow)],
+    }, from: firstWindow, to: nextWindow, read: carousel.beginCarouselRead(),
+        recordingRevision: liveTvRecordingRevision.value);
+    pending.complete(_listings(['c0', 'c1'], start: firstWindow));
+    await opening;
+    expect(carousel.unfilteredProgramsForChannel('c0').single.id, 'fresh-c0');
+    expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'p-c1');
+  });
+
   for (final directOlder in [false, true]) {
     for (final directCompletesFirst in [false, true]) {
       test('carousel preserves request order (direct older: $directOlder, completes first: $directCompletesFirst)', () async {
