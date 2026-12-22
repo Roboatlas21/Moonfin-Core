@@ -1396,6 +1396,20 @@ void main() {
       expect(requests, hasLength(i < 7 ? 1 : 2));
     }
     expect(requests.skip(1), [List.generate(45, (i) => 'c${128 + i}')]);
+
+    publishArdFailure();
+    await tester.pump();
+    manager.publishBringup(PlaybackBringupState(
+      phase: PlaybackBringupPhase.ready,
+      itemId: ard.id,
+      sessionToken: manager.playbackSessionToken,
+    ));
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    requests.clear();
+    notifyLiveTvRecordingsChanged();
+    await tester.pump();
+    expect(requests.single, containsAll([...tuned, 'c34']));
+
     await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
     expect(find.byType(ChannelCarousel), findsNothing);
     requests.clear();

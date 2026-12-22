@@ -1000,6 +1000,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       state.phase == PlaybackBringupPhase.ready && _ownsChannelTune(state);
 
   void _finishChannelTune() {
+    // Recovery of the same tune must keep the open carousel's visible rows.
+    final keepCarouselBrowse = _hasConfirmedTune && _isCarouselOpen;
     _hasConfirmedTune = true;
     _channelIsUp = true;
     if (_pendingGuideTune case final selection?) {
@@ -1010,7 +1012,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     _clearChannelFailedCard();
     _applySubtitleStyle(force: true);
-    final listings = _earlyCarouselListings ?? _warmChannelCarousel();
+    final listings = _earlyCarouselListings ??
+        (keepCarouselBrowse ? null : _warmChannelCarousel());
     _earlyCarouselListings = null;
     unawaited(_fetchCurrentProgram(tuneListings: listings));
   }
