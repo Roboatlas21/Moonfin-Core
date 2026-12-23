@@ -41,12 +41,14 @@ class AppleTvLiveTvPlayerHostScreen extends StatefulWidget {
   final List<GuideChannel> channels;
   final int startIndex;
   final GuideFilterChoice guideFilter;
+  final GuideListingsSnapshot? initialListings;
 
   const AppleTvLiveTvPlayerHostScreen({
     super.key,
     required this.channels,
     required this.startIndex,
     this.guideFilter = (GuideFilter.all, null),
+    this.initialListings,
   });
 
   @override
@@ -99,8 +101,11 @@ class _AppleTvLiveTvPlayerHostScreenState
   late final _captions = LiveCaptions(_manager);
   StreamSubscription<void>? _tracksChangedSub;
 
-  GuideProgram? _currentProgram;
-  final Map<String, GuideProgram> _nowPlayingByChannel = {};
+  GuideProgram? get _currentProgram =>
+      _carouselPrewarm?.viewModel.nowNextForChannel(_currentChannel.id).now;
+  Map<String, int> _channelIndices = {};
+  bool _sendLineup = true;
+  List<String>? _visibleChannelIds;
   final _logoUrlCache = <(String, String?), String>{};
 
   /// Holds the lineup's schedule for the header and the channel list, and
@@ -120,17 +125,26 @@ class _AppleTvLiveTvPlayerHostScreenState
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideSelection;
+  GuideListingsSnapshot? _guideListings;
   ({int requestRevision, int minimumSessionToken})? _timedOutTune;
   String? _flutterTuneFailure;
 
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
+
+  void _indexLineup() {
+    _channelIndices = GuideChannel.indexById(_syncedChannels);
+    _sendLineup = true;
+  }
 
   void _adoptGuideSelection(GuidePlaybackSelection selection) {
     _syncedChannels = [
       for (final channel in selection.channels) channel.withSyncedUserData(),
     ];
     _currentIndex = selection.index;
+    _visibleChannelIds = null;
+    _indexLineup();
     _guideFilter = selection.filter;
+    _guideListings = selection.listings;
     _pendingGuideSelection = null;
     _clearTuneTimeout();
   }
@@ -148,6 +162,7 @@ class _AppleTvLiveTvPlayerHostScreenState
         channels: widget.channels,
         index: widget.startIndex,
         filter: widget.guideFilter,
+        listings: widget.initialListings,
       ),
     );
     userDataSync.addListener(_onChannelUserDataChanged);
@@ -271,6 +286,7 @@ class _AppleTvLiveTvPlayerHostScreenState
           channels: widget.channels,
           index: index < 0 ? widget.startIndex : index,
           filter: widget.guideFilter,
+          listings: widget.initialListings,
         ),
       );
     }
@@ -460,7 +476,6 @@ class _AppleTvLiveTvPlayerHostScreenState
       unawaited(
         _prefs.set(UserPreferences.liveTvLastChannelId, selection.channel.id),
       );
-      _readSchedule();
     } else {
       _clearTuneTimeout();
     }
@@ -524,8 +539,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     GuidePlaybackSelection? selection,
   }) async {
     if (_switching || _exiting) return;
-    final index =
-        selection?.index ?? _syncedChannels.indexWhere((c) => c.id == channelId);
+    final index = selection?.index ?? _channelIndices[channelId] ?? -1;
     final sameChannel = channelId == _currentChannel.id;
     if (index < 0 ||
         (selection == null && sameChannel && _pendingGuideSelection == null)) {
@@ -549,7 +563,6 @@ class _AppleTvLiveTvPlayerHostScreenState
       } else {
         _adoptGuideSelection(selection);
       }
-      _readSchedule();
       _pushMetadata();
       if (keepPlaying) {
         _warmSchedule();
@@ -682,31 +695,39 @@ class _AppleTvLiveTvPlayerHostScreenState
       prewarm.viewModel.addListener(_onScheduleChanged);
       _carouselPrewarm = prewarm;
     }
-    prewarm.tuned(_syncedChannels, _currentChannel.id);
+    final listings = _guideListings;
+    _guideListings = null;
+    prewarm.tuned(_syncedChannels, _currentChannel.id,
+        index: _currentIndex, listings: listings);
+    if (_visibleChannelIds case final ids?) unawaited(_loadCarouselCards(ids));
   }
 
-  /// The schedule notifies several times a second while artwork loads, and
-  /// each push sends the whole lineup, so a burst becomes one push.
+  /// Combine notifications from the same batch of listings.
   void _onScheduleChanged() {
-    _schedulePushDebounce?.cancel();
-    _schedulePushDebounce = Timer(const Duration(milliseconds: 500), () {
+    _schedulePushDebounce ??= Timer(const Duration(milliseconds: 100), () {
+      _schedulePushDebounce = null;
       if (!mounted) return;
-      _readSchedule();
       _pushMetadata();
     });
   }
 
-  /// Reads what is airing now out of the loaded schedule. Nothing is fetched
-  /// here, so a boundary the schedule already covers costs nothing.
-  void _readSchedule() {
-    final viewModel = _carouselPrewarm?.viewModel;
-    if (viewModel == null) return;
-    final currentId = _currentChannel.id;
-    for (final channel in _syncedChannels) {
-      final program = viewModel.nowNextForChannel(channel.id).now;
-      if (program != null) _nowPlayingByChannel[channel.id] = program;
-      if (channel.id == currentId) _currentProgram = program;
+  Future<void> _loadCarouselCards(List<String> ids, {int? center}) async {
+    _visibleChannelIds = ids.isEmpty ? null : ids;
+    // A previously loaded window needs to be sent again even on a cache hit.
+    _onScheduleChanged();
+    final warm = _carouselPrewarm;
+    if (warm == null) return;
+    if (ids.isEmpty) {
+      warm.viewModel.setVisibleCarouselChannels(const []);
+      return;
     }
+    if (!warm.isWarm) await warm.ensureReady();
+    if (!mounted || !identical(_visibleChannelIds, ids)) return;
+    await warm.ensureVisibleChannels(
+      ids,
+      strip: center == null ? null : (channels: _syncedChannels, center: center),
+      isVisible: () => identical(_visibleChannelIds, ids),
+    );
   }
 
   String _channelLogoUrl(GuideChannel channel) => _logoUrlCache.putIfAbsent(
@@ -728,25 +749,28 @@ class _AppleTvLiveTvPlayerHostScreenState
     }
   }
 
-  /// One carousel card per channel, fully resolved. The native strip does no
-  /// fetching and no formatting, so every label is built here where the
-  /// localizations are.
+  /// Keep the tuned station available even when browsing far from it.
   List<Map<String, dynamic>> _channelListPayload() {
     final viewModel = _carouselPrewarm?.viewModel;
     final currentId = _currentChannel.id;
     final l10n = AppLocalizations.of(context);
     final now = DateTime.now();
+    final ids = _visibleChannelIds ??
+        carouselNeighborhood(_syncedChannels, _currentIndex);
+    final channels = [
+      for (final id in {currentId, ...ids})
+        if (_channelIndices[id] case final index?) _syncedChannels[index],
+    ];
     return [
-      for (final channel in _syncedChannels)
+      for (final channel in channels)
         {
           'id': channel.id,
           'number': channel.number ?? '',
           'name': channel.name,
           'logoUrl': _channelLogoUrl(channel),
           'isFavorite': channel.isFavorite,
-          'selected': channel.id == currentId,
           ..._programPayload(
-            _nowPlayingByChannel[channel.id],
+            viewModel?.nowNextForChannel(channel.id).now,
             viewModel?.loadStateFor(channel.id) == GuideChannelLoadState.loaded,
             l10n,
             now,
@@ -943,6 +967,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     final backend = _backend;
     if (backend == null || !mounted) return;
     final channel = _currentChannel;
+    final pendingLineup = _sendLineup ? _channelIndices : null;
 
     final audioStreams =
         (_manager.currentResolution?.mediaStreams ??
@@ -994,7 +1019,14 @@ class _AppleTvLiveTvPlayerHostScreenState
       liveChannelNumber: channel.number ?? '',
       canFavorite: true,
       isFavorite: channel.isFavorite,
+      channelLineup: pendingLineup != null
+          ? [for (final c in _syncedChannels) [c.id, c.number ?? '', c.name]]
+          : null,
+      selectedChannelIndex: _currentIndex,
       channelList: _channelListPayload(),
+      onSent: pendingLineup == null ? null : () {
+        if (identical(_channelIndices, pendingLineup)) _sendLineup = false;
+      },
       streamStats: _streamStatsPayload(),
       osdButtons: visibleOsdButtonIds(_prefs),
       transportDocked: nativeTransportDocked(_prefs),
@@ -1090,6 +1122,26 @@ class _AppleTvLiveTvPlayerHostScreenState
         unawaited(
           _manager.changeBitrate(mbps == null || mbps < 0 ? null : mbps),
         );
+      case 'carouselCentered':
+        if (action case {'channelId': String id, 'visibleCards': int count}) {
+          final index = _channelIndices[id];
+          if (count == 0) {
+            unawaited(_loadCarouselCards(const []));
+          } else if (index != null && count > 0) {
+            unawaited(_loadCarouselCards(
+              carouselNeighborhood(_syncedChannels, index, count),
+              center: index,
+            ));
+          }
+        }
+        return;
+      case 'carouselVisible':
+        if (action['channelIds'] case final List ids) {
+          unawaited(_loadCarouselCards(
+            ids.whereType<String>().where(_channelIndices.containsKey).toList(),
+          ));
+        }
+        return;
       case 'selectChannel':
         final id = action['channelId']?.toString();
         if (id != null && id.isNotEmpty) {
@@ -1118,10 +1170,14 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   void _onChannelUserDataChanged() {
     if (!mounted) return;
-    final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
+    final updated = GuideChannel.withSyncedUserDataAll(
+      _syncedChannels,
+      indices: _channelIndices,
+    );
     if (updated == null) return;
-    if (_guideFilter.$2 == null &&
-        _carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst) {
+    final reorder = _guideFilter.$2 == null &&
+        _carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst;
+    if (reorder) {
       final currentId = _currentChannel.id;
       updated.sort(
         LiveTvGuideViewModel.comparatorFor(ChannelSortBy.favoritesFirst),
@@ -1129,6 +1185,10 @@ class _AppleTvLiveTvPlayerHostScreenState
       _currentIndex = updated.indexWhere((c) => c.id == currentId);
     }
     _syncedChannels = updated;
+    if (reorder) {
+      _indexLineup();
+      _carouselPrewarm?.resetBrowseCenter();
+    }
     _pushMetadata();
   }
 

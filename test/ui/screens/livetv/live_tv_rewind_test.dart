@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moonfin/auth/models/user.dart';
 import 'package:moonfin/auth/repositories/user_repository.dart';
 import 'package:moonfin/data/models/aggregated_item.dart';
+import 'package:moonfin/data/models/live_tv_recording_state.dart';
 import 'package:moonfin/data/services/log_service.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
@@ -44,6 +45,31 @@ class _LiveTvApi extends Mock implements LiveTvApi {}
 class _GroupedLiveTvApi extends _LiveTvApi implements ChannelGroupApi {}
 
 class _UserLibraryApi extends Mock implements UserLibraryApi {}
+
+class _CountedChannel extends GuideChannel {
+  _CountedChannel(int i) : super(id: 'c$i', name: 'Ch $i', number: '$i', rawData: const {});
+
+  static int reads = 0;
+  static int syncs = 0;
+
+  @override
+  String get id {
+    reads++;
+    return super.id;
+  }
+
+  @override
+  String? get number {
+    reads++;
+    return super.number;
+  }
+
+  @override
+  GuideChannel withSyncedUserData() {
+    syncs++;
+    return super.withSyncedUserData();
+  }
+}
 
 class _Log extends Fake implements LogService {
   @override
@@ -245,13 +271,27 @@ class _Manager extends PlaybackManager {
 // Native callbacks can publish a replacement lineup after a late tune.
 class _NativeControls {
   List<Map> cards = [];
+  List<String> lineup = [];
+  int lineupSends = 0;
+  bool failNextLineup = false;
+  int selectedIndex = 0;
   final messages = <Object?>[];
   Completer<void>? pendingResume;
   bool resuming = false;
 
   Future<void> record(MethodCall call) async {
     if (call.method == 'setUiMetadata') {
-      cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
+      final args = call.arguments as Map;
+      if (args['channelLineup'] case final List rows) {
+        if (failNextLineup) {
+          failNextLineup = false;
+          throw PlatformException(code: 'metadata_failed');
+        }
+        lineupSends++;
+        lineup = [for (final row in rows) row[0] as String];
+      }
+      selectedIndex = args['selectedChannelIndex'] as int;
+      cards = (args['channelList'] as List).cast<Map>();
     } else if (call.method == 'showMessage') {
       messages.add((call.arguments as Map)['actionLabel']);
     } else if (call.method == 'resume' && pendingResume != null) {
@@ -260,8 +300,8 @@ class _NativeControls {
     }
   }
 
-  Iterable<Object?> get lineup => cards.map((card) => card['id']);
-  Object? get selected => cards.singleWhere((card) => card['selected'] == true)['id'];
+  Map card(String id) => cards.singleWhere((c) => c['id'] == id);
+  String get selected => lineup[selectedIndex];
 }
 
 // Issue #1189: a live stream that keeps a window, like an internet channel's
@@ -298,6 +338,7 @@ void main() {
     when(() => userLibrary.markFavorite(any())).thenAnswer((_) async {});
     when(() => userLibrary.unmarkFavorite(any())).thenAnswer((_) async {});
     final client = _Client();
+    when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.userLibraryApi).thenReturn(userLibrary);
     when(() => client.baseUrl).thenReturn('http://server');
     when(() => client.userId).thenReturn('user');
@@ -420,6 +461,15 @@ void main() {
     });
   }
 
+  Future<Map<String, dynamic>> Function(Invocation) trackedListings(
+    List<List<String>> requests, [
+    FutureOr<Map<String, dynamic>> Function(List<String>)? reply,
+  ]) => (call) async {
+    final ids = call.namedArguments[#channelIds] as List<String>;
+    requests.add(ids);
+    return reply?.call(ids) ?? const {'Items': []};
+  };
+
   String lastChannel() => GetIt.instance<UserPreferences>().get(UserPreferences.liveTvLastChannelId);
 
   PlaybackBringupState zdfState(PlaybackBringupPhase phase, int? token) =>
@@ -441,12 +491,16 @@ void main() {
   const nativeControl = MethodChannel('moonfin/native_apple_player_control');
   const nativeEvents = MethodChannel('moonfin/native_apple_player_events');
 
-  Future<void> sendNativeAction(WidgetTester tester, String event, {String? channelId}) async {
+  Future<void> sendNativeAction(WidgetTester tester, String event, {
+    String? channelId, int? visibleCards, List<String>? channelIds,
+  }) async {
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
       nativeEvents.name,
       const StandardMethodCodec().encodeSuccessEnvelope({
         'event': event,
         'channelId': ?channelId,
+        'visibleCards': ?visibleCards,
+        'channelIds': ?channelIds,
       }),
       (_) {},
     );
@@ -512,7 +566,6 @@ void main() {
     final client = GetIt.instance<MediaServerClient>();
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
-    when(() => client.serverType).thenReturn(ServerType.jellyfin);
     final includeNews24 = news24Groups.isNotEmpty;
     when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup({
       'ard': {'Sports'}, 'zdf': {'News'}, if (includeNews24) 'news24': news24Groups,
@@ -550,11 +603,14 @@ void main() {
     GuideFilterChoice guideFilter = sports,
     List<GuideChannel> channels = const [ard],
     List<Map<String, dynamic>>? carouselChannels,
+    Future<Map<String, dynamic>> Function(Invocation)? listings,
     bool presented = true,
     bool native = true,
+    bool failFirstLineup = false,
   }) async {
-    stubGuideGroups(carouselChannels: carouselChannels);
-    final controls = _NativeControls();
+    final api = stubGuideGroups(carouselChannels: carouselChannels);
+    if (listings != null) guideRequest(api).thenAnswer(listings);
+    final controls = _NativeControls()..failNextLineup = failFirstLineup;
     if (native) stubNativeBackend(tester, controls);
     await pumpPlayer(
       tester,
@@ -584,6 +640,12 @@ void main() {
   Future<void> pressAndSettle(WidgetTester tester, LogicalKeyboardKey key) async {
     await press(tester, key);
     await tester.pumpAndSettle();
+  }
+
+  Future<void> refreshRecordings(WidgetTester tester, List<List<String>> requests) {
+    requests.clear();
+    notifyLiveTvRecordingsChanged();
+    return tester.pump();
   }
 
   ChannelCarousel expectCarousel(WidgetTester tester, List<String> lineup, {GuideChannel? selected}) {
@@ -735,26 +797,25 @@ void main() {
   });
 
   testTvPlayer('a late group tune shows carousel cards while old listings are pending', (tester) async {
-    final ready = await startNewsTune(tester, prewarm: false);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 36));
-    await tester.pumpAndSettle();
-
     final oldListings = Completer<void>();
     var oldRequestStarted = false;
-    final api = GetIt.instance<MediaServerClient>().liveTvApi;
-    guideRequest(api).thenAnswer((call) async {
+    await pumpGroupPlayer(tester, native: false, listings: (call) async {
       final ids = call.namedArguments[#channelIds] as List<String>?;
-      if (ids?.singleOrNull == 'ard') {
+      if (!oldRequestStarted && ids?.singleOrNull == 'ard') {
         oldRequestStarted = true;
         await oldListings.future;
       }
       return const {'Items': []};
     });
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
     expect(oldRequestStarted, isTrue);
-    expect(find.byType(ChannelCarouselOverlay), findsOneWidget);
-    expect(find.byType(ChannelCarousel), findsNothing);
+    await openNews(tester);
+    final ready = holdNextTune();
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'News 24'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 36));
+    await tester.pumpAndSettle();
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+    expectCarousel(tester, ['ard'], selected: ard);
 
     await releaseAndSettle(tester, ready);
     expect(find.byType(ChannelCarousel), findsOneWidget);
@@ -845,6 +906,11 @@ void main() {
     'StartDate': now.subtract(Duration(minutes: minutesAgo)).toIso8601String(),
     'EndDate': now.add(Duration(minutes: minutesLeft)).toIso8601String(),
   }]};
+
+  Map<String, dynamic> airingProgrammes(List<String> ids, {String prefix = 'Live', int minutesAgo = 5}) => {
+    'Items': [for (final id in ids)
+      ...airingProgramme('p-$id', id, '$prefix $id', DateTime.now(), minutesAgo: minutesAgo, minutesLeft: 30)['Items']],
+  };
 
   testTvPlayer('recovering from a failed carousel tune clears stale programme metadata', (tester) async {
     final api = stubGuideGroups(
@@ -1001,6 +1067,66 @@ void main() {
     });
   }
 
+  testTvPlayer('30k native carousel refreshes visible stations and retains the lineup', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    final channels = [const GuideChannel(id: 'ard', name: 'Das Erste', number: '0', rawData: {}),
+      for (var i = 1; i < 30000; i++) _CountedChannel(i)];
+    final requests = <List<String>>[];
+    var showForward = true;
+    final controls = await pumpGroupPlayer(tester, channels: channels, guideFilter: (GuideFilter.all, null),
+        failFirstLineup: true, listings: trackedListings(requests, (ids) {
+      final listed = ids.where((id) => id == 'c25000' || (showForward && id == 'c128')).toList();
+      return airingProgrammes(listed);
+    }));
+    Future<void> center(String id) async {
+      await sendNativeAction(tester, 'carouselCentered', channelId: id, visibleCards: 5);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controls.failNextLineup, isFalse);
+    expect(controls.cards, hasLength(9));
+    expect(requests.single, [...channels.skip(29876), ...channels.take(125)].map((c) => c.id));
+    await center('c7');
+    expect(requests.last, List.generate(250, (i) => 'c${125 + i}'));
+    await center('c124');
+    expect(requests, hasLength(2));
+    expect(controls.card('c128')['programName'], 'Live c128');
+    showForward = false;
+    await refreshRecordings(tester, requests);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(requests.single, hasLength(18));
+    expect(controls.card('c128')['programName'], isEmpty);
+    expect(controls.card('c128')['programLoading'], isFalse);
+    requests.clear();
+    await center('c25000');
+    expect(requests.single, hasLength(9));
+    expect(controls.card('c25000')['programName'], 'Live c25000');
+    for (final ids in [['c1', 'c2'], ['c25000']]) {
+      await sendNativeAction(tester, 'carouselVisible', channelIds: ids);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(controls.cards.map((c) => c['id']), ['ard', ...ids]);
+    }
+    expect(controls.card('c25000')['programName'], 'Live c25000');
+    expect(requests, hasLength(1));
+    expect(controls.selected, 'ard');
+    expect(controls.lineup, channels.map((c) => c.id));
+    expect(controls.lineupSends, 1);
+    _CountedChannel.syncs = 0;
+    userDataSync.publish('c25000', {'IsFavorite': true});
+    await tester.pumpAndSettle();
+    expect(_CountedChannel.syncs, 1);
+    expect(controls.lineup.first, 'c25000');
+    expect(controls.selected, 'ard');
+    expect(controls.cards.map((c) => c['id']), containsAll(['ard', 'c25000']));
+    expect(controls.card('c25000')['isFavorite'], isTrue);
+    userDataSync.publish('c25000', {'IsFavorite': false});
+    await tester.pumpAndSettle();
+    expect(controls.lineup, channels.map((c) => c.id));
+    await sendNativeAction(tester, 'carouselVisible', channelIds: []);
+    await refreshRecordings(tester, requests);
+    expect(requests, [carouselNeighborhood(channels, 0)]);
+  });
+
   testTvPlayer('native carousel updates a station logo adopted from the Guide', (tester) async {
     final controls = await pumpGroupPlayer(tester);
     expect(controls.cards.single['logoUrl'], isEmpty);
@@ -1078,19 +1204,19 @@ void main() {
   });
 
   testTvPlayer('native category Guide shows the playing programme', (tester) async {
-    await pumpGroupPlayer(tester, guideFilter: (GuideFilter.sports, null),
-        carouselChannels: const [{'Id': 'ard', 'Name': 'Das Erste'}]);
-    final api = GetIt.instance<MediaServerClient>().liveTvApi;
     final now = DateTime.now();
+    final news = airingProgramme('local-news', 'ard', 'Local News', now, minutesAgo: 10, minutesLeft: 20);
+    await pumpGroupPlayer(tester, guideFilter: (GuideFilter.sports, null),
+        carouselChannels: const [{'Id': 'ard', 'Name': 'Das Erste'}], listings: (_) async => news);
+    final api = GetIt.instance<MediaServerClient>().liveTvApi;
     var requestedSports = false;
     guideRequest(api, sports: true).thenAnswer((call) async {
       if (call.namedArguments[#isSports] == true) {
         requestedSports = true;
         return {'Items': []};
       }
-      return airingProgramme('local-news', 'ard', 'Local News', now, minutesAgo: 10, minutesLeft: 20);
+      return news;
     });
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
     await tester.pump(const Duration(seconds: 1));
     final guide = await openGuide(tester, native: true);
     expect(requestedSports, isTrue);

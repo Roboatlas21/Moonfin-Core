@@ -151,8 +151,7 @@ final class NativeApplePlayerViewController: UIViewController {
     /// while it holds landscape. Nil leaves its button out.
     private var orientationLock: Bool?
     private var liveChannelNumber = ""
-    private var channelList: [ChannelCarouselEntry] = []
-    private var selectedChannelIndex = 0
+    private var channelList = ChannelCarouselLineup()
     private weak var channelCarousel: ChannelCarouselOverlayViewController?
     private var streamStats: [(label: String, value: String)] = []
 
@@ -1462,19 +1461,7 @@ final class NativeApplePlayerViewController: UIViewController {
         }
         #endif
 
-        let rawChannels = (args["channelList"] as? [[String: Any]]) ?? []
-        channelList = rawChannels.compactMap { entry in
-            guard let id = entry["id"] as? String, !id.isEmpty else { return nil }
-            return ChannelCarouselEntry(dictionary: entry)
-        }
-        // Resolved by id rather than by position, because an entry with no id
-        // is dropped and would otherwise shift the index.
-        if let tuned = rawChannels.first(where: { ($0["selected"] as? Bool) == true }),
-            let id = tuned["id"] as? String,
-            let index = channelList.firstIndex(where: { $0.channelId == id })
-        {
-            selectedChannelIndex = index
-        }
+        channelList = args["channelList"] as? ChannelCarouselLineup ?? ChannelCarouselLineup()
         channelCarousel?.update(entries: channelList, theme: carouselTheme)
 
         streamStats = ((args["streamStats"] as? [[String: Any]]) ?? []).compactMap {
@@ -2010,8 +1997,8 @@ final class NativeApplePlayerViewController: UIViewController {
             // guide's order like the carousel and wrap at the ends.
             guard isLive, channelList.count > 1 else { return false }
             let step = type == .pageUp ? 1 : -1
-            let next = (selectedChannelIndex + step + channelList.count) % channelList.count
-            send(["event": "selectChannel", "channelId": channelList[next].channelId])
+            let next = (channelList.selectedIndex + step + channelList.count) % channelList.count
+            send(["event": "selectChannel", "channelId": channelList.stations[next].id])
             return true
         #endif
         default:
@@ -2513,10 +2500,15 @@ final class NativeApplePlayerViewController: UIViewController {
         hideOsd()
         let overlay = ChannelCarouselOverlayViewController(
             entries: channelList,
-            startIndex: selectedChannelIndex,
+            startIndex: channelList.selectedIndex,
             theme: carouselTheme)
         overlay.onChannelSelected = { [weak self] channelId in
             self?.send(["event": "selectChannel", "channelId": channelId])
+        }
+        overlay.onChannelCentered = { [weak self] channelId, visibleCards in
+            self?.send([
+                "event": "carouselCentered", "channelId": channelId, "visibleCards": visibleCards
+            ])
         }
         overlay.onShowControls = { [weak self] in
             self?.showOsd()

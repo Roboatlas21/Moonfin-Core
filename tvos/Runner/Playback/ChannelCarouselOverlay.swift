@@ -30,6 +30,7 @@ private let carouselInactivity: TimeInterval = 120
 @MainActor
 final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayerNavigable {
     var onChannelSelected: ((String) -> Void)?
+    var onChannelCentered: ((String, Int) -> Void)?
 
     /// DOWN leaves the carousel and hands the player its controls.
     var onShowControls: (() -> Void)?
@@ -38,8 +39,10 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     /// had on screen when the changer opened.
     var onDismissed: (() -> Void)?
 
-    private var entries: [ChannelCarouselEntry]
+    private var entries: ChannelCarouselLineup
     private var theme: ChannelCarouselTheme
+    private let now: () -> TimeInterval
+    private var lastUnloadedReport: TimeInterval = -.infinity
 
     private let scrim = UIView()
     private let gradient = CAGradientLayer()
@@ -68,6 +71,9 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     private var inactivityTimer: Timer?
     private var headerTimer: Timer?
     private var dismissed = false
+    // A covering controller can hide the carousel without dismissing it.
+    private var disappeared = false
+    private var isCarouselActive: Bool { !dismissed && !disappeared }
 
     private static let overlayPadding = UIEdgeInsets(top: 48, left: 48, bottom: 48, right: 48)
     private static let headerPadding = UIEdgeInsets(top: 12, left: 32, bottom: 0, right: 32)
@@ -76,6 +82,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     private static let overviewLines = 2
     private static let stripGap: CGFloat = 24
     private static let headerDebounce: TimeInterval = 0.15
+    private static let unloadedReportInterval: TimeInterval = 0.5
 
     /// The strip clips horizontally so cards cannot spill past its edges. It
     /// is given room above and below so the centered card's glow is not cut.
@@ -86,9 +93,13 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
         CarouselIndex.channelIndex(for: centerIndex, count: count)
     }
 
-    init(entries: [ChannelCarouselEntry], startIndex: Int, theme: ChannelCarouselTheme) {
+    init(
+        entries: ChannelCarouselLineup, startIndex: Int, theme: ChannelCarouselTheme,
+        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
         self.entries = entries
         self.theme = theme
+        self.now = now
         super.init(nibName: nil, bundle: nil)
         centerIndex = min(max(0, startIndex), max(0, entries.count - 1))
     }
@@ -214,6 +225,14 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        guard !dismissed else { return }
+        if disappeared {
+            disappeared = false
+            resetInactivity()
+            updateHeader()
+            reportCenter()
+            return
+        }
         guard scrim.transform.isIdentity, scrim.frame.height > 0 else { return }
         scrim.transform = CGAffineTransform(translationX: 0, y: scrim.frame.height)
         UIView.animate(
@@ -224,14 +243,22 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
         }
     }
 
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard isCarouselActive else { return }
+        disappeared = true
+        stopTimers()
+    }
+
     private func stopTimers() {
         endHold()
         inactivityTimer?.invalidate()
         headerTimer?.invalidate()
+        onChannelCentered?("", 0)
     }
 
     private func dismissCarousel(showingControls: Bool = false) {
-        guard !dismissed else { return }
+        guard isCarouselActive else { return }
         dismissed = true
         stopTimers()
         UIView.animate(
@@ -256,20 +283,23 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
 
     /// Adopts a fresh lineup. Cards are rebound in place so a schedule arriving
     /// mid scroll cannot move the selection.
-    func update(entries: [ChannelCarouselEntry], theme: ChannelCarouselTheme) {
+    func update(entries: ChannelCarouselLineup, theme: ChannelCarouselTheme) {
         let previousId = self.entries.indices.contains(centeredIndex)
             ? self.entries[centeredIndex].channelId : ""
         self.theme = theme
         let countChanged = entries.count != self.entries.count
         self.entries = entries
+        if entries.replaced {
+            centerIndex = entries.stations.firstIndex { $0.id == previousId } ?? entries.selectedIndex
+        }
         if countChanged {
-            centerIndex = entries.firstIndex { $0.channelId == previousId } ?? 0
             rebuildCards()
         } else {
             for card in cards { card.applyTheme(theme) }
             bindCards()
         }
-        updateHeader()
+        if entries.replaced { reportCenter() }
+        if headerTimer?.isValid != true { updateHeader() }
     }
 
     // MARK: - Strip
@@ -283,6 +313,12 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
             x: 0, y: Self.glowMargin,
             width: stripWidth, height: ChannelCarouselMetrics.cardHeight)
         rebuildCards()
+        reportCenter()
+    }
+
+    private func reportCenter() {
+        guard isCarouselActive, entries.indices.contains(centeredIndex) else { return }
+        onChannelCentered?(entries[centeredIndex].channelId, visibleCards)
     }
 
     private var centerOffset: CGFloat { (stripClip.bounds.width - cardWidth) / 2 }
@@ -323,7 +359,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     /// arriving mid flight measures from where the strip actually is, which is
     /// what keeps a held press reading as one continuous run.
     private func move(by delta: Int) {
-        guard count > 1, delta != 0, !cards.isEmpty else { return }
+        guard isCarouselActive, count > 1, delta != 0, !cards.isEmpty else { return }
         let current =
             stripContainer.layer.presentation()?.frame.origin.x
             ?? stripContainer.frame.origin.x
@@ -347,10 +383,23 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     private func scheduleHeader() {
         headerTimer?.invalidate()
         clearHeader()
+        // Keep loading cards moving during a sustained hold, while the header
+        // stays debounced until the viewer settles on a station.
+        let time = now()
+        let reportImmediately = entries.indices.contains(centeredIndex)
+            && entries[centeredIndex].programLoading
+            && time - lastUnloadedReport >= Self.unloadedReportInterval
+        if reportImmediately {
+            lastUnloadedReport = time
+            reportCenter()
+        }
         headerTimer = Timer.scheduledTimer(
             withTimeInterval: Self.headerDebounce, repeats: false
         ) { [weak self] _ in
-            Task { @MainActor in self?.updateHeader() }
+            Task { @MainActor in
+                self?.updateHeader()
+                if !reportImmediately { self?.reportCenter() }
+            }
         }
     }
 
@@ -428,7 +477,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     func handleRemoteNavigation(_ command: String) {
-        guard !dismissed else { return }
+        guard isCarouselActive else { return }
         resetInactivity()
         switch command {
         case "moveleft": move(by: -1)
@@ -441,7 +490,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     private func tuneCenteredChannel() {
-        guard entries.indices.contains(centeredIndex) else { return }
+        guard isCarouselActive, entries.indices.contains(centeredIndex) else { return }
         let id = entries[centeredIndex].channelId
         dismissed = true
         stopTimers()
@@ -451,6 +500,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard isCarouselActive else { return }
         resetInactivity()
         for press in presses {
             switch press.type {
@@ -550,7 +600,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
     }
 
     @objc private func handleTouchTap(_ recognizer: UITapGestureRecognizer) {
-        guard !dismissed else { return }
+        guard isCarouselActive else { return }
         resetInactivity()
         guard scrim.bounds.contains(recognizer.location(in: scrim)) else {
             dismissCarousel()
@@ -569,7 +619,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
 
     private func resetInactivity() {
         inactivityTimer?.invalidate()
-        guard !dismissed else { return }
+        guard isCarouselActive else { return }
         inactivityTimer = Timer.scheduledTimer(
             withTimeInterval: carouselInactivity, repeats: false
         ) { [weak self] _ in

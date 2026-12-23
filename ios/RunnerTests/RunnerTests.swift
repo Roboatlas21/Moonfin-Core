@@ -74,6 +74,118 @@ private final class OverlayPair {
 
 final class RunnerTests: XCTestCase {
     @MainActor
+    func testCarouselDisappearanceClearsVisibilityAndReappearanceRestoresNavigation() {
+        let lineup = ChannelCarouselLineup([
+            "channelLineup": [["a", "1", "A"], ["b", "2", "B"]]
+        ])
+        let theme = ChannelCarouselTheme(
+            accent: .blue, surface: .black, surfaceVariant: .gray, onSurface: .white,
+            rangeTrack: .gray, rangeProgress: .blue, isGlass: false)
+        let overlay = ChannelCarouselOverlayViewController(
+            entries: lineup, startIndex: 0, theme: theme)
+        var counts: [Int] = []
+        var centeredIds: [String] = []
+        overlay.onChannelCentered = { id, count in
+            centeredIds.append(id)
+            counts.append(count)
+        }
+        overlay.loadViewIfNeeded()
+        overlay.view.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        overlay.viewDidLayoutSubviews()
+        XCTAssertGreaterThan(counts.last ?? 0, 0)
+        overlay.viewDidDisappear(false)
+        overlay.handleRemoteNavigation("moveright")
+        overlay.viewDidDisappear(false)
+        XCTAssertEqual(counts.filter { $0 == 0 }.count, 1)
+        XCTAssertEqual(counts.last, 0)
+        overlay.viewDidAppear(false)
+        XCTAssertEqual(centeredIds.last, "a")
+        XCTAssertGreaterThan(counts.last ?? 0, 0)
+        overlay.handleRemoteNavigation("moveright")
+        overlay.update(entries: lineup, theme: theme)
+        XCTAssertEqual(centeredIds.last, "b")
+        overlay.viewDidDisappear(false)
+        XCTAssertEqual(counts.filter { $0 == 0 }.count, 2)
+        XCTAssertEqual(counts.last, 0)
+    }
+
+    @MainActor
+    func testCarouselReportsUnloadedCardsDuringAHeldScroll() async {
+        let lineup = ChannelCarouselLineup([
+            "channelLineup": (0..<24).map { ["c\($0)", "\($0)", "Channel \($0)"] },
+            "channelList": (0..<9).map { ["id": "c\($0)", "programLoading": false] as [String: Any] }
+        ])
+        let theme = ChannelCarouselTheme(
+            accent: .blue, surface: .black, surfaceVariant: .gray, onSurface: .white,
+            rangeTrack: .gray, rangeProgress: .blue, isGlass: false)
+        var now: TimeInterval = 0
+        let overlay = ChannelCarouselOverlayViewController(
+            entries: lineup, startIndex: 0, theme: theme, now: { now })
+        let settled = XCTestExpectation(description: "Isolated press reports its center")
+        var centers: [String] = []
+        overlay.onChannelCentered = { id, _ in
+            centers.append(id)
+            if id == "c1" { settled.fulfill() }
+        }
+        overlay.loadViewIfNeeded()
+        overlay.view.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        overlay.viewDidLayoutSubviews()
+        defer { overlay.viewDidDisappear(false) }
+        overlay.handleRemoteNavigation("moveright")
+        let result = await XCTWaiter.fulfillment(of: [settled], timeout: 2)
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(centers, ["c0", "c1"])
+        for _ in 2...9 { overlay.handleRemoteNavigation("moveright") }
+        XCTAssertEqual(centers, ["c0", "c1", "c9"])
+        for _ in 0..<4 {
+            now += 0.11
+            overlay.handleRemoteNavigation("moveright")
+        }
+        XCTAssertEqual(centers, ["c0", "c1", "c9"])
+        now += 0.11
+        overlay.handleRemoteNavigation("moveright")
+        XCTAssertEqual(centers, ["c0", "c1", "c9", "c14"])
+
+        let title = overlay.view.subviews.first?.subviews.first?.subviews.first as? UILabel
+        XCTAssertNotNil(title)
+        let refreshed = ChannelCarouselLineup([
+            "channelList": [["id": "c14", "programName": "Fresh programme", "programLoading": false] as [String: Any]]
+        ], previous: lineup)
+        overlay.update(entries: refreshed, theme: theme)
+        XCTAssertEqual(title?.text, "")
+        let headerSettled = XCTestExpectation(description: "Header appears after scrolling settles")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            XCTAssertEqual(title?.text, "Fresh programme")
+            headerSettled.fulfill()
+        }
+        let headerResult = await XCTWaiter.fulfillment(of: [headerSettled], timeout: 2)
+        XCTAssertEqual(headerResult, .completed)
+    }
+
+    @MainActor
+    func testCarouselRefreshReusesTheLineupUntilTheGroupChanges() {
+        let initial = ChannelCarouselLineup([
+            "channelLineup": [["a", "1", "A"], ["b", "2", "B"]],
+            "channelList": [["id": "a", "programName": "Ended"]]
+        ])
+        let refreshed = ChannelCarouselLineup([
+            "selectedChannelIndex": 1,
+            "channelList": [["id": "b", "programName": "Live"]]
+        ], previous: initial)
+        XCTAssertFalse(refreshed.replaced)
+        XCTAssertEqual(refreshed.count, 2)
+        XCTAssertEqual(refreshed[0].channelName, "A")
+        XCTAssertTrue(refreshed[0].programLoading)
+        XCTAssertEqual(refreshed[refreshed.selectedIndex].programTitle, "Live")
+
+        let next = ChannelCarouselLineup([
+            "channelLineup": [["c", "3", "C"], ["d", "4", "D"]]
+        ], previous: refreshed)
+        XCTAssertTrue(next.replaced)
+        XCTAssertEqual(next.map(\.channelId), ["c", "d"])
+    }
+
+    @MainActor
     private func image() -> CGImage {
         UIGraphicsImageRenderer(size: CGSize(width: 100, height: 40)).image { context in
             UIColor.white.setFill()

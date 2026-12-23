@@ -100,10 +100,15 @@ class NativeApplePlayerBackend
 
   Stream<Map<String, dynamic>> get uiActionStream => _uiActionStream.stream;
 
-  Future<T?> _invoke<T>(String method, [dynamic arguments]) async {
+  Future<T?> _invoke<T>(String method, [
+    dynamic arguments,
+    VoidCallback? onSuccess,
+  ]) async {
     if (_disposed) return null;
     try {
-      return await _control.invokeMethod<T>(method, arguments);
+      final result = await _control.invokeMethod<T>(method, arguments);
+      onSuccess?.call();
+      return result;
     } on PlatformException catch (error) {
       _log(
         'Channel call $method failed code=${error.code}',
@@ -254,6 +259,8 @@ class NativeApplePlayerBackend
       case 'setSpeed':
       case 'setBitrate':
       case 'selectChannel':
+      case 'carouselCentered':
+      case 'carouselVisible':
       case 'openGuide':
       case 'guideButton':
       case 'record':
@@ -744,7 +751,10 @@ class NativeApplePlayerBackend
     bool? orientationLocked,
     bool splitAtFold = false,
     String liveChannelNumber = '',
+    List<List<String>>? channelLineup,
+    int? selectedChannelIndex,
     List<Map<String, dynamic>> channelList = const [],
+    VoidCallback? onSent,
     List<Map<String, dynamic>> streamStats = const [],
     List<String>? osdButtons,
     bool canBrowseEpisodes = false,
@@ -791,6 +801,8 @@ class NativeApplePlayerBackend
       'orientationLocked': ?orientationLocked,
       'splitAtFold': splitAtFold,
       'liveChannelNumber': liveChannelNumber,
+      'channelLineup': ?channelLineup,
+      'selectedChannelIndex': ?selectedChannelIndex,
       'channelList': channelList,
       'streamStats': streamStats,
       // The buttons the user left switched on, in their order. A caller with
@@ -827,7 +839,7 @@ class NativeApplePlayerBackend
       'keepClearOfIsland': _prefs.get(
         UserPreferences.keepVideoClearOfDynamicIsland,
       ),
-    });
+    }, onSent);
   }
 
   Future<void> showEpisodeBrowser(Map<String, dynamic> content) async {

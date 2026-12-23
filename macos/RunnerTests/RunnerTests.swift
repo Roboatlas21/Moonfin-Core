@@ -6,6 +6,23 @@ import XCTest
 
 @testable import Moonfin
 
+final class MacPlayerPanelTests: XCTestCase {
+    @MainActor
+    func testChannelVisibilityReportsDuringContinuousScrolling() {
+        var lastReport: TimeInterval = 0
+        var reportedSteps: [Int] = []
+        for step in 1...12 {
+            let time = Double(step) * 0.11
+            if MacPlayerPanel.visibilityReportDelay(sinceLastReport: time - lastReport) == 0 {
+                reportedSteps.append(step)
+                lastReport = time
+            }
+        }
+        XCTAssertEqual(reportedSteps, [5, 10])
+        XCTAssertEqual(MacPlayerPanel.visibilityReportDelay(sinceLastReport: 0.22), 150_000_000)
+    }
+}
+
 /// Subtitle overlay cue selection. The overlay holds the only copy of a sidecar
 /// track's cues (the engine publishes such a file once and clears its drain
 /// target), so anything it drops is gone for the rest of the session.
