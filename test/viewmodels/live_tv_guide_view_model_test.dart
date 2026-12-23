@@ -2670,9 +2670,18 @@ void main() {
   );
 
   test('channel favorites follow user-data updates and the favorites filter', () async {
-    _stubChannels(liveTv, [_channel('c1'), _channel('c2')]);
+    _stubChannels(liveTv, [_channel('c1', number: '1'), _channel('c2', number: '2')]);
     final vm = LiveTvGuideViewModel(client);
     await vm.load();
+    vm.setSortBy(ChannelSortBy.favoritesFirst);
+    final original = vm.filteredChannels;
+    userDataSync.requestFavorite('c2', true);
+    vm.syncChannelUserData();
+    expect(vm.filteredChannels.first.id, 'c2');
+    expect(original.last.isFavorite, isFalse);
+    userDataSync.failFavoriteChange('c2');
+    vm.syncChannelUserData();
+    expect(vm.filteredChannels.first.id, 'c1');
     vm.setFilter(GuideFilter.favorites);
     expect(vm.filteredChannels, isEmpty);
 

@@ -125,6 +125,25 @@ void main() {
   });
 
   group('notifications', () {
+    test('changed IDs belong to the current notification, even for nested writes', () {
+      sync.publish('same', {'Played': true});
+      final batches = <Iterable<String>?>[];
+      sync.addListener(() {
+        if (sync.changedItemIds?.contains('a') == true) {
+          sync.publish('nested', {'Played': true});
+        }
+      });
+      sync.addListener(() => batches.add(sync.changedItemIds));
+      sync.publishAll({
+        'a': {'IsFavorite': true},
+        'same': {'Played': true},
+        'b': {'IsFavorite': false},
+      });
+      expect(sync.changedItemIds, isNull);
+      sync.reset();
+      expect(batches, [['nested'], ['a', 'b'], null]);
+    });
+
     test('a real change notifies', () {
       var notified = 0;
       sync.addListener(() => notified++);
