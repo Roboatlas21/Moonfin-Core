@@ -839,6 +839,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   /// Only transfer unfiltered, live coverage for this viewer and recording state.
   GuideListingsSnapshot? snapshotListings(List<String> ids) {
     if (_lineupSession != userDataSync.session ||
+        _groupViewer != (userDataSync.session, _client.userId) ||
         _loadedRecordingRevision != liveTvRecordingRevision.value) {
       return null;
     }

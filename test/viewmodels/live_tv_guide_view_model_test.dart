@@ -1312,7 +1312,7 @@ void main() {
     expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
   });
 
-  for (final reason in ['window', 'recording', 'session', 'viewer', 'category']) {
+  for (final reason in ['window', 'recording', 'session', 'viewer', 'viewer before snapshot', 'category']) {
     testWidgets('carousel fetches listings when Guide cache cannot be used ($reason)', (tester) async {
       _stubChannels(liveTv, _numberedChannels(3));
       var now = firstWindow;
@@ -1322,6 +1322,7 @@ void main() {
         filter: reason == 'category' ? sportsFilter : all,
       );
       final channels = guide.surfingChannels;
+      if (reason == 'viewer before snapshot') when(() => client.userId).thenReturn('other');
       final snapshot = guide.snapshotListings(channels.map((c) => c.id).toList());
       if (reason == 'window') now = now.add(const Duration(hours: 3));
       if (reason == 'recording') notifyLiveTvRecordingsChanged();
