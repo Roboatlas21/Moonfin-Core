@@ -2747,6 +2747,31 @@ void main() {
     expect(vm.filteredChannels.single.id, 'c9');
   });
 
+  test('leaving an early-visible opening page preserves the live re-entry reload', () async {
+    _stubChannels(liveTv, [_channel('c0')]);
+    final first = Completer<Map<String, dynamic>>();
+    final later = Completer<Map<String, dynamic>>();
+    final windows = <DateTime>[];
+    stubListings((ids, start) {
+      if (!first.isCompleted) return first.future;
+      if (!later.isCompleted) return later.future;
+      return _listings(ids, start: start);
+    }, windows: windows);
+    final vm = makeGuide(now: () => firstWindow);
+    final opening = vm.load(windowStart: firstWindow);
+    await pumpEventQueue();
+    expect(vm.showingChannelsWhileLoading, isTrue);
+    await vm.setWindowStart(nextWindow);
+    first.complete(_listings(['c0'], start: firstWindow));
+    await pumpEventQueue();
+    expect(windows, [firstWindow, nextWindow]);
+    vm.resetWindowOnExit(windowStart: firstWindow);
+    later.complete(_listings(['c0'], start: nextWindow));
+    await opening;
+    await vm.reloadIfStale(windowStart: firstWindow);
+    expect(windows, [firstWindow, nextWindow, firstWindow]);
+  });
+
   test('moving the live window replaces a pending first category page', () async {
     _stubChannels(liveTv, [_channel('c0')]);
     final oldPage = Completer<Map<String, dynamic>>();

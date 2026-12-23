@@ -372,6 +372,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _loadGeneration = 0;
   (int, int, int)? _favoritesRestoreScope;
   bool _reloadOnEntry = false;
+  int _entryWindowRevision = 0;
 
   /// [liveTvRecordingRevision] as of the last complete load, so re-entry can
   /// tell that a recording changed elsewhere since.
@@ -1210,6 +1211,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     required bool livePosition,
   }) async {
     final loadGeneration = ++_loadGeneration;
+    final entryWindowRevision = _entryWindowRevision;
     final firstOpen = _lineupSession == null;
     final recordingRevision = liveTvRecordingRevision.value;
     int? openingCategoryActivation;
@@ -1291,7 +1293,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (!ownsLoad()) return;
       _state = GuideState.ready;
-      _reloadOnEntry = false;
+      if (entryWindowRevision == _entryWindowRevision) _reloadOnEntry = false;
       if (!reuseCachedPrograms) _loadedRecordingRevision = recordingRevision;
     } catch (e) {
       if (!ownsLoad()) return;
@@ -1770,7 +1772,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final now = _now();
     final nextStart =
         windowStart ?? DateTime(now.year, now.month, now.day, now.hour);
-    if (_windowStart != nextStart) _reloadOnEntry = true;
+    if (_windowStart != nextStart) {
+      _reloadOnEntry = true;
+      _entryWindowRevision++;
+    }
     _guideDate = now;
     _windowStart = nextStart;
     _windowEnd = _windowStart.add(_guideWindow);
