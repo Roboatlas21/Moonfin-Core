@@ -377,7 +377,8 @@ class ChannelCarouselPrewarm {
     }.toList();
   }
 
-  Future<void> ensureVisibleChannels(
+  /// Returns whether the initial visible load ran before being superseded.
+  Future<bool> ensureVisibleChannels(
     List<String> channelIds, {
     ({List<GuideChannel> channels, int center})? strip,
     bool Function()? isCurrent,
@@ -387,13 +388,13 @@ class ChannelCarouselPrewarm {
     bool current() =>
         !_disposed && identical(tune, _warmIds) && isCurrent?.call() != false;
     bool visible() => current() && isVisible?.call() != false;
-    if (!visible()) return;
+    if (!visible()) return false;
     viewModel.setVisibleCarouselChannels(channelIds);
-    Future<void> load(List<String> ids) async {
+    Future<bool> load(List<String> ids) async {
       while (_inFlight != null && !_disposed) {
         await _waitForExclusiveWork();
       }
-      if (!visible()) return;
+      if (!visible()) return false;
       await _runExclusive(
         () => viewModel.ensureProgramsForChannels(
           ids,
@@ -402,16 +403,18 @@ class ChannelCarouselPrewarm {
         ),
       );
       if (!_disposed) viewModel.scheduleBoundaryRefresh();
+      return true;
     }
 
     _visibleRetry?.cancel();
-    await load(strip == null
+    final attempted = await load(strip == null
         ? channelIds
         : _browseBatch(channelIds, strip.channels, strip.center));
     if (visible() && _missing(channelIds)) {
       _visibleRetry?.cancel();
       _visibleRetry = Timer(settleDelay, () => unawaited(load(channelIds)));
     }
+    return attempted;
   }
 
   Future<void> ensureReady() async {
@@ -822,8 +825,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         !_dismissed &&
         revision == widget.selectionRevision;
     bool isVisible() => isCurrent() && center == _centeredId;
+    var attempted = false;
     try {
-      await _prewarm.ensureVisibleChannels(
+      attempted = await _prewarm.ensureVisibleChannels(
         _neighborhood(),
         strip: (channels: _channels, center: _center),
         isCurrent: isCurrent,
@@ -832,7 +836,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     } catch (_) {
       // Keep cached cards until the next visible load or scheduled refresh.
     } finally {
-      if (isCurrent() && firstMissing != null &&
+      if (attempted && isCurrent() && firstMissing != null &&
           !_vm.hasUnfilteredListingsFor(firstMissing, at: _prewarm._now())) {
         _directionalBackoff?.cancel();
         _directionalBackoff = Timer(_blindThrottle, () {

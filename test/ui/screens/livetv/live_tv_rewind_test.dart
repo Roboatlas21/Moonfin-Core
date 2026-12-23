@@ -1624,6 +1624,39 @@ void main() {
     }
   });
 
+  testTvPlayer('a superseded directional preload does not wait for failure backoff', (tester) async {
+    final channels = [ard, for (var i = 1; i < 800; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final pendingRefresh = Completer<void>();
+    final requests = <List<String>>[];
+    await pumpGroupPlayer(tester, native: false, channels: channels, listings: (call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      requests.add(ids);
+      if (requests.length == 2) await pendingRefresh.future;
+      return {'Items': [for (final id in ids)
+        ...airingProgramme('p-$id', id, 'Live $id', DateTime.now(), minutesAgo: 5, minutesLeft: 30)['Items']]};
+    });
+    await openCarousel(tester, channels.map((c) => c.id).toList());
+    notifyLiveTvRecordingsChanged();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    try {
+      await tester.pump();
+      await tester.pump(kCarouselHoldStartDelay);
+      for (var i = 0; i < 8; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump(kCarouselHoldRepeatInterval);
+      }
+      expect(requests, hasLength(2));
+      pendingRefresh.complete();
+      await tester.pump();
+      expect(requests.skip(2).expand((ids) => ids), contains('c128'));
+    } finally {
+      if (!pendingRefresh.isCompleted) pendingRefresh.complete();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+    }
+  });
+
   testTvPlayer('native carousel fetches newly visible stations and drops ended programmes', (tester) async {
     final channels = [ard, for (var i = 1; i < 800; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final requests = <List<String>>[];
