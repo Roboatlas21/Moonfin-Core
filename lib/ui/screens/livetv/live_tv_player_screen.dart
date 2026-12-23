@@ -1219,14 +1219,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         guide?.cacheDirectCarouselListings(channelId, response,
             from: from, to: to, read: read, recordingRevision: recordingRevision);
       }
-      if (items.isEmpty) {
-        setState(() {
-          _currentProgram = null;
-          _recordingState = null;
-        });
-        return false;
-      }
-
+      final playbackTime = guide == null ? now : DateTime.now();
       Map<String, dynamic>? selected;
       DateTime? selectedStart;
       DateTime? selectedEnd;
@@ -1239,7 +1232,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         selected ??= raw;
         selectedStart ??= start;
         selectedEnd ??= end;
-        if (!now.isBefore(start) && now.isBefore(end)) {
+        if (!playbackTime.isBefore(start) && playbackTime.isBefore(end)) {
           selected = raw;
           selectedStart = start;
           selectedEnd = end;
@@ -1247,6 +1240,16 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         }
       }
 
+      // A carousel-backed player should agree with the cached current programme.
+      final scheduleGap = guide != null && selectedStart != null && selectedEnd != null &&
+          (playbackTime.isBefore(selectedStart) || !playbackTime.isBefore(selectedEnd));
+      if (items.isEmpty || scheduleGap) {
+        setState(() {
+          _currentProgram = null;
+          _recordingState = null;
+        });
+        return false;
+      }
       if (selected == null || selectedStart == null || selectedEnd == null) {
         return false;
       }

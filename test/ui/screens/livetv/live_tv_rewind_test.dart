@@ -1389,6 +1389,36 @@ void main() {
     expect(find.text('Live news'), findsWidgets);
   });
 
+  for (final upcoming in [false, true]) {
+    testTvPlayer('carousel programme gap stays empty after refresh (upcoming: $upcoming)', (tester) async {
+      final requests = <List<String>>[];
+      var recovered = false;
+      guideRequest(stubGuideGroups()).thenAnswer((call) async {
+        requests.add(call.namedArguments[#channelIds] as List<String>);
+        if (recovered) {
+          return airingProgramme('now', 'ard', 'Live news', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+        }
+        return {'Items': [
+          ...airingProgramme('other', 'ard', 'Outside airtime', DateTime.now(),
+              minutesAgo: upcoming ? -10 : 30, minutesLeft: upcoming ? 30 : -1)['Items'],
+          if (requests.length == 1)
+            ...airingProgramme('p', 'zdf', 'Cached match', DateTime.now(), minutesAgo: 1, minutesLeft: 30)['Items'],
+        ]};
+      });
+      await pumpPlayer(tester);
+      expect(requests.single, ['ard', 'zdf']);
+      expect(find.text('Outside airtime'), findsNothing);
+      await tester.pump(const Duration(minutes: 1));
+      expect(requests, [['ard', 'zdf'], ['ard']]);
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Outside airtime'), findsNothing);
+      recovered = true;
+      await tester.pump(const Duration(minutes: 1));
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Live news'), findsWidgets);
+    });
+  }
+
   for (final initiallyScheduled in [false, true]) {
     testTvPlayer('cached programme reflects external recording changes (cancel: $initiallyScheduled)', (tester) async {
       final api = stubGuideGroups();
