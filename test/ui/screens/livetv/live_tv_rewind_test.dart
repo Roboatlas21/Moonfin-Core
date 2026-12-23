@@ -1219,11 +1219,11 @@ void main() {
     });
   }
 
-  for (final (initiallyScheduled, timerLookupFails, keepControls) in [
-    (false, false, false), (true, false, false), (true, true, false),
-    (false, true, false), (false, true, true),
+  for (final (initiallyScheduled, timerLookupFails, keepControls, listingMetadata) in [
+    (false, false, false, true), (true, false, false, true), (true, true, false, true),
+    (false, true, false, true), (false, true, true, true), (true, true, false, false),
   ]) {
-    testTvPlayer('cached programme reflects external recording changes (cancel: $initiallyScheduled, timer failure: $timerLookupFails, visible: $keepControls)', (tester) async {
+    testTvPlayer('cached programme reflects external recording changes (cancel: $initiallyScheduled, timer failure: $timerLookupFails, visible: $keepControls, metadata: $listingMetadata)', (tester) async {
       if (keepControls) {
         await GetIt.instance<UserPreferences>().set(UserPreferences.controlsHideDelay, 120000);
       }
@@ -1236,8 +1236,8 @@ void main() {
         return {'Items': [
           if (ids.contains('ard')) {
             ...(page['Items'] as List).single as Map<String, dynamic>,
-            if (scheduled) 'TimerId': 'timer',
-            if (scheduled) 'SeriesTimerId': 'series',
+            if (scheduled && listingMetadata) 'TimerId': 'timer',
+            if (scheduled && listingMetadata) 'SeriesTimerId': 'series',
           },
         ]};
       }));

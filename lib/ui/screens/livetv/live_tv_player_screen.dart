@@ -1260,6 +1260,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       final selectedProgramEnd = selectedEnd;
 
       setState(() {
+        _recordingState = null;
         _updateCurrentProgram(GuideProgram(
           id: selectedMap['Id']?.toString() ?? '',
           channelId: channelId,
