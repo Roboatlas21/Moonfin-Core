@@ -292,6 +292,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   bool _didInitializeMiniPlayerMode = false;
   ({Object token, int navigation})? _pendingMiniPlayerLookup;
   bool _didRestoreInitialChannelFocus = false;
+  bool _openingChannelsVisible = false;
   bool _usedChannelSearch = false;
   bool _pickedFilter = false;
 
@@ -515,6 +516,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _onChanged() {
     if (!mounted) return;
+    final openingChannelsVisible = _vm.showingChannelsWhileLoading;
+    if (_openingChannelsVisible && !openingChannelsVisible &&
+        _vm.state == GuideState.error && _vm.programsHighWater == 0) {
+      _didRestoreInitialChannelFocus = false;
+      _didInitializeMiniPlayerMode = false;
+    }
+    _openingChannelsVisible = openingChannelsVisible;
     if (_vm.filter.isProgrammeCategory &&
         (!_showProgrammeCategories ||
             !_vm.availableProgrammeCategories.contains(_vm.filter))) {

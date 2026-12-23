@@ -659,6 +659,24 @@ void main() {
     });
   }
 
+  for (final mini in [false, true]) {
+    testTvGuide('Retry restores the tuned channel after the first listings failure (mini: $mini)', (tester) async {
+      final listings = Completer<void>();
+      final requests = stubListings((ids, _) async {
+        if (!listings.isCompleted) await listings.future;
+        return _schedule(ids);
+      });
+      await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch3');
+      await pumpGuide(tester, miniPlayerMode: mini, currentStation: mini ? 3 : null, settle: false);
+      expect(channelCells, findsWidgets);
+      listings.completeError(TimeoutException('first listings page'));
+      await _pumpFrames(tester);
+      await tapAndPump(tester, find.widgetWithText(OutlinedButton, 'Retry'));
+      expect(requests, hasLength(2));
+      expect(_focusedLabel(), 'GuideChannel:3');
+    });
+  }
+
   testTvGuide('Down from the mini-player reaches Guide Retry via Browse', (tester) async {
     when(() => liveTvApi.getChannels(
       sortBy: any(named: 'sortBy'),
