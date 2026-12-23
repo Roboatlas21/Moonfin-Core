@@ -666,6 +666,7 @@ void main() {
     await tester.pump(const Duration(seconds: 21));
 
     expect(vm.programLookups, lookupsBeforeElapsedTime);
+    vm.programmeNow = DateTime.now();
     List<ChannelCarouselEntry> entries() => tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels;
     final original = entries();
     final progress = original[10].progress;
