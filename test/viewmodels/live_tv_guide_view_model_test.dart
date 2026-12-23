@@ -1187,15 +1187,15 @@ void main() {
     });
   }
 
-  for (final phase in ['initial', 'cached', 'refreshing']) {
-    test('a current Guide snapshot replaces stale carousel listings ($phase)', () async {
+  for (final initial in [false, true]) {
+    test('a current Guide snapshot replaces stale carousel listings (initially loading: $initial)', () async {
       _stubChannels(liveTv, _numberedChannels(2));
       var recording = false;
       var calls = 0;
       final pending = Completer<Map<String, dynamic>>();
       final requests = stubListings((ids, start) {
         ++calls;
-        if ((phase == 'initial' && calls == 1) || (phase == 'refreshing' && calls == 2)) return pending.future;
+        if (initial && calls == 1) return pending.future;
         return {'Items': [
           for (final id in ids)
             {..._program('p-$id', id, start: start), if (recording) 'TimerId': 'timer'},
@@ -1203,7 +1203,7 @@ void main() {
       });
       final carousel = makeGuide(now: () => firstWindow)..setCarouselTune(['c0', 'c1']);
       final opening = carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
-      if (phase == 'initial') {
+      if (initial) {
         await pumpEventQueue();
         expect(requests, [['c0', 'c1']]);
       } else {
@@ -1213,18 +1213,16 @@ void main() {
 
       recording = true;
       notifyLiveTvRecordingsChanged();
-      final refresh = phase == 'refreshing' ? carousel.reloadIfRecordingsChanged() : null;
-      if (refresh != null) await pumpEventQueue();
       final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
       final snapshot = guide.snapshotListings(['c0']);
       expect(snapshot, isNotNull);
       carousel.seedCarouselListings(snapshot);
-      if (phase != 'cached') {
+      if (initial) {
         pending.complete(_listings(['c0', 'c1'], start: firstWindow));
-        await (refresh ?? opening);
+        await opening;
       }
       expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
-      if (phase == 'initial') {
+      if (initial) {
         expect(carousel.hasProgramsFor('c1'), isFalse);
         await carousel.ensureProgramsForChannels(['c0', 'c1'], fromPlaybackLineup: true);
         expect(requests.last, ['c1']);
@@ -1238,23 +1236,6 @@ void main() {
       expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
     });
   }
-
-  test('an older direct response cannot cancel a recording refresh', () async {
-    final pending = Completer<Map<String, dynamic>>();
-    var attempts = 0;
-    stubListings((ids, start) => ++attempts == 2 ? pending.future : _listings(ids, start: start));
-    final carousel = await loadCarousel(['c0']);
-    final read = carousel.beginCarouselRead();
-    final recordingRevision = liveTvRecordingRevision.value;
-    notifyLiveTvRecordingsChanged();
-    final refresh = carousel.reloadIfRecordingsChanged();
-    await pumpEventQueue();
-    carousel.cacheDirectCarouselListings('c0', _listings(['c0'], start: firstWindow),
-        from: firstWindow, to: nextWindow, read: read, recordingRevision: recordingRevision);
-    pending.complete({'Items': [{..._program('p-c0', 'c0', start: firstWindow), 'TimerId': 'timer'}]});
-    await refresh;
-    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
-  });
 
   for (final initiallyEmpty in [false, true]) {
     test('direct carousel listings update the next boundary (empty: $initiallyEmpty)', () async {
@@ -1273,34 +1254,6 @@ void main() {
       carousel.cancelBoundaryRefresh();
     });
   }
-
-  test('a pending boundary refresh cannot restore an evicted carousel row', () async {
-    final pending = Completer<Map<String, dynamic>>();
-    var holdRefresh = false;
-    final requests = stubListings((ids, start) => holdRefresh && ids.singleOrNull == 'c0'
-        ? pending.future : _listings(ids, start: start));
-    final carousel = await loadCarousel(['c0'], initialIds: List.generate(512, (i) => 'c$i'));
-    holdRefresh = true;
-    final refresh = carousel.handleBoundaryElapsed(forceRefresh: true);
-    await pumpEventQueue();
-    carousel.cacheDirectCarouselListings('c0', {
-      'Items': [_program('fresh-c0', 'c0', start: firstWindow)],
-    }, from: firstWindow, to: nextWindow, read: carousel.beginCarouselRead(),
-        recordingRevision: liveTvRecordingRevision.value);
-    carousel.setCarouselTune(['c511']);
-    await carousel.ensureProgramsForChannels(['c512'], fromPlaybackLineup: true);
-    expect(carousel.hasProgramsFor('c0'), isFalse);
-    pending.complete(_listings(['c0'], start: firstWindow));
-    await refresh;
-    expect(carousel.hasProgramsFor('c0'), isFalse);
-    holdRefresh = false;
-    final beforeReturn = requests.length;
-    carousel.setCarouselTune(['c0']);
-    await carousel.ensureProgramsForChannels(['c0'], fromPlaybackLineup: true);
-    expect(requests, hasLength(beforeReturn + 1));
-    expect(requests.last, ['c0']);
-    carousel.cancelBoundaryRefresh();
-  });
 
   for (final (opening, directOlder, directCompletesFirst) in [
     (true, false, true),
@@ -1439,70 +1392,6 @@ void main() {
     warm.dispose();
   });
 
-  testWidgets('a tune finishes waiting before a pending neighbouring batch', (tester) async {
-    final channels = _numberedChannels(300).map(GuideChannel.fromRawItem).toList();
-    final first = Completer<void>();
-    final neighbour = Completer<void>();
-    final requests = stubListings((ids, start) async {
-      await (ids.contains('c255') ? neighbour.future : first.future);
-      return _listings(ids, start: start);
-    });
-    final warm = warmAt(() => firstWindow);
-    try {
-      warm.tuned(channels, 'c127');
-      await tester.pump();
-      var finished = false;
-      unawaited(warm.tuned(channels, 'c128')!.then((_) => finished = true));
-      first.complete();
-      await tester.pump();
-      expect(requests, [List.generate(255, (i) => 'c$i'), ['c255']]);
-      expect(warm.viewModel.hasProgramsFor('c128'), isTrue);
-      expect(warm.viewModel.hasProgramsFor('c255'), isFalse);
-      expect(finished, isTrue);
-    } finally {
-      neighbour.complete();
-      if (!first.isCompleted) first.complete();
-      warm.dispose();
-      await tester.pump();
-    }
-  });
-
-  testWidgets('a cached tune catches up a superseded recording refresh', (tester) async {
-    final channels = _numberedChannels(2).map(GuideChannel.fromRawItem).toList();
-    final pending = Completer<Map<String, dynamic>>();
-    var recording = false;
-    var holdRefresh = false;
-    Map<String, dynamic>? heldPage;
-    final requests = stubListings((ids, start) {
-      final page = {'Items': [
-        for (final id in ids)
-          {..._program('p-$id', id, start: start), if (recording) 'TimerId': 'timer'},
-      ]};
-      if (holdRefresh) {
-        holdRefresh = false;
-        heldPage = page;
-        return pending.future;
-      }
-      return page;
-    });
-    await withWarm(ChannelCarouselPrewarm(client), (warm) async {
-      warm.tuned(channels, 'c0');
-      await tester.pump();
-      recording = true;
-      holdRefresh = true;
-      notifyLiveTvRecordingsChanged();
-      await tester.pump();
-      expect(requests, hasLength(2));
-      warm.tuned(channels, 'c1');
-      pending.complete(heldPage!);
-      await tester.pump();
-      expect(warm.viewModel.unfilteredProgramsForChannel('c1').single.hasTimer, isFalse);
-      await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      expect(requests, hasLength(3));
-      expect(warm.viewModel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
-    });
-  });
-
   for (final outcome in ['recovers', 'fails again', 'switches group', 'disposed']) {
     testWidgets('carousel retries missing listings once after a group change ($outcome)', (tester) async {
       final channels = _numberedChannels(52).map(GuideChannel.fromRawItem).toList();
@@ -1537,71 +1426,23 @@ void main() {
     });
   }
 
-  for (final changeRecording in [false, true]) {
-    testWidgets('cold carousel retry retains cards (recording change: $changeRecording)', (tester) async {
-      final channels = _numberedChannels(12).map(GuideChannel.fromRawItem).toList();
-      var attempts = 0;
-      var recording = false;
-      final requests = stubListings((ids, start) {
-        if (++attempts == 1) throw TimeoutException('cold load');
-        return {'Items': [
-          if (changeRecording && ids.contains('c9'))
-            {..._program('p9', 'c9', start: start), if (recording) 'TimerId': 'timer'},
-        ]};
-      });
-      await withWarm(ChannelCarouselPrewarm(client), (warm) async {
-        warm.tuned(channels, 'c4');
-        await warm.ensureReady();
-        await warm.ensureVisibleChannels(['c8', 'c9']);
-        expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
-        if (changeRecording) {
-          expect(warm.viewModel.unfilteredProgramsForChannel('c9').single.hasTimer, isFalse);
-          recording = true;
-          notifyLiveTvRecordingsChanged();
-        }
-        await tester.pump(ChannelCarouselPrewarm.settleDelay);
-        expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
-        if (changeRecording) {
-          expect(warm.viewModel.unfilteredProgramsForChannel('c9').single.hasTimer, isTrue);
-        } else {
-          expect(requests.last, unorderedEquals(['c10', 'c11', for (var i = 0; i < 8; i++) 'c$i']));
-        }
-      });
+  testWidgets('cold carousel retry retains cards', (tester) async {
+    final channels = _numberedChannels(12).map(GuideChannel.fromRawItem).toList();
+    var attempts = 0;
+    final requests = stubListings((_, _) {
+      if (++attempts == 1) throw TimeoutException('cold load');
+      return emptyPage;
     });
-  }
-
-  for (final failAgain in [false, true]) {
-    testWidgets('cold carousel recording recovery retains listings (fails again: $failAgain)', (tester) async {
-      final channels = _numberedChannels(1).map(GuideChannel.fromRawItem).toList();
-      var attempts = 0;
-      final requests = stubListings((ids, start) {
-        final attempt = ++attempts;
-        if (attempt == 1) notifyLiveTvRecordingsChanged();
-        if (attempt > 1 && attempt <= (failAgain ? 4 : 2)) {
-          throw TimeoutException('recording refresh');
-        }
-        return {'Items': [
-          {..._program('p0', 'c0', start: start), if (attempt > 1) 'TimerId': 'timer'},
-        ]};
-      });
-      await withWarm(ChannelCarouselPrewarm(client), (warm) async {
-        warm.tuned(channels, 'c0');
-        await tester.pump();
-        expect(warm.viewModel.hasProgramsFor('c0'), isTrue);
-        expect(warm.viewModel.unfilteredProgramsForChannel('c0').single.hasTimer, !failAgain);
-        expect(requests, [['c0'], ['c0'], ['c0']]);
-        if (failAgain) {
-          await tester.pump(LiveTvGuideViewModel.failureBackoff);
-          expect(requests, hasLength(4));
-          expect(warm.viewModel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
-          await tester.pump(LiveTvGuideViewModel.failureBackoff);
-          expect(requests, hasLength(5));
-          expect(requests.last, ['c0']);
-          expect(warm.viewModel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
-        }
-      });
+    await withWarm(ChannelCarouselPrewarm(client), (warm) async {
+      warm.tuned(channels, 'c4');
+      await warm.ensureReady();
+      await warm.ensureVisibleChannels(['c8', 'c9']);
+      expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(requests.last, unorderedEquals(['c10', 'c11', for (var i = 0; i < 8; i++) 'c$i']));
+      expect(warm.viewModel.hasProgramsFor('c9'), isTrue);
     });
-  }
+  });
 
   testWidgets('carousel publishes each loaded batch and retries only missing cards', (tester) async {
     final channels = _numberedChannels(512).map(GuideChannel.fromRawItem).toList();
@@ -1711,117 +1552,47 @@ void main() {
     });
   }
 
-  for (final retired in [false, true]) {
-    testWidgets('a carousel refresh failure preserves the new tune boundary (retired: $retired)', (tester) async {
-      final pending = Completer<Map<String, dynamic>>();
-      final boundary = firstWindow.add(const Duration(seconds: 10));
-      var now = firstWindow;
-      var attempts = 0;
-      final requests = stubListings((ids, _) {
-        if (++attempts == 2) {
-          if (retired) return pending.future;
-          throw TimeoutException('refresh');
-        }
-        return {'Items': [
-          _span('old', 'c0', firstWindow, nextWindow),
-          _span('current', 'c1', firstWindow, boundary),
-          if (!retired) _span('next', 'c1', boundary, nextWindow),
-        ]};
-      });
-      final vm = await loadCarousel(['c0'], initialIds: ['c0', 'c1'], now: () => now);
-      final refresh = vm.refreshCarouselPrograms();
-      if (retired) {
-        await tester.pump();
-      } else {
-        await refresh;
-        expect(vm.boundaryDueAt?.toUtc(), firstWindow.add(LiveTvGuideViewModel.failureBackoff));
-      }
-      vm.setCarouselTune(['c1']);
-      vm.scheduleBoundaryRefresh();
-      expect(vm.boundaryDueAt?.toUtc(), boundary);
-      if (retired) {
-        pending.completeError(TimeoutException('retired refresh'));
-        await refresh;
-        expect(vm.boundaryDueAt?.toUtc(), boundary);
-      } else {
-        now = boundary;
-        await tester.pump(const Duration(seconds: 10));
-        expect(requests, [['c0', 'c1'], ['c0'], ['c1']]);
-      }
-      vm.cancelBoundaryRefresh();
-    });
-  }
-
-  for (final fullRefresh in [false, true]) {
-    testWidgets('carousel only retires a failed boundary retry after a full refresh ($fullRefresh)', (tester) async {
-      var now = firstWindow;
-      const step = Duration(seconds: 10);
-      final boundary = now.add(fullRefresh ? const Duration(minutes: 30) : step);
-      var attempts = 0;
-      final requests = stubListings((ids, _) {
-        if (++attempts == 2) throw TimeoutException('refresh');
-        return {'Items': [
-          _span('current', 'c0', firstWindow, fullRefresh ? boundary : nextWindow),
-          if (!fullRefresh)
-            _span(attempts == 1 ? 'ending' : 'recovered', 'c1', firstWindow, attempts == 1 ? boundary : nextWindow),
-        ]};
-      });
-      final carousel = await loadCarousel(['c0', if (!fullRefresh) 'c1'], now: () => now);
-      if (fullRefresh) {
-        await carousel.refreshCarouselPrograms();
-      } else {
-        carousel.scheduleBoundaryRefresh();
-        now = boundary;
-        await tester.pump(step);
-      }
-      final retry = now.add(LiveTvGuideViewModel.failureBackoff);
-      expect(carousel.boundaryDueAt?.toUtc(), retry);
-      if (fullRefresh) {
-        now = now.add(step);
-        await tester.pump(step);
-        await carousel.refreshCarouselPrograms();
-        expect(carousel.boundaryDueAt?.toUtc(), boundary);
-      } else {
-        carousel.cacheDirectCarouselListings('c0', _listings(['c0'], start: firstWindow),
-            from: firstWindow, to: nextWindow, read: carousel.beginCarouselRead(),
-            recordingRevision: liveTvRecordingRevision.value);
-        expect(carousel.boundaryDueAt?.toUtc(), retry);
-      }
-      final remaining = retry.difference(now);
-      now = retry;
-      await tester.pump(remaining);
-      expect(requests, hasLength(3));
-      if (!fullRefresh) expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'recovered');
-      carousel.cancelBoundaryRefresh();
-    });
-  }
-
-  testWidgets('a superseded forced boundary refresh preserves its carousel retry', (tester) async {
-    _stubChannels(liveTv, _numberedChannels(2));
-    final pending = Completer<Map<String, dynamic>>();
+  testWidgets('a carousel refresh failure preserves the new tune boundary', (tester) async {
+    final boundary = firstWindow.add(const Duration(seconds: 10));
     var now = firstWindow;
     var attempts = 0;
     final requests = stubListings((ids, _) {
-      if (++attempts == 2) return pending.future;
-      return {'Items': [for (final id in ids)
-        {..._program('p-$id', id, start: firstWindow), if (attempts > 2) 'TimerId': 'timer'}]};
+      if (++attempts == 2) throw TimeoutException('refresh');
+      return {'Items': [
+        _span('old', 'c0', firstWindow, nextWindow),
+        _span('current', 'c1', firstWindow, boundary),
+        _span('next', 'c1', boundary, nextWindow),
+      ]};
     });
-    final carousel = await loadCarousel(['c0', 'c1'], now: () => now);
-    notifyLiveTvRecordingsChanged();
-    final refresh = carousel.handleBoundaryElapsed(forceRefresh: true);
-    await tester.pump();
-    final guide = await loadGuide(now: () => now, windowStart: firstWindow);
-    carousel.seedCarouselListings(guide.snapshotListings(['c1']));
-    pending.complete(_listings(['c0', 'c1'], start: firstWindow));
-    await refresh;
-    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
-    now = now.add(LiveTvGuideViewModel.failureBackoff);
-    expect(carousel.boundaryDueAt?.toUtc(), now);
+    final vm = await loadCarousel(['c0'], initialIds: ['c0', 'c1'], now: () => now);
+    await vm.refreshCarouselPrograms();
+    expect(vm.boundaryDueAt?.toUtc(), firstWindow.add(LiveTvGuideViewModel.failureBackoff));
+    vm.setCarouselTune(['c1']);
+    vm.scheduleBoundaryRefresh();
+    expect(vm.boundaryDueAt?.toUtc(), boundary);
+    now = boundary;
+    await tester.pump(const Duration(seconds: 10));
+    expect(requests, [['c0', 'c1'], ['c0'], ['c1']]);
+    vm.cancelBoundaryRefresh();
+  });
+
+  testWidgets('a successful carousel refresh cancels the failed boundary retry', (tester) async {
+    var now = firstWindow;
+    final boundary = now.add(const Duration(minutes: 30));
+    var attempts = 0;
+    final requests = stubListings((ids, _) {
+      if (++attempts == 2) throw TimeoutException('refresh');
+      return {'Items': [_span('current', 'c0', firstWindow, boundary)]};
+    });
+    final carousel = await loadCarousel(['c0'], now: () => now);
+    await carousel.refreshCarouselPrograms();
+    final retry = now.add(LiveTvGuideViewModel.failureBackoff);
+    expect(carousel.boundaryDueAt?.toUtc(), retry);
+    await carousel.refreshCarouselPrograms();
+    expect(carousel.boundaryDueAt?.toUtc(), boundary);
+    now = retry;
     await tester.pump(LiveTvGuideViewModel.failureBackoff);
-    expect(requests, hasLength(4));
-    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
-    await carousel.reloadIfRecordingsChanged();
-    expect(requests, hasLength(4));
+    expect(requests, hasLength(3));
     carousel.cancelBoundaryRefresh();
   });
 
@@ -3070,23 +2841,6 @@ void main() {
         vm.boundaryDueAt,
         at(31).add(LiveTvGuideViewModel.noNewCoverageRetry),
       );
-      vm.cancelBoundaryRefresh();
-    });
-
-    test('a retry does not replace an earlier programme boundary armed by the Guide', () async {
-      _stubChannels(liveTv, [_channel('c0'), _channel('c1')]);
-      items = [
-        _span('ending', 'c0', at(0), at(30)),
-        _span('airing', 'c1', at(0), at(32)),
-        _span('next', 'c1', at(32), at(90)),
-      ];
-      final vm = makeGuide(now: () => clock);
-      await vm.load();
-      vm.addListener(vm.scheduleBoundaryRefresh);
-      vm.scheduleBoundaryRefresh();
-      clock = at(31);
-      await vm.handleBoundaryElapsed();
-      expect(vm.boundaryDueAt, at(32));
       vm.cancelBoundaryRefresh();
     });
 

@@ -342,22 +342,6 @@ void main() {
     }
   });
 
-  testWidgets('30k carousel only resolves programmes near the viewport', (tester) async {
-    final vm = await pumpOverlay(tester, channelCount: 30000);
-    await tester.pumpAndSettle();
-    final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
-    expect(strip.channels, hasLength(30000));
-    final initial = vm.programLookups;
-    vm.changeProgram();
-    await tester.pump();
-    // Cached cards are rechecked as visible widgets rebuild. Even several
-    // viewport builds must resolve only a tiny fraction of the lineup.
-    expect(initial, lessThan(50));
-    expect(vm.programLookups - initial, lessThan(50));
-    expect(find.text('Show ch10 updated (S6:E19)'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   testWidgets('group carousel uses the adopted lineup metadata and order', (tester) async {
     final client = _CarouselClient();
     final images = _CarouselImages();
@@ -779,13 +763,18 @@ void main() {
     (tester) async {
       final vm = await pumpOverlay(
         tester,
+        channelCount: 30000,
         inactivity: const Duration(minutes: 10),
       );
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Show ch10 (S6:E19)'), findsOneWidget);
+      expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels, hasLength(30000));
+      final initial = vm.programLookups;
+      expect(initial, lessThan(50));
 
       vm.changeProgram();
       await tester.pump();
+      expect(vm.programLookups - initial, lessThan(50));
 
       final header = find.byKey(const ValueKey('carousel-program-header'));
       expect(
