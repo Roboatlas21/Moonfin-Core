@@ -638,6 +638,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       if (lineupChanged) _updateFavorites(widget.channels);
       return;
     }
+    _directionalBackoff?.cancel();
     if (lineupChanged) {
       _channels = _playbackLineup(widget.channels);
       if (_channels.isNotEmpty) _ready = true;
@@ -658,6 +659,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     WidgetsBinding.instance.removeObserver(this);
     _headerTimer?.cancel();
     _loadTimer?.cancel();
+    _directionalBackoff?.cancel();
     _hideTimer?.cancel();
     userDataSync.removeListener(_onChannelUserDataChanged);
     _vm.removeListener(_onDataChanged);
@@ -780,6 +782,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   /// repeated key event.
   static const _blindThrottle = Duration(milliseconds: 500);
   DateTime? _lastBlindLoad;
+  Timer? _directionalBackoff;
 
   void _scheduleVisibleLoad() {
     _loadTimer?.cancel();
@@ -787,7 +790,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     // A held scroll can keep the debounce from firing. Start the next batch
     // as soon as it reaches the lookahead threshold instead.
     if (_ready && _prewarm._browsePreload(_channels, _center) != null) {
-      unawaited(_loadVisible());
+      if (_directionalBackoff?.isActive != true) unawaited(_loadVisible());
       return;
     }
     if (_ready && _vm.unfilteredProgramsForChannel(_centeredId).isEmpty) {
@@ -811,6 +814,9 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _loadingVisible = true;
     final revision = widget.selectionRevision;
     final center = _centeredId;
+    final preload = _prewarm._browsePreload(_channels, _center);
+    final firstMissing = preload == null ? null :
+        _channels[(_center + preload.step * preload.offset) % _channels.length].id;
     bool isCurrent() =>
         mounted &&
         !_dismissed &&
@@ -826,6 +832,13 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     } catch (_) {
       // Keep cached cards until the next visible load or scheduled refresh.
     } finally {
+      if (isCurrent() && firstMissing != null &&
+          !_vm.hasUnfilteredListingsFor(firstMissing, at: _prewarm._now())) {
+        _directionalBackoff?.cancel();
+        _directionalBackoff = Timer(_blindThrottle, () {
+          if (mounted && !_dismissed) _scheduleVisibleLoad();
+        });
+      }
       _loadingVisible = false;
       if (mounted && !_dismissed && _loadAgain) {
         _loadAgain = false;

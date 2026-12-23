@@ -784,17 +784,23 @@ void main() {
 
   testTvPlayer('a late group tune replaces the early carousel refresh lineup', (tester) async {
     final initial = holdNextTune();
+    final channels = [for (var i = 0; i < 300; i++)
+      if (i == 150) ard else GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final requests = <List<String>>[];
-    await pumpGroupPlayer(tester, native: false, carouselChannels: const [ardRow, zdfRow], listings: (call) async {
+    final api = stubGuideGroups(carouselChannels: const [ardRow, zdfRow]);
+    guideRequest(api).thenAnswer((call) async {
       requests.add(call.namedArguments[#channelIds] as List<String>);
       return const {'Items': []};
     });
+    await pumpPlayer(tester, home: LiveTvPlayerScreen(channels: channels, startIndex: 150, guideFilter: sports));
     await openNews(tester);
     final ready = holdNextTune();
     await tapZdf(tester);
     await tester.pump();
     await expireTune(tester);
-    await openCarousel(tester, ['ard']);
+    requests.clear();
+    await openCarousel(tester, channels.map((c) => c.id).toList(), selected: ard);
+    expect(requests.first, carouselInitialNeighborhood(channels, 150, 127));
     await releaseAndSettle(tester, ready);
     expectCarousel(tester, ['zdf', 'news24'], selected: zdf);
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
@@ -1556,6 +1562,42 @@ void main() {
       if (!pending.isCompleted) pending.complete();
       if (held) await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
+    }
+  });
+
+  testTvPlayer('held carousel scrolling backs off after a fast directional failure', (tester) async {
+    final channels = [ard, for (var i = 1; i < 800; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final requests = <List<String>>[];
+    var fail = true;
+    await pumpGroupPlayer(tester, native: false, channels: channels, listings: (call) async {
+      final ids = call.namedArguments[#channelIds] as List<String>;
+      requests.add(ids);
+      if (fail && ids.contains('c128')) throw TimeoutException('directional request');
+      return {'Items': [for (final id in ids)
+        ...airingProgramme('p-$id', id, 'Live $id', DateTime.now(), minutesAgo: 5, minutesLeft: 30)['Items']]};
+    });
+    await openCarousel(tester, channels.map((c) => c.id).toList());
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    try {
+      await tester.pump();
+      await tester.pump(kCarouselHoldStartDelay);
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump(kCarouselHoldRepeatInterval);
+      }
+      expect(requests, hasLength(2));
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump(kCarouselHoldRepeatInterval);
+      }
+      expect(requests, hasLength(2));
+      fail = false;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(requests, hasLength(3));
+      expect(requests.last, List.generate(256, (i) => 'c${128 + i}'));
+    } finally {
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
     }
   });
 
