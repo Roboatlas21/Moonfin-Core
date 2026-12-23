@@ -182,6 +182,15 @@ void main() {
       ChannelCarouselPrewarm(client, now: now,
           viewModelFactory: (client) => LiveTvGuideViewModel(client, now: now));
 
+  Future<LiveTvGuideViewModel> loadCarousel(List<String> tuned, {
+    List<String>? initialIds,
+    DateTime Function()? now,
+  }) async {
+    final vm = makeGuide(now: now ?? () => firstWindow)..setCarouselTune(tuned);
+    await vm.load(initialChannelIds: initialIds ?? tuned, windowStart: firstWindow);
+    return vm;
+  }
+
   Future<void> withWarm(ChannelCarouselPrewarm warm,
       Future<void> Function(ChannelCarouselPrewarm) run) async {
     try {
@@ -1178,55 +1187,63 @@ void main() {
     });
   }
 
-  for (final interrupted in [false, true]) {
-    test('a current Guide snapshot replaces stale carousel recording badges (interrupted: $interrupted)', () async {
+  for (final phase in ['initial', 'cached', 'refreshing']) {
+    test('a current Guide snapshot replaces stale carousel listings ($phase)', () async {
       _stubChannels(liveTv, _numberedChannels(2));
       var recording = false;
       var calls = 0;
       final pending = Completer<Map<String, dynamic>>();
       final requests = stubListings((ids, start) {
-        if (++calls == 2 && interrupted) return pending.future;
+        ++calls;
+        if ((phase == 'initial' && calls == 1) || (phase == 'refreshing' && calls == 2)) return pending.future;
         return {'Items': [
           for (final id in ids)
             {..._program('p-$id', id, start: start), if (recording) 'TimerId': 'timer'},
         ]};
       });
-      final carousel = makeGuide(now: () => firstWindow);
-      carousel.setCarouselTune(['c0', 'c1']);
-      await carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
-      expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
+      final carousel = makeGuide(now: () => firstWindow)..setCarouselTune(['c0', 'c1']);
+      final opening = carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+      if (phase == 'initial') {
+        await pumpEventQueue();
+        expect(requests, [['c0', 'c1']]);
+      } else {
+        await opening;
+        expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
+      }
 
       recording = true;
       notifyLiveTvRecordingsChanged();
-      final refresh = interrupted ? carousel.reloadIfRecordingsChanged() : null;
-      if (interrupted) await pumpEventQueue();
+      final refresh = phase == 'refreshing' ? carousel.reloadIfRecordingsChanged() : null;
+      if (refresh != null) await pumpEventQueue();
       final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
       final snapshot = guide.snapshotListings(['c0']);
       expect(snapshot, isNotNull);
       carousel.seedCarouselListings(snapshot);
-      if (refresh != null) {
+      if (phase != 'cached') {
         pending.complete(_listings(['c0', 'c1'], start: firstWindow));
-        await refresh;
+        await (refresh ?? opening);
       }
       expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
-      expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isFalse);
-
-      final before = requests.length;
-      await carousel.reloadIfRecordingsChanged();
-      expect(requests, hasLength(before + 1));
-      expect(requests.last, ['c0', 'c1']);
+      if (phase == 'initial') {
+        expect(carousel.hasProgramsFor('c1'), isFalse);
+        await carousel.ensureProgramsForChannels(['c0', 'c1'], fromPlaybackLineup: true);
+        expect(requests.last, ['c1']);
+      } else {
+        expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isFalse);
+        final before = requests.length;
+        await carousel.reloadIfRecordingsChanged();
+        expect(requests, hasLength(before + 1));
+        expect(requests.last, ['c0', 'c1']);
+      }
       expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
     });
   }
 
   test('an older direct response cannot cancel a recording refresh', () async {
-    _stubChannels(liveTv, _numberedChannels(1));
     final pending = Completer<Map<String, dynamic>>();
     var attempts = 0;
     stubListings((ids, start) => ++attempts == 2 ? pending.future : _listings(ids, start: start));
-    final carousel = makeGuide(now: () => firstWindow);
-    carousel.setCarouselTune(['c0']);
-    await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
+    final carousel = await loadCarousel(['c0']);
     final read = carousel.beginCarouselRead();
     final recordingRevision = liveTvRecordingRevision.value;
     notifyLiveTvRecordingsChanged();
@@ -1239,34 +1256,12 @@ void main() {
     expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
   });
 
-  test('the first carousel batch cannot overwrite a newer direct response', () async {
-    _stubChannels(liveTv, _numberedChannels(2));
-    final pending = Completer<Map<String, dynamic>>();
-    stubListings((ids, start) => pending.future);
-    final carousel = makeGuide(now: () => firstWindow);
-    carousel.setCarouselTune(['c0', 'c1']);
-    final opening = carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
-    await pumpEventQueue();
-    expect(carousel.hasProgramsFor('c0'), isFalse);
-    carousel.cacheDirectCarouselListings('c0', {
-      'Items': [_program('fresh-c0', 'c0', start: firstWindow)],
-    }, from: firstWindow, to: nextWindow, read: carousel.beginCarouselRead(),
-        recordingRevision: liveTvRecordingRevision.value);
-    pending.complete(_listings(['c0', 'c1'], start: firstWindow));
-    await opening;
-    expect(carousel.unfilteredProgramsForChannel('c0').single.id, 'fresh-c0');
-    expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'p-c1');
-  });
-
   for (final initiallyEmpty in [false, true]) {
     test('direct carousel listings update the next boundary (empty: $initiallyEmpty)', () async {
-      _stubChannels(liveTv, _numberedChannels(1));
       stubListings((_, _) => initiallyEmpty ? emptyPage : {
         'Items': [_span('old', 'c0', firstWindow, nextWindow)],
       });
-      final carousel = makeGuide(now: () => firstWindow);
-      carousel.setCarouselTune(['c0']);
-      await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
+      final carousel = await loadCarousel(['c0']);
       carousel.scheduleBoundaryRefresh();
       expect(carousel.boundaryDueAt?.toUtc(), initiallyEmpty ? null : nextWindow);
       final boundary = firstWindow.add(const Duration(seconds: 10));
@@ -1280,14 +1275,11 @@ void main() {
   }
 
   test('a pending boundary refresh cannot restore an evicted carousel row', () async {
-    _stubChannels(liveTv, _numberedChannels(513));
     final pending = Completer<Map<String, dynamic>>();
     var holdRefresh = false;
     final requests = stubListings((ids, start) => holdRefresh && ids.singleOrNull == 'c0'
         ? pending.future : _listings(ids, start: start));
-    final carousel = makeGuide(now: () => firstWindow);
-    carousel.setCarouselTune(['c0']);
-    await carousel.load(initialChannelIds: List.generate(512, (i) => 'c$i'), windowStart: firstWindow);
+    final carousel = await loadCarousel(['c0'], initialIds: List.generate(512, (i) => 'c$i'));
     holdRefresh = true;
     final refresh = carousel.handleBoundaryElapsed(forceRefresh: true);
     await pumpEventQueue();
@@ -1310,62 +1302,44 @@ void main() {
     carousel.cancelBoundaryRefresh();
   });
 
-  for (final directOlder in [false, true]) {
-    for (final directCompletesFirst in [false, true]) {
-      test('carousel preserves request order (direct older: $directOlder, completes first: $directCompletesFirst)', () async {
-        _stubChannels(liveTv, _numberedChannels(2));
-        final pending = Completer<Map<String, dynamic>>();
-        var attempts = 0;
-        stubListings((ids, start) => ++attempts == 2 ? pending.future : _listings(ids, start: start));
-        final carousel = makeGuide(now: () => firstWindow);
-        carousel.setCarouselTune(['c0', 'c1']);
-        await carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
-        final revision = liveTvRecordingRevision.value;
-        var read = directOlder ? carousel.beginCarouselRead() : null;
-        final refresh = carousel.replacePrograms(channelIds: ['c0', 'c1'], from: firstWindow, to: nextWindow);
-        await pumpEventQueue();
-        read ??= carousel.beginCarouselRead();
-        Future<void> finishRefresh() async {
-          pending.complete({'Items': [
-            _program('p-c0', 'c0', start: firstWindow),
-            _program('fresh-c1', 'c1', start: firstWindow),
-          ]});
-          await refresh;
-        }
-        if (!directCompletesFirst) await finishRefresh();
-        carousel.cacheDirectCarouselListings('c0', emptyPage, from: firstWindow, to: nextWindow,
-            read: read, recordingRevision: revision);
-        if (directCompletesFirst) await finishRefresh();
-        expect(carousel.unfilteredProgramsForChannel('c0'), directOlder ? isNotEmpty : isEmpty);
-        expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'fresh-c1');
-      });
-    }
-  }
-
-  test('pending carousel listings cannot overwrite a newer Guide snapshot', () async {
-    _stubChannels(liveTv, _numberedChannels(2));
-    final pending = Completer<Map<String, dynamic>>();
-    var attempts = 0;
-    final requests = stubListings((ids, start) {
-      if (++attempts == 1) return pending.future;
-      return {'Items': [for (final id in ids) {..._program('p-$id', id, start: start), 'TimerId': 'timer'}]};
+  for (final (opening, directOlder, directCompletesFirst) in [
+    (true, false, true),
+    for (final older in [false, true]) for (final first in [false, true]) (false, older, first),
+  ]) {
+    test('carousel preserves request order (opening: $opening, direct older: $directOlder, completes first: $directCompletesFirst)', () async {
+      final pending = Completer<Map<String, dynamic>>();
+      var attempts = 0;
+      stubListings((ids, start) => ++attempts == (opening ? 1 : 2) ? pending.future : _listings(ids, start: start));
+      final carousel = makeGuide(now: () => firstWindow)..setCarouselTune(['c0', 'c1']);
+      final revision = liveTvRecordingRevision.value;
+      final load = carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+      if (!opening) await load;
+      var read = directOlder ? carousel.beginCarouselRead() : null;
+      final refresh = opening ? load : carousel.replacePrograms(channelIds: ['c0', 'c1'], from: firstWindow, to: nextWindow);
+      await pumpEventQueue();
+      if (opening) expect(carousel.hasProgramsFor('c0'), isFalse);
+      read ??= carousel.beginCarouselRead();
+      Future<void> finishRefresh() async {
+        pending.complete({'Items': [
+          _program('p-c0', 'c0', start: firstWindow),
+          _program('fresh-c1', 'c1', start: firstWindow),
+        ]});
+        await refresh;
+      }
+      if (!directCompletesFirst) await finishRefresh();
+      carousel.cacheDirectCarouselListings('c0', opening ? {
+        'Items': [_program('fresh-c0', 'c0', start: firstWindow)],
+      } : emptyPage, from: firstWindow, to: nextWindow, read: read, recordingRevision: revision);
+      if (directCompletesFirst) await finishRefresh();
+      final c0 = carousel.unfilteredProgramsForChannel('c0');
+      if (opening) {
+        expect(c0.single.id, 'fresh-c0');
+      } else {
+        expect(c0, directOlder ? isNotEmpty : isEmpty);
+      }
+      expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'fresh-c1');
     });
-    final carousel = makeGuide(now: () => firstWindow);
-    carousel.setCarouselTune(['c0', 'c1']);
-    final opening = carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
-    await pumpEventQueue();
-    expect(requests, [['c0', 'c1']]);
-    notifyLiveTvRecordingsChanged();
-    final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
-    carousel.seedCarouselListings(guide.snapshotListings(['c0']));
-    pending.complete(_listings(['c0', 'c1'], start: firstWindow));
-    await opening;
-    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
-    expect(carousel.hasProgramsFor('c1'), isFalse);
-    await carousel.ensureProgramsForChannels(['c0', 'c1'], fromPlaybackLineup: true);
-    expect(requests.last, ['c1']);
-    expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
-  });
+  }
 
   for (final reason in ['window', 'recording', 'session', 'viewer', 'viewer before snapshot', 'category']) {
     testWidgets('carousel fetches listings when Guide cache cannot be used ($reason)', (tester) async {
@@ -1531,9 +1505,7 @@ void main() {
 
   for (final outcome in ['recovers', 'fails again', 'switches group', 'disposed']) {
     testWidgets('carousel retries missing listings once after a group change ($outcome)', (tester) async {
-      final rows = _numberedChannels(52);
-      _stubChannels(liveTv, rows);
-      final channels = rows.map(GuideChannel.fromRawItem).toList();
+      final channels = _numberedChannels(52).map(GuideChannel.fromRawItem).toList();
       var attempts = 0;
       final requests = stubListings((ids, start) {
         if (ids.contains('c51') && (++attempts == 1 || outcome == 'fails again')) {
@@ -1679,9 +1651,7 @@ void main() {
   });
 
   testWidgets('carousel retries a warm batch superseded by a programme boundary', (tester) async {
-    final rows = _numberedChannels(52);
-    _stubChannels(liveTv, rows);
-    final channels = rows.map(GuideChannel.fromRawItem).toList();
+    final channels = _numberedChannels(52).map(GuideChannel.fromRawItem).toList();
     var now = firstWindow;
     final boundary = now.add(const Duration(seconds: 3));
     final pending = Completer<Map<String, dynamic>>();
@@ -1725,12 +1695,9 @@ void main() {
 
   for (final resetSession in [false, true]) {
     test('a targeted carousel reload clears listings after a viewer change (session reset: $resetSession)', () async {
-      _stubChannels(liveTv, _numberedChannels(1));
       var title = 'old';
       final requests = stubListings((ids, start) => {'Items': [_program(title, 'c0', start: start)]});
-      final carousel = makeGuide(now: () => firstWindow);
-      carousel.setCarouselTune(['c0']);
-      await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
+      final carousel = await loadCarousel(['c0']);
       expect(carousel.unfilteredProgramsForChannel('c0').single.id, 'old');
       if (resetSession) {
         userDataSync.reset();
@@ -1744,126 +1711,90 @@ void main() {
     });
   }
 
-  test('the full Guide keeps pages beyond the carousel cache limit', () async {
-    _stubChannels(liveTv, _numberedChannels(550));
-    stubListings((ids, start) => _listings(ids, start: start));
-    final vm = await loadGuide();
-    for (var i = 1; i < 11; i++) {
-      await vm.loadMorePrograms();
-    }
-    expect(vm.filteredChannels.where((c) => vm.programsForChannel(c.id).isNotEmpty), hasLength(550));
-  });
-
-  testWidgets('a retired carousel refresh failure preserves the new tune boundary', (tester) async {
-    _stubChannels(liveTv, _numberedChannels(2));
-    final pending = Completer<Map<String, dynamic>>();
-    final boundary = firstWindow.add(const Duration(seconds: 10));
-    var attempts = 0;
-    stubListings((ids, _) {
-      if (++attempts == 2) return pending.future;
-      return {'Items': [
-        _span('old', 'c0', firstWindow, nextWindow),
-        _span('current', 'c1', firstWindow, boundary),
-      ]};
+  for (final retired in [false, true]) {
+    testWidgets('a carousel refresh failure preserves the new tune boundary (retired: $retired)', (tester) async {
+      final pending = Completer<Map<String, dynamic>>();
+      final boundary = firstWindow.add(const Duration(seconds: 10));
+      var now = firstWindow;
+      var attempts = 0;
+      final requests = stubListings((ids, _) {
+        if (++attempts == 2) {
+          if (retired) return pending.future;
+          throw TimeoutException('refresh');
+        }
+        return {'Items': [
+          _span('old', 'c0', firstWindow, nextWindow),
+          _span('current', 'c1', firstWindow, boundary),
+          if (!retired) _span('next', 'c1', boundary, nextWindow),
+        ]};
+      });
+      final vm = await loadCarousel(['c0'], initialIds: ['c0', 'c1'], now: () => now);
+      final refresh = vm.refreshCarouselPrograms();
+      if (retired) {
+        await tester.pump();
+      } else {
+        await refresh;
+        expect(vm.boundaryDueAt?.toUtc(), firstWindow.add(LiveTvGuideViewModel.failureBackoff));
+      }
+      vm.setCarouselTune(['c1']);
+      vm.scheduleBoundaryRefresh();
+      expect(vm.boundaryDueAt?.toUtc(), boundary);
+      if (retired) {
+        pending.completeError(TimeoutException('retired refresh'));
+        await refresh;
+        expect(vm.boundaryDueAt?.toUtc(), boundary);
+      } else {
+        now = boundary;
+        await tester.pump(const Duration(seconds: 10));
+        expect(requests, [['c0', 'c1'], ['c0'], ['c1']]);
+      }
+      vm.cancelBoundaryRefresh();
     });
-    final vm = makeGuide(now: () => firstWindow);
-    vm.setCarouselTune(['c0']);
-    await vm.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
-    final retired = vm.refreshCarouselPrograms();
-    await tester.pump();
-    vm.setCarouselTune(['c1']);
-    vm.scheduleBoundaryRefresh();
-    expect(vm.boundaryDueAt?.toUtc(), boundary);
-    pending.completeError(TimeoutException('retired refresh'));
-    await retired;
-    expect(vm.boundaryDueAt?.toUtc(), boundary);
-    vm.cancelBoundaryRefresh();
-  });
+  }
 
-  testWidgets('a pending carousel retry preserves an earlier tune boundary', (tester) async {
-    _stubChannels(liveTv, _numberedChannels(2));
-    final boundary = firstWindow.add(const Duration(seconds: 10));
-    var now = firstWindow;
-    var attempts = 0;
-    final requests = stubListings((ids, _) {
-      if (++attempts == 2) throw TimeoutException('refresh');
-      return {'Items': [
-        _span('old', 'c0', firstWindow, nextWindow),
-        _span('current', 'c1', firstWindow, boundary),
-        _span('next', 'c1', boundary, nextWindow),
-      ]};
+  for (final fullRefresh in [false, true]) {
+    testWidgets('carousel only retires a failed boundary retry after a full refresh ($fullRefresh)', (tester) async {
+      var now = firstWindow;
+      const step = Duration(seconds: 10);
+      final boundary = now.add(fullRefresh ? const Duration(minutes: 30) : step);
+      var attempts = 0;
+      final requests = stubListings((ids, _) {
+        if (++attempts == 2) throw TimeoutException('refresh');
+        return {'Items': [
+          _span('current', 'c0', firstWindow, fullRefresh ? boundary : nextWindow),
+          if (!fullRefresh)
+            _span(attempts == 1 ? 'ending' : 'recovered', 'c1', firstWindow, attempts == 1 ? boundary : nextWindow),
+        ]};
+      });
+      final carousel = await loadCarousel(['c0', if (!fullRefresh) 'c1'], now: () => now);
+      if (fullRefresh) {
+        await carousel.refreshCarouselPrograms();
+      } else {
+        carousel.scheduleBoundaryRefresh();
+        now = boundary;
+        await tester.pump(step);
+      }
+      final retry = now.add(LiveTvGuideViewModel.failureBackoff);
+      expect(carousel.boundaryDueAt?.toUtc(), retry);
+      if (fullRefresh) {
+        now = now.add(step);
+        await tester.pump(step);
+        await carousel.refreshCarouselPrograms();
+        expect(carousel.boundaryDueAt?.toUtc(), boundary);
+      } else {
+        carousel.cacheDirectCarouselListings('c0', _listings(['c0'], start: firstWindow),
+            from: firstWindow, to: nextWindow, read: carousel.beginCarouselRead(),
+            recordingRevision: liveTvRecordingRevision.value);
+        expect(carousel.boundaryDueAt?.toUtc(), retry);
+      }
+      final remaining = retry.difference(now);
+      now = retry;
+      await tester.pump(remaining);
+      expect(requests, hasLength(3));
+      if (!fullRefresh) expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'recovered');
+      carousel.cancelBoundaryRefresh();
     });
-    final vm = makeGuide(now: () => now);
-    vm.setCarouselTune(['c0']);
-    await vm.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
-    await vm.refreshCarouselPrograms();
-    expect(vm.boundaryDueAt?.toUtc(), firstWindow.add(LiveTvGuideViewModel.failureBackoff));
-    vm.setCarouselTune(['c1']);
-    vm.scheduleBoundaryRefresh();
-    expect(vm.boundaryDueAt?.toUtc(), boundary);
-
-    now = boundary;
-    await tester.pump(const Duration(seconds: 10));
-    expect(requests, [['c0', 'c1'], ['c0'], ['c1']]);
-    vm.cancelBoundaryRefresh();
-  });
-
-  testWidgets('direct carousel listings preserve a failed ordinary boundary retry', (tester) async {
-    _stubChannels(liveTv, _numberedChannels(2));
-    var now = firstWindow;
-    final boundary = now.add(const Duration(seconds: 10));
-    var attempts = 0;
-    final requests = stubListings((ids, _) {
-      if (++attempts == 2) throw TimeoutException('boundary');
-      return {'Items': [
-        _span('current', 'c0', firstWindow, nextWindow),
-        _span(attempts == 1 ? 'ending' : 'recovered', 'c1', firstWindow, attempts == 1 ? boundary : nextWindow),
-      ]};
-    });
-    final carousel = makeGuide(now: () => now);
-    carousel.setCarouselTune(['c0', 'c1']);
-    await carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
-    carousel.scheduleBoundaryRefresh();
-    now = boundary;
-    await tester.pump(const Duration(seconds: 10));
-    final due = now.add(LiveTvGuideViewModel.failureBackoff);
-    expect(carousel.boundaryDueAt?.toUtc(), due);
-    carousel.cacheDirectCarouselListings('c0', _listings(['c0'], start: firstWindow),
-        from: firstWindow, to: nextWindow, read: carousel.beginCarouselRead(),
-        recordingRevision: liveTvRecordingRevision.value);
-    expect(carousel.boundaryDueAt?.toUtc(), due);
-    now = due;
-    await tester.pump(LiveTvGuideViewModel.failureBackoff);
-    expect(requests, hasLength(3));
-    expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'recovered');
-    carousel.cancelBoundaryRefresh();
-  });
-
-  testWidgets('a successful carousel refresh retires the pending forced retry', (tester) async {
-    _stubChannels(liveTv, _numberedChannels(1));
-    var now = firstWindow;
-    final boundary = firstWindow.add(const Duration(minutes: 30));
-    var attempts = 0;
-    final requests = stubListings((ids, _) {
-      if (++attempts == 2) throw TimeoutException('refresh');
-      return {'Items': [_span('current', 'c0', firstWindow, boundary)]};
-    });
-    final carousel = makeGuide(now: () => now);
-    carousel.setCarouselTune(['c0']);
-    await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
-    await carousel.refreshCarouselPrograms();
-    final retry = firstWindow.add(LiveTvGuideViewModel.failureBackoff);
-    expect(carousel.boundaryDueAt?.toUtc(), retry);
-    now = firstWindow.add(const Duration(seconds: 10));
-    await tester.pump(const Duration(seconds: 10));
-    await carousel.refreshCarouselPrograms();
-    expect(carousel.boundaryDueAt?.toUtc(), boundary);
-    final remaining = retry.difference(now);
-    now = retry;
-    await tester.pump(remaining);
-    expect(requests, hasLength(3));
-    carousel.cancelBoundaryRefresh();
-  });
+  }
 
   testWidgets('a superseded forced boundary refresh preserves its carousel retry', (tester) async {
     _stubChannels(liveTv, _numberedChannels(2));
@@ -1875,9 +1806,7 @@ void main() {
       return {'Items': [for (final id in ids)
         {..._program('p-$id', id, start: firstWindow), if (attempts > 2) 'TimerId': 'timer'}]};
     });
-    final carousel = makeGuide(now: () => now);
-    carousel.setCarouselTune(['c0', 'c1']);
-    await carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+    final carousel = await loadCarousel(['c0', 'c1'], now: () => now);
     notifyLiveTvRecordingsChanged();
     final refresh = carousel.handleBoundaryElapsed(forceRefresh: true);
     await tester.pump();
@@ -2650,6 +2579,7 @@ void main() {
     await vm.loadMorePrograms();
     expect(requests.map((ids) => ids.length), [512, 512]);
     expect(vm.programsHighWater, 1024);
+    expect(vm.filteredChannels.where((c) => vm.programsForChannel(c.id).isNotEmpty), hasLength(1024));
 
     requests.clear();
     await vm.setWindowStart(nextWindow);

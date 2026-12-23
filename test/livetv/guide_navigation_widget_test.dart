@@ -631,49 +631,37 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is EpgProgramCell && w.loading), findsNothing);
   });
 
-  for (final fail in [false, true]) {
-    testTvGuide('Guide shows and focuses channels before programmes (first page fails: $fail)', (tester) async {
+  for (final (fail, restore, mini) in [
+    (false, false, false), (true, false, false), (true, true, false), (true, true, true),
+  ]) {
+    testTvGuide('Guide early channels and first-page recovery (failure: $fail, restore: $restore, mini: $mini)', (tester) async {
       final listings = Completer<void>();
       final requests = stubListings((ids, _) async {
-        if (ids.contains('ch0') && !listings.isCompleted) await listings.future;
+        if ((restore || ids.contains('ch0')) && !listings.isCompleted) await listings.future;
         return _schedule(ids);
       });
       final loading = find.byWidgetPredicate((w) => w is EpgProgramCell && w.loading);
-      await pumpGuide(tester, settle: false);
+      if (restore) await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch3');
+      await pumpGuide(tester, miniPlayerMode: mini, currentStation: mini ? 3 : null, settle: false);
       expect(channelCells, findsWidgets);
-      expect(loading, findsWidgets);
-      expect(_focusedLabel(), 'GuideChannel:0');
-      await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:1');
-      expect(requests, hasLength(1));
+      if (!restore) {
+        expect(loading, findsWidgets);
+        expect(_focusedLabel(), 'GuideChannel:0');
+        await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:1');
+        expect(requests, hasLength(1));
+      }
 
       if (fail) {
         listings.completeError(TimeoutException('first listings page'));
         await _pumpFrames(tester);
         await tapAndPump(tester, find.widgetWithText(OutlinedButton, 'Retry'));
         expect(requests, hasLength(2));
+        if (restore) expect(_focusedLabel(), 'GuideChannel:3');
       } else {
         await releasePage(tester, listings, focus: 'GuideChannel:1');
       }
       expect(channelCells, findsWidgets);
       expect(loading, findsNothing);
-    });
-  }
-
-  for (final mini in [false, true]) {
-    testTvGuide('Retry restores the tuned channel after the first listings failure (mini: $mini)', (tester) async {
-      final listings = Completer<void>();
-      final requests = stubListings((ids, _) async {
-        if (!listings.isCompleted) await listings.future;
-        return _schedule(ids);
-      });
-      await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch3');
-      await pumpGuide(tester, miniPlayerMode: mini, currentStation: mini ? 3 : null, settle: false);
-      expect(channelCells, findsWidgets);
-      listings.completeError(TimeoutException('first listings page'));
-      await _pumpFrames(tester);
-      await tapAndPump(tester, find.widgetWithText(OutlinedButton, 'Retry'));
-      expect(requests, hasLength(2));
-      expect(_focusedLabel(), 'GuideChannel:3');
     });
   }
 
