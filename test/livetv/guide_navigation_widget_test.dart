@@ -1029,6 +1029,7 @@ void main() {
       channels: args['channels'] as List<GuideChannel>,
       index: args['startIndex'] as int,
       filter: args['guideFilter'] as GuideFilterChoice,
+      listings: args['guideListings'] as GuideListingsSnapshot?,
     );
   }
 
@@ -1096,7 +1097,9 @@ void main() {
           } else {
             await playRow(tester, query.isEmpty ? 1 : 0);
           }
-          expectSelection(playerSelection(tester), 'ch1', filter);
+          final selection = playerSelection(tester);
+          expectSelection(selection, 'ch1', filter);
+          if (filter == local) expect(selection.listings, isNotNull);
 
           // A failed surf can leave the attempted station in preferences.
           await prefs.set(UserPreferences.liveTvLastChannelId, 'ch0');
