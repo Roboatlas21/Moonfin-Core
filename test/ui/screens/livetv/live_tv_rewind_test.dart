@@ -1219,8 +1219,8 @@ void main() {
     });
   }
 
-  for (final initiallyScheduled in [false, true]) {
-    testTvPlayer('cached programme reflects external recording changes (cancel: $initiallyScheduled)', (tester) async {
+  for (final (initiallyScheduled, timerLookupFails) in [(false, false), (true, false), (true, true)]) {
+    testTvPlayer('cached programme reflects external recording changes (cancel: $initiallyScheduled, timer failure: $timerLookupFails)', (tester) async {
       final api = stubGuideGroups();
       var scheduled = initiallyScheduled;
       final reads = <List<String>>[];
@@ -1235,9 +1235,12 @@ void main() {
           },
         ]};
       }));
-      when(api.getTimers).thenAnswer((_) async => {'Items': [
-        if (scheduled) {'Id': 'timer', 'ProgramId': 'p', 'SeriesTimerId': 'series', 'Status': 'InProgress'},
-      ]});
+      when(api.getTimers).thenAnswer((_) async {
+        if (timerLookupFails && !scheduled) throw TimeoutException('timers');
+        return {'Items': [
+          if (scheduled) {'Id': 'timer', 'ProgramId': 'p', 'SeriesTimerId': 'series', 'Status': 'InProgress'},
+        ]};
+      });
       await pumpPlayer(tester);
       final badge = find.byWidgetPredicate((w) => w is Icon &&
           w.icon == Icons.fiber_manual_record && w.size == 14 && w.color == Colors.red);

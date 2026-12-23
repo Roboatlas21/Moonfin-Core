@@ -1259,10 +1259,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       final selectedProgramEnd = selectedEnd;
 
       setState(() {
-        if (_currentProgram?.id != selectedMap['Id']?.toString()) {
-          _recordingState = null;
-        }
-        _currentProgram = GuideProgram(
+        _updateCurrentProgram(GuideProgram(
           id: selectedMap['Id']?.toString() ?? '',
           channelId: channelId,
           name: selectedMap['Name']?.toString() ?? '',
@@ -1279,7 +1276,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           hasTimer: selectedMap['TimerId'] != null,
           hasSeriesTimer: selectedMap['SeriesTimerId'] != null,
           rawData: selectedMap,
-        );
+        ));
       });
       return true;
     }
@@ -1311,10 +1308,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       if (!loaded || ((gap || recordingMetadata) && tuneListings == null)) {
         if (!await fetchListings()) return false;
       } else if (!identical(cached, _currentProgram)) {
-        setState(() {
-          if (cached?.id != _currentProgram?.id) _recordingState = null;
-          _currentProgram = cached;
-        });
+        setState(() => _updateCurrentProgram(cached));
       }
       if (!withRecording) return true;
       final program = _currentProgram;
@@ -1331,6 +1325,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     } catch (_) {
       return false;
     }
+  }
+
+  void _updateCurrentProgram(GuideProgram? program) {
+    if (_currentProgram?.id != program?.id ||
+        _currentProgram?.rawData['TimerId'] != program?.rawData['TimerId'] ||
+        _currentProgram?.rawData['SeriesTimerId'] != program?.rawData['SeriesTimerId']) {
+      _recordingState = null;
+    }
+    _currentProgram = program;
   }
 
   bool get _canRecordCurrentProgram => canRecordAiring(_currentProgram);
