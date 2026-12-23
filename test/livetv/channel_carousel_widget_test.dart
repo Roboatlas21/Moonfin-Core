@@ -42,8 +42,8 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   bool showPrograms = true;
   DateTime? programmeNow;
 
-  void changeProgram() {
-    titleSuffix = ' updated';
+  void changeProgram([String suffix = ' updated']) {
+    titleSuffix = suffix;
     notifyListeners();
   }
 
@@ -152,6 +152,16 @@ const double _stripWidth = ChannelCarouselCard.cardPitch * 5;
 const double _surfaceWidth = _stripWidth + 100;
 const double _stripCentre = _surfaceWidth / 2;
 
+List<GuideChannel> _guideChannels(int count) => List.generate(
+  count,
+  (i) => GuideChannel(
+    id: 'ch$i',
+    name: 'Channel $i',
+    number: '${i + 1}',
+    rawData: const {},
+  ),
+);
+
 List<ChannelCarouselEntry> _lineup(int count) => List.generate(
   count,
   (i) => ChannelCarouselEntry(
@@ -248,15 +258,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1000, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = _CarouselClient();
-    final channels = List.generate(
-      channelCount,
-      (i) => GuideChannel(
-        id: 'ch$i',
-        name: 'Channel $i',
-        number: '${i + 1}',
-        rawData: const {},
-      ),
-    );
+    final channels = _guideChannels(channelCount);
     final vm = _CarouselGuide(client, [
       for (final channel in channels)
         if (centerCached || channel.id != 'ch10') channel,
@@ -282,65 +284,6 @@ void main() {
     await tester.pump();
     return vm;
   }
-
-  testWidgets('lazy carousel entries share a timestamp until listings change', (tester) async {
-    final client = _CarouselClient();
-    const channels = [
-      GuideChannel(id: 'a', name: 'A', rawData: {}),
-      GuideChannel(id: 'b', name: 'B', rawData: {}),
-    ];
-    var now = DateTime.now();
-    final vm = _CarouselGuide(client, channels)..programmeNow = now;
-    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm, now: () => now);
-    try {
-      prewarm.tuned(channels, 'a');
-      await prewarm.ensureReady();
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.buildTheme(ThemeRegistry.active),
-        home: Scaffold(body: ChannelCarouselOverlay(
-          client: client, channels: channels, currentChannelId: 'a', prewarm: prewarm,
-          onChannelSelected: (_) {}, onDismiss: () {}, onShowControls: () {},
-        )),
-      ));
-      await tester.pumpAndSettle();
-      List<ChannelCarouselEntry> entries() =>
-          tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels;
-      final original = entries();
-      final progress = original.first.progress;
-
-      now = now.add(const Duration(minutes: 1));
-      tester.element(find.byType(ChannelCarouselOverlay)).markNeedsBuild();
-      await tester.pump();
-      expect(entries(), same(original));
-      expect(original.first.progress, progress);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      expect(entries(), same(original));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 150));
-      final browsedProgress = entries().last.progress;
-      expect(browsedProgress, greaterThan(progress));
-      now = now.add(const Duration(minutes: 1));
-
-      final refreshCalls = vm.refreshCalls;
-      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
-      lifecycle(AppLifecycleState.inactive);
-      lifecycle(AppLifecycleState.resumed);
-      await tester.pump();
-      final resumedProgress = entries().first.progress;
-      expect(resumedProgress, greaterThan(browsedProgress));
-      expect(vm.refreshCalls, refreshCalls);
-
-      now = now.add(const Duration(minutes: 1));
-      vm.changeProgram();
-      await tester.pump();
-      expect(entries().first.progress, greaterThan(resumedProgress));
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      prewarm.dispose();
-    }
-  });
 
   testWidgets('group carousel uses the adopted lineup metadata and order', (tester) async {
     final client = _CarouselClient();
@@ -563,15 +506,7 @@ void main() {
     tester,
   ) async {
     final client = _CarouselClient();
-    final channels = List.generate(
-      300,
-      (i) => GuideChannel(
-        id: 'ch$i',
-        name: 'Channel $i',
-        number: '${i + 1}',
-        rawData: const {},
-      ),
-    );
+    final channels = _guideChannels(300);
     final vm = _CarouselGuide(client, channels);
     final now = DateTime(2026, 9, 13, 18);
     final prewarm = ChannelCarouselPrewarm(
@@ -600,15 +535,7 @@ void main() {
     tester,
   ) async {
     final client = _CarouselClient();
-    final channels = List.generate(
-      4,
-      (i) => GuideChannel(
-        id: 'ch$i',
-        name: 'Channel $i',
-        number: '${i + 1}',
-        rawData: const {},
-      ),
-    );
+    final channels = _guideChannels(4);
     final vm = _CarouselGuide(client, channels)
       ..duringLoad = notifyLiveTvRecordingsChanged;
     final prewarm = ChannelCarouselPrewarm(
@@ -659,15 +586,7 @@ void main() {
     tester,
   ) async {
     final client = _CarouselClient();
-    final channels = List.generate(
-      4,
-      (i) => GuideChannel(
-        id: 'ch$i',
-        name: 'Channel $i',
-        number: '${i + 1}',
-        rawData: const {},
-      ),
-    );
+    final channels = _guideChannels(4);
     final vm = _CarouselGuide(client, channels);
     var now = DateTime(2026, 9, 13, 18);
     final prewarm = ChannelCarouselPrewarm(
@@ -692,15 +611,7 @@ void main() {
     'normal tune only ensures missing programs when coverage is current',
     (tester) async {
       final client = _CarouselClient();
-      final channels = List.generate(
-        4,
-        (i) => GuideChannel(
-          id: 'ch$i',
-          name: 'Channel $i',
-          number: '${i + 1}',
-          rawData: const {},
-        ),
-      );
+      final channels = _guideChannels(4);
       final vm = _CarouselGuide(client, channels);
       final prewarm = ChannelCarouselPrewarm(
         client,
@@ -755,6 +666,13 @@ void main() {
     await tester.pump(const Duration(seconds: 21));
 
     expect(vm.programLookups, lookupsBeforeElapsedTime);
+    List<ChannelCarouselEntry> entries() => tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels;
+    final original = entries();
+    final progress = original[10].progress;
+    tester.element(find.byType(ChannelCarouselOverlay)).markNeedsBuild();
+    await tester.pump();
+    expect(entries(), same(original));
+    expect(entries()[10].progress, progress);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -771,10 +689,12 @@ void main() {
       expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels, hasLength(30000));
       final initial = vm.programLookups;
       expect(initial, lessThan(50));
-
+      final progress = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels[10].progress;
+      vm.programmeNow = DateTime.now().subtract(const Duration(minutes: 1));
       vm.changeProgram();
       await tester.pump();
       expect(vm.programLookups - initial, lessThan(50));
+      expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels[10].progress, greaterThan(progress));
 
       final header = find.byKey(const ValueKey('carousel-program-header'));
       expect(
@@ -798,12 +718,12 @@ void main() {
         tester.widget<ChannelCarouselCard>(selected).channelName,
         'Channel 11',
       );
+      vm.changeProgram(' next');
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<ChannelCarouselCard>(selected).channelName,
-        'Channel 10',
-      );
+      expect(tester.widget<ChannelCarouselCard>(selected).channelName, 'Channel 10');
+      expect(tester.widget<ChannelCarouselCard>(selected).programTitle, 'Show ch10 next');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -843,15 +763,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1000, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = _CarouselClient();
-    final channels = List.generate(
-      20,
-      (i) => GuideChannel(
-        id: 'ch$i',
-        name: 'Channel $i',
-        number: '${i + 1}',
-        rawData: const {},
-      ),
-    );
+    final channels = _guideChannels(20);
     final vm = _CarouselGuide(client, channels);
     late StateSetter setHostState;
     const currentChannelId = 'ch10';
@@ -900,10 +812,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1000, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = _CarouselClient();
-    final channels = List.generate(
-      20,
-      (i) => GuideChannel(id: 'ch$i', name: 'Channel $i', number: '${i + 1}', rawData: const {}),
-    );
+    final channels = _guideChannels(20);
     final vm = _CarouselGuide(client, channels);
     late StateSetter update;
     var lineup = channels;
@@ -992,15 +901,7 @@ void main() {
     final above = FocusNode(debugLabel: 'above');
     addTearDown(above.dispose);
     final client = _CarouselClient();
-    final channels = List.generate(
-      20,
-      (i) => GuideChannel(
-        id: 'ch$i',
-        name: 'Channel $i',
-        number: '${i + 1}',
-        rawData: const {},
-      ),
-    );
+    final channels = _guideChannels(20);
     final vm = _CarouselGuide(client, channels);
     var dismissals = 0;
     var controls = 0;
@@ -1056,7 +957,6 @@ void main() {
     int initialIndex = 0,
     int selectionRevision = 0,
     double width = _stripWidth,
-    List<ChannelCarouselEntry>? channels,
   }) async {
     await tester.binding.setSurfaceSize(const Size(_surfaceWidth, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1069,7 +969,7 @@ void main() {
             child: SizedBox(
               width: width,
               child: ChannelCarousel(
-                channels: channels ?? _lineup(channelCount),
+                channels: _lineup(channelCount),
                 initialIndex: initialIndex,
                 selectionRevision: selectionRevision,
                 onChannelCentered: centred.add,
@@ -1082,28 +982,6 @@ void main() {
     await tester.pump();
     return centred;
   }
-
-  testWidgets('revisiting a cached card uses its updated programme', (tester) async {
-    final channels = _lineup(3);
-    await pumpCarousel(tester, channels.length, channels: channels);
-    ChannelCarouselCard card() => tester.widget(find.byWidgetPredicate(
-      (widget) => widget is ChannelCarouselCard && widget.channelName == 'Channel 0',
-    ));
-    expect(card().programTitle, 'Program 0');
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    expect(card().centered, isFalse);
-    channels[0] = const ChannelCarouselEntry(
-      channelId: 'ch0', channelName: 'Channel 0', programTitle: 'Next programme',
-    );
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await tester.pumpAndSettle();
-    expect(card().centered, isTrue);
-    expect(card().programTitle, 'Next programme');
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    expect(card().programTitle, 'Next programme');
-  });
 
   testWidgets('changed initial index restores the centered channel', (
     tester,

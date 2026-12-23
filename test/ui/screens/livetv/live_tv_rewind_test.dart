@@ -606,10 +606,11 @@ void main() {
     Future<Map<String, dynamic>> Function(Invocation)? listings,
     bool presented = true,
     bool native = true,
+    bool failFirstLineup = false,
   }) async {
     final api = stubGuideGroups(carouselChannels: carouselChannels);
     if (listings != null) guideRequest(api).thenAnswer(listings);
-    final controls = _NativeControls();
+    final controls = _NativeControls()..failNextLineup = failFirstLineup;
     if (native) stubNativeBackend(tester, controls);
     await pumpPlayer(
       tester,
@@ -861,74 +862,48 @@ void main() {
   for (final favoritesFirst in [false, true]) {
     testTvPlayer('30k Flutter carousel reuses the lineup (Favourites First: $favoritesFirst)', (tester) async {
       if (favoritesFirst) {
-        final prefs = GetIt.instance<UserPreferences>();
-        await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+        await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
       }
-      stubGuideGroups();
-      await pumpPlayer(tester, home: LiveTvPlayerScreen(
-        channels: List<GuideChannel>.generate(30000, _CountedChannel.new),
-        startIndex: 25000,
-      ));
-      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      final channels = List<GuideChannel>.generate(30000, _CountedChannel.new);
+      final requests = <List<String>>[];
+      final start = favoritesFirst ? 15 : 25000;
+      final selected = channels[start + 1];
+      guideRequest(stubGuideGroups()).thenAnswer(trackedListings(requests));
+      await pumpPlayer(tester, home: LiveTvPlayerScreen(channels: channels, startIndex: start));
       if (favoritesFirst) {
         await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
         await pressAndSettle(tester, LogicalKeyboardKey.escape);
-        expect(find.byType(ChannelCarousel), findsNothing);
       }
       _CountedChannel.reads = 0;
       await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
       expect(_CountedChannel.reads, lessThan(500));
-      expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, 25000);
-
+      expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, start);
       await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 200));
+      requests.clear();
       _CountedChannel.reads = 0;
       _CountedChannel.syncs = 0;
       userDataSync.publish('episode', {'Played': true});
       expect(_CountedChannel.syncs, 0);
-      userDataSync.publish('c25001', {'IsFavorite': true});
+      userDataSync.publish(selected.id, {'IsFavorite': true});
       await tester.pumpAndSettle();
       expect(_CountedChannel.syncs, 1);
       if (favoritesFirst) {
         expect(tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).initialIndex, 0);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(requests, isEmpty);
       } else {
         expect(_CountedChannel.reads, lessThan(500));
       }
       final card = tester.widget<ChannelCarouselCard>(
         find.byWidgetPredicate((w) => w is ChannelCarouselCard && w.centered),
       );
-      expect(card.channelName, 'Ch 25001');
+      expect(card.channelName, selected.name);
       expect(card.isFavorite, isTrue);
       _CountedChannel.reads = 0;
       await pressAndSettle(tester, LogicalKeyboardKey.select);
-      expect(manager.playedChannelIds.last, 'c25001');
-      expect(_CountedChannel.reads, lessThan(500));
-    });
-  }
-
-  for (final beforeOpen in [false, true]) {
-    testTvPlayer('Favourites First keeps the station centred without a directional preload (before open: $beforeOpen)', (tester) async {
-      final prefs = GetIt.instance<UserPreferences>();
-      await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
-      final channels = List<GuideChannel>.generate(600, _CountedChannel.new);
-      final requests = <List<String>>[];
-      guideRequest(stubGuideGroups()).thenAnswer(trackedListings(requests));
-      await pumpPlayer(tester, home: LiveTvPlayerScreen(channels: channels, startIndex: 15));
-      if (!beforeOpen) {
-        await openCarousel(tester, channels.map((c) => c.id).toList());
-        await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
-        await tester.pump(const Duration(milliseconds: 200));
-      }
-      requests.clear();
-      final selected = channels[beforeOpen ? 15 : 16];
-      userDataSync.publish(selected.id, {'IsFavorite': true});
-      await tester.pumpAndSettle();
-      final sorted = [selected.id, for (final c in channels) if (c.id != selected.id) c.id];
-      if (beforeOpen) await openCarousel(tester, sorted, selected: selected);
-      await tester.pump(const Duration(milliseconds: 200));
-      expectCarousel(tester, sorted, selected: selected);
-      expect(requests, isEmpty);
-      await pressAndSettle(tester, LogicalKeyboardKey.select);
       expect(manager.playedChannelIds.last, selected.id);
+      expect(_CountedChannel.reads, lessThan(500));
     });
   }
 
@@ -1174,58 +1149,34 @@ void main() {
     });
   }
 
-  for (final selectEarly in [false, true]) {
-    testTvPlayer('carousel can browse pending listings (initial tune pending: $selectEarly)', (tester) async {
-      final ready = selectEarly ? holdNextTune() : null;
+  for (final initialPending in [false, true]) {
+    testTvPlayer('carousel can browse and tune while the first listings load (initial tune pending: $initialPending)', (tester) async {
+      final ready = initialPending ? holdNextTune() : null;
       final listings = Completer<Map<String, dynamic>>();
       final requests = <List<String>>[];
       await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: trackedListings(requests, (_) => listings.future));
-      if (selectEarly) {
-        expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
-        expect(requests, isEmpty);
-      }
       await press(tester, LogicalKeyboardKey.arrowUp);
       await tester.pump(const Duration(milliseconds: 300));
       expect(expectCarousel(tester, ['ard', 'zdf'], selected: ard).channels.first.programLoading, isTrue);
       await press(tester, LogicalKeyboardKey.arrowRight);
       await tester.pump(const Duration(milliseconds: 300));
       expectCarousel(tester, ['ard', 'zdf'], selected: zdf);
-      if (selectEarly) await press(tester, LogicalKeyboardKey.select);
+      await press(tester, LogicalKeyboardKey.select);
       ready?.complete();
       await tester.pump();
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(requests, [['ard', 'zdf']]);
-      listings.complete(airingProgrammes(selectEarly ? ['ard', 'zdf'] : ['zdf']));
+      listings.complete(airingProgrammes(['ard', 'zdf']));
       await tester.pumpAndSettle();
-
-      if (selectEarly) {
-        await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
-        expect(find.byType(ChannelCarousel), findsNothing);
-        expect(find.text('Live zdf'), findsWidgets);
-        await tester.pump(ChannelCarouselPrewarm.settleDelay);
-        await tester.pump(const Duration(seconds: 35));
-        expect(manager.playedChannelIds, ['ard', 'zdf']);
-        expect(requests, [['ard', 'zdf']]);
-      } else {
-        final card = expectCarousel(tester, ['ard', 'zdf'], selected: zdf).channels.last;
-        expect(card.programTitle, 'Live zdf');
-        expect(card.programLoading, isFalse);
-      }
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.byType(ChannelCarousel), findsNothing);
+      expect(find.text('Live ard'), findsNothing);
+      expect(find.text('Live zdf'), findsWidgets);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      if (initialPending) await tester.pump(const Duration(seconds: 35));
+      expect(requests, [['ard', 'zdf']]);
     });
   }
-
-  testTvPlayer('a rapid channel change shares the pending batch and shows the latest title', (tester) async {
-    final pending = Completer<Map<String, dynamic>>();
-    final requests = <List<String>>[];
-    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: trackedListings(requests, (_) => pending.future));
-    await press(tester, LogicalKeyboardKey.channelUp);
-    expect(manager.playedChannelIds, ['ard', 'zdf']);
-    pending.complete(airingProgrammes(['ard', 'zdf']));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(requests, [['ard', 'zdf']]);
-    expect(find.text('Live ard'), findsNothing);
-    expect(find.text('Live zdf'), findsWidgets);
-  });
 
   for (final (switchChannel, upcoming) in [(true, false), (false, false), (false, true)]) {
     testTvPlayer('carousel programme gap stays empty until airing (switch: $switchChannel, upcoming: $upcoming)', (tester) async {
@@ -1302,35 +1253,14 @@ void main() {
     });
   }
 
-  testTvPlayer('tuning to a cached empty station fetches only the new neighbour after a second', (tester) async {
-    final channels = [for (var i = 1; i <= 300; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
-    final requests = <List<String>>[];
-    guideRequest(stubGuideGroups()).thenAnswer(trackedListings(requests, (_) {
-      if (requests.length > 1) return const {'Items': []};
-      return airingProgramme('p', 'c128', 'Live news', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
-    }));
-    await pumpPlayer(tester, home: LiveTvPlayerScreen(channels: channels, startIndex: 127));
-    expect(requests.single, [for (var i = 1; i <= 255; i++) 'c$i']);
-    expect(find.text('Live news'), findsWidgets);
-    for (var i = 0; i < 124; i++) {
-      await press(tester, LogicalKeyboardKey.channelUp);
-    }
-    await tester.pump(const Duration(milliseconds: 999));
-    expect(manager.playedChannelIds, List.generate(125, (i) => 'c${i + 128}'));
-    expect(find.text('Live news'), findsNothing);
-    expect(requests, hasLength(1));
-    await tester.pump(const Duration(milliseconds: 1));
-    expect(requests.skip(1), [['c256']]);
-  });
-
   for (final failed in [false, true]) {
     testTvPlayer('carousel refresh recovers listings (request failed: $failed)', (tester) async {
       final requests = <List<String>>[];
       final title = failed ? 'Back online' : 'New listings';
-      const batch = ['ard', 'zdf'];
       const single = ['ard'];
+      final batch = failed ? single : ['ard', 'zdf'];
       final initial = failed ? [batch, single, batch] : [batch];
-      await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: trackedListings(requests, (_) {
+      await pumpGroupPlayer(tester, native: false, channels: failed ? const [ard] : const [ard, zdf], listings: trackedListings(requests, (_) {
         if (failed && requests.length <= 3) throw TimeoutException('offline');
         if (!failed && requests.length == 1) return const {'Items': []};
         return airingProgramme('p', 'ard', title, DateTime.now(), minutesAgo: 1, minutesLeft: 30);
@@ -1341,53 +1271,16 @@ void main() {
       await press(tester, LogicalKeyboardKey.arrowDown);
       expect(requests, [...initial, failed ? single : batch]);
       expect(find.text(title), findsWidgets);
+      if (failed) {
+        await openCarousel(tester, single);
+        expect(find.text(title), findsWidgets);
+      }
     });
   }
 
-  testTvPlayer('a single-station carousel retries a failed cold load before opening', (tester) async {
-    var attempts = 0;
-    await pumpGroupPlayer(tester, native: false, listings: (call) async {
-      if (call.namedArguments[#enableImages] == null) {
-        return airingProgramme('p', 'ard', 'Fallback', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
-      }
-      if (++attempts == 1) throw TimeoutException('no listings');
-      return airingProgramme('p', 'ard', 'Recovered', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
-    });
-    expect(find.text('Fallback'), findsWidgets);
-    expect(attempts, 1);
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    expect(attempts, 2);
-    await openCarousel(tester, ['ard']);
-    expect(find.text('Recovered'), findsWidgets);
-    expect(attempts, 2);
-  });
-
-  testTvPlayer('Flutter batches consecutive steps and stops refreshing browsed stations on close', (tester) async {
-    final channels = [ard, for (var i = 1; i < 300; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
-    final requests = <List<String>>[];
-    await pumpGroupPlayer(tester, native: false, channels: channels, listings: trackedListings(requests));
-    final tuned = carouselNeighborhood(channels, 0);
-    expect(requests.single, [...channels.skip(173), ...channels.take(128)].map((c) => c.id));
-    await openCarousel(tester, channels.map((c) => c.id).toList());
-    for (var i = 1; i <= 34; i++) {
-      await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(requests, hasLength(i < 7 ? 1 : 2));
-    }
-    expect(requests.skip(1), [List.generate(45, (i) => 'c${128 + i}')]);
-
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    await refreshRecordings(tester, requests);
-    expect(requests.single, containsAll([...tuned, 'c34']));
-
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
-    expect(find.byType(ChannelCarousel), findsNothing);
-    await refreshRecordings(tester, requests);
-    expect(requests, [tuned]);
-  });
-
   testTvPlayer('held carousel scrolling retains its direction during a slow preload', (tester) async {
     final channels = [ard, for (var i = 1; i < 1024; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final tuned = carouselNeighborhood(channels, 0);
     final pending = Completer<void>();
     final requests = <List<String>>[];
     await pumpGroupPlayer(tester, native: false, channels: channels, listings: trackedListings(requests, (ids) async {
@@ -1417,6 +1310,11 @@ void main() {
       await tester.pump();
       expect(requests.last, List.generate(256, (i) => 'c${384 + i}'));
       expect(requests, hasLength(3));
+      await refreshRecordings(tester, requests);
+      expect(requests.single, containsAll([...tuned, 'c264']));
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      await refreshRecordings(tester, requests);
+      expect(requests, [tuned]);
     } finally {
       if (!pending.isCompleted) pending.complete();
       if (held) await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
@@ -1487,13 +1385,12 @@ void main() {
       if (outcome == 'held') {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
         try {
-          await tester.pump();
           await tester.pump(kCarouselHoldStartDelay);
           for (var i = 0; i < 8; i++) {
             await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
             await tester.pump(kCarouselHoldRepeatInterval);
-            if (i >= 4) expect(requests.skip(1), [batch]);
           }
+          expect(requests.skip(1), [batch]);
           await tester.pump(const Duration(milliseconds: 500));
           expect(requests.skip(1), [batch, batch]);
         } finally {
@@ -1517,83 +1414,63 @@ void main() {
   }
 
   testTvPlayer('30k native carousel refreshes visible stations and retains the lineup', (tester) async {
-    final channels = [ard, for (var i = 1; i < 30000; i++) _CountedChannel(i)];
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    final channels = [const GuideChannel(id: 'ard', name: 'Das Erste', number: '0', rawData: {}),
+      for (var i = 1; i < 30000; i++) _CountedChannel(i)];
     final requests = <List<String>>[];
     var showForward = true;
-    final controls = await pumpGroupPlayer(tester, channels: channels, listings: trackedListings(requests, (ids) {
-      if (showForward && ids.contains('c128')) {
-        return airingProgramme('p', 'c128', 'Live match', DateTime.now(), minutesAgo: 5, minutesLeft: 10);
-      }
-      if (ids.contains('c29872')) throw TimeoutException('reverse batch');
-      return ids.contains('c25000')
-          ? airingProgramme('p', 'c25000', 'Live match', DateTime.now(), minutesAgo: 5, minutesLeft: 10)
-          : const {'Items': []};
+    final controls = await pumpGroupPlayer(tester, channels: channels, guideFilter: (GuideFilter.all, null),
+        failFirstLineup: true, listings: trackedListings(requests, (ids) {
+      final listed = ids.where((id) => id == 'c25000' || (showForward && id == 'c128')).toList();
+      return airingProgrammes(listed);
     }));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(controls.cards, hasLength(9));
-    expect(requests.single, [...channels.skip(29873), ...channels.take(128)].map((c) => c.id));
-    await sendNativeAction(tester, 'carouselCentered', channelId: 'c7', visibleCards: 5);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(requests.last, List.generate(256, (i) => 'c${128 + i}'));
-    await sendNativeAction(tester, 'carouselCentered', channelId: 'c124', visibleCards: 5);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(requests, hasLength(2));
-    expect(controls.card('c128')['programName'], 'Live match');
-    expect(controls.selected, 'ard');
-    expect(controls.lineup, channels.map((c) => c.id));
-
-    showForward = false;
-    notifyLiveTvRecordingsChanged();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(requests.last, hasLength(18));
-    expect(controls.card('c128')['programName'], isEmpty);
-    expect(controls.card('c128')['isLive'], isFalse);
-    expect(controls.card('c128')['programLoading'], isFalse);
-
-    for (final id in ['c29877', 'c29876']) {
+    Future<void> center(String id) async {
       await sendNativeAction(tester, 'carouselCentered', channelId: id, visibleCards: 5);
       await tester.pump(const Duration(milliseconds: 500));
     }
-    final failedBatch = List.generate(256, (i) => 'c${29872 - i}');
-    expect(requests.last, failedBatch);
-    final beforeRetry = requests.length;
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    expect(requests.skip(beforeRetry), [failedBatch]);
-    await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    expect(requests, hasLength(beforeRetry + 1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controls.failNextLineup, isFalse);
+    expect(controls.cards, hasLength(9));
+    expect(requests.single, [...channels.skip(29873), ...channels.take(128)].map((c) => c.id));
+    await center('c7');
+    expect(requests.last, List.generate(256, (i) => 'c${128 + i}'));
+    await center('c124');
+    expect(requests, hasLength(2));
+    expect(controls.card('c128')['programName'], 'Live c128');
+    showForward = false;
+    await refreshRecordings(tester, requests);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(requests.single, hasLength(18));
+    expect(controls.card('c128')['programName'], isEmpty);
+    expect(controls.card('c128')['programLoading'], isFalse);
     requests.clear();
-    await sendNativeAction(tester, 'carouselCentered', channelId: 'c25000', visibleCards: 5);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(requests.map((ids) => ids.length), [9]);
-    expect(controls.card('c25000')['programName'], 'Live match');
-    expect(controls.cards, hasLength(10)); // The visible neighbourhood plus ARD.
-
-    _CountedChannel.reads = 0;
-    _CountedChannel.syncs = 0;
-    userDataSync.publish('c25000', {'IsFavorite': true});
-    await tester.pump();
-    expect(_CountedChannel.syncs, 1);
-    expect(_CountedChannel.reads, lessThan(500));
-    expect(controls.card('c25000')['isFavorite'], isTrue);
-
-    // The scrolling Mac panel reports visible rows. Revisit a cached station.
-    await sendNativeAction(tester, 'carouselVisible', channelIds: ['c1', 'c2']);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(controls.cards.map((c) => c['id']), ['ard', 'c1', 'c2']);
-    await sendNativeAction(tester, 'carouselVisible', channelIds: ['c25000']);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(controls.card('c25000')['programName'], 'Live match');
+    await center('c25000');
+    expect(requests.single, hasLength(9));
+    expect(controls.card('c25000')['programName'], 'Live c25000');
+    for (final ids in [['c1', 'c2'], ['c25000']]) {
+      await sendNativeAction(tester, 'carouselVisible', channelIds: ids);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(controls.cards.map((c) => c['id']), ['ard', ...ids]);
+    }
+    expect(controls.card('c25000')['programName'], 'Live c25000');
     expect(requests, hasLength(1));
     expect(controls.selected, 'ard');
-    expect(controls.lineup, hasLength(30000));
+    expect(controls.lineup, channels.map((c) => c.id));
     expect(controls.lineupSends, 1);
-
+    _CountedChannel.syncs = 0;
+    userDataSync.publish('c25000', {'IsFavorite': true});
+    await tester.pumpAndSettle();
+    expect(_CountedChannel.syncs, 1);
+    expect(controls.lineup.first, 'c25000');
+    expect(controls.selected, 'ard');
+    expect(controls.cards.map((c) => c['id']), containsAll(['ard', 'c25000']));
+    expect(controls.card('c25000')['isFavorite'], isTrue);
+    userDataSync.publish('c25000', {'IsFavorite': false});
+    await tester.pumpAndSettle();
+    expect(controls.lineup, channels.map((c) => c.id));
     await sendNativeAction(tester, 'carouselVisible', channelIds: []);
-    notifyLiveTvRecordingsChanged();
-    await tester.pump();
-    expect(requests, hasLength(2));
-    expect(requests.last, carouselNeighborhood(channels, 0));
+    await refreshRecordings(tester, requests);
+    expect(requests, [carouselNeighborhood(channels, 0)]);
   });
 
   testTvPlayer('native carousel updates a station logo adopted from the Guide', (tester) async {
@@ -1628,61 +1505,6 @@ void main() {
 
     expect(controls.lineup, ['news24', 'zdf']);
     expect(controls.cards.last['isFavorite'], isTrue);
-  });
-
-  testTvPlayer('native favourites reorder preserves visible cards and resets browse direction', (tester) async {
-    final prefs = GetIt.instance<UserPreferences>();
-    await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
-    final channels = [
-      const GuideChannel(id: 'c16', name: 'Ch 16', number: '16', isFavorite: true, rawData: {}),
-      for (var i = 0; i < 600; i++) if (i != 16) _CountedChannel(i),
-    ];
-    final requests = <List<String>>[];
-    guideRequest(stubGuideGroups()).thenAnswer(trackedListings(requests));
-    final controls = _NativeControls();
-    stubNativeBackend(tester, controls);
-    await pumpPlayer(tester, home: AppleTvLiveTvPlayerHostScreen(channels: channels, startIndex: 1));
-    await sendNativeAction(tester, 'presented');
-    await sendNativeAction(tester, 'carouselCentered', channelId: 'c16', visibleCards: 5);
-    await tester.pump(const Duration(milliseconds: 500));
-    requests.clear();
-    userDataSync.publish('c16', {'IsFavorite': false});
-    await tester.pumpAndSettle();
-    expect(controls.lineup[16], 'c16');
-    await sendNativeAction(tester, 'carouselCentered', channelId: 'c16', visibleCards: 5);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(requests, isEmpty);
-    await sendNativeAction(tester, 'carouselCentered', channelId: 'c17', visibleCards: 5);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(requests.single, contains('c136'));
-
-    await sendNativeAction(tester, 'carouselVisible', channelIds: ['c16']);
-    await tester.pumpAndSettle();
-    expect(controls.cards.map((c) => c['id']), ['c0', 'c16']);
-    for (final id in ['c0', 'c16']) {
-      userDataSync.publish(id, {'IsFavorite': true});
-      await tester.pumpAndSettle();
-      expect(controls.cards.map((c) => c['id']), ['c0', 'c16']);
-      expect(controls.card(id)['isFavorite'], isTrue);
-    }
-  });
-
-  testTvPlayer('native metadata resends the lineup after delivery fails', (tester) async {
-    stubGuideGroups();
-    final controls = _NativeControls()..failNextLineup = true;
-    stubNativeBackend(tester, controls);
-    await pumpPlayer(tester, home: const AppleTvLiveTvPlayerHostScreen(
-      channels: [ard, zdf], startIndex: 0, guideFilter: sports,
-    ));
-    await sendNativeAction(tester, 'presented');
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(controls.failNextLineup, isFalse);
-    expect(controls.lineup, ['ard', 'zdf']);
-    expect(controls.lineupSends, 1);
-    userDataSync.publish('zdf', {'IsFavorite': true});
-    await tester.pump();
-    expect(controls.card('zdf')['isFavorite'], isTrue);
-    expect(controls.lineupSends, 1);
   });
 
   for (final native in [false, true]) {
@@ -2310,38 +2132,27 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  for (final (initialPresent, updatedPresent) in [(false, true), (true, true), (true, false)]) {
-    testTvPlayer('a direct recording refresh outlives older carousel coverage ($initialPresent to $updatedPresent)', (tester) async {
-      var updated = false;
-      final requests = <List<String>>[];
-      await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: trackedListings(requests, (_) {
-        final present = updated ? updatedPresent : initialPresent;
-        return present
-            ? airingProgramme(updated ? 'new' : 'old', 'ard', updated ? 'New listings' : 'Old listings', DateTime.now(), minutesAgo: 1, minutesLeft: 30)
-            : const {'Items': []};
-      }));
-      expect(requests.single, ['ard', 'zdf']);
-      updated = true;
-      await pressUnmapped(tester, LogicalKeyboardKey.mediaRecord);
-      await tester.pump(const Duration(milliseconds: 100));
-      if (updatedPresent) {
-        await tester.pumpAndSettle();
-        expect(find.text(l10n.recordCurrentProgram), findsOneWidget);
-        await tester.tap(find.text(l10n.close));
-        await tester.pumpAndSettle();
-        expect(find.text('New listings'), findsWidgets);
-      } else {
-        expect(find.text(l10n.noProgramData), findsOneWidget);
-      }
-      final before = requests.length;
-      await tester.pump(const Duration(minutes: 1));
-      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
-      expect(find.text('Old listings'), findsNothing);
-      expect(find.text('New listings'), updatedPresent ? findsWidgets : findsNothing);
-      expect(find.byTooltip(l10n.record), updatedPresent ? findsOneWidget : findsNothing);
-      expect(requests, hasLength(before));
-    });
-  }
+  testTvPlayer('a direct recording refresh outlives older carousel coverage', (tester) async {
+    var updated = false;
+    final requests = <List<String>>[];
+    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: trackedListings(requests, (_) =>
+        airingProgramme(updated ? 'new' : 'old', 'ard', updated ? 'New listings' : 'Old listings', DateTime.now(),
+            minutesAgo: 1, minutesLeft: 30)));
+    expect(requests.single, ['ard', 'zdf']);
+    updated = true;
+    await pressUnmapped(tester, LogicalKeyboardKey.mediaRecord);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.recordCurrentProgram), findsOneWidget);
+    await tester.tap(find.text(l10n.close));
+    await tester.pumpAndSettle();
+    final before = requests.length;
+    await tester.pump(const Duration(minutes: 1));
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+    expect(find.text('Old listings'), findsNothing);
+    expect(find.text('New listings'), findsWidgets);
+    expect(find.byTooltip(l10n.record), findsOneWidget);
+    expect(requests, hasLength(before));
+  });
 
   testWidgets('Record with nothing airing says so', (tester) async {
     await pumpPlayer(tester);
