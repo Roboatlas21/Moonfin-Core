@@ -145,6 +145,21 @@ final class RunnerTests: XCTestCase {
         now += 0.11
         overlay.handleRemoteNavigation("moveright")
         XCTAssertEqual(centers, ["c0", "c1", "c9", "c14"])
+
+        let title = overlay.view.subviews.first?.subviews.first?.subviews.first as? UILabel
+        XCTAssertNotNil(title)
+        let refreshed = ChannelCarouselLineup([
+            "channelList": [["id": "c14", "programName": "Fresh programme", "programLoading": false] as [String: Any]]
+        ], previous: lineup)
+        overlay.update(entries: refreshed, theme: theme)
+        XCTAssertEqual(title?.text, "")
+        let headerSettled = XCTestExpectation(description: "Header appears after scrolling settles")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            XCTAssertEqual(title?.text, "Fresh programme")
+            headerSettled.fulfill()
+        }
+        let headerResult = await XCTWaiter.fulfillment(of: [headerSettled], timeout: 2)
+        XCTAssertEqual(headerResult, .completed)
     }
 
     @MainActor

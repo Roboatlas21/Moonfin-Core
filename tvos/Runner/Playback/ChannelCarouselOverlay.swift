@@ -299,7 +299,7 @@ final class ChannelCarouselOverlayViewController: UIViewController, RemotePlayer
             bindCards()
         }
         if entries.replaced { reportCenter() }
-        updateHeader()
+        if headerTimer?.isValid != true { updateHeader() }
     }
 
     // MARK: - Strip
