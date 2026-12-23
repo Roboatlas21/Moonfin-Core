@@ -444,46 +444,35 @@ class _ChannelCarouselState extends State<ChannelCarousel> {
   /// Card widgets are cached per channel so that paging rebuilds only the two
   /// cards whose centred state actually flipped. The rest are handed back the
   /// identical instance and their elements skip the rebuild entirely. The
-  /// cache is dropped whenever the host hands over a new entry list.
+  /// cache is dropped whenever the host hands over a new entry list, and
+  /// individual cards are refreshed when their lazy entries change.
   List<ChannelCarouselEntry>? _cachedFor;
+  final Map<int, ChannelCarouselEntry> _cachedEntries = {};
   final Map<int, Widget> _plainCards = {};
   final Map<int, Widget> _centredCards = {};
 
   double? _cachedWidth;
 
   Widget _cardFor(int channelIndex, {required bool centered}) {
-    _syncCardCache();
-    if (_cachedWidth != _cardWidth) {
+    // Comparing every entry would force the entire lazy lineup to be built.
+    if (!identical(_cachedFor, widget.channels) || _cachedWidth != _cardWidth) {
+      _cachedFor = widget.channels;
       _cachedWidth = _cardWidth;
+      _cachedEntries.clear();
       _plainCards.clear();
       _centredCards.clear();
+    }
+    final entry = widget.channels[channelIndex];
+    if (_cachedEntries[channelIndex] != entry) {
+      _cachedEntries[channelIndex] = entry;
+      _plainCards.remove(channelIndex);
+      _centredCards.remove(channelIndex);
     }
     final cache = centered ? _centredCards : _plainCards;
-    return cache[channelIndex] ??= _buildCard(channelIndex, centered);
+    return cache[channelIndex] ??= _buildCard(entry, centered);
   }
 
-  /// Drops only the entries that actually changed. One channel's program
-  /// data arriving must not cost a rebuild of every other card.
-  void _syncCardCache() {
-    final channels = widget.channels;
-    final previous = _cachedFor;
-    if (identical(previous, channels)) return;
-    _cachedFor = channels;
-    if (previous == null || previous.length != channels.length) {
-      _plainCards.clear();
-      _centredCards.clear();
-      return;
-    }
-    for (var i = 0; i < channels.length; i++) {
-      if (previous[i] != channels[i]) {
-        _plainCards.remove(i);
-        _centredCards.remove(i);
-      }
-    }
-  }
-
-  Widget _buildCard(int channelIndex, bool centered) {
-    final entry = widget.channels[channelIndex];
+  Widget _buildCard(ChannelCarouselEntry entry, bool centered) {
     return ChannelCarouselCard(
       channelNumber: entry.channelNumber,
       channelName: entry.channelName,

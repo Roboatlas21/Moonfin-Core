@@ -33,8 +33,8 @@ class _CarouselGuide extends LiveTvGuideViewModel {
   String titleSuffix = '';
   bool showPrograms = true;
 
-  void changeProgram() {
-    titleSuffix = ' updated';
+  void changeProgram([String suffix = ' updated']) {
+    titleSuffix = suffix;
     notifyListeners();
   }
 
@@ -712,12 +712,12 @@ void main() {
         tester.widget<ChannelCarouselCard>(selected).channelName,
         'Channel 11',
       );
+      vm.changeProgram(' next');
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<ChannelCarouselCard>(selected).channelName,
-        'Channel 10',
-      );
+      expect(tester.widget<ChannelCarouselCard>(selected).channelName, 'Channel 10');
+      expect(tester.widget<ChannelCarouselCard>(selected).programTitle, 'Show ch10 next');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
