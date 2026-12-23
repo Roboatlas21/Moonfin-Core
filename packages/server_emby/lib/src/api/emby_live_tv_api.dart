@@ -112,14 +112,12 @@ class EmbyLiveTvApi implements LiveTvApi, DirectChannelGroupApi {
       'UserId': ?userId,
     };
 
-    // POST needs ChannelIds as a JSON array (Jellyfin GetProgramsDto and remux
-    // GetProgramsBody both type it as a GUID list); a comma string is rejected
-    // by strict servers. GET uses the conventional comma form.
+    // Emby expects comma-separated ChannelIds for both GET and POST.
     final Response response;
     if (usePost) {
       response = await _dio.post('/LiveTv/Programs', data: {
         ...common,
-        'ChannelIds': ids,
+        'ChannelIds': joined,
       });
     } else {
       response = await _dio.get('/LiveTv/Programs', queryParameters: {
