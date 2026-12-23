@@ -572,7 +572,7 @@ void main() {
           : vm.load(windowStart: nextWindow);
       await pumpEventQueue();
       expect(held, isTrue);
-      expect(vm.state, GuideState.loading);
+      expect(vm.state, reloading ? GuideState.loading : GuideState.ready);
       if (favoriting) {
         syncFavorite(vm, 'c60', true);
       } else {
@@ -1266,7 +1266,7 @@ void main() {
         }, windows: windows);
         final (vm, opening) = await startGuide(choice,
             query: choice == all ? 'Channel 1' : null, windowStart: firstWindow);
-        expect(vm.state, GuideState.loading);
+        expect(vm.state, GuideState.ready);
         await vm.setWindowStart(next, livePosition: true);
         pending.complete();
         await opening;

@@ -340,6 +340,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _loadGeneration = 0;
   (int, int, int)? _favoritesRestoreScope;
   bool _reloadOnEntry = false;
+  int _entryWindowRevision = 0;
 
   /// [liveTvRecordingRevision] as of the last complete load, so re-entry can
   /// tell that a recording changed elsewhere since.
@@ -508,10 +509,22 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   ImageApi get imageApi => _client.imageApi;
 
   GuideState _state = GuideState.loading;
-  GuideState get state =>
-      _state == GuideState.ready && _listingLoadError != null
-      ? GuideState.error
-      : _state;
+  int? _visibleLineupGeneration;
+
+  // Channel filters already know their membership once the lineup arrives.
+  // Keep the current load in charge of listings while the rows are visible.
+  bool get showingChannelsWhileLoading =>
+      _state == GuideState.loading &&
+      _visibleLineupGeneration == _loadGeneration &&
+      _lineupSession == userDataSync.session &&
+      !_filter.isProgrammeCategory;
+
+  GuideState get state {
+    if (_state == GuideState.ready && _listingLoadError != null) {
+      return GuideState.error;
+    }
+    return showingChannelsWhileLoading ? GuideState.ready : _state;
+  }
 
   Object? _error;
   Object? _listingLoadError;
@@ -608,7 +621,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   bool get _favoriteChangeReordersListings =>
       _searchingFavorites ||
-      (_sortReadsFavorite && _hasListingFilter && !_filter.isProgrammeCategory);
+      (_sortReadsFavorite && !_filter.isProgrammeCategory &&
+          (_hasListingFilter || showingChannelsWhileLoading));
 
   void _clearSelectionError() {
     _listingLoadError = null;
@@ -1057,6 +1071,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     required bool livePosition,
   }) async {
     final loadGeneration = ++_loadGeneration;
+    final entryWindowRevision = _entryWindowRevision;
+    final firstOpen = _lineupSession == null;
     final recordingRevision = liveTvRecordingRevision.value;
     int? openingCategoryActivation;
     bool ownsLoad() =>
@@ -1089,7 +1105,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
       final openingFilter = _filter;
       if (initialChannelIds == null) {
-        await loadInitialPrograms();
+        if (firstOpen) _visibleLineupGeneration = loadGeneration;
+        final initialPrograms = loadInitialPrograms();
+        if (showingChannelsWhileLoading) _notifyListeners();
+        await initialPrograms;
       } else {
         // A targeted open (the carousel) fetches only its neighbourhood. The
         // guide's default still walks the ordered batches.
@@ -1130,11 +1149,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (!ownsLoad()) return;
       _state = GuideState.ready;
-      _reloadOnEntry = false;
+      if (entryWindowRevision == _entryWindowRevision) _reloadOnEntry = false;
       _loadedRecordingRevision = recordingRevision;
     } catch (e) {
       if (!ownsLoad()) return;
       _setGuideLoadError(e);
+    } finally {
+      if (_visibleLineupGeneration == loadGeneration) {
+        _visibleLineupGeneration = null;
+      }
     }
     _notifyListeners();
   }
@@ -1519,14 +1542,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (window == _guideWindow) return;
     _guideWindow = window;
     _windowEnd = _windowStart.add(_guideWindow);
-    await _reloadPrograms();
+    // A layout resize does not replace the lineup or the focused channel.
+    await _reloadPrograms(keepChannelRows: true);
   }
 
-  Future<void> _reloadPrograms({bool retryPage = false}) async {
+  Future<void> _reloadPrograms({bool retryPage = false, bool keepChannelRows = false}) async {
     final loadGeneration = ++_loadGeneration;
     final recordingRevision = liveTvRecordingRevision.value;
     _programReloadGeneration = loadGeneration;
     _state = GuideState.loading;
+    if (keepChannelRows) _visibleLineupGeneration = loadGeneration;
     _notifyListeners();
 
     try {
@@ -1565,6 +1590,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (_programReloadGeneration == loadGeneration) {
         _programReloadGeneration = null;
       }
+      if (_visibleLineupGeneration == loadGeneration) {
+        _visibleLineupGeneration = null;
+      }
     }
     _notifyListeners();
   }
@@ -1600,7 +1628,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final now = _now();
     final nextStart =
         windowStart ?? DateTime(now.year, now.month, now.day, now.hour);
-    if (_windowStart != nextStart) _reloadOnEntry = true;
+    if (_windowStart != nextStart) {
+      _reloadOnEntry = true;
+      _entryWindowRevision++;
+    }
     _guideDate = now;
     _windowStart = nextStart;
     _windowEnd = _windowStart.add(_guideWindow);
@@ -1739,17 +1770,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final revision = _listingRevision;
       final generation = _programGeneration;
       await _loadNextBatch();
-      final filteredPageSuperseded =
-          _hasListingFilter &&
+      final openingPageSuperseded =
+          (_hasListingFilter || showingChannelsWhileLoading) &&
           _programsHighWater == 0 &&
           generation != _programGeneration;
-      if (revision == _listingRevision && !filteredPageSuperseded) return;
+      if (revision == _listingRevision && !openingPageSuperseded) return;
     }
   }
 
   /// Loads the next batch of channels (in list order) as the guide is scrolled
   /// toward the loaded edge. No-op once every channel has been requested.
   Future<void> loadMorePrograms({bool reportListingError = false}) async {
+    if (showingChannelsWhileLoading) return;
     if (_loadingMore) {
       if (reportListingError) _queuedListingErrorScope = _listingScope;
       return;
