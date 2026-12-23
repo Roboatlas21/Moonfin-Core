@@ -360,7 +360,7 @@ class ChannelCarouselPrewarm {
     return null;
   }
 
-  // Preload ahead without adding the extra stations to the hourly refresh or retry.
+  // Preload ahead without adding the extra stations to the hourly refresh.
   List<String> _browseBatch(
     List<String> ids,
     List<GuideChannel> channels,
@@ -410,12 +410,13 @@ class ChannelCarouselPrewarm {
     }
 
     _visibleRetry?.cancel();
-    final attempted = await load(strip == null
+    final batch = strip == null
         ? channelIds
-        : _browseBatch(channelIds, strip.channels, strip.center));
-    if (visible() && _missing(channelIds)) {
+        : _browseBatch(channelIds, strip.channels, strip.center);
+    final attempted = await load(batch);
+    if (visible() && _missing(batch)) {
       _visibleRetry?.cancel();
-      _visibleRetry = Timer(settleDelay, () => unawaited(load(channelIds)));
+      _visibleRetry = Timer(settleDelay, () => unawaited(load(batch)));
     }
     return attempted;
   }
@@ -845,7 +846,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
           !_vm.hasUnfilteredListingsFor(firstMissing, at: _prewarm._now())) {
         _directionalBackoff?.cancel();
         _directionalBackoff = Timer(_blindThrottle, () {
-          if (mounted && !_dismissed) _scheduleVisibleLoad();
+          // Stationary browsing already has a one-shot batch retry.
+          if (mounted && !_dismissed && _prewarm._browseStep != 0) {
+            _scheduleVisibleLoad();
+          }
         });
       }
       _loadingVisible = false;

@@ -1712,6 +1712,36 @@ void main() {
     }
   });
 
+  for (final outcome in ['recovers', 'fails again', 'moves away']) {
+    testTvPlayer('stationary carousel retries a failed directional batch once ($outcome)', (tester) async {
+      final channels = [ard, for (var i = 1; i < 800; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+      final batch = List.generate(256, (i) => 'c${128 + i}');
+      final requests = <List<String>>[];
+      var attempts = 0;
+      await pumpGroupPlayer(tester, native: false, channels: channels, listings: (call) async {
+        final ids = call.namedArguments[#channelIds] as List<String>;
+        requests.add(ids);
+        if (ids.contains('c128') && (++attempts == 1 || outcome == 'fails again')) {
+          throw TimeoutException('directional request');
+        }
+        return {'Items': [for (final id in ids)
+          ...airingProgramme('p-$id', id, 'Live $id', DateTime.now(), minutesAgo: 5, minutesLeft: 30)['Items']]};
+      });
+      await openCarousel(tester, channels.map((c) => c.id).toList());
+      for (var i = 0; i < 7; i++) {
+        await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+      }
+      expect(requests.skip(1), [batch]);
+      if (outcome == 'moves away') await pressAndSettle(tester, LogicalKeyboardKey.arrowLeft);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(requests.skip(1), outcome == 'moves away' ? [batch] : [batch, batch]);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(attempts, outcome == 'moves away' ? 1 : 2);
+      final warm = tester.widget<ChannelCarouselOverlay>(find.byType(ChannelCarouselOverlay)).prewarm!;
+      expect(warm.viewModel.hasProgramsFor('c128'), outcome == 'recovers');
+    });
+  }
+
   testTvPlayer('a superseded directional preload does not wait for failure backoff', (tester) async {
     final channels = [ard, for (var i = 1; i < 800; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final pendingRefresh = Completer<void>();
@@ -1781,9 +1811,13 @@ void main() {
       await sendNativeAction(tester, 'carouselCentered', channelId: id, visibleCards: 5);
       await tester.pump(const Duration(milliseconds: 500));
     }
-    expect(requests.last, List.generate(256, (i) => 'c${672 - i}'));
+    final failedBatch = List.generate(256, (i) => 'c${672 - i}');
+    expect(requests.last, failedBatch);
+    final beforeRetry = requests.length;
     await tester.pump(ChannelCarouselPrewarm.settleDelay);
-    expect(requests.last, ['c672']); // Retry only the missing card on screen.
+    expect(requests.skip(beforeRetry), [failedBatch]);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    expect(requests, hasLength(beforeRetry + 1));
   });
 
   testTvPlayer('30k native carousel keeps the lineup when refreshing a distant station', (tester) async {
