@@ -183,6 +183,25 @@ void main() {
   String? deferredChannelId;
   late List<VoidCallback> releaseDeferredGuide;
 
+  Future<Map<String, dynamic>> channelRequest() => liveTvApi.getChannels(
+    startIndex: any(named: 'startIndex'),
+    limit: any(named: 'limit'),
+    sortBy: any(named: 'sortBy'),
+    sortOrder: any(named: 'sortOrder'),
+    fields: any(named: 'fields'),
+    enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+    userId: any(named: 'userId'),
+    addCurrentProgram: any(named: 'addCurrentProgram'),
+  );
+
+  void stubChannelLineup({int? favoriteIndex}) {
+    when(channelRequest).thenAnswer((_) async => {'Items': [
+      for (var i = 0; i < channelCount; i++)
+        if (i == favoriteIndex) _channelRaw(i)..['UserData'] = {'IsFavorite': true}
+        else _channelRaw(i),
+    ]});
+  }
+
   setUp(() async {
     await GetIt.instance.reset();
     SharedPreferences.setMockInitialValues(const {});
@@ -210,22 +229,7 @@ void main() {
     when(() => liveTvApi.getChannelGroups(userId: 'user'))
         .thenAnswer((_) async => ChannelGroupLineup.unavailable);
 
-    when(
-      () => liveTvApi.getChannels(
-        startIndex: any(named: 'startIndex'),
-        limit: any(named: 'limit'),
-        sortBy: any(named: 'sortBy'),
-        sortOrder: any(named: 'sortOrder'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        userId: any(named: 'userId'),
-        addCurrentProgram: any(named: 'addCurrentProgram'),
-      ),
-    ).thenAnswer(
-      (_) async => <String, dynamic>{
-        'Items': [for (var i = 0; i < channelCount; i++) _channelRaw(i)],
-      },
-    );
+    stubChannelLineup();
   });
 
   void stubGuide({
@@ -2789,20 +2793,10 @@ void main() {
     expect(_focusedLabel(), 'GuideMiniPlayer');
   });
 
-  testWidgets('TV back returns to the tuned channel, then header, then exits', (
-    tester,
-  ) async {
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
-    addTearDown(
-      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
-    );
+  Future<void> pumpGuideRoute(WidgetTester tester) async {
     tester.view.physicalSize = const Size(900, 700);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await GetIt.instance<UserPreferences>().set(
-      UserPreferences.liveTvLastChannelId,
-      'ch3',
-    );
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -2821,6 +2815,20 @@ void main() {
     );
     await tester.tap(find.text('open guide'));
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('TV back returns to the tuned channel, then header, then exits', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    addTearDown(
+      () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+    );
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvLastChannelId,
+      'ch3',
+    );
+    await pumpGuideRoute(tester);
     _nodeLabelled(tester, 'GuideChannel:4').requestFocus();
     await tester.pumpAndSettle();
     clearInteractions(liveTvApi);
@@ -2828,18 +2836,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(_focusedLabel(), 'GuideChannel:3');
     // Already live, so returning to the channel reloads nothing.
-    verifyNever(
-      () => liveTvApi.getChannels(
-        startIndex: any(named: 'startIndex'),
-        limit: any(named: 'limit'),
-        sortBy: any(named: 'sortBy'),
-        sortOrder: any(named: 'sortOrder'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        userId: any(named: 'userId'),
-        addCurrentProgram: any(named: 'addCurrentProgram'),
-      ),
-    );
+    verifyNever(channelRequest);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(_focusedLabel(), 'GuideFilter:0');
@@ -2873,50 +2870,9 @@ void main() {
       // ch5 is the only favorite; the entry channel (ch0, the default when no
       // last-channel preference is set) is not, so switching to the
       // favorites filter drops the entry channel from filteredChannels.
-      final favoriteChannel = _channelRaw(5)
-        ..['UserData'] = <String, dynamic>{'IsFavorite': true};
-      when(
-        () => liveTvApi.getChannels(
-          startIndex: any(named: 'startIndex'),
-          limit: any(named: 'limit'),
-          sortBy: any(named: 'sortBy'),
-          sortOrder: any(named: 'sortOrder'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          userId: any(named: 'userId'),
-          addCurrentProgram: any(named: 'addCurrentProgram'),
-        ),
-      ).thenAnswer(
-        (_) async => <String, dynamic>{
-          'Items': [
-            for (var i = 0; i < channelCount; i++)
-              if (i == 5) favoriteChannel else _channelRaw(i),
-          ],
-        },
-      );
+      stubChannelLineup(favoriteIndex: 5);
 
-      tester.view.physicalSize = const Size(900, 700);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const LiveTvGuideScreen(),
-                ),
-              ),
-              child: const Text('open guide'),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('open guide'));
-      await tester.pumpAndSettle();
+      await pumpGuideRoute(tester);
       expect(find.byType(LiveTvGuideScreen), findsOneWidget);
 
       // Switch to the favorites filter, which excludes the entry channel.
@@ -2946,50 +2902,9 @@ void main() {
       // ch5 is the only favorite, so switching to the favorites filter later
       // drops every other channel (including the one holding the current
       // selection) from filteredChannels.
-      final favoriteChannel = _channelRaw(5)
-        ..['UserData'] = <String, dynamic>{'IsFavorite': true};
-      when(
-        () => liveTvApi.getChannels(
-          startIndex: any(named: 'startIndex'),
-          limit: any(named: 'limit'),
-          sortBy: any(named: 'sortBy'),
-          sortOrder: any(named: 'sortOrder'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          userId: any(named: 'userId'),
-          addCurrentProgram: any(named: 'addCurrentProgram'),
-        ),
-      ).thenAnswer(
-        (_) async => <String, dynamic>{
-          'Items': [
-            for (var i = 0; i < channelCount; i++)
-              if (i == 5) favoriteChannel else _channelRaw(i),
-          ],
-        },
-      );
+      stubChannelLineup(favoriteIndex: 5);
 
-      tester.view.physicalSize = const Size(900, 700);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const LiveTvGuideScreen(),
-                ),
-              ),
-              child: const Text('open guide'),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('open guide'));
-      await tester.pumpAndSettle();
+      await pumpGuideRoute(tester);
       expect(find.byType(LiveTvGuideScreen), findsOneWidget);
 
       // Establish a selection in the grid before the guide is covered.
@@ -3085,116 +3000,31 @@ void main() {
     },
   );
 
-  testWidgets(
-    'a back press re-homes to the channel the user has since tuned, not '
-    'the one playing when the guide opened',
-    (tester) async {
-      tester.view.physicalSize = const Size(900, 700);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const LiveTvGuideScreen(),
-                ),
-              ),
-              child: const Text('open guide'),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('open guide'));
-      await tester.pumpAndSettle();
+  for (final tuned in [false, true]) {
+    testWidgets(tuned
+        ? 'a back press re-homes to the channel the user has since tuned, not the one playing when the guide opened'
+        : 'a back press re-homes to row 0 when no channel has ever been tuned', (tester) async {
+      await pumpGuideRoute(tester);
       expect(find.byType(LiveTvGuideScreen), findsOneWidget);
-
-      // Simulate the player having tuned ch2 while the guide sat underneath;
-      // the guide itself never touches the preference here.
-      await GetIt.instance<UserPreferences>().set(
-        UserPreferences.liveTvLastChannelId,
-        'ch2',
-      );
-
-      // Page the window off live so back has somewhere to reset from.
+      if (tuned) {
+        await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch2');
+      } else {
+        _nodeLabelled(tester, 'GuideChannel:3').requestFocus();
+        await tester.pumpAndSettle();
+      }
+      // Page away from live before Back restores the preferred channel.
       final before = _windowRangeText(tester);
       _nodeLabelled(tester, 'GuideWindowBar:0').requestFocus();
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      final after = _windowRangeText(tester);
-      expect(after, isNot(before), reason: 'window did not page');
-
+      expect(_windowRangeText(tester), isNot(before), reason: 'window did not page');
       await tester.binding.handlePopRoute();
-      // The reset now schedules its own frames for both deferred
-      // postFrameCallbacks, so ordinary pumping settles it without waiting
-      // on the guide's periodic display-clock timer.
-      await tester.pumpAndSettle();
-
-      // Back re-homed to the last-tuned channel (ch2), not the channel
-      // playing when the guide opened (ch0) -- and did not exit the guide.
-      expect(find.byType(LiveTvGuideScreen), findsOneWidget);
-      expect(_focusedLabel(), 'GuideChannel:2');
-    },
-  );
-
-  testWidgets(
-    'a back press re-homes to row 0 when no channel has ever been tuned',
-    (tester) async {
-      tester.view.physicalSize = const Size(900, 700);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const LiveTvGuideScreen(),
-                ),
-              ),
-              child: const Text('open guide'),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('open guide'));
       await tester.pumpAndSettle();
       expect(find.byType(LiveTvGuideScreen), findsOneWidget);
-
-      // liveTvLastChannelId is empty (never tuned), so the guide entered on
-      // row 0 by falling back to it in _scheduleInitialChannelFocus. Move
-      // focus onto another channel and page the window off live.
-      _nodeLabelled(tester, 'GuideChannel:3').requestFocus();
-      await tester.pumpAndSettle();
-
-      final before = _windowRangeText(tester);
-      _nodeLabelled(tester, 'GuideWindowBar:0').requestFocus();
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      final after = _windowRangeText(tester);
-      expect(after, isNot(before), reason: 'window did not page');
-
-      await tester.binding.handlePopRoute();
-      // The reset now schedules its own frames for both deferred
-      // postFrameCallbacks, so ordinary pumping settles it without waiting
-      // on the guide's periodic display-clock timer.
-      await tester.pumpAndSettle();
-
-      // Back re-homed to row 0, not exited the guide -- even though no
-      // channel has ever actually been tuned.
-      expect(find.byType(LiveTvGuideScreen), findsOneWidget);
-      expect(_focusedLabel(), 'GuideChannel:0');
-    },
-  );
+      expect(_focusedLabel(), tuned ? 'GuideChannel:2' : 'GuideChannel:0');
+    });
+  }
 
   testWidgets(
     'a genre filter that swaps a focused row\'s channel updates the hero '
@@ -3203,27 +3033,7 @@ void main() {
       // ch5 is the only favorite; switching to favorites collapses the
       // lineup to that one channel, so row 0 -- still focused from entry --
       // now holds ch5 instead of the entry channel ch0.
-      final favoriteChannel = _channelRaw(5)
-        ..['UserData'] = <String, dynamic>{'IsFavorite': true};
-      when(
-        () => liveTvApi.getChannels(
-          startIndex: any(named: 'startIndex'),
-          limit: any(named: 'limit'),
-          sortBy: any(named: 'sortBy'),
-          sortOrder: any(named: 'sortOrder'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          userId: any(named: 'userId'),
-          addCurrentProgram: any(named: 'addCurrentProgram'),
-        ),
-      ).thenAnswer(
-        (_) async => <String, dynamic>{
-          'Items': [
-            for (var i = 0; i < channelCount; i++)
-              if (i == 5) favoriteChannel else _channelRaw(i),
-          ],
-        },
-      );
+      stubChannelLineup(favoriteIndex: 5);
 
       await pumpGuide(tester);
 
