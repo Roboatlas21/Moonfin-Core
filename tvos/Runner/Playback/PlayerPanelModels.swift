@@ -238,21 +238,31 @@ struct ChannelCarouselLineup: RandomAccessCollection {
     let stations: [Station]
     let selectedIndex: Int
     let replaced: Bool
+    private let rejectedIndices: [Int]
     private var cards: [String: ChannelCarouselEntry] = [:]
 
     init(_ args: [String: Any] = [:], previous: ChannelCarouselLineup? = nil) {
         if let rows = args["channelLineup"] as? [[String]] {
-            stations = rows.compactMap { row in
-                guard row.count == 3 else { return nil }
+            var rejected: [Int] = []
+            stations = rows.enumerated().compactMap { index, row in
+                guard row.count == 3, !row[0].isEmpty else {
+                    rejected.append(index)
+                    return nil
+                }
                 return Station(id: row[0], number: row[1], name: row[2])
             }
+            rejectedIndices = rejected
             replaced = true
         } else {
             stations = previous?.stations ?? []
+            rejectedIndices = previous?.rejectedIndices ?? []
             replaced = false
         }
+        // Dart's selected index still refers to the original, unfiltered order.
         let index = args["selectedChannelIndex"] as? Int ?? 0
-        selectedIndex = stations.indices.contains(index) ? index : 0
+        let validIndex = index - rejectedIndices.prefix { $0 < index }.count
+        selectedIndex = stations.indices.contains(validIndex) && !rejectedIndices.contains(index)
+            ? validIndex : 0
         for card in (args["channelList"] as? [[String: Any]]) ?? [] {
             let entry = ChannelCarouselEntry(dictionary: card)
             cards[entry.channelId] = entry

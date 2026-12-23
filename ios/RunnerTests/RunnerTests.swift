@@ -165,24 +165,30 @@ final class RunnerTests: XCTestCase {
     @MainActor
     func testCarouselRefreshReusesTheLineupUntilTheGroupChanges() {
         let initial = ChannelCarouselLineup([
-            "channelLineup": [["a", "1", "A"], ["b", "2", "B"]],
+            "channelLineup": [["", "0", "Unknown"], ["a", "1", "A"], ["bad"], ["b", "2", "B"]],
+            "selectedChannelIndex": 3,
             "channelList": [["id": "a", "programName": "Ended"]]
         ])
+        XCTAssertEqual(initial.map(\.channelId), ["a", "b"])
+        XCTAssertEqual(initial.selectedIndex, 1)
         let refreshed = ChannelCarouselLineup([
-            "selectedChannelIndex": 1,
+            "selectedChannelIndex": 3,
             "channelList": [["id": "b", "programName": "Live"]]
         ], previous: initial)
         XCTAssertFalse(refreshed.replaced)
         XCTAssertEqual(refreshed.count, 2)
         XCTAssertEqual(refreshed[0].channelName, "A")
         XCTAssertTrue(refreshed[0].programLoading)
+        XCTAssertEqual(refreshed.selectedIndex, 1)
         XCTAssertEqual(refreshed[refreshed.selectedIndex].programTitle, "Live")
 
         let next = ChannelCarouselLineup([
-            "channelLineup": [["c", "3", "C"], ["d", "4", "D"]]
+            "channelLineup": [["c", "3", "C"], ["d", "4", "D"]],
+            "selectedChannelIndex": 1,
         ], previous: refreshed)
         XCTAssertTrue(next.replaced)
         XCTAssertEqual(next.map(\.channelId), ["c", "d"])
+        XCTAssertEqual(next.selectedIndex, 1)
     }
 
     @MainActor
