@@ -2242,8 +2242,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _boundaryTimer = Timer(delay, () => unawaited(handleBoundaryElapsed(forceRefresh: forceRefresh)));
   }
 
-  void _armRetry(Duration delay, {bool forceRefresh = false}) =>
-      _arm(delay, _now().add(delay), forceRefresh: forceRefresh);
+  void _armRetry(Duration delay, {bool forceRefresh = false}) {
+    final now = _now();
+    final retry = now.add(delay);
+    final due = _boundaryDueAt;
+    if (due != null && due.isAfter(now) && !due.isAfter(retry)) {
+      if (forceRefresh && !_forceBoundaryRefresh) {
+        _arm(due.difference(now), due, forceRefresh: true);
+      }
+      return;
+    }
+    _arm(delay, retry, forceRefresh: forceRefresh || _forceBoundaryRefresh);
+  }
 
   /// Runs the boundary refresh: promote from cache where the schedule already
   /// covers the new time, request only where coverage must be extended.

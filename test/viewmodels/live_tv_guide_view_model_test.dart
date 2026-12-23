@@ -2991,6 +2991,23 @@ void main() {
       vm.cancelBoundaryRefresh();
     });
 
+    test('a retry does not replace an earlier programme boundary armed by the Guide', () async {
+      _stubChannels(liveTv, [_channel('c0'), _channel('c1')]);
+      items = [
+        _span('ending', 'c0', at(0), at(30)),
+        _span('airing', 'c1', at(0), at(32)),
+        _span('next', 'c1', at(32), at(90)),
+      ];
+      final vm = makeGuide(now: () => clock);
+      await vm.load();
+      vm.addListener(vm.scheduleBoundaryRefresh);
+      vm.scheduleBoundaryRefresh();
+      clock = at(31);
+      await vm.handleBoundaryElapsed();
+      expect(vm.boundaryDueAt, at(32));
+      vm.cancelBoundaryRefresh();
+    });
+
     test('a cached next program promotes with no request', () async {
       items = [
         _span('ended', 'c0', at(-90), at(-60)),
