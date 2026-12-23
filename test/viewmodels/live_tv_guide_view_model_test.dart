@@ -1805,6 +1805,32 @@ void main() {
     carousel.cancelBoundaryRefresh();
   });
 
+  testWidgets('a successful carousel refresh retires the pending forced retry', (tester) async {
+    _stubChannels(liveTv, _numberedChannels(1));
+    var now = firstWindow;
+    final boundary = firstWindow.add(const Duration(minutes: 30));
+    var attempts = 0;
+    final requests = stubListings((ids, _) {
+      if (++attempts == 2) throw TimeoutException('refresh');
+      return {'Items': [_span('current', 'c0', firstWindow, boundary)]};
+    });
+    final carousel = makeGuide(now: () => now);
+    carousel.setCarouselTune(['c0']);
+    await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
+    await carousel.refreshCarouselPrograms();
+    final retry = firstWindow.add(LiveTvGuideViewModel.failureBackoff);
+    expect(carousel.boundaryDueAt?.toUtc(), retry);
+    now = firstWindow.add(const Duration(seconds: 10));
+    await tester.pump(const Duration(seconds: 10));
+    await carousel.refreshCarouselPrograms();
+    expect(carousel.boundaryDueAt?.toUtc(), boundary);
+    final remaining = retry.difference(now);
+    now = retry;
+    await tester.pump(remaining);
+    expect(requests, hasLength(3));
+    carousel.cancelBoundaryRefresh();
+  });
+
   testWidgets('a superseded forced boundary refresh preserves its carousel retry', (tester) async {
     _stubChannels(liveTv, _numberedChannels(2));
     final pending = Completer<Map<String, dynamic>>();

@@ -2469,6 +2469,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void _scheduleAfterRollingRefresh() {
     if (!_boundarySchedulingEnabled) return;
+    // All cached active rows have been refreshed, so retire any forced retry.
+    if (_forceBoundaryRefresh) {
+      _boundaryTimer?.cancel();
+      _boundaryTimer = null;
+      _boundaryDueAt = null;
+      _forceBoundaryRefresh = false;
+    }
     if (_nextBoundary(_now()) != null) {
       scheduleBoundaryRefresh();
     } else if (_boundaries().isNotEmpty) {
