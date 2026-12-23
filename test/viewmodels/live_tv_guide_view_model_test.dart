@@ -2567,6 +2567,15 @@ void main() {
     await vm.recordingChanged();
     expect(requests.map((ids) => ids.length), [512, 512]);
 
+    vm.setFilter(GuideFilter.favorites);
+    await pumpEventQueue();
+    requests.clear();
+    await vm.setWindowStart(firstWindow);
+    expect(requests.map((ids) => ids.length), [512, 512]);
+    requests.clear();
+    await vm.recordingChanged();
+    expect(requests.map((ids) => ids.length), [512, 512]);
+
     requests.clear();
     await vm.ensureProgramsForChannels(List.generate(51, (i) => 'c${1024 + i}'));
     expect(requests.map((ids) => ids.length), [50, 1]);

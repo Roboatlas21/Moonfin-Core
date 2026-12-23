@@ -1660,7 +1660,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (ids.isEmpty) return;
 
     final replacements = <String, List<GuideProgram>>{};
-    final batchSize = _listingPageSize;
+    final batchSize = _carouselIds == null ? _guidePageSize : _programBatchSize;
     for (var i = 0; i < ids.length; i += batchSize) {
       final chunk = ids.sublist(i, min(i + batchSize, ids.length));
       final response = await _fetchGuide(
@@ -2436,7 +2436,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
             rolling.isAfter(_windowEnd) ? rolling : _windowEnd,
           );
 
-    final batchSize = _listingPageSize;
+    final batchSize = _carouselIds == null ? _guidePageSize : _programBatchSize;
     for (var i = 0; i < ids.length; i += batchSize) {
       if (additionalChannelId != null &&
           (_disposed || scope != _categoryWindowScope)) {
