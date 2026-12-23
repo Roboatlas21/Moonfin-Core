@@ -2293,7 +2293,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (_carouselIds != null && !refreshed) {
         _boundaryRefreshInFlight = false;
-        _armRetry(failureBackoff, forceRefresh: forceRefresh);
+        _armRetry(failureBackoff, forceRefresh: true);
         return;
       }
       if (_carouselIds != null && tune == _tunedIds) {
@@ -2302,7 +2302,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     } catch (_) {
       // Keep the data we hold. A failed refresh must not blank the guide.
       _boundaryRefreshInFlight = false;
-      _armRetry(failureBackoff, forceRefresh: _carouselIds != null && forceRefresh);
+      _armRetry(failureBackoff, forceRefresh: _carouselIds != null);
       return;
     }
 
