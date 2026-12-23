@@ -466,12 +466,17 @@ void main() {
     expect(vm.availableGroups, ['Local', 'Other']);
     expect(vm.channelCountForGroup('Local'), 2);
     vm.setFilter(GuideFilter.all, group: 'Local');
+    final localRows = vm.filteredChannels;
     for (final (query, expected) in [('103', ['3']), ('102', <String>[])]) {
       vm.setChannelQuery(query);
       expect(vm.filteredChannels.map((c) => c.id), expected);
+      expect(vm.surfingChannels, same(localRows));
       expect(vm.surfingChannels.map((c) => c.id), ['1', '3']);
+      final matches = vm.filteredChannels;
+      expect(vm.filteredChannels, same(matches));
     }
     vm.setChannelQuery('');
+    expect(vm.filteredChannels, same(localRows));
     await vm.load();
     expectGuide(vm, local, ids: ['1']);
     expect(vm.availableGroups, ['Local']);
