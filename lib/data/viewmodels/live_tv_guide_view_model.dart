@@ -333,10 +333,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   // Records the requested range even when a channel had no programs in it.
   final _programsLoadedWindows = <String, (DateTime, DateTime)>{};
 
-  // Channel ids with a program request out, the generation it belongs to and
-  // when it's done.
-  final Map<String, ({int generation, Future<void> done})> _programsPending =
-      {};
+  // Channel ids with a program request out, its generation and recording
+  // revision, and when it's done.
+  final Map<String, ({int generation, int recordingRevision, Future<void> done})>
+      _programsPending = {};
 
   bool _loadingMore = false;
   (int, int)? _queuedListingErrorScope;
@@ -2327,6 +2327,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   List<String> _tunedIds = const [];
   Set<String>? _carouselIds;
   (int, String?)? _carouselViewer;
+  Future<void>? _adoptedCarouselRequest;
 
   void _ensureCarouselViewer() {
     final viewer = (userDataSync.session, _client.userId);
@@ -2336,8 +2337,25 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   void setCarouselTune(List<String> ids) {
     _ensureCarouselViewer();
+    _adoptedCarouselRequest = null;
     _tunedIds = ids;
     setVisibleCarouselChannels(const []);
+  }
+
+  /// Reuse a dispatched browse request when it already includes the new tune.
+  Future<void>? adoptPendingCarouselTune(String channelId) {
+    if (_disposed || !_tunedIds.contains(channelId) ||
+        (_client.serverType != ServerType.jellyfin &&
+            _client.serverType != ServerType.emby)) {
+      return null;
+    }
+    final pending = _programsPending[channelId];
+    if (pending == null || pending.generation != _programGeneration ||
+        pending.recordingRevision != liveTvRecordingRevision.value) {
+      return null;
+    }
+    _adoptedCarouselRequest = pending.done;
+    return pending.done;
   }
 
   /// Refresh the whole neighbourhood without invalidating its other cards.
@@ -2900,13 +2918,30 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     if (ids.isNotEmpty) {
       final done = Completer<void>();
+      final recordingRevision = liveTvRecordingRevision.value;
+      final pending = (generation: generation, recordingRevision: recordingRevision, done: done.future);
       for (final id in ids) {
-        _programsPending[id] = (generation: generation, done: done.future);
+        _programsPending[id] = pending;
       }
       try {
         final read = beginCarouselRead();
         final response = await _fetchGuide(channelIds: ids, from: from, to: to);
-        if (!current()) return false;
+        if (!current()) {
+          final now = _now();
+          // The old viewport retired, but the new tune can still use its rows.
+          if (!_disposed && generation == _programGeneration &&
+              identical(_adoptedCarouselRequest, done.future) &&
+              _carouselViewer == (userDataSync.session, _client.userId) &&
+              recordingRevision == liveTvRecordingRevision.value &&
+              !now.isBefore(from) && now.isBefore(to)) {
+            _cacheProgramBatch(
+              ids.where(_tunedIds.contains).toList(), response, from, to, read: read,
+            );
+            _notifyListeners();
+            _rearmBoundaryIfEnabled();
+          }
+          return false;
+        }
 
         _cacheProgramBatch(ids, response, from, to, read: read);
       } catch (_) {
@@ -2916,6 +2951,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         }
         rethrow;
       } finally {
+        if (identical(_adoptedCarouselRequest, done.future)) _adoptedCarouselRequest = null;
         for (final id in ids) {
           if (_programsPending[id]?.done == done.future) {
             _programsPending.remove(id);

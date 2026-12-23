@@ -165,10 +165,13 @@ class ChannelCarouselPrewarm {
       return null;
     }
     _refreshChannel = channelId;
-    _requestWarm();
-    return _inFlightWarmIds.contains(channelId)
-        ? _waitForExclusiveWork(channelId: channelId)
+    final pending = _inFlightWarmIds.isEmpty
+        ? viewModel.adoptPendingCarouselTune(channelId)
         : null;
+    _requestWarm();
+    return pending ?? (_inFlightWarmIds.contains(channelId)
+        ? _waitForExclusiveWork(channelId: channelId)
+        : null);
   }
 
   bool _missing(List<String> ids) {

@@ -1625,6 +1625,57 @@ void main() {
     }
   });
 
+  for (final (server, failed) in [
+    (ServerType.jellyfin, false), (ServerType.emby, false),
+    (ServerType.jellyfin, true), (ServerType.plex, false),
+  ]) {
+    testTvPlayer('tuning to a pending browse batch (${server.name}, failed: $failed)', (tester) async {
+      when(() => GetIt.instance<MediaServerClient>().serverType).thenReturn(server);
+      final plex = server == ServerType.plex;
+      final target = plex ? 'c5' : 'c128';
+      final pending = Completer<void>();
+      final requests = <List<String>>[];
+      try {
+        await pumpGroupPlayer(tester, native: false, channels: [
+          ard, for (var i = 1; i < 800; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {}),
+        ], listings: (call) async {
+          final ids = call.namedArguments[#channelIds] as List<String>;
+          requests.add(ids);
+          final browse = requests.length == 2;
+          if (browse) {
+            await pending.future;
+            if (failed) throw TimeoutException('browse');
+          }
+          return {'Items': [for (final id in ids)
+            ...airingProgramme('p-$id', id, '${browse ? 'Batch' : 'Direct'} $id', DateTime.now(),
+                minutesAgo: 1, minutesLeft: 30)['Items']]};
+        });
+        await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+        final strip = tester.widget<ChannelCarousel>(find.byType(ChannelCarousel));
+        strip.onChannelCentered!(plex ? 1 : 7);
+        await tester.pump();
+        expect(requests, hasLength(2));
+        expect(requests.last, contains(target));
+        strip.onChannelCentered!(plex ? 5 : 128);
+        tester.widget<ChannelCarouselOverlay>(find.byType(ChannelCarouselOverlay)).onChannelSelected(target);
+        await tester.pumpAndSettle();
+        expect(manager.playedChannelIds.last, target);
+        expect(requests, hasLength(plex ? 3 : 2));
+        if (plex) expect(requests.last, [target]);
+
+        pending.complete();
+        await tester.pumpAndSettle();
+        await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+        expect(find.text('${failed || plex ? 'Direct' : 'Batch'} $target'), findsWidgets);
+        if (!failed && !plex) expect(requests.skip(2).expand((ids) => ids), isNot(contains(target)));
+        if (failed) expect(requests.skip(2).any((ids) => ids.length == 1 && ids.single == target), isTrue);
+      } finally {
+        if (!pending.isCompleted) pending.complete();
+        await tester.pump();
+      }
+    });
+  }
+
   testTvPlayer('held carousel scrolling backs off after a fast directional failure', (tester) async {
     final channels = [ard, for (var i = 1; i < 800; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final requests = <List<String>>[];

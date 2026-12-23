@@ -1021,6 +1021,40 @@ void main() {
     expect(vm.hasUnfilteredListingsFor('left'), isFalse);
   });
 
+  for (final change in ['tune', 'recordings', 'viewer', 'window']) {
+    test('adopted carousel listings respect a later $change change', () async {
+      var now = firstWindow;
+      final vm = makeGuide(now: () => now);
+      final pending = Completer<Map<String, dynamic>>();
+      const ids = ['first', 'second', 'offscreen'];
+      stubListings((_, _) => pending.future);
+      vm.setCarouselTune(['old']);
+      var visible = true;
+      final request = vm.ensureProgramsForChannels(ids,
+          fromPlaybackLineup: true, isCurrent: () => visible);
+      await pumpEventQueue();
+      vm.setCarouselTune(['first']);
+      expect(vm.adoptPendingCarouselTune('first'), isNotNull);
+      visible = false;
+      switch (change) {
+        case 'tune':
+          vm.setCarouselTune(['second']);
+          expect(vm.adoptPendingCarouselTune('second'), isNotNull);
+        case 'recordings':
+          notifyLiveTvRecordingsChanged();
+        case 'viewer':
+          when(() => client.userId).thenReturn('next');
+        case 'window':
+          now = now.add(const Duration(hours: 3));
+      }
+      pending.complete(_listings(ids, start: firstWindow));
+      await request;
+      expect(vm.hasProgramsFor('first'), isFalse);
+      expect(vm.hasProgramsFor('second'), change == 'tune');
+      expect(vm.hasProgramsFor('offscreen'), isFalse);
+    });
+  }
+
   test('a superseded targeted open cannot update the current lineup', () async {
     _stubChannels(liveTv, [_channel('c0')]);
     final retired = Completer<void>();
