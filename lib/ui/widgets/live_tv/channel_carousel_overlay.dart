@@ -580,6 +580,8 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     WidgetsBinding.instance.addObserver(this);
     if (_ownsPrewarm) {
       _prewarm.tuned(_channels, _centeredId, index: _center);
+    } else {
+      _prewarm.resetBrowseCenter(_center);
     }
     _resetInactivity();
     WidgetsBinding.instance.addPostFrameCallback((_) {
