@@ -1182,22 +1182,26 @@ void main() {
     expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
   });
 
-  for (final (opening, directOlder, directCompletesFirst) in [
-    (true, false, true),
-    for (final older in [false, true]) for (final first in [false, true]) (false, older, first),
+  for (final (opening, uncachedTune, directOlder, directCompletesFirst) in [
+    (true, false, false, true),
+    (false, true, false, true),
+    for (final older in [false, true]) for (final first in [false, true]) (false, false, older, first),
   ]) {
-    test('carousel preserves request order (opening: $opening, direct older: $directOlder, completes first: $directCompletesFirst)', () async {
+    test('carousel preserves request order (opening: $opening, uncached tune: $uncachedTune, direct older: $directOlder, completes first: $directCompletesFirst)', () async {
       final pending = Completer<Map<String, dynamic>>();
       var attempts = 0;
       stubListings((ids, start) => ++attempts == (opening ? 1 : 2) ? pending.future : _listings(ids, start: start));
-      final carousel = makeGuide(now: () => firstWindow)..setCarouselTune(['c0', 'c1']);
+      final initialIds = uncachedTune ? ['c1'] : ['c0', 'c1'];
+      final carousel = makeGuide(now: () => firstWindow)..setCarouselTune(initialIds);
       final revision = liveTvRecordingRevision.value;
-      final load = carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+      final load = carousel.load(initialChannelIds: initialIds, windowStart: firstWindow);
       if (!opening) await load;
+      if (uncachedTune) carousel.setCarouselTune(['c0', 'c1']);
       var read = directOlder ? carousel.beginCarouselRead() : null;
-      final refresh = opening ? load : carousel.replacePrograms(channelIds: ['c0', 'c1'], from: firstWindow, to: nextWindow);
+      final refresh = opening ? load : uncachedTune ? carousel.refreshCarouselTune('c0', ['c0', 'c1'])
+          : carousel.replacePrograms(channelIds: ['c0', 'c1'], from: firstWindow, to: nextWindow);
       await pumpEventQueue();
-      if (opening) expect(carousel.hasProgramsFor('c0'), isFalse);
+      if (opening || uncachedTune) expect(carousel.hasProgramsFor('c0'), isFalse);
       read ??= carousel.beginCarouselRead();
       Future<void> finishRefresh() async {
         pending.complete({'Items': [
@@ -1207,12 +1211,12 @@ void main() {
         await refresh;
       }
       if (!directCompletesFirst) await finishRefresh();
-      carousel.cacheDirectCarouselListings('c0', opening ? {
+      carousel.cacheDirectCarouselListings('c0', opening || uncachedTune ? {
         'Items': [_program('fresh-c0', 'c0', start: firstWindow)],
       } : emptyPage, from: firstWindow, to: nextWindow, read: read, recordingRevision: revision);
       if (directCompletesFirst) await finishRefresh();
       final c0 = carousel.unfilteredProgramsForChannel('c0');
-      if (opening) {
+      if (opening || uncachedTune) {
         expect(c0.single.id, 'fresh-c0');
       } else {
         expect(c0, directOlder ? isNotEmpty : isEmpty);

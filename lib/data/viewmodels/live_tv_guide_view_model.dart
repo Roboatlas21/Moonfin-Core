@@ -904,8 +904,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // An active first batch may still return an older programme for this row.
     final pending = _carouselIds?.contains(channelId) == true &&
         _programsPending[channelId]?.generation == _programGeneration;
+    // A warm retune replaces listings without registering a pending page.
+    final warmTune = _state == GuideState.ready && _tunedIds.contains(channelId);
     if (_disposed || _carouselIds == null || read <= _carouselReadFloor ||
-        (!_programsByChannel.containsKey(channelId) && !pending) ||
+        (!_programsByChannel.containsKey(channelId) && !pending && !warmTune) ||
         recordingRevision != liveTvRecordingRevision.value ||
         read < (_carouselReadsByChannel[channelId] ?? 0)) {
       return;
