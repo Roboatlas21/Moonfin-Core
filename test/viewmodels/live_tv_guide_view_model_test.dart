@@ -1779,6 +1779,8 @@ void main() {
     await tester.pump(LiveTvGuideViewModel.failureBackoff);
     expect(requests, hasLength(4));
     expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
+    await carousel.reloadIfRecordingsChanged();
+    expect(requests, hasLength(4));
     carousel.cancelBoundaryRefresh();
   });
 

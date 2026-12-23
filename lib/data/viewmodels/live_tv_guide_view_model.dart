@@ -2280,6 +2280,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
 
     final before = _coverageEnd();
+    final recordingRevision = liveTvRecordingRevision.value;
+    final tune = _tunedIds;
     // Drop expired titles even if the replacement request stalls or fails.
     if (_carouselIds != null) _notifyListeners();
     try {
@@ -2292,6 +2294,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _boundaryRefreshInFlight = false;
         _armRetry(failureBackoff, forceRefresh: forceRefresh);
         return;
+      }
+      if (_carouselIds != null && tune == _tunedIds) {
+        _loadedRecordingRevision = recordingRevision;
       }
     } catch (_) {
       // Keep the data we hold. A failed refresh must not blank the guide.
