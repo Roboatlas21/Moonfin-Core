@@ -1219,8 +1219,14 @@ void main() {
     });
   }
 
-  for (final (initiallyScheduled, timerLookupFails) in [(false, false), (true, false), (true, true)]) {
-    testTvPlayer('cached programme reflects external recording changes (cancel: $initiallyScheduled, timer failure: $timerLookupFails)', (tester) async {
+  for (final (initiallyScheduled, timerLookupFails, keepControls) in [
+    (false, false, false), (true, false, false), (true, true, false),
+    (false, true, false), (false, true, true),
+  ]) {
+    testTvPlayer('cached programme reflects external recording changes (cancel: $initiallyScheduled, timer failure: $timerLookupFails, visible: $keepControls)', (tester) async {
+      if (keepControls) {
+        await GetIt.instance<UserPreferences>().set(UserPreferences.controlsHideDelay, 120000);
+      }
       final api = stubGuideGroups();
       var scheduled = initiallyScheduled;
       final reads = <List<String>>[];
@@ -1236,7 +1242,7 @@ void main() {
         ]};
       }));
       when(api.getTimers).thenAnswer((_) async {
-        if (timerLookupFails && !scheduled) throw TimeoutException('timers');
+        if (timerLookupFails && scheduled != initiallyScheduled) throw TimeoutException('timers');
         return {'Items': [
           if (scheduled) {'Id': 'timer', 'ProgramId': 'p', 'SeriesTimerId': 'series', 'Status': 'InProgress'},
         ]};
@@ -1248,11 +1254,12 @@ void main() {
       expect(reads.single, ['ard', 'zdf']);
       scheduled = !scheduled;
       await tester.pump(const Duration(minutes: 1));
-      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      if (!keepControls) await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
       expect(badge, scheduled ? findsOneWidget : findsNothing);
-      expect(find.byIcon(Icons.fiber_smart_record), scheduled ? findsOneWidget : findsNothing);
-      expect(find.byTooltip(scheduled ? l10n.cancelRecordingAction : l10n.record), findsOneWidget);
-      expect(reads, initiallyScheduled ? [['ard', 'zdf'], ['ard']] : [['ard', 'zdf']]);
+      final timerKnown = scheduled && !timerLookupFails;
+      expect(find.byIcon(Icons.fiber_smart_record), timerKnown ? findsOneWidget : findsNothing);
+      expect(find.byTooltip(timerKnown ? l10n.cancelRecordingAction : l10n.record), findsOneWidget);
+      expect(reads, initiallyScheduled || timerLookupFails ? [['ard', 'zdf'], ['ard']] : [['ard', 'zdf']]);
     });
   }
 
