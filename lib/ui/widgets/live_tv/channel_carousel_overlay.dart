@@ -739,7 +739,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   void _updateHeader() {
     _headerChannel = _channels.isEmpty ? null : _channels[_center];
-    _headerProgram = _currentProgram(_centeredId);
+    _headerProgram = _vm.carouselCurrentProgram(_centeredId, at: DateTime.now());
   }
 
   /// A player-level program refresh can rebuild this overlay at the same
@@ -932,16 +932,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     return KeyEventResult.ignored;
   }
 
-  GuideProgram? _currentProgram(String channelId, [DateTime? at]) {
-    final now = at ?? DateTime.now();
-    for (final program in _vm.unfilteredProgramsForChannel(channelId)) {
-      if (!now.isBefore(program.startDate) && now.isBefore(program.endDate)) {
-        return program;
-      }
-    }
-    return null;
-  }
-
   /// [GuideFilter] is localised here, at the UI edge, so the data layer stays
   /// language-free.
   String _filterLabel(GuideFilter filter) {
@@ -967,7 +957,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
       '${TimeOfDay.fromDateTime(program.endDate).format(context)}';
 
   ChannelCarouselEntry _entry(GuideChannel channel, DateTime now) {
-    final program = _currentProgram(channel.id, now);
+    final program = _vm.carouselCurrentProgram(channel.id, at: now);
     return ChannelCarouselEntry(
       channelId: channel.id,
       channelNumber: channel.number,

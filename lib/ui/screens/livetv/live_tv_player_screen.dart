@@ -1293,7 +1293,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       final loaded = !forceListings && !_recordingActionInProgress &&
           guide != null &&
           guide.hasUnfilteredListingsFor(channelId, at: DateTime.now());
-      final cached = loaded ? guide.nowNextForChannel(channelId).now : null;
+      final cached = loaded ? guide.carouselCurrentProgram(channelId) : null;
       // The carousel refreshes empty schedules hourly. Keep checking gaps
       // in a populated schedule and retry failed requests as before.
       final gap = loaded && cached == null &&
@@ -1440,7 +1440,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     } catch (_) {
       // A direct listings read already refreshed the flags; only retry cached data.
       if (isCurrent() && !_isStopping && identical(
-          program, _carouselPrewarm?.viewModel.nowNextForChannel(program.channelId).now)) {
+          program, _carouselPrewarm?.viewModel.carouselCurrentProgram(program.channelId))) {
         await _fetchCurrentProgram(withRecording: false, forceListings: true);
       }
     } finally {

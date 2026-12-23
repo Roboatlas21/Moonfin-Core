@@ -955,6 +955,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     return (now: now, next: next);
   }
 
+  /// The Flutter carousel and player show the first airing in schedule order.
+  GuideProgram? carouselCurrentProgram(String channelId, {DateTime? at}) {
+    final now = at ?? _now();
+    for (final program in unfilteredProgramsForChannel(channelId)) {
+      if (!now.isBefore(program.startDate) && now.isBefore(program.endDate)) {
+        return program;
+      }
+    }
+    return null;
+  }
+
   static bool _matches(GuideFilter filter, GuideProgram p) => switch (filter) {
     GuideFilter.all => true,
     GuideFilter.movies => p.isMovie,

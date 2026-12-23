@@ -1219,6 +1219,19 @@ void main() {
     });
   }
 
+  testTvPlayer('cached playback and carousel agree on overlapping programmes', (tester) async {
+    final api = stubGuideGroups();
+    guideRequest(api).thenAnswer((_) async => {'Items': [
+      ...airingProgramme('first', 'ard', 'First airing', DateTime.now(), minutesAgo: 20, minutesLeft: 30)['Items'],
+      ...airingProgramme('second', 'ard', 'Second airing', DateTime.now(), minutesAgo: 10, minutesLeft: 40)['Items'],
+    ]});
+    await pumpPlayer(tester);
+    expect(find.text('First airing'), findsWidgets);
+    expect(find.text('Second airing'), findsNothing);
+    final strip = await openCarousel(tester, ['ard', 'zdf'], selected: ard);
+    expect(strip.channels.first.programTitle, 'First airing');
+  });
+
   for (final (initiallyScheduled, timerLookupFails, keepControls, listingMetadata) in [
     (false, false, false, true), (true, false, false, true), (true, true, false, true),
     (false, true, false, true), (false, true, true, true), (true, true, false, false),
