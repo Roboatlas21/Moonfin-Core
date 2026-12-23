@@ -1280,6 +1280,29 @@ void main() {
     expect(requests.single, containsAll([ard.id, 'c10']));
   });
 
+  testTvPlayer('opening a warm carousel during a channel change preserves browsing', (tester) async {
+    final channels = [ard, for (var i = 1; i < 30; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final requests = <List<String>>[];
+    await pumpGroupPlayer(tester, native: false, channels: channels, listings: (call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      return const {'Items': []};
+    });
+    final ready = holdNextTune();
+    await press(tester, LogicalKeyboardKey.channelUp);
+    await openCarousel(tester, channels.map((c) => c.id).toList(), selected: channels[1]);
+    for (var i = 0; i < 10; i++) {
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expectCarousel(tester, channels.map((c) => c.id).toList(), selected: channels[11]);
+    await releaseAndSettle(tester, ready);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    requests.clear();
+    notifyLiveTvRecordingsChanged();
+    await tester.pump();
+    expect(requests.single, containsAll(['c1', 'c11']));
+  });
+
   for (final distant in [false, true]) {
     testTvPlayer(distant
         ? 'an uncached tune gets its programme during an unrelated preload'

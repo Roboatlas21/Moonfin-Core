@@ -1553,7 +1553,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         !PlatformDetection.isTV) {
       return;
     }
-    if (_carouselPrewarm == null) {
+    if (_carouselWarmChannelId != _syncedChannels[_currentIndex].id) {
       _earlyCarouselPrewarm = (listings: _warmChannelCarousel());
     }
     _hideTimer?.cancel();
