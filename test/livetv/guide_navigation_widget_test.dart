@@ -43,10 +43,12 @@ const _durations = <int>[20, 30, 45, 60, 180];
 
 const _channelCount = 48;
 
-/// One batch is 50 channels, so a lineup past that leaves the tail rows
+/// One batch is 500 channels, so a lineup past that leaves the tail rows
 /// genuinely unloaded, the only honest way to observe a loading row.
-const _deferredChannelCount = 60;
-const _firstDeferredChannelId = 'ch50';
+const _guidePageSize = 500;
+const _lastLoadedRow = _guidePageSize - 1;
+const _deferredChannelCount = _guidePageSize + 10;
+const _firstDeferredChannelId = 'ch$_guidePageSize';
 
 /// The window's left edge, computed exactly as the screen computes it: the
 /// previous quarter hour less the fifteen-minute back-slice. Captured once per
@@ -1082,15 +1084,17 @@ void main() {
     ('in-player', false), ('Browse', false), ('Search', false), ('Browse', true), ('Search', true),
   ]) {
     testTvGuide('$path replaces failed listings on ${changeDate ? 'date change' : 'open'}', (tester) async {
-      channelCount = 52;
-      stubGroups(const {'ch50': {'Local'}, 'ch51': {'Other'}});
+      const localRow = _guidePageSize;
+      const otherRow = localRow + 1;
+      channelCount = otherRow + 1;
+      stubGroups(const {'ch$localRow': {'Local'}, 'ch$otherRow': {'Other'}});
       final now = guideTime(15);
       final mini = path == 'in-player';
       final firstPage = Completer<void>();
       final requests = stubListings((ids, start) async {
         _fixtureWindowStart = start;
         if (!changeDate && ids.contains('ch0')) await firstPage.future;
-        if (ids.contains('ch50') && (!changeDate || !DateUtils.isSameDay(start, now))) {
+        if (ids.contains('ch$localRow') && (!changeDate || !DateUtils.isSameDay(start, now))) {
           throw TimeoutException('Local listings');
         }
         return _schedule(ids);
@@ -1105,8 +1109,8 @@ void main() {
       }
 
       await pumpGuide(tester, now: () => now, settle: false, miniPlayerMode: mini,
-          currentStation: mini ? 50 : null, initialFilter: mini ? local : (GuideFilter.all, null));
-      if (!mini) await select(50, 'Local');
+          currentStation: mini ? localRow : null, initialFilter: mini ? local : (GuideFilter.all, null));
+      if (!mini) await select(localRow, 'Local');
       if (changeDate) {
         await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:4');
         Navigator.of(tester.element(find.byType(DatePickerDialog))).pop(now.subtract(const Duration(days: 1)));
@@ -1115,10 +1119,10 @@ void main() {
       final retry = find.widgetWithText(OutlinedButton, 'Retry');
       expect(retry, findsOneWidget);
       requests.clear();
-      await select(51, 'Other');
+      await select(otherRow, 'Other');
       expect(retry, findsNothing);
-      expect(requests.first, ['ch51']);
-      expect(tester.widget<EpgChannelCell>(channelCells).name, 'Channel 51');
+      expect(requests.first, ['ch$otherRow']);
+      expect(tester.widget<EpgChannelCell>(channelCells).name, 'Channel $otherRow');
     });
   }
 
@@ -2220,8 +2224,52 @@ void main() {
     expect(focused.index, _cellIndexForRow(4, anchorMinutes));
   });
 
+  Future<void> reachLastLoadedRow(WidgetTester tester) async {
+    while (_focusedCell()!.row < _lastLoadedRow - 20) {
+      final previous = _focusedCell()!.row;
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await _pumpFrames(tester);
+      expect(_focusedCell()!.row, greaterThan(previous));
+    }
+    await pressDown(tester, _lastLoadedRow - _focusedCell()!.row);
+  }
+
+  for (final (type, pageSize, lookahead) in [
+    (ServerType.jellyfin, _guidePageSize, 350),
+    (ServerType.emby, _guidePageSize, 350),
+    (ServerType.plex, 50, 40),
+  ]) {
+    for (final mini in [false, true]) {
+      testTvGuide('Guide prefetches ${type.name} listings with the correct page size and lookahead (mini: $mini)', (tester) async {
+        when(() => client.serverType).thenReturn(type);
+        channelCount = 2 * pageSize + 8;
+        final prefetchRow = pageSize - lookahead;
+        final requests = stubListings((ids, start) {
+          _fixtureWindowStart = start;
+          return _schedule(ids);
+        });
+        await pumpGuide(tester, miniPlayerMode: mini, currentStation: mini ? 0 : null);
+        List<List<String>> pages() => requests.where((ids) => ids.length > 1).toList();
+        expect(pages().first, List.generate(pageSize, (i) => 'ch$i'));
+        // Plex can reach the 40-row lookahead within its initial viewport.
+        if (type != ServerType.plex) expect(pages(), hasLength(1));
+        await focus(tester, 'GuideChannel:0');
+        var row = 0;
+        while (pages().length == 1 && row <= prefetchRow) {
+          await press(tester, LogicalKeyboardKey.pageDown);
+          final next = int.parse(_focusedLabel()!.split(':').last);
+          expect(next, greaterThan(row));
+          row = next;
+        }
+        expect(row, inInclusiveRange(prefetchRow - 32, prefetchRow));
+        expect(pages().map((ids) => ids.length), [pageSize, pageSize]);
+        expect(pages().last, List.generate(pageSize, (i) => 'ch${pageSize + i}'));
+      });
+    }
+  }
+
   /// Pumps a lineup one batch longer than the loader fetches, walks focus to
-  /// the last loaded row (49), and leaves row 50's request outstanding.
+  /// the last loaded row, and leaves the next page's request outstanding.
   /// Returns the anchor's offset in minutes from the window start.
   Future<int> reachLoadedEdge(WidgetTester tester) async {
     channelCount = _deferredChannelCount;
@@ -2229,11 +2277,11 @@ void main() {
 
     await pumpGuide(tester);
     final anchorMinutes = await establishAnchor(tester);
-    await pressDown(tester, 49);
+    await reachLastLoadedRow(tester);
 
     final focused = _focusedCell();
     expect(focused, isNotNull);
-    expect(focused!.row, 49, reason: 'did not reach the last loaded row');
+    expect(focused!.row, _lastLoadedRow, reason: 'did not reach the last loaded row');
     expect(
       releaseDeferredGuide,
       isNotEmpty,
@@ -2280,8 +2328,8 @@ void main() {
     });
     await pumpGuide(tester, initialFilter: local, now: () => DateTime(2026, 1, 10, 10, 10));
     await establishAnchor(tester);
-    await pressDown(tester, 49);
-    final failedPage = [for (var i = 50; i < _deferredChannelCount; i++) 'ch$i'];
+    await reachLastLoadedRow(tester);
+    final failedPage = [for (var i = _guidePageSize; i < _deferredChannelCount; i++) 'ch$i'];
     expect(requests, hasLength(2));
     expect(requests.last, failedPage);
     secondPage.completeError(TimeoutException('later group listings'));
@@ -2289,7 +2337,7 @@ void main() {
 
     final retry = find.widgetWithText(OutlinedButton, 'Retry');
     expect(retry, findsOneWidget);
-    expect(find.widgetWithText(EpgChannelCell, 'Channel 49'), findsNothing);
+    expect(find.widgetWithText(EpgChannelCell, 'Channel $_lastLoadedRow'), findsNothing);
     expect(requests, hasLength(2));
     await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideWindowBar:0', to: 'GuideErrorRetry');
     await press(tester, LogicalKeyboardKey.enter);
@@ -2314,8 +2362,8 @@ void main() {
 
     final focused = _focusedCell();
     expect(focused, isNotNull, reason: 'focus left the grid');
-    expect(focused!.row, 49);
-    expect(focused.index, _cellIndexForRow(49, anchorMinutes));
+    expect(focused!.row, _lastLoadedRow);
+    expect(focused.index, _cellIndexForRow(_lastLoadedRow, anchorMinutes));
   });
 
   testWidgets('a later UP supersedes the deferred DOWN', (tester) async {
@@ -2323,18 +2371,18 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await _pumpFrames(tester);
-    expect(_focusedCell()!.row, 49);
+    expect(_focusedCell()!.row, _lastLoadedRow);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await _pumpFrames(tester);
-    expect(_focusedCell()!.row, 48);
+    expect(_focusedCell()!.row, _lastLoadedRow - 1);
 
     await releaseGuideData(tester);
 
     final focused = _focusedCell();
     expect(focused, isNotNull);
-    expect(focused!.row, 48, reason: 'the deferred DOWN fired anyway');
-    expect(focused.index, _cellIndexForRow(48, anchorMinutes));
+    expect(focused!.row, _lastLoadedRow - 1, reason: 'the deferred DOWN fired anyway');
+    expect(focused.index, _cellIndexForRow(_lastLoadedRow - 1, anchorMinutes));
   });
 
   testWidgets('opening a dialog cancels the deferred DOWN', (tester) async {
@@ -2342,7 +2390,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await _pumpFrames(tester);
-    expect(_focusedCell()!.row, 49);
+    expect(_focusedCell()!.row, _lastLoadedRow);
 
     // Select on the focused program opens the details dialog.
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -2363,10 +2411,10 @@ void main() {
     expect(focused, isNotNull);
     expect(
       focused!.row,
-      49,
+      _lastLoadedRow,
       reason: 'the deferred DOWN fired after the dialog',
     );
-    expect(focused.index, _cellIndexForRow(49, anchorMinutes));
+    expect(focused.index, _cellIndexForRow(_lastLoadedRow, anchorMinutes));
   });
 
   testWidgets('the deferred DOWN applies when the row data arrives', (
@@ -2376,14 +2424,14 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await _pumpFrames(tester);
-    expect(_focusedCell()!.row, 49);
+    expect(_focusedCell()!.row, _lastLoadedRow);
 
     await releaseGuideData(tester);
 
     final focused = _focusedCell();
     expect(focused, isNotNull, reason: 'the deferred DOWN never fired');
-    expect(focused!.row, 50);
-    expect(focused.index, _cellIndexForRow(50, anchorMinutes));
+    expect(focused!.row, _guidePageSize);
+    expect(focused.index, _cellIndexForRow(_guidePageSize, anchorMinutes));
   });
 
   testWidgets('UP from row zero climbs the controls row then the genre rail', (

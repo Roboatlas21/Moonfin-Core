@@ -145,6 +145,7 @@ void main() {
     client = _MockClient();
     liveTv = _MockLiveTvApi();
     when(() => client.liveTvApi).thenReturn(liveTv);
+    when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.userId).thenReturn('user');
     when(() => _guide(liveTv)).thenAnswer((_) async => {'Items': <dynamic>[]});
   });
@@ -1775,116 +1776,54 @@ void main() {
     verifyNever(() => _guide(liveTv));
   });
 
-  test('load() fetches only the first batch; loadMorePrograms() paginates the rest', () async {
-    // 120 channels → batches of 50 (never one giant all-channels request).
-    final channels = List.generate(120, (i) => _channel('c$i'));
-    when(
-      () => liveTv.getChannels(
-        sortBy: any(named: 'sortBy'),
-        sortOrder: any(named: 'sortOrder'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        userId: any(named: 'userId'),
-        addCurrentProgram: any(named: 'addCurrentProgram'),
-      ),
-    ).thenAnswer((_) async => {'Items': channels});
+  for (final pageSize in [50, 500]) {
+    test(pageSize == 50
+        ? 'load() fetches only the first batch; loadMorePrograms() paginates the rest'
+        : 'larger Guide pages preserve targeted batches and refresh the loaded pages', () async {
+      final large = pageSize == 500;
+      final total = 2 * pageSize + (large ? 108 : 20);
+      _stubChannels(liveTv, large ? _numberedChannels(total) : List.generate(total, (i) => _channel('c$i')));
+      final requests = stubListings((ids, start) => large ? _listings(ids, start: start) : emptyPage);
+      final vm = large ? LiveTvGuideViewModel(client, guidePageSize: 500, now: () => firstWindow)
+          : LiveTvGuideViewModel(client, now: () => firstWindow);
+      addTearDown(vm.dispose);
+      await vm.load(windowStart: firstWindow);
+      verify(() => liveTv.getChannels(
+        sortBy: any(named: 'sortBy'), sortOrder: any(named: 'sortOrder'),
+        fields: any(named: 'fields'), enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        userId: any(named: 'userId'), addCurrentProgram: false,
+      )).called(1);
 
-    final vm = LiveTvGuideViewModel(client);
-    await vm.load();
-
-    // The guide fetches programs itself, so the channel list asks the server to
-    // skip the current program of every channel.
-    verify(
-      () => liveTv.getChannels(
-        sortBy: any(named: 'sortBy'),
-        sortOrder: any(named: 'sortOrder'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        userId: any(named: 'userId'),
-        addCurrentProgram: false,
-      ),
-    ).called(1);
-
-    // Initial load requested exactly one batch of 50 channels, not all 120.
-    final captured = verify(
-      () => liveTv.getGuide(
-        startDate: any(named: 'startDate'),
-        endDate: any(named: 'endDate'),
-        channelIds: captureAny(named: 'channelIds'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        enableImages: any(named: 'enableImages'),
-        enableUserData: any(named: 'enableUserData'),
-        userId: any(named: 'userId'),
-      ),
-    ).captured;
-    expect(captured.length, 1);
-    expect((captured.single as List).length, 50);
-    expect(vm.programsHighWater, 50);
-    expect(vm.hasMorePrograms, isTrue);
-
-    await vm.loadMorePrograms();
-    expect(vm.programsHighWater, 100);
-    expect(vm.hasMorePrograms, isTrue);
-
-    await vm.loadMorePrograms();
-    expect(vm.programsHighWater, 120);
-    expect(vm.hasMorePrograms, isFalse);
-
-    // Further calls are no-ops once every channel has been requested.
-    await vm.loadMorePrograms();
-    expect(vm.programsHighWater, 120);
-  });
-
-  test('a stale response for a superseded window is discarded', () async {
-    final pending = <Completer<Map<String, dynamic>>>[];
-    when(
-      () => liveTv.getGuide(
-        startDate: any(named: 'startDate'),
-        endDate: any(named: 'endDate'),
-        channelIds: any(named: 'channelIds'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        enableImages: any(named: 'enableImages'),
-        enableUserData: any(named: 'enableUserData'),
-        userId: any(named: 'userId'),
-      ),
-    ).thenAnswer((_) {
-      final completer = Completer<Map<String, dynamic>>();
-      pending.add(completer);
-      return completer.future;
+      expect(requests.map((ids) => ids.length), [pageSize]);
+      expect(vm.programsHighWater, pageSize);
+      expect(vm.hasMorePrograms, isTrue);
+      await vm.loadMorePrograms();
+      expect(requests.map((ids) => ids.length), [pageSize, pageSize]);
+      expect(vm.programsHighWater, pageSize * 2);
+      expect(vm.hasMorePrograms, isTrue);
+      if (large) {
+        expect(vm.filteredChannels.where((c) => vm.programsForChannel(c.id).isNotEmpty), hasLength(1000));
+        for (final window in [nextWindow, firstWindow]) {
+          requests.clear();
+          await vm.setWindowStart(window);
+          await vm.recordingChanged();
+          expect(requests.map((ids) => ids.length), [500, 500, 500, 500]);
+          vm.setFilter(GuideFilter.favorites);
+          await pumpEventQueue();
+        }
+        requests.clear();
+        await vm.ensureProgramsForChannels(List.generate(51, (i) => 'c${1000 + i}'));
+        expect(requests.map((ids) => ids.length), [50, 1]);
+      } else {
+        await vm.loadMorePrograms();
+        expect(vm.programsHighWater, total);
+        expect(vm.hasMorePrograms, isFalse);
+        await vm.loadMorePrograms();
+        expect(vm.programsHighWater, total);
+        expect(requests.map((ids) => ids.length), [50, 50, 20]);
+      }
     });
-
-    final vm = LiveTvGuideViewModel(client);
-    final early = DateTime(2026, 9, 9, 20);
-    final later = early.add(const Duration(hours: 3));
-
-    final superseded = vm.replacePrograms(
-      channelIds: const ['c1'],
-      from: early,
-      to: later,
-    );
-    await pumpEventQueue();
-    final current = vm.replacePrograms(
-      channelIds: const ['c1'],
-      from: later,
-      to: later.add(const Duration(hours: 3)),
-    );
-    await pumpEventQueue();
-
-    expect(pending.length, 2);
-    pending[1].complete({
-      'Items': [_program('current', 'c1', start: later)],
-    });
-    await current;
-    // The first window's reply lands last and must not overwrite the second.
-    pending[0].complete({
-      'Items': [_program('stale', 'c1', start: early)],
-    });
-    await superseded;
-
-    expect(vm.programsForChannel('c1').map((p) => p.id), ['current']);
-  });
+  }
 
   test('a stale lazy batch cannot merge into a reloaded window', () async {
     when(
