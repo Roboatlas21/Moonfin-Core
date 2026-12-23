@@ -2283,9 +2283,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     // Drop expired titles even if the replacement request stalls or fails.
     if (_carouselIds != null) _notifyListeners();
     try {
-      await _refreshLoadedChannels(now);
+      final refreshed = await _refreshLoadedChannels(now);
       if (_disposed) {
         _boundaryRefreshInFlight = false;
+        return;
+      }
+      if (_carouselIds != null && !refreshed) {
+        _boundaryRefreshInFlight = false;
+        _armRetry(failureBackoff, forceRefresh: forceRefresh);
         return;
       }
     } catch (_) {

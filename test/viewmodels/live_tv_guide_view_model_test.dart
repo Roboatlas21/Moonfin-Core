@@ -1753,6 +1753,35 @@ void main() {
     vm.cancelBoundaryRefresh();
   });
 
+  testWidgets('a superseded forced boundary refresh preserves its carousel retry', (tester) async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    final pending = Completer<Map<String, dynamic>>();
+    var now = firstWindow;
+    var attempts = 0;
+    final requests = stubListings((ids, _) {
+      if (++attempts == 2) return pending.future;
+      return {'Items': [for (final id in ids)
+        {..._program('p-$id', id, start: firstWindow), if (attempts > 2) 'TimerId': 'timer'}]};
+    });
+    final carousel = makeGuide(now: () => now);
+    carousel.setCarouselTune(['c0', 'c1']);
+    await carousel.load(initialChannelIds: ['c0', 'c1'], windowStart: firstWindow);
+    notifyLiveTvRecordingsChanged();
+    final refresh = carousel.handleBoundaryElapsed(forceRefresh: true);
+    await tester.pump();
+    final guide = await loadGuide(now: () => now, windowStart: firstWindow);
+    carousel.seedCarouselListings(guide.snapshotListings(['c1']));
+    pending.complete(_listings(['c0', 'c1'], start: firstWindow));
+    await refresh;
+    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
+    now = now.add(LiveTvGuideViewModel.failureBackoff);
+    expect(carousel.boundaryDueAt?.toUtc(), now);
+    await tester.pump(LiveTvGuideViewModel.failureBackoff);
+    expect(requests, hasLength(4));
+    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
+    carousel.cancelBoundaryRefresh();
+  });
+
   testWidgets('carousel refresh stays local after browsing 1000 stations', (tester) async {
     final channels = _numberedChannels(30000).map(GuideChannel.fromRawItem).toList();
     final end = firstWindow.add(const Duration(hours: 2));
