@@ -916,6 +916,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
     _notifyListeners();
+    _rearmBoundaryIfEnabled();
   }
 
   bool _coversPlayback(List<GuideProgram> programs, DateTime now) =>

@@ -1224,6 +1224,27 @@ void main() {
     expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'p-c1');
   });
 
+  for (final initiallyEmpty in [false, true]) {
+    test('direct carousel listings update the next boundary (empty: $initiallyEmpty)', () async {
+      _stubChannels(liveTv, _numberedChannels(1));
+      stubListings((_, _) => initiallyEmpty ? emptyPage : {
+        'Items': [_span('old', 'c0', firstWindow, nextWindow)],
+      });
+      final carousel = makeGuide(now: () => firstWindow);
+      carousel.setCarouselTune(['c0']);
+      await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
+      carousel.scheduleBoundaryRefresh();
+      expect(carousel.boundaryDueAt?.toUtc(), initiallyEmpty ? null : nextWindow);
+      final boundary = firstWindow.add(const Duration(seconds: 10));
+      carousel.cacheDirectCarouselListings('c0', {
+        'Items': [_span('fresh', 'c0', firstWindow, boundary)],
+      }, from: firstWindow, to: nextWindow, read: carousel.beginCarouselRead(),
+          recordingRevision: liveTvRecordingRevision.value);
+      expect(carousel.boundaryDueAt?.toUtc(), boundary);
+      carousel.cancelBoundaryRefresh();
+    });
+  }
+
   test('a pending boundary refresh cannot restore an evicted carousel row', () async {
     _stubChannels(liveTv, _numberedChannels(513));
     final pending = Completer<Map<String, dynamic>>();
