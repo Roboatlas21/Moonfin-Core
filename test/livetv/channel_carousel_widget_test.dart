@@ -315,7 +315,10 @@ void main() {
       expect(original.first.progress, progress);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(entries(), same(original));
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 150));
       final browsedProgress = entries().last.progress;
       expect(browsedProgress, greaterThan(progress));
       now = now.add(const Duration(minutes: 1));

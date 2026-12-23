@@ -1489,6 +1489,33 @@ void main() {
     expect(requests, [tuned]);
   });
 
+  testTvPlayer('recovering a failed carousel tune preserves visible rows', (tester) async {
+    final channels = [ard, for (var i = 1; i < 300; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
+    final requests = <List<String>>[];
+    await pumpGroupPlayer(tester, native: false, channels: channels, listings: (call) async {
+      requests.add(call.namedArguments[#channelIds] as List<String>);
+      return const {'Items': []};
+    });
+    await openCarousel(tester, channels.map((c) => c.id).toList());
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+    manager.failedChannel = 'c1';
+    final failed = holdNextTune();
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
+    final restored = holdNextTune();
+    await releaseAndSettle(tester, failed);
+    expect(manager.playedChannelIds, ['ard', 'c1', 'ard']);
+    for (var i = 0; i < 34; i++) {
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    await releaseAndSettle(tester, restored);
+    await tester.pump(ChannelCarouselPrewarm.settleDelay);
+    requests.clear();
+    notifyLiveTvRecordingsChanged();
+    await tester.pump();
+    expect(requests.single, contains('c34'));
+  });
+
   testTvPlayer('held carousel scrolling retains its direction during a slow preload', (tester) async {
     final channels = [ard, for (var i = 1; i < 1024; i++) GuideChannel(id: 'c$i', name: 'Ch $i', rawData: {})];
     final pending = Completer<void>();

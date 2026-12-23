@@ -760,7 +760,6 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   void _centered(int index) {
     setState(() {
       _center = index;
-      _invalidateEntries();
       _headerChannel = null;
       _headerProgram = null;
     });
@@ -842,7 +841,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         _scheduleHeader();
         return;
       }
-      setState(_updateHeader);
+      setState(() {
+        _invalidateEntries();
+        _updateHeader();
+      });
     });
   }
 

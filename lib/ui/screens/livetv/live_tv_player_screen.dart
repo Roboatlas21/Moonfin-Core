@@ -127,6 +127,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   /// Guide data for the channel changer, warmed at tune time so the first UP
   /// press opens onto real cards. TV-only, like the changer itself.
   ChannelCarouselPrewarm? _carouselPrewarm;
+  String? _carouselWarmChannelId;
   // An early carousel open can start loading before the current tune is ready.
   ({Future<void>? listings})? _earlyCarouselPrewarm;
   FocusNode? _carouselPriorFocus;
@@ -862,6 +863,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       _syncedChannels[_currentIndex];
 
   void _setLineup(List<GuideChannel> channels) {
+    _carouselWarmChannelId = null;
     _syncedChannels = [for (final c in channels) c.withSyncedUserData()];
     _channelIndices = GuideChannel.indexById(_syncedChannels);
   }
@@ -1002,7 +1004,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   void _finishChannelTune() {
     // Recovery of the same tune must keep the open carousel's visible rows.
-    final keepCarouselBrowse = _hasConfirmedTune && _isCarouselOpen;
+    final keepCarouselBrowse = _isCarouselOpen && _pendingGuideTune == null &&
+        (_hasConfirmedTune || _carouselWarmChannelId == _currentChannel.id);
     _hasConfirmedTune = true;
     _channelIsUp = true;
     if (_pendingGuideTune case final selection?) {
@@ -1534,6 +1537,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   Future<void>? _warmChannelCarousel() {
     if (!PlatformDetection.isTV || _syncedChannels.isEmpty) return null;
     final prewarm = _carouselPrewarm ??= ChannelCarouselPrewarm(_client);
+    _carouselWarmChannelId = _currentChannel.id;
     final listings = _guideListings;
     _guideListings = null;
     return prewarm.tuned(_syncedChannels, _currentChannel.id,
