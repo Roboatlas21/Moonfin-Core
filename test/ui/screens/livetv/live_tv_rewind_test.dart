@@ -298,6 +298,7 @@ void main() {
     when(() => userLibrary.markFavorite(any())).thenAnswer((_) async {});
     when(() => userLibrary.unmarkFavorite(any())).thenAnswer((_) async {});
     final client = _Client();
+    when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.userLibraryApi).thenReturn(userLibrary);
     when(() => client.baseUrl).thenReturn('http://server');
     when(() => client.userId).thenReturn('user');
@@ -512,7 +513,6 @@ void main() {
     final client = GetIt.instance<MediaServerClient>();
     final api = _GroupedLiveTvApi();
     when(() => client.liveTvApi).thenReturn(api);
-    when(() => client.serverType).thenReturn(ServerType.jellyfin);
     final includeNews24 = news24Groups.isNotEmpty;
     when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => ChannelGroupLineup({
       'ard': {'Sports'}, 'zdf': {'News'}, if (includeNews24) 'news24': news24Groups,
