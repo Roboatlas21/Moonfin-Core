@@ -705,11 +705,13 @@ void main() {
     vm.programmeNow = DateTime.now();
     List<ChannelCarouselEntry> entries() => tester.widget<ChannelCarousel>(find.byType(ChannelCarousel)).channels;
     final original = entries();
-    final progress = original[10].progress;
+    final firstEntry = original[10];
+    final lookupsBeforeRebuild = vm.programLookups;
     tester.element(find.byType(ChannelCarouselOverlay)).markNeedsBuild();
     await tester.pump();
     expect(entries(), same(original));
-    expect(entries()[10].progress, progress);
+    expect(entries()[10], same(firstEntry));
+    expect(vm.programLookups, lookupsBeforeRebuild);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

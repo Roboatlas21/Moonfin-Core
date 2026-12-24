@@ -769,7 +769,12 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     final cached = _entries;
     if (cached != null) return cached;
     final now = _prewarm._now();
-    return _entries = UnmodifiableListView(_channels.map((c) => _entry(c, now)));
+    final entries = Map<GuideChannel, ChannelCarouselEntry>.identity();
+    return _entries = UnmodifiableListView(
+      _channels.map(
+        (channel) => entries.putIfAbsent(channel, () => _entry(channel, now)),
+      ),
+    );
   }
 
   void _centered(int index) {
