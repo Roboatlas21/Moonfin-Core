@@ -61,12 +61,14 @@ class LiveTvPlayerScreen extends StatefulWidget {
   final List<GuideChannel> channels;
   final int startIndex;
   final GuideFilterChoice guideFilter;
+  final GuideListingsSnapshot? initialListings;
 
   const LiveTvPlayerScreen({
     super.key,
     required this.channels,
     required this.startIndex,
     this.guideFilter = (GuideFilter.all, null),
+    this.initialListings,
   });
 
   @override
@@ -76,8 +78,10 @@ class LiveTvPlayerScreen extends StatefulWidget {
 class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     with WidgetsBindingObserver, ImmersiveSystemUi, WindowListener {
   late List<GuideChannel> _syncedChannels;
+  late Map<String, int> _channelIndices;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideTune;
+  GuideListingsSnapshot? _guideListings;
   int? _channelTuneRequest;
   int? _channelTuneSession;
   final _manager = GetIt.instance<PlaybackManager>();
@@ -123,6 +127,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   /// Guide data for the channel changer, warmed at tune time so the first UP
   /// press opens onto real cards. TV-only, like the changer itself.
   ChannelCarouselPrewarm? _carouselPrewarm;
+  String? _carouselWarmChannelId;
+  // An early carousel open can start loading before the current tune is ready.
+  ({Future<void>? listings})? _earlyCarouselPrewarm;
   FocusNode? _carouselPriorFocus;
   bool _carouselPriorInfoVisible = true;
   int _carouselPriorControlIndex = 0;
@@ -135,6 +142,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   LiveTvRecordingState? _recordingState;
   bool _recordingActionInProgress = false;
   bool _recordingRefreshInProgress = false;
+  bool _recordingListingsDue = false;
   int _programRequestRevision = 0;
   Timer? _programRefreshTimer;
   StreamSubscription<PlayerBackend>? _backendSub;
@@ -255,9 +263,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   @override
   void initState() {
     super.initState();
-    _syncedChannels = [
-      for (final channel in widget.channels) channel.withSyncedUserData(),
-    ];
+    _setLineup(widget.channels);
     userDataSync.addListener(_onChannelUserDataChanged);
     _screensaverController.setPlaybackActive(true);
     _screensaverPlayingSub = _state.playingStream.listen(
@@ -265,6 +271,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     );
     _currentIndex = widget.startIndex;
     _guideFilter = widget.guideFilter;
+    _guideListings = widget.initialListings;
     _applyPlayerDisplayMode();
     if (PlatformDetection.useDesktopUi) {
       unawaited(_syncFullscreen());
@@ -856,12 +863,18 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       _pendingGuideTune?.channel.withSyncedUserData() ??
       _syncedChannels[_currentIndex];
 
+  void _setLineup(List<GuideChannel> channels) {
+    _carouselWarmChannelId = null;
+    _syncedChannels = [for (final c in channels) c.withSyncedUserData()];
+    _channelIndices = GuideChannel.indexById(_syncedChannels);
+  }
+
   void _adoptGuideSelection(GuidePlaybackSelection selection) {
-    _syncedChannels = [
-      for (final channel in selection.channels) channel.withSyncedUserData(),
-    ];
+    _setLineup(selection.channels);
     _currentIndex = selection.index;
     _guideFilter = selection.filter;
+    _guideListings = selection.listings;
+    _earlyCarouselPrewarm = null;
     _carouselSelectionRevision++;
     _pendingGuideTune = null;
   }
@@ -879,6 +892,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           channels: widget.channels,
           index: index < 0 ? widget.startIndex : index,
           filter: widget.guideFilter,
+          listings: widget.initialListings,
         ),
       );
     }
@@ -886,7 +900,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   void _onChannelUserDataChanged() {
     if (!mounted) return;
-    final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
+    final updated = GuideChannel.withSyncedUserDataAll(
+      _syncedChannels,
+      indices: _channelIndices,
+    );
     if (updated != null || _pendingGuideTune != null) {
       setState(() => _syncedChannels = updated ?? _syncedChannels);
     }
@@ -914,6 +931,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<bool> _playCurrentChannel() async {
     if (_isStopping) return false;
+    _earlyCarouselPrewarm = null;
     final guideTune = _guideTuneRevision;
     _captions.onNewStream();
     // The old channel is no longer up, and until the new one is, a failure
@@ -986,6 +1004,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       state.phase == PlaybackBringupPhase.ready && _ownsChannelTune(state);
 
   void _finishChannelTune() {
+    // Recovery of the same tune must keep the open carousel's visible rows.
+    final keepCarouselBrowse = _isCarouselOpen && _pendingGuideTune == null &&
+        (_hasConfirmedTune || _carouselWarmChannelId == _currentChannel.id);
     _hasConfirmedTune = true;
     _channelIsUp = true;
     if (_pendingGuideTune case final selection?) {
@@ -996,8 +1017,12 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
     _clearChannelFailedCard();
     _applySubtitleStyle(force: true);
-    unawaited(_fetchCurrentProgram());
-    _warmChannelCarousel();
+    final early = _earlyCarouselPrewarm;
+    final listings = early != null || keepCarouselBrowse
+        ? early?.listings
+        : _warmChannelCarousel();
+    _earlyCarouselPrewarm = null;
+    unawaited(_fetchCurrentProgram(tuneListings: listings));
   }
 
   /// A failure that arrives once a channel is playing is the manager saying
@@ -1153,7 +1178,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       setState(() {
         _pendingGuideTune = selection;
         if (selection == null) _currentIndex = newIndex;
-        _currentProgram = null;
+        _updateCurrentProgram(null);
         _infoVisible = true;
       });
       await _playCurrentChannel();
@@ -1163,33 +1188,50 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
   }
 
-  Future<bool> _fetchCurrentProgram({bool withRecording = true}) async {
+  Future<bool> _fetchCurrentProgram({
+    bool withRecording = true,
+    bool forceListings = false,
+    bool minuteRefresh = false,
+    Future<void>? tuneListings,
+    Map<String, dynamic>? timerResponse,
+  }) async {
     final channelId = _currentChannel.id;
+    final previousProgramId = _currentProgram?.id;
     final revision = ++_programRequestRevision;
-    try {
+    bool isCurrent() => mounted &&
+        _currentChannel.id == channelId &&
+        revision == _programRequestRevision;
+
+    Future<bool> fetchListings() async {
       final now = DateTime.now();
+      final from = now.subtract(const Duration(minutes: 30));
+      final to = now.add(const Duration(hours: 3));
+      final guide = _carouselPrewarm?.viewModel;
+      final read = guide?.beginCarouselRead();
+      final recordingRevision = liveTvRecordingRevision.value;
+      final viewer = (_client.userId, userDataSync.session);
       final response = await _client.liveTvApi.getGuide(
-        startDate: now.subtract(const Duration(minutes: 30)),
-        endDate: now.add(const Duration(hours: 3)),
+        startDate: from,
+        endDate: to,
         channelIds: [channelId],
         fields: 'Overview',
         enableTotalRecordCount: false,
         userId: _client.userId,
       );
       final items = (response['Items'] as List?) ?? [];
-      if (!mounted ||
-          _currentChannel.id != channelId ||
-          revision != _programRequestRevision) {
-        return false;
+      if (!isCurrent()) return false;
+      if (guide != null && read != null && viewer == (_client.userId, userDataSync.session)) {
+        if (guide.carouselReadSuperseded(channelId, read)) {
+          final at = DateTime.now();
+          if (!guide.hasUnfilteredListingsFor(channelId, at: at)) return false;
+          final cached = guide.carouselCurrentProgram(channelId, at: at);
+          setState(() => _updateCurrentProgram(cached));
+          return cached != null;
+        }
+        guide.cacheDirectCarouselListings(channelId, response,
+            from: from, to: to, read: read, recordingRevision: recordingRevision);
       }
-      if (items.isEmpty) {
-        setState(() {
-          _currentProgram = null;
-          _recordingState = null;
-        });
-        return false;
-      }
-
+      final playbackTime = guide == null ? now : DateTime.now();
       Map<String, dynamic>? selected;
       DateTime? selectedStart;
       DateTime? selectedEnd;
@@ -1202,7 +1244,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         selected ??= raw;
         selectedStart ??= start;
         selectedEnd ??= end;
-        if (!now.isBefore(start) && now.isBefore(end)) {
+        if (!playbackTime.isBefore(start) && playbackTime.isBefore(end)) {
           selected = raw;
           selectedStart = start;
           selectedEnd = end;
@@ -1210,15 +1252,18 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         }
       }
 
-      if (selected == null || selectedStart == null || selectedEnd == null) {
+      // A carousel-backed player should agree with the cached current programme.
+      final scheduleGap = guide != null && selectedStart != null && selectedEnd != null &&
+          (playbackTime.isBefore(selectedStart) || !playbackTime.isBefore(selectedEnd));
+      if (items.isEmpty || scheduleGap) {
+        setState(() {
+          _updateCurrentProgram(null);
+          // A cached future airing can start without a new server request.
+          _recordingListingsDue = scheduleGap;
+        });
         return false;
       }
-
-      // A channel switch can complete while this request is in flight. Don't
-      // let an older response overwrite the newly selected channel's OSD.
-      if (!mounted ||
-          _currentChannel.id != channelId ||
-          revision != _programRequestRevision) {
+      if (selected == null || selectedStart == null || selectedEnd == null) {
         return false;
       }
 
@@ -1227,10 +1272,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       final selectedProgramEnd = selectedEnd;
 
       setState(() {
-        if (_currentProgram?.id != selectedMap['Id']?.toString()) {
-          _recordingState = null;
-        }
-        _currentProgram = GuideProgram(
+        _updateCurrentProgram(GuideProgram(
           id: selectedMap['Id']?.toString() ?? '',
           channelId: channelId,
           name: selectedMap['Name']?.toString() ?? '',
@@ -1247,18 +1289,71 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           hasTimer: selectedMap['TimerId'] != null,
           hasSeriesTimer: selectedMap['SeriesTimerId'] != null,
           rawData: selectedMap,
-        );
+        ));
       });
+      return true;
+    }
+
+    try {
+      if (tuneListings != null) {
+        await tuneListings;
+        if (!isCurrent() || _isStopping) return false;
+      }
+      // Recording actions still need a fresh programme and timer state.
+      final guide = _carouselPrewarm?.viewModel;
+      final loaded = !forceListings && !_recordingActionInProgress &&
+          guide != null &&
+          guide.hasUnfilteredListingsFor(channelId, at: DateTime.now());
+      final cached = loaded ? guide.carouselCurrentProgram(channelId) : null;
+      // The carousel refreshes empty schedules hourly. Keep checking gaps
+      // in a populated schedule and retry failed requests as before.
+      final gap = loaded && cached == null &&
+          (guide.unfilteredProgramsForChannel(channelId).isNotEmpty ||
+           _currentProgram?.channelId == channelId);
+      // Timer lists alone cannot tell whether a cached series rule was removed.
+      // Refresh the tuned programme when its recording metadata may be stale.
+      final recordingMetadata = cached != null &&
+          (_hasRecordingMetadata(cached) ||
+           (_currentProgram?.id == cached.id &&
+            (_hasRecordingMetadata(_currentProgram) ||
+             _recordingState?.timerId != null ||
+             _recordingState?.seriesTimerId != null)));
+      // A skipped series airing has no matching timer. Check the airing we
+      // just selected, since the previous programme may have ended.
+      // Only a confirmed empty schedule needs a new read to gain an airing.
+      final recordingDue = minuteRefresh && (_currentProgram != null || _recordingListingsDue) &&
+          canRecordAiring(cached);
+      final needsListings = gap || recordingMetadata || (recordingDue && withRecording);
+      final reusedListings = loaded && !(needsListings && tuneListings == null);
+      if (!reusedListings) {
+        if (!await fetchListings()) return false;
+        _recordingListingsDue = false;
+      } else {
+        if (!identical(cached, _currentProgram)) {
+          setState(() => _updateCurrentProgram(cached));
+        }
+        if (recordingDue || gap) _recordingListingsDue = true;
+      }
       if (!withRecording) return true;
-      final timers = await _client.liveTvApi.getTimers();
-      if (!mounted ||
-          _currentChannel.id != channelId ||
-          revision != _programRequestRevision) {
+      final program = _currentProgram;
+      if (program == null) return false;
+      final Map<String, dynamic> timers;
+      try {
+        // A recording may have started between the timer and listings reads.
+        final canReuseTimers = timerResponse != null &&
+            program.id == previousProgramId && !program.hasTimer;
+        timers = canReuseTimers ? timerResponse : await _client.liveTvApi.getTimers();
+      } catch (_) {
+        if (!isCurrent() || _isStopping) return false;
+        if (_recordingState != null) setState(() => _recordingState = null);
+        // A cached programme may miss a newly scheduled timer if lookup fails.
+        if (reusedListings) await fetchListings();
         return false;
       }
+      if (!isCurrent() || !identical(program, _currentProgram)) return false;
       setState(() {
         _recordingState = LiveTvRecordingState.fromProgram(
-          selectedMap,
+          program.rawData,
           (timers['Items'] as List?) ?? const [],
         );
       });
@@ -1268,7 +1363,21 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
   }
 
+  void _updateCurrentProgram(GuideProgram? program) {
+    final changed = program == null || _currentProgram?.id != program.id;
+    if (changed) _recordingListingsDue = false;
+    if (changed ||
+        _currentProgram?.rawData['TimerId'] != program?.rawData['TimerId'] ||
+        _currentProgram?.rawData['SeriesTimerId'] != program?.rawData['SeriesTimerId']) {
+      _recordingState = null;
+    }
+    _currentProgram = program;
+  }
+
   bool get _canRecordCurrentProgram => canRecordAiring(_currentProgram);
+
+  bool _hasRecordingMetadata(GuideProgram? program) =>
+      program?.hasTimer == true || program?.hasSeriesTimer == true;
 
   Future<void> _showRecordingDialog() async {
     if (_recordingActionInProgress ||
@@ -1329,7 +1438,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   void _startProgramRefresh() {
     _programRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!_recordingActionInProgress) {
-        unawaited(_fetchCurrentProgram(withRecording: _infoVisible));
+        unawaited(_fetchCurrentProgram(
+          withRecording: _infoVisible,
+          minuteRefresh: true,
+        ));
       }
     });
   }
@@ -1338,28 +1450,36 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (_recordingRefreshInProgress) return;
     final program = _currentProgram;
     if (program == null) return;
-    if (!DateTime.now().isBefore(program.endDate)) {
-      await _fetchCurrentProgram();
+    if (_hasRecordingMetadata(program) || !DateTime.now().isBefore(program.endDate)) {
+      // The next cached airing may have a series rule but no matching timer.
+      await _fetchCurrentProgram(forceListings: true);
       return;
     }
     final revision = _programRequestRevision;
+    bool isCurrent() => mounted && !_recordingActionInProgress &&
+        revision == _programRequestRevision && _currentChannel.id == program.channelId &&
+        _currentProgram?.id == program.id;
     _recordingRefreshInProgress = true;
     try {
       final timers = await _client.liveTvApi.getTimers();
-      if (!mounted ||
-          _recordingActionInProgress ||
-          revision != _programRequestRevision ||
-          _currentChannel.id != program.channelId ||
-          _currentProgram?.id != program.id) {
+      if (!isCurrent()) return;
+      final state = LiveTvRecordingState.fromProgram(
+        program.rawData,
+        (timers['Items'] as List?) ?? const [],
+      );
+      if (_recordingListingsDue && state.timerId == null && state.seriesTimerId == null) {
+        await _fetchCurrentProgram(forceListings: true, timerResponse: timers);
         return;
       }
-      setState(() {
-        _recordingState = LiveTvRecordingState.fromProgram(
-          program.rawData,
-          (timers['Items'] as List?) ?? const [],
-        );
-      });
+      setState(() => _recordingState = state);
     } catch (_) {
+      final guide = _carouselPrewarm?.viewModel;
+      if (guide == null || !isCurrent() || _isStopping) return;
+      if (_recordingState != null) setState(() => _recordingState = null);
+      // A direct listings read already refreshed the flags; only retry cached data.
+      if (identical(program, guide.carouselCurrentProgram(program.channelId))) {
+        await _fetchCurrentProgram(withRecording: false, forceListings: true);
+      }
     } finally {
       _recordingRefreshInProgress = false;
     }
@@ -1469,13 +1589,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
   }
 
-  void _warmChannelCarousel() {
-    if (!PlatformDetection.isTV ||
-        (_syncedChannels.length < 2 && _carouselPrewarm == null)) {
-      return;
-    }
+  Future<void>? _warmChannelCarousel() {
+    if (!PlatformDetection.isTV || _syncedChannels.isEmpty) return null;
     final prewarm = _carouselPrewarm ??= ChannelCarouselPrewarm(_client);
-    prewarm.tuned(_syncedChannels, _currentChannel.id);
+    final channelId = _syncedChannels[_currentIndex].id;
+    _carouselWarmChannelId = channelId;
+    final listings = _guideListings;
+    _guideListings = null;
+    return prewarm.tuned(_syncedChannels, channelId,
+        index: _currentIndex, listings: listings);
   }
 
   void _showChannelCarousel() {
@@ -1485,6 +1607,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         (_isSwitching && _pendingGuideTune != null) ||
         !PlatformDetection.isTV) {
       return;
+    }
+    if (_carouselWarmChannelId != _syncedChannels[_currentIndex].id) {
+      _earlyCarouselPrewarm = (listings: _warmChannelCarousel());
     }
     _hideTimer?.cancel();
     _carouselPriorFocus = FocusManager.instance.primaryFocus;
@@ -1538,10 +1663,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<void> _onCarouselChannelSelected(String channelId) async {
     if (_isSwitching || _isStopping) return;
-    final selectedIndex = _syncedChannels.indexWhere(
-      (channel) => channel.id == channelId,
-    );
-    if (selectedIndex < 0 || !_isCarouselOpen) return;
+    final selectedIndex = _channelIndices[channelId];
+    if (selectedIndex == null || !_isCarouselOpen) return;
     if (_pendingGuideTune == null && selectedIndex == _currentIndex) {
       _dismissChannelCarousel();
       return;
@@ -1556,7 +1679,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       setState(() {
         _pendingGuideTune = null;
         _currentIndex = selectedIndex;
-        _currentProgram = null;
+        _updateCurrentProgram(null);
         _infoVisible = false;
       });
       final succeeded = await _playCurrentChannel();
@@ -1574,13 +1697,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       // and its metadata. The overlay owns the visible centered selection.
       setState(() {
         _currentIndex = previousIndex;
-        _currentProgram = previousProgram;
+        _updateCurrentProgram(previousProgram);
         _infoVisible = false;
         _carouselSelectionRevision++;
       });
       final recovered = await _playCurrentChannel();
       if (!recovered && mounted) {
-        setState(() => _currentProgram = null);
+        setState(() => _updateCurrentProgram(null));
       }
     } finally {
       _isSwitching = false;
@@ -2496,6 +2619,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         client: _client,
         channels: _syncedChannels,
         currentChannelId: _syncedChannels[_currentIndex].id,
+        playbackIndex: _currentIndex,
         preservePlaybackOrder: _guideFilter.$2 != null,
         selectionRevision: _carouselSelectionRevision,
         onChannelSelected: _onCarouselChannelSelected,
@@ -2711,7 +2835,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
                 ],
               ),
             ),
-            if (_currentProgram?.hasTimer == true)
+            if (_currentProgram != null &&
+                (_currentProgram!.hasTimer || _recordingState?.timerId != null))
               const Padding(
                 padding: EdgeInsets.only(left: AppSpacing.spaceSm),
                 child: Icon(

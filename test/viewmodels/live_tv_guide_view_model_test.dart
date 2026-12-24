@@ -1125,6 +1125,112 @@ void main() {
     }
   }
 
+  for (final reason in ['complete', 'partial', 'window', 'recording', 'session', 'viewer', 'viewer before snapshot', 'category']) {
+    testWidgets('carousel adopts only usable Guide listings ($reason)', (tester) async {
+      _stubChannels(liveTv, _numberedChannels(60));
+      var now = firstWindow;
+      final requests = stubListings((ids, start) =>
+          _listings(ids.where((id) => id != 'c0' || reason == 'category'), start: start, sports: true));
+      final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow,
+          filter: reason == 'category' ? sportsFilter : all);
+      if (reason != 'partial') await guide.loadMorePrograms();
+      final channels = guide.surfingChannels;
+      final ids = channels.map((c) => c.id).toList();
+      if (reason == 'viewer before snapshot') when(() => client.userId).thenReturn('other');
+      final snapshot = guide.snapshotListings(ids);
+      if (reason == 'window') now = now.add(const Duration(hours: 3));
+      if (reason == 'recording') notifyLiveTvRecordingsChanged();
+      if (reason == 'session') userDataSync.reset();
+      if (reason == 'viewer') when(() => client.userId).thenReturn('other');
+      final reusable = reason == 'complete' || reason == 'partial';
+      await withWarm(warmAt(() => now), (warm) async {
+        requests.clear();
+        warm.tuned(channels, 'c25', index: 25, listings: snapshot);
+        if (reusable) {
+          expect(warm.viewModel.nowNextForChannel('c25').now?.id, 'p-c25');
+          expect(warm.viewModel.hasUnfilteredListingsFor('c0', at: firstWindow), isTrue);
+          expect(warm.viewModel.unfilteredProgramsForChannel('c0'), isEmpty);
+        }
+        await warm.ensureReady();
+        if (reason == 'complete') {
+          expect(requests, isEmpty);
+        } else {
+          expect(requests.single, unorderedEquals(reason == 'partial' ? ids.skip(50) : ids));
+        }
+      });
+    });
+  }
+
+  test('a current Guide snapshot replaces stale carousel listings', () async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    var recording = false;
+    final requests = stubListings((ids, start) => {'Items': [
+      for (final id in ids)
+        {..._program('p-$id', id, start: start), if (recording) 'TimerId': 'timer'},
+    ]});
+    final carousel = await loadCarousel(['c0', 'c1']);
+    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isFalse);
+    recording = true;
+    notifyLiveTvRecordingsChanged();
+    final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
+    carousel.seedCarouselListings(guide.snapshotListings(['c0']));
+    expect(carousel.unfilteredProgramsForChannel('c0').single.hasTimer, isTrue);
+    expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isFalse);
+    requests.clear();
+    await carousel.reloadIfRecordingsChanged();
+    expect(requests, [['c0', 'c1']]);
+    expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
+  });
+
+  for (final (opening, uncachedTune, directOlder, directCompletesFirst) in [
+    (true, false, false, true),
+    (false, true, false, true),
+    for (final older in [false, true]) for (final first in [false, true]) (false, false, older, first),
+  ]) {
+    test('carousel preserves request order (opening: $opening, uncached tune: $uncachedTune, direct older: $directOlder, completes first: $directCompletesFirst)', () async {
+      final pending = Completer<Map<String, dynamic>>();
+      var attempts = 0;
+      stubListings((ids, start) => ++attempts == (opening ? 1 : 2) ? pending.future : _listings(ids, start: start));
+      final initialIds = uncachedTune ? ['c1'] : ['c0', 'c1'];
+      final carousel = makeGuide(now: () => firstWindow)..setCarouselTune(initialIds);
+      final revision = liveTvRecordingRevision.value;
+      final load = carousel.load(initialChannelIds: initialIds, windowStart: firstWindow);
+      if (!opening) await load;
+      if (uncachedTune) carousel.setCarouselTune(['c0', 'c1']);
+      var read = directOlder ? carousel.beginCarouselRead() : null;
+      final refresh = opening ? load : uncachedTune ? carousel.refreshCarouselTune('c0', ['c0', 'c1'])
+          : carousel.replacePrograms(channelIds: ['c0', 'c1'], from: firstWindow, to: nextWindow);
+      await pumpEventQueue();
+      if (opening || uncachedTune) expect(carousel.hasProgramsFor('c0'), isFalse);
+      read ??= carousel.beginCarouselRead();
+      Future<void> finishRefresh() async {
+        pending.complete({'Items': [
+          _program('p-c0', 'c0', start: firstWindow),
+          _program('fresh-c1', 'c1', start: firstWindow),
+        ]});
+        await refresh;
+      }
+      if (!directCompletesFirst) await finishRefresh();
+      carousel.cacheDirectCarouselListings('c0', opening || uncachedTune ? {
+        'Items': [_program('fresh-c0', 'c0', start: firstWindow)],
+      } : emptyPage, from: firstWindow, to: nextWindow, read: read, recordingRevision: revision);
+      if (directCompletesFirst) await finishRefresh();
+      final c0 = carousel.unfilteredProgramsForChannel('c0');
+      if (opening || uncachedTune) {
+        expect(c0.single.id, 'fresh-c0');
+      } else {
+        expect(c0, directOlder ? isNotEmpty : isEmpty);
+      }
+      expect(carousel.unfilteredProgramsForChannel('c1').single.id, 'fresh-c1');
+      carousel.scheduleBoundaryRefresh();
+      final boundary = firstWindow.add(const Duration(seconds: 10));
+      carousel.cacheDirectCarouselListings('c0', {'Items': [_span('next-c0', 'c0', firstWindow, boundary)]},
+          from: firstWindow, to: nextWindow, read: carousel.beginCarouselRead(), recordingRevision: revision);
+      expect(carousel.boundaryDueAt?.toUtc(), boundary);
+      carousel.cancelBoundaryRefresh();
+    });
+  }
+
   for (final (type, radius, batchSize, lookahead) in [
     (ServerType.jellyfin, 124, 250, 125),
     (ServerType.emby, 124, 250, 125),
@@ -2067,91 +2173,49 @@ void main() {
     });
   }
 
-  test('a stale lazy batch cannot merge into a reloaded window', () async {
-    when(
-      () => liveTv.getChannels(
-        sortBy: any(named: 'sortBy'),
-        sortOrder: any(named: 'sortOrder'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        userId: any(named: 'userId'),
-        addCurrentProgram: any(named: 'addCurrentProgram'),
-      ),
-    ).thenAnswer(
-      (_) async => {
-        'Items': [_channel('c1')],
-      },
-    );
-    final pending = <Completer<Map<String, dynamic>>>[];
-    when(
-      () => liveTv.getGuide(
-        startDate: any(named: 'startDate'),
-        endDate: any(named: 'endDate'),
-        channelIds: any(named: 'channelIds'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        enableImages: any(named: 'enableImages'),
-        enableUserData: any(named: 'enableUserData'),
-        userId: any(named: 'userId'),
-      ),
-    ).thenAnswer((_) {
-      final completer = Completer<Map<String, dynamic>>();
-      pending.add(completer);
-      return completer.future;
-    });
+  for (final lazy in [false, true]) {
+    test(lazy
+        ? 'a stale lazy batch cannot merge into a reloaded window'
+        : 'a stale response for a superseded window is discarded', () async {
+      if (lazy) _stubChannels(liveTv, [_channel('c1')]);
+      final pending = <Completer<Map<String, dynamic>>>[];
+      when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((_) {
+        final completer = Completer<Map<String, dynamic>>();
+        pending.add(completer);
+        return completer.future;
+      });
+      final vm = LiveTvGuideViewModel(client);
+      final early = DateTime(2026, 9, 9, 20);
+      final later = early.add(const Duration(hours: 3));
+      Future<void> request(DateTime from, DateTime to) async {
+        if (lazy) {
+          await vm.load(windowStart: from);
+        } else {
+          await vm.replacePrograms(channelIds: const ['c1'], from: from, to: to);
+        }
+      }
+      final superseded = request(early, later);
+      await pumpEventQueue();
+      final current = request(later, later.add(const Duration(hours: 3)));
+      await pumpEventQueue();
 
-    final vm = LiveTvGuideViewModel(client);
-    final early = DateTime(2026, 9, 9, 20);
-    final later = early.add(const Duration(hours: 3));
-    final superseded = vm.load(windowStart: early);
-    await pumpEventQueue();
-    final current = vm.load(windowStart: later);
-    await pumpEventQueue();
+      expect(pending, hasLength(2));
+      pending[1].complete({'Items': [_program('current', 'c1', start: later)]});
+      await current;
+      pending[0].complete({'Items': [_program('stale', 'c1', start: early)]});
+      await superseded;
 
-    expect(pending, hasLength(2));
-    pending[1].complete({
-      'Items': [_program('current', 'c1', start: later)],
+      expect(vm.programsForChannel('c1').map((p) => p.id), ['current']);
+      if (lazy) expect(vm.programsHighWater, 1);
     });
-    await current;
-    pending[0].complete({
-      'Items': [_program('stale', 'c1', start: early)],
-    });
-    await superseded;
-
-    expect(vm.programsForChannel('c1').map((p) => p.id), ['current']);
-    expect(vm.programsHighWater, 1);
-  });
+  }
 
   test('targeted replacement leaves unrelated channels untouched', () async {
-    when(
-      () => liveTv.getChannels(
-        sortBy: any(named: 'sortBy'),
-        sortOrder: any(named: 'sortOrder'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        userId: any(named: 'userId'),
-        addCurrentProgram: any(named: 'addCurrentProgram'),
-      ),
-    ).thenAnswer(
-      (_) async => {
-        'Items': [_channel('c0'), _channel('c1')],
-      },
-    );
+    _stubChannels(liveTv, [_channel('c0'), _channel('c1')]);
 
     final start = DateTime(2026, 9, 9, 20);
     void stubGuide(String prefix) {
-      when(
-        () => liveTv.getGuide(
-          startDate: any(named: 'startDate'),
-          endDate: any(named: 'endDate'),
-          channelIds: any(named: 'channelIds'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          enableImages: any(named: 'enableImages'),
-          enableUserData: any(named: 'enableUserData'),
-          userId: any(named: 'userId'),
-        ),
-      ).thenAnswer((invocation) async {
+      when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((invocation) async {
         final ids = invocation.namedArguments[#channelIds] as List<String>;
         return {
           'Items': [
@@ -2180,16 +2244,7 @@ void main() {
 
   test('a targeted initial load requests only the named channels', () async {
     final channels = List.generate(120, (i) => _channel('c$i'));
-    when(
-      () => liveTv.getChannels(
-        sortBy: any(named: 'sortBy'),
-        sortOrder: any(named: 'sortOrder'),
-        fields: any(named: 'fields'),
-        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-        userId: any(named: 'userId'),
-        addCurrentProgram: any(named: 'addCurrentProgram'),
-      ),
-    ).thenAnswer((_) async => {'Items': channels});
+    _stubChannels(liveTv, channels);
 
     final vm = LiveTvGuideViewModel(client);
     await vm.load(initialChannelIds: const ['c7', 'c9']);
@@ -2271,37 +2326,13 @@ void main() {
   test(
     'moving the window replaces loaded rows without a loading state',
     () async {
-      when(
-        () => liveTv.getChannels(
-          sortBy: any(named: 'sortBy'),
-          sortOrder: any(named: 'sortOrder'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          userId: any(named: 'userId'),
-          addCurrentProgram: any(named: 'addCurrentProgram'),
-        ),
-      ).thenAnswer(
-        (_) async => {
-          'Items': [_channel('c0')],
-        },
-      );
+      _stubChannels(liveTv, [_channel('c0')]);
 
       final firstStart = DateTime(2026, 9, 9, 20);
       final secondStart = firstStart.add(const Duration(minutes: 30));
       final replacement = Completer<Map<String, dynamic>>();
       var call = 0;
-      when(
-        () => liveTv.getGuide(
-          startDate: any(named: 'startDate'),
-          endDate: any(named: 'endDate'),
-          channelIds: any(named: 'channelIds'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          enableImages: any(named: 'enableImages'),
-          enableUserData: any(named: 'enableUserData'),
-          userId: any(named: 'userId'),
-        ),
-      ).thenAnswer((_) {
+      when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((_) {
         call++;
         if (call == 1) {
           return Future.value({
@@ -2349,33 +2380,9 @@ void main() {
       requestedTo = <DateTime>[];
       requestedChannelIds = <List<String>>[];
 
-      when(
-        () => liveTv.getChannels(
-          sortBy: any(named: 'sortBy'),
-          sortOrder: any(named: 'sortOrder'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          userId: any(named: 'userId'),
-          addCurrentProgram: any(named: 'addCurrentProgram'),
-        ),
-      ).thenAnswer(
-        (_) async => {
-          'Items': [_channel('c0')],
-        },
-      );
+      _stubChannels(liveTv, [_channel('c0')]);
 
-      when(
-        () => liveTv.getGuide(
-          startDate: any(named: 'startDate'),
-          endDate: any(named: 'endDate'),
-          channelIds: any(named: 'channelIds'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          enableImages: any(named: 'enableImages'),
-          enableUserData: any(named: 'enableUserData'),
-          userId: any(named: 'userId'),
-        ),
-      ).thenAnswer((invocation) async {
+      when(() => _guide(liveTv, category: GuideFilter.all)).thenAnswer((invocation) async {
         guideCalls++;
         requestedFrom.add(invocation.namedArguments[#startDate] as DateTime);
         requestedTo.add(invocation.namedArguments[#endDate] as DateTime);
@@ -2541,20 +2548,7 @@ void main() {
     test(
       'rolling refresh reanchors beyond cached coverage in one bounded window',
       () async {
-        when(
-          () => liveTv.getChannels(
-            sortBy: any(named: 'sortBy'),
-            sortOrder: any(named: 'sortOrder'),
-            fields: any(named: 'fields'),
-            enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-            userId: any(named: 'userId'),
-            addCurrentProgram: any(named: 'addCurrentProgram'),
-          ),
-        ).thenAnswer(
-          (_) async => {
-            'Items': [_channel('c0'), _channel('c1')],
-          },
-        );
+        _stubChannels(liveTv, [_channel('c0'), _channel('c1')]);
         items = [
           _span('old-0', 'c0', at(-60), at(30)),
           _span('old-1', 'c1', at(-60), at(30)),
@@ -2671,18 +2665,7 @@ void main() {
       vm.dispose();
       await vm.refreshCarouselPrograms();
 
-      verifyNever(
-        () => liveTv.getGuide(
-          startDate: any(named: 'startDate'),
-          endDate: any(named: 'endDate'),
-          channelIds: any(named: 'channelIds'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          enableImages: any(named: 'enableImages'),
-          enableUserData: any(named: 'enableUserData'),
-          userId: any(named: 'userId'),
-        ),
-      );
+      verifyNever(() => _guide(liveTv, category: GuideFilter.all));
     });
 
     test('a failed refresh backs off and keeps the data', () async {
@@ -2744,20 +2727,7 @@ void main() {
 
   group('re-entry and exit', () {
     setUp(() {
-      when(
-        () => liveTv.getChannels(
-          sortBy: any(named: 'sortBy'),
-          sortOrder: any(named: 'sortOrder'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          userId: any(named: 'userId'),
-          addCurrentProgram: any(named: 'addCurrentProgram'),
-        ),
-      ).thenAnswer(
-        (_) async => {
-          'Items': [_channel('c0')],
-        },
-      );
+      _stubChannels(liveTv, [_channel('c0')]);
     });
 
     test(
@@ -2771,18 +2741,7 @@ void main() {
         clock = clock.add(const Duration(minutes: 31));
         await vm.reloadIfStale();
 
-        verify(
-          () => liveTv.getGuide(
-            startDate: any(named: 'startDate'),
-            endDate: any(named: 'endDate'),
-            channelIds: any(named: 'channelIds'),
-            fields: any(named: 'fields'),
-            enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-            enableImages: any(named: 'enableImages'),
-            enableUserData: any(named: 'enableUserData'),
-            userId: any(named: 'userId'),
-          ),
-        ).called(1);
+        verify(() => _guide(liveTv, category: GuideFilter.all)).called(1);
         // A forced reload recomputes the window from the current clock.
         expect(vm.windowStart, DateTime(2026, 9, 9, 20));
       },
@@ -2797,18 +2756,7 @@ void main() {
       clock = clock.add(const Duration(minutes: 29));
       await vm.reloadIfStale();
 
-      verifyNever(
-        () => liveTv.getGuide(
-          startDate: any(named: 'startDate'),
-          endDate: any(named: 'endDate'),
-          channelIds: any(named: 'channelIds'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          enableImages: any(named: 'enableImages'),
-          enableUserData: any(named: 'enableUserData'),
-          userId: any(named: 'userId'),
-        ),
-      );
+      verifyNever(() => _guide(liveTv, category: GuideFilter.all));
     });
 
     test('exiting a paged-ahead session resets the window to now', () async {
@@ -2857,20 +2805,7 @@ void main() {
 
   group('recording defaults carry the program id', () {
     setUp(() {
-      when(
-        () => liveTv.getChannels(
-          sortBy: any(named: 'sortBy'),
-          sortOrder: any(named: 'sortOrder'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          userId: any(named: 'userId'),
-          addCurrentProgram: any(named: 'addCurrentProgram'),
-        ),
-      ).thenAnswer(
-        (_) async => {
-          'Items': [_channel('c0')],
-        },
-      );
+      _stubChannels(liveTv, [_channel('c0')]);
       when(() => liveTv.createTimer(any())).thenAnswer((_) async {});
     });
 
@@ -2903,16 +2838,7 @@ void main() {
         {'Id': 'c2', 'Name': 'Ch 2', 'ChannelNumber': '2'},
         {'Id': 'c3', 'Name': 'Ch 3', 'ChannelNumber': '3'},
       ];
-      when(
-        () => liveTv.getChannels(
-          sortBy: any(named: 'sortBy'),
-          sortOrder: any(named: 'sortOrder'),
-          fields: any(named: 'fields'),
-          enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
-          userId: any(named: 'userId'),
-          addCurrentProgram: any(named: 'addCurrentProgram'),
-        ),
-      ).thenAnswer((_) async => {'Items': channels});
+      _stubChannels(liveTv, channels);
       final userLibrary = _MockUserLibraryApi();
       when(() => client.userLibraryApi).thenReturn(userLibrary);
       when(() => userLibrary.markFavorite(any())).thenAnswer((_) async {});
@@ -2939,6 +2865,37 @@ void main() {
       ]);
     },
   );
+
+  for (final sync in [false, true]) {
+    test('favouriting during initial Guide paging loads the promoted station (sync: $sync)', () async {
+      _stubChannels(liveTv, _numberedChannels(600));
+      final library = _MockUserLibraryApi();
+      when(() => client.userLibraryApi).thenReturn(library);
+      when(() => library.markFavorite('c550')).thenAnswer((_) async {});
+      final first = Completer<void>();
+      final requests = holdFirstPage(first);
+      final vm = LiveTvGuideViewModel(client, initialSortBy: ChannelSortBy.favoritesFirst, guidePageSize: 500);
+      addTearDown(vm.dispose);
+      final opening = vm.load();
+      await pumpEventQueue();
+      expect(vm.showingChannelsWhileLoading, isTrue);
+      final beforeFavorite = vm.filteredChannels;
+      if (sync) {
+        syncFavorite(vm, 'c550', true);
+      } else {
+        await vm.toggleChannelFavorite('c550');
+      }
+      expect(vm.filteredChannels.first.id, 'c550');
+      expect(vm.filteredChannels, isNot(same(beforeFavorite)));
+      first.complete();
+      await opening;
+      expect(vm.hasProgramsFor('c550'), isTrue);
+      expect(requests.last, ['c550']);
+      final promoted = vm.filteredChannels;
+      await vm.loadMorePrograms();
+      expect(vm.filteredChannels, same(promoted));
+    });
+  }
 
   test('channel favorites follow user-data updates and the favorites filter', () async {
     _stubChannels(liveTv, [_channel('c1', number: '1'), _channel('c2', number: '2')]);

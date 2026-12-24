@@ -256,16 +256,27 @@ enum GuideFilter {
 typedef GuideFilterChoice = (GuideFilter, String?);
 typedef GuidePlaybackResult = ({String channelId, GuideFilterChoice filter});
 
+/// The unfiltered listings already read for the playback neighbourhood.
+class GuideListingsSnapshot {
+  final MediaServerClient _client;
+  final (String?, int, int) _scope;
+  final Map<String, (List<GuideProgram>, (DateTime, DateTime))> _listings;
+
+  const GuideListingsSnapshot._(this._client, this._scope, this._listings);
+}
+
 /// A tune request and the guide lineup it came from.
 class GuidePlaybackSelection {
   final List<GuideChannel> channels;
   final int index;
   final GuideFilterChoice filter;
+  final GuideListingsSnapshot? listings;
 
   const GuidePlaybackSelection({
     required this.channels,
     required this.index,
     required this.filter,
+    this.listings,
   });
 
   GuideChannel get channel => channels[index];
@@ -825,6 +836,96 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       ? _categoryPrograms[channelId] ?? const []
       : _programsByChannel[channelId] ?? [];
 
+  /// Only transfer unfiltered, live coverage for this viewer and recording state.
+  GuideListingsSnapshot? snapshotListings(List<String> ids) {
+    if (_lineupSession != userDataSync.session ||
+        _groupViewer != (userDataSync.session, _client.userId) ||
+        _loadedRecordingRevision != liveTvRecordingRevision.value) {
+      return null;
+    }
+    final now = _now();
+    final listings = <String, (List<GuideProgram>, (DateTime, DateTime))>{};
+    for (final id in ids) {
+      final window = _programsLoadedWindows[id];
+      final programs = _programsByChannel[id];
+      if (window != null && programs != null &&
+          _hasLoadedPrograms(id, now) && _coversPlayback(programs, now)) {
+        listings[id] = (List.unmodifiable(programs), window);
+      }
+    }
+    return listings.isEmpty ? null : GuideListingsSnapshot._(
+      _client, (_client.userId, userDataSync.session, _loadedRecordingRevision), listings,
+    );
+  }
+
+  void seedCarouselListings(GuideListingsSnapshot? snapshot) {
+    if (snapshot == null || _carouselIds == null ||
+        !identical(snapshot._client, _client) ||
+        snapshot._scope != (_client.userId, userDataSync.session, liveTvRecordingRevision.value)) {
+      return;
+    }
+    final now = _now();
+    final read = beginCarouselRead();
+    var changed = false;
+    for (final entry in snapshot._listings.entries) {
+      final id = entry.key;
+      final (programs, window) = entry.value;
+      if (now.isBefore(window.$1) || !now.isBefore(window.$2) ||
+          !_coversPlayback(programs, now)) {
+        continue;
+      }
+      final cached = _programsByChannel[id];
+      if (_loadedRecordingRevision == liveTvRecordingRevision.value &&
+          _hasLoadedPrograms(id, now) && cached != null &&
+          _coversPlayback(cached, now)) {
+        continue;
+      }
+      _programsByChannel[id] = programs;
+      _programsLoadedWindows[id] = window;
+      _carouselReadsByChannel[id] = read;
+      changed = true;
+    }
+    if (!changed) return;
+    _programGeneration++;
+    _trimCarouselCache();
+    _notifyListeners();
+  }
+
+  /// Apply a direct player response if no newer read has already populated
+  /// this carousel row.
+  void cacheDirectCarouselListings(
+    String channelId,
+    Map<String, dynamic> response, {
+    required DateTime from,
+    required DateTime to,
+    required int read,
+    required int recordingRevision,
+  }) {
+    // An active first batch may still return an older programme for this row.
+    final pending = _carouselIds?.contains(channelId) == true &&
+        _programsPending[channelId]?.generation == _programGeneration;
+    // A warm retune replaces listings without registering a pending page.
+    final warmTune = _state == GuideState.ready && _tunedIds.contains(channelId);
+    if (_disposed || _carouselIds == null || read <= _carouselReadFloor ||
+        (!_programsByChannel.containsKey(channelId) && !pending && !warmTune) ||
+        recordingRevision != liveTvRecordingRevision.value ||
+        carouselReadSuperseded(channelId, read)) {
+      return;
+    }
+    try {
+      _cacheProgramBatch([channelId], response, from, to, read: read);
+    } catch (_) {
+      return;
+    }
+    _notifyListeners();
+    _rearmBoundaryIfEnabled();
+  }
+
+  bool _coversPlayback(List<GuideProgram> programs, DateTime now) =>
+      programs.isEmpty || programs.any(
+        (p) => !now.isBefore(p.startDate) && now.isBefore(p.endDate),
+      );
+
   /// The raw cached programs for a channel, unfiltered, so a hole can be told
   /// apart as filtered rather than missing.
   List<GuideProgram> unfilteredProgramsForChannel(String channelId) =>
@@ -852,6 +953,17 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     return (now: now, next: next);
+  }
+
+  /// The Flutter carousel and player show the first airing in schedule order.
+  GuideProgram? carouselCurrentProgram(String channelId, {DateTime? at}) {
+    final now = at ?? _now();
+    for (final program in unfilteredProgramsForChannel(channelId)) {
+      if (!now.isBefore(program.startDate) && now.isBefore(program.endDate)) {
+        return program;
+      }
+    }
+    return null;
   }
 
   static bool _matches(GuideFilter filter, GuideProgram p) => switch (filter) {
@@ -1800,6 +1912,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _programsByChannel.clear();
     _programsLoadedWindows.clear();
     _carouselReadsByChannel.clear();
+    _carouselReadFloor = _carouselRead;
     _programsHighWater = 0;
     _processedBoundaries.clear();
     _resetCategory();
@@ -2219,8 +2332,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   static const _carouselCacheLimit = 500;
   final _carouselReadsByChannel = <String, int>{};
   int _carouselRead = 0;
+  int _carouselReadFloor = 0;
 
   int beginCarouselRead() => ++_carouselRead;
+
+  bool carouselReadSuperseded(String channelId, int read) =>
+      read < (_carouselReadsByChannel[channelId] ?? 0);
 
   // Browsing adds a second neighbourhood without displacing the playing one.
   List<String> _tunedIds = const [];

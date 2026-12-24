@@ -41,12 +41,14 @@ class AppleTvLiveTvPlayerHostScreen extends StatefulWidget {
   final List<GuideChannel> channels;
   final int startIndex;
   final GuideFilterChoice guideFilter;
+  final GuideListingsSnapshot? initialListings;
 
   const AppleTvLiveTvPlayerHostScreen({
     super.key,
     required this.channels,
     required this.startIndex,
     this.guideFilter = (GuideFilter.all, null),
+    this.initialListings,
   });
 
   @override
@@ -123,6 +125,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideSelection;
+  GuideListingsSnapshot? _guideListings;
   ({int requestRevision, int minimumSessionToken})? _timedOutTune;
   String? _flutterTuneFailure;
 
@@ -141,6 +144,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     _visibleChannelIds = null;
     _indexLineup();
     _guideFilter = selection.filter;
+    _guideListings = selection.listings;
     _pendingGuideSelection = null;
     _clearTuneTimeout();
   }
@@ -158,6 +162,7 @@ class _AppleTvLiveTvPlayerHostScreenState
         channels: widget.channels,
         index: widget.startIndex,
         filter: widget.guideFilter,
+        listings: widget.initialListings,
       ),
     );
     userDataSync.addListener(_onChannelUserDataChanged);
@@ -281,6 +286,7 @@ class _AppleTvLiveTvPlayerHostScreenState
           channels: widget.channels,
           index: index < 0 ? widget.startIndex : index,
           filter: widget.guideFilter,
+          listings: widget.initialListings,
         ),
       );
     }
@@ -689,8 +695,10 @@ class _AppleTvLiveTvPlayerHostScreenState
       prewarm.viewModel.addListener(_onScheduleChanged);
       _carouselPrewarm = prewarm;
     }
+    final listings = _guideListings;
+    _guideListings = null;
     prewarm.tuned(_syncedChannels, _currentChannel.id,
-        index: _currentIndex);
+        index: _currentIndex, listings: listings);
     if (_visibleChannelIds case final ids?) unawaited(_loadCarouselCards(ids));
   }
 
