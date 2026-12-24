@@ -4126,6 +4126,30 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   Future<void> _watchChannel(String channelId, {bool fromDetails = false}) async {
     if (_checkingOpeningRecording) return;
+    final inPlayer = widget.embedded || widget.miniPlayerMode;
+    final pending = inPlayer ? null : _vm.pendingOpeningListingsFor(channelId);
+    if (pending != null) {
+      final revisions = (_navigationRevision, _channelSearchRevision);
+      final previous = _openingTune;
+      if (previous?.channelId == channelId && previous?.revisions == revisions) {
+        return;
+      }
+      // Join the existing request briefly so early channel selection can
+      // still offer an in-progress recording without holding up a slow tune.
+      final wait = pending.timeout(const Duration(seconds: 1), onTimeout: () {});
+      _openingTune = (channelId: channelId, revisions: revisions, wait: wait);
+      await wait;
+      if (!identical(_openingTune?.wait, wait)) return;
+      _openingTune = null;
+      if (!mounted ||
+          revisions != (_navigationRevision, _channelSearchRevision) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+    } else {
+      _openingTune = null;
+    }
+
     if (!fromDetails &&
         !_vm.filteredChannels.any((channel) => channel.id == channelId)) {
       return;
@@ -4151,15 +4175,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       index = channels.indexOf(channel);
     }
     final filter = _vm.filterChoice;
-    GuideListingsSnapshot? snapshotListings() => _vm.snapshotListings(
+    final listings = _vm.snapshotListings(
       carouselInitialNeighborhood(channels, index, _vm.carouselInitialPreloadRadius),
     );
-    if (widget.embedded || widget.miniPlayerMode) {
+    if (inPlayer) {
       final selection = GuidePlaybackSelection(
         channels: channels,
         index: index,
         filter: filter,
-        listings: snapshotListings(),
+        listings: listings,
       );
       if (widget.embedded) {
         widget.onChannelSelected?.call(selection);
@@ -4168,32 +4192,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       return;
     }
-    final pending = _vm.pendingOpeningListingsFor(channelId);
-    if (pending != null) {
-      final revisions = (_navigationRevision, _channelSearchRevision);
-      final previous = _openingTune;
-      if (previous?.channelId == channelId && previous?.revisions == revisions) {
-        return;
-      }
-      // Join the existing request briefly so early channel selection can
-      // still offer an in-progress recording without holding up a slow tune.
-      final wait = pending.timeout(const Duration(seconds: 1), onTimeout: () {});
-      _openingTune = (channelId: channelId, revisions: revisions, wait: wait);
-      await wait;
-      if (!identical(_openingTune?.wait, wait)) return;
-      _openingTune = null;
-      if (!mounted ||
-          revisions != (_navigationRevision, _channelSearchRevision) ||
-          ModalRoute.of(context)?.isCurrent != true) {
-        return;
-      }
-    } else {
-      _openingTune = null;
-    }
-    final GuideListingsSnapshot? listings;
     _checkingOpeningRecording = pending != null;
     try {
-      listings = snapshotListings();
       unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
       final timerId = _vm.nowNextForChannel(channelId).now?.rawData['TimerId'];
       if (timerId != null) {

@@ -1125,6 +1125,27 @@ void main() {
     expect(find.text('Player'), findsNothing);
   });
 
+  testTvGuide('early tuning uses the updated Favorites First lineup', (tester) async {
+    addTearDown(userDataSync.reset);
+    channelCount = 4;
+    stubChannelLineup(favoriteIndex: 0);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
+    final gate = Completer<void>();
+    stubListings((ids, _) async {
+      await gate.future;
+      return _schedule(ids);
+    });
+    await pumpRoutedGuide(tester);
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
+    userDataSync.publish('ch3', {'IsFavorite': true});
+    gate.complete();
+    await _pumpFrames(tester);
+
+    final selection = playerSelection(tester);
+    expect(selection.channel.id, 'ch0');
+    expect(selection.channels.map((channel) => channel.id), ['ch0', 'ch3', 'ch1', 'ch2']);
+  });
+
   void expectSelection(GuidePlaybackSelection selection, String id, GuideFilterChoice filter) {
     expect(selection.channel.id, id);
     expect(selection.channels.map((channel) => channel.id), ['ch0', 'ch1']);
