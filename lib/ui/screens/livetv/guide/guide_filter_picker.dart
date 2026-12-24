@@ -2,14 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:get_it/get_it.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 
 import '../../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../../preference/user_preferences.dart';
 import '../../../../util/focus/dpad_keys.dart';
 import '../../../../util/focus/key_event_utils.dart';
 import '../../../../util/platform_detection.dart';
-import '../../../../util/focus/key_event_utils.dart';
 import '../../../widgets/local_search_field.dart';
 import '../../../widgets/overlay_sheet.dart';
 
@@ -42,6 +43,7 @@ class GuideFilterPicker extends StatefulWidget {
 typedef _Row = ({String label, _RowId? id, IconData? icon, int? count});
 
 class _GuideFilterPickerState extends State<GuideFilterPicker> {
+  final _prefs = GetIt.instance<UserPreferences>();
   final _searchFieldKey = GlobalKey();
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
@@ -52,7 +54,9 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   bool _resetScrollOnAttach = false;
   String _query = '';
   List<_Row> _visibleRows = const [];
-  bool _saveErrorVisible = false;
+  Set<GuideFilterChoice> _visiblePins = const {};
+  int _saveAttempt = 0;
+  ({GuideFilterChoice choice, int attempt})? _saveError;
   Timer? _saveErrorTimer;
 
   @override
@@ -96,48 +100,56 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
 
   double get _rowHeight => MediaQuery.textScalerOf(context).scale(20) + 36;
 
-  Future<void> _toggle(_RowId id) async {
-    final (choice, savedCopy) = id;
-    final restore = PlatformDetection.isTV && _nodes[id]?.hasFocus == true;
-    var target = id;
-    if (restore && savedCopy) {
-      final saved = _saved;
-      final index = saved.indexOf(choice);
-      if (index < 0) return;
-      if (saved.length == 1) {
-        target = (choice, false);
-      } else {
-        final neighbor = index == saved.length - 1 ? index - 1 : index + 1;
-        target = (saved[neighbor], true);
-      }
-    }
+  Future<void> _toggle(GuideFilterChoice choice) async {
+    final attempt = ++_saveAttempt;
     try {
-      await widget.vm.toggleSavedFilter(choice);
-      if (mounted && _saveErrorVisible) {
+      await widget.vm.toggleSavedFilter(choice, pinned: !_visiblePins.contains(choice));
+      final error = _saveError;
+      if (mounted && error != null &&
+          error.choice == choice && error.attempt < attempt) {
         _saveErrorTimer?.cancel();
-        setState(() => _saveErrorVisible = false);
+        setState(() => _saveError = null);
       }
     } catch (error) {
       debugPrint('Could not save guide favorites (${error.runtimeType})');
-      _showSaveError();
+      _showSaveError(choice, attempt);
+    }
+  }
+
+  // A local edit or another device can remove the focused saved copy.
+  // Move with the list rebuild, even while a local upload is still waiting.
+  void _restoreRemovedPinFocus(Set<GuideFilterChoice> saved) {
+    final id = _focusedRow.value;
+    if (!PlatformDetection.isTV ||
+        _query.isNotEmpty ||
+        id == null ||
+        !id.$2 ||
+        saved.contains(id.$1) ||
+        _nodes[id]?.hasFocus != true) {
       return;
     }
-    if (!mounted || !restore || _query.isNotEmpty) return;
+    final previous = _visibleRows.where((row) => row.id?.$2 == true).toList();
+    final index = previous.indexWhere((row) => row.id == id);
+    if (index < 0) return;
+    final target = saved.isEmpty
+        ? (id.$1, false)
+        : (saved.elementAt(index.clamp(0, saved.length - 1)), true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+      if (!mounted || _query.isNotEmpty || ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
       final focused = _focusedRow.value;
       if (_searchFocus.hasFocus || (focused != null && focused != id)) return;
       _focusRow(target);
     });
-    WidgetsBinding.instance.scheduleFrame();
   }
 
-  void _showSaveError() {
+  void _showSaveError(GuideFilterChoice choice, int attempt) {
     if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
     _saveErrorTimer?.cancel();
-    setState(() => _saveErrorVisible = true);
+    setState(() => _saveError = (choice: choice, attempt: attempt));
     _saveErrorTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _saveErrorVisible = false);
+      if (mounted) setState(() => _saveError = null);
     });
   }
 
@@ -278,6 +290,32 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         ),
       ],
     );
+    final saveWarning = _saveError == null
+        ? null
+        : Semantics(
+            liveRegion: true,
+            child: compact
+                ? Text(
+                    l10n.guideSavedFilterSaveFailed,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  )
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      dense: true,
+                      tileColor: AppColors.red500.withValues(alpha: 0.18),
+                      shape: RoundedRectangleBorder(
+                        side: const BorderSide(color: AppColors.red500),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      leading: const Icon(
+                        Icons.error_outline,
+                        color: AppColors.red500,
+                      ),
+                      title: Text(l10n.guideSavedFilterSaveFailed),
+                    ),
+                  ),
+          );
     final closeOnBack = createDialogBackCloseHandler(context);
     return Focus(
       canRequestFocus: false,
@@ -313,7 +351,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
               onPress: canPin ? null : select,
               onTap: canPin ? select : null,
               onHold: () {
-                if (canPin) unawaited(_toggle(id));
+                if (canPin) unawaited(_toggle(id.$1));
               },
             );
           }
@@ -355,7 +393,17 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                 if (compact)
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: availableHeight),
-                    child: SingleChildScrollView(primary: false, child: header),
+                    child: SingleChildScrollView(
+                      primary: false,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ?saveWarning,
+                          header,
+                        ],
+                      ),
+                    ),
                   )
                 else
                   header,
@@ -366,9 +414,10 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                 ],
                 if (!headerOnly) Expanded(
                   child: ListenableBuilder(
-                    listenable: widget.vm,
+                    listenable: Listenable.merge([widget.vm, _prefs]),
                     builder: (context, _) {
-                      final saved = _saved.toSet();
+                      final saved = _visiblePins = _saved.toSet();
+                      _restoreRemovedPinFocus(saved);
                       final rows = _visibleRows = _rows(l10n, saved);
                       final rowHeight = _rowHeight;
                       final indices = {
@@ -471,7 +520,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                             ),
                             onTap: () => Navigator.of(context).pop(choice),
                             onLongPress: choice.canFavorite
-                                ? () => _toggle(id)
+                                ? () => _toggle(choice)
                                 : null,
                           );
                         },
@@ -487,26 +536,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                     },
                   ),
                 ),
-                if (_saveErrorVisible)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: ListTile(
-                        dense: true,
-                        tileColor: AppColors.red500.withValues(alpha: 0.18),
-                        shape: RoundedRectangleBorder(
-                          side: const BorderSide(color: AppColors.red500),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        leading: const Icon(
-                          Icons.error_outline,
-                          color: AppColors.red500,
-                        ),
-                        title: Text(l10n.guideSavedFilterSaveFailed),
-                      ),
-                    ),
-                  ),
+                if (!compact && saveWarning != null) saveWarning,
                 if (PlatformDetection.isTV)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -519,6 +549,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                           listenable: Listenable.merge([
                             _focusedRow,
                             widget.vm,
+                            _prefs,
                           ]),
                           builder: (context, _) {
                             final choice = _focusedRow.value?.$1;

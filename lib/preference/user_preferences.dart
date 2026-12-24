@@ -221,7 +221,7 @@ class UserPreferences extends ChangeNotifier {
     if (suffix == null) return;
 
     for (final key in _scopedPreferenceKeys) {
-      if (!_store.containsKey(key)) continue;
+      if (_isGuidePinKey(key) || !_store.containsKey(key)) continue;
 
       final scopedKey = '${key}_$suffix';
       if (!_store.containsKey(scopedKey)) {
@@ -525,6 +525,7 @@ class UserPreferences extends ChangeNotifier {
     'live_tv_channel_sort_by',
     'live_tv_last_channel_id',
     'live_tv_saved_filters',
+    'live_tv_saved_filter_changes',
     'music_playback_time_display',
     'osdButtonOrderDesktop',
     'osdButtonOrderMobile',
@@ -932,9 +933,67 @@ class UserPreferences extends ChangeNotifier {
     return pref.withKey('${pref.key}_$scopeSuffix');
   }
 
+  Future<void> _clearGuidePinList(
+    Preference<List<String>> pref,
+    String accountScope,
+  ) async {
+    final key = '${pref.key}_$accountScope';
+    // The cache may already look empty after a failed platform write.
+    try {
+      if (await _store.setStringList(key, <String>[])) return;
+    } catch (_) {}
+    if (await _store.remove(key)) return;
+    throw StateError('Could not clear ${pref.key}');
+  }
+
+  /// Retires existing queued edits before a confirmed global reset goes to
+  /// the server. The caller holds the pin lock until the request finishes.
+  Future<List<String>> holdGuidePinQueueForReset(String accountScope) async {
+    final queue = liveTvSavedFilterChanges;
+    final pending = _store.get(queue.withKey('${queue.key}_$accountScope'));
+    if (pending.isEmpty) return pending;
+    try {
+      await _clearGuidePinList(liveTvSavedFilterChanges, accountScope);
+    } catch (_) {
+      await restoreGuidePinQueueAfterRefusedReset(accountScope, pending);
+      rethrow;
+    }
+    return pending;
+  }
+
+  Future<void> restoreGuidePinQueueAfterRefusedReset(
+    String accountScope,
+    List<String> pending,
+  ) async {
+    if (pending.isEmpty) return;
+    final key = '${liveTvSavedFilterChanges.key}_$accountScope';
+    if (!await _store.setStringList(key, pending)) {
+      throw StateError('Could not restore the guide shortcut queue');
+    }
+  }
+
+  /// Clears the account that requested the global reset, even if the viewer
+  /// switched accounts while the server was deleting its settings.
+  Future<void> clearSavedGuidePins({required String accountScope}) async {
+    // SharedPreferences changes its cached value before persisting it.
+    // Attempt both clears after the server delete and notify the open Guide.
+    try {
+      await _clearGuidePinList(liveTvSavedFilterChanges, accountScope);
+    } finally {
+      try {
+        await _clearGuidePinList(liveTvSavedFilters, accountScope);
+      } finally {
+        _notifyChange(liveTvSavedFilters.key);
+      }
+    }
+  }
+
   T get<T>(Preference<T> pref) {
     if (_isScopedPreference(pref)) {
       final scoped = _scopedPreference(pref);
+      if (_isGuidePinKey(pref.key)) {
+        return scoped == null ? pref.defaultValue : _store.get(scoped);
+      }
       if (scoped != null && _store.containsKey(scoped.key)) {
         return _store.get(scoped);
       }
@@ -958,19 +1017,18 @@ class UserPreferences extends ChangeNotifier {
       }
     }
 
-    if (_isScopedPreference(pref)) {
-      final scoped = _scopedPreference(pref);
-      if (scoped != null) {
-        await _store.set(scoped, value);
-      } else {
-        await _store.set(pref, value);
+    final effective = getEffectivePreference(pref);
+    if (value is List<String> && _isGuidePinKey(pref.key)) {
+      if (_isScopedPreference(effective)) {
+        throw StateError('Saving guide shortcuts requires an active account');
       }
-      notifyListeners();
-      return;
+      if (!await _store.setStringList(effective.key, value)) {
+        throw StateError('Could not save ${pref.key}');
+      }
+    } else {
+      await _store.set(effective, value);
     }
-
-    await _store.set(pref, value);
-    notifyListeners();
+    _notifyChange(pref.key);
   }
 
   /// set pref if it doesn't exist, scoped to the active profile
@@ -992,7 +1050,7 @@ class UserPreferences extends ChangeNotifier {
       }
     }
     await _store.delete(pref);
-    notifyListeners();
+    _notifyChange(pref.key);
   }
 
   Future<void> flushPendingWrites() => _store.flushPendingWrites();
@@ -1264,8 +1322,23 @@ class UserPreferences extends ChangeNotifier {
   bool _notificationsSuppressed = false;
   bool _notificationPending = false;
 
+  // Pin writes still rebuild the Guide. A mixed batch must also wake profile sync.
+  int _nonPinChangeRevision = 0;
+  int get nonPinChangeRevision => _nonPinChangeRevision;
+
   @override
-  void notifyListeners() {
+  void notifyListeners() => _notifyChange();
+
+  static bool _isGuidePinKey(String? key) {
+    bool matches(Preference<List<String>> pref) =>
+        key == pref.key || (key?.startsWith('${pref.key}_') ?? false);
+    return matches(liveTvSavedFilters) || matches(liveTvSavedFilterChanges);
+  }
+
+  void _notifyChange([String? key]) {
+    if (!_isGuidePinKey(key)) {
+      _nonPinChangeRevision++;
+    }
     if (_notificationsSuppressed) {
       _notificationPending = true;
       return;
@@ -4413,6 +4486,11 @@ class UserPreferences extends ChangeNotifier {
 
   static const liveTvSavedFilters = Preference<List<String>>(
     key: 'live_tv_saved_filters',
+    defaultValue: [],
+  );
+  // Pending atomic changes, scoped to the signed-in server and user.
+  static const liveTvSavedFilterChanges = Preference<List<String>>(
+    key: 'live_tv_saved_filter_changes',
     defaultValue: [],
   );
 

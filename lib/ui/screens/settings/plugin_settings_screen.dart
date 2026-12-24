@@ -24,6 +24,7 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
   late final PluginSyncService _syncService;
   late final UserPreferences _prefs;
   bool _profileSyncBusy = false;
+  bool _profileResetBusy = false;
 
   @override
   void initState() {
@@ -49,21 +50,6 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
     if (!GetIt.instance.isRegistered<MediaServerClient>()) return;
     final client = GetIt.instance<MediaServerClient>();
     await _syncService.refreshAvailability(client);
-  }
-
-  Future<void> _toggleSync() async {
-    await _prefs.set(
-      UserPreferences.pluginSyncEnabled,
-      !_prefs.get(UserPreferences.pluginSyncEnabled),
-    );
-    if (!mounted) return;
-    setState(() {});
-    if (_syncService.pluginAvailable) {
-      _syncService.pushSettings(
-        GetIt.instance<MediaServerClient>(),
-        force: true,
-      );
-    }
   }
 
   Future<void> _selectProfile(String profile) async {
@@ -132,7 +118,7 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
     setState(() => _profileSyncBusy = true);
     final client = GetIt.instance<MediaServerClient>();
     final profile = _syncService.syncProfile;
-    await _syncService.pushSettingsForProfile(
+    final result = await _syncService.pushSettingsForProfile(
       client,
       profile: profile,
       force: true,
@@ -141,13 +127,16 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
     if (!mounted) return;
     setState(() => _profileSyncBusy = false);
     final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          l10n.syncedSettingsToProfile(_profileLabel(profile, l10n)),
-        ),
-      ),
-    );
+    final label = _profileLabel(profile, l10n);
+    final message = switch (result) {
+      ProfilePushResult.saved => l10n.syncedSettingsToProfile(label),
+      ProfilePushResult.savedWithPinErrors => l10n.profileSavedWithPinErrors,
+      ProfilePushResult.failed => l10n.failedToSaveProfileSettings(label),
+      ProfilePushResult.accountChanged => null,
+    };
+    if (message != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   Future<void> _resetSelectedProfile() async {
@@ -188,14 +177,20 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
     );
     if (confirmed != true || !mounted) return;
 
-    setState(() => _profileSyncBusy = true);
+    setState(() {
+      _profileSyncBusy = true;
+      _profileResetBusy = true;
+    });
     final ok = await _syncService.resetProfileToDefaults(
       GetIt.instance<MediaServerClient>(),
       profile: profile,
     );
 
     if (!mounted) return;
-    setState(() => _profileSyncBusy = false);
+    setState(() {
+      _profileSyncBusy = false;
+      _profileResetBusy = false;
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -255,7 +250,7 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
 
     return _SyncCard(
       autofocus: true,
-      onTap: _toggleSync,
+      onTap: _profileResetBusy ? null : () => _syncService.setSyncEnabled(!syncEnabled),
       builder: (context, focused) {
         final theme = Theme.of(context);
         final inverted = _inverts(focused);
@@ -321,7 +316,7 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
                     ExcludeFocus(
                       child: Switch.adaptive(
                         value: syncEnabled,
-                        onChanged: (_) => _toggleSync(),
+                        onChanged: _profileResetBusy ? null : _syncService.setSyncEnabled,
                       ),
                     ),
                     Text(
@@ -655,7 +650,7 @@ class _SyncCard extends StatefulWidget {
     this.padding = const EdgeInsets.all(14),
   });
 
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final Widget Function(BuildContext context, bool focused) builder;
   final bool selected;
   final bool autofocus;

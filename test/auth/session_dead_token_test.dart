@@ -43,10 +43,12 @@ class _RejectingUsersApi extends Fake implements UsersApi {
 
 class _RecordingAuthApi extends Fake implements AuthApi {
   int logoutCalls = 0;
+  Future<void> Function()? duringLogout;
 
   @override
   Future<void> logout() async {
     logoutCalls++;
+    await duringLogout?.call();
   }
 }
 
@@ -94,6 +96,9 @@ class _TestAuthStore extends Fake implements AuthenticationStore {
   _TestAuthStore(this.user);
 
   @override
+  List<Server> getServers() => [];
+
+  @override
   List<PrivateUser> getUsers(String serverId) => [user];
 
   @override
@@ -131,6 +136,9 @@ class _TestCredentialStore extends Fake implements CredentialStore {
 class _TestSocketHandler extends Fake implements SocketHandler {
   @override
   void disconnect() {}
+
+  @override
+  void retryNow() {}
 }
 
 class _TestServerRepository extends Fake implements ServerRepository {
@@ -167,12 +175,29 @@ class _TestUserRepository extends Fake implements UserRepository {
 }
 
 class _TestPluginSyncService extends Fake implements PluginSyncService {
+  int pinReplays = 0;
+  bool Function()? pinRetryIsStable;
+
+  @override
+  Future<void> retryPendingGuidePins(
+    MediaServerClient client, {
+    String? serverId,
+    bool Function()? sessionIsStable,
+  }) async {
+    pinReplays++;
+    pinRetryIsStable = sessionIsStable;
+  }
+
   @override
   void resetState({
     bool notify = true,
     bool stopStream = true,
     bool keepIncompleteRecordings = false,
+    bool keepPendingPinProfileRestores = false,
   }) {}
+
+  @override
+  void discardPendingPinProfileRestores() {}
 }
 
 class _RecordingManager extends PlaybackManager {
@@ -286,6 +311,99 @@ void main() {
     expect(repo.accountSelectionGeneration, isNot(originalGeneration));
   });
 
+  test('a reconnect retries pins after overlapping account selections fail', () async {
+    final server = Server(
+      id: 'server-1',
+      name: 'Test',
+      address: 'https://server.test',
+      version: '10.11.0',
+      serverType: ServerType.jellyfin,
+      dateAdded: DateTime.utc(2026, 8, 21),
+    );
+    final user = PrivateUser(
+      id: 'user-1',
+      name: 'viewer',
+      serverId: server.id,
+      accessToken: 'token',
+      lastUsed: DateTime.utc(2026, 8, 21),
+    );
+    final factory = _TestClientFactory();
+    final sync = _TestPluginSyncService();
+    final serverRepo = _BlockingServerRepository(server);
+    final repo = SessionRepository(
+      _TestAuthStore(user),
+      _TestAuthPrefs(),
+      _TestCredentialStore(),
+      factory,
+      _TestSocketHandler(),
+      serverRepo,
+      _TestUserRepository(),
+      sync,
+    )..setActiveSessionForTest(server.id, user.id);
+    GetIt.instance.registerSingleton<MediaServerClient>(factory.client);
+    addTearDown(() => GetIt.instance.reset());
+
+    final selection = repo.switchCurrentSession(serverId: server.id, userId: user.id);
+    final failedProbe = expectLater(selection, throwsStateError);
+    await serverRepo.started.future;
+    repo.onNetworkRegained();
+    expect(sync.pinReplays, 0);
+    expect(
+      await repo.switchCurrentSession(serverId: 'missing', userId: 'user-2'),
+      isFalse,
+    );
+    expect(sync.pinReplays, 0);
+
+    serverRepo.probe.completeError(StateError('probe failed'));
+    await failedProbe;
+
+    expect(sync.pinReplays, 1);
+  });
+
+  test('reconnect retries after a failed selection finishes before its reply', () async {
+    final server = Server(
+      id: 'server-1',
+      name: 'Test',
+      address: 'https://server.test',
+      version: '10.11.0',
+      serverType: ServerType.emby,
+      dateAdded: DateTime.utc(2026, 8, 21),
+    );
+    final user = PrivateUser(
+      id: 'user-1',
+      name: 'viewer',
+      serverId: server.id,
+      accessToken: 'token',
+      lastUsed: DateTime.utc(2026, 8, 21),
+    );
+    final factory = _TestClientFactory();
+    final sync = _TestPluginSyncService();
+    final repo = SessionRepository(
+      _TestAuthStore(user),
+      _TestAuthPrefs(),
+      _TestCredentialStore(),
+      factory,
+      _TestSocketHandler(),
+      _BlockingServerRepository(server),
+      _TestUserRepository(),
+      sync,
+    )..setActiveSessionForTest(server.id, user.id);
+    GetIt.instance.registerSingleton<MediaServerClient>(factory.client);
+    addTearDown(() => GetIt.instance.reset());
+
+    repo.onNetworkRegained();
+    final checkOriginalRetry = sync.pinRetryIsStable!;
+    expect(sync.pinReplays, 1);
+    expect(await repo.switchCurrentSession(serverId: 'missing', userId: 'user-2'), isFalse);
+    expect(sync.pinReplays, 1);
+
+    expect(checkOriginalRetry(), isFalse);
+    expect(sync.pinReplays, 2);
+    expect(sync.pinRetryIsStable!(), isTrue);
+    expect(checkOriginalRetry(), isFalse);
+    expect(sync.pinReplays, 2);
+  });
+
   // Music left playing in the background belongs to the user signing out, and
   // the sign-in screen has nothing to stop it.
   test('signing out stops music left playing', () async {
@@ -324,5 +442,48 @@ void main() {
     await repo.destroyCurrentSession();
 
     expect(manager.stops, 1);
+  });
+
+  test('regaining the network during sign-out does not replay pins', () async {
+    final server = Server(
+      id: 'server-1',
+      name: 'Test',
+      address: 'https://server.test',
+      version: '10.11.0',
+      serverType: ServerType.jellyfin,
+      dateAdded: DateTime.utc(2026, 8, 21),
+    );
+    final user = PrivateUser(
+      id: 'user-1',
+      name: 'viewer',
+      serverId: server.id,
+      accessToken: 'token',
+      lastUsed: DateTime.utc(2026, 8, 21),
+    );
+    final factory = _TestClientFactory();
+    final sync = _TestPluginSyncService();
+    final repo = SessionRepository(
+      _TestAuthStore(user),
+      _TestAuthPrefs(),
+      _TestCredentialStore(),
+      factory,
+      _TestSocketHandler(),
+      _TestServerRepository(server),
+      _TestUserRepository(),
+      sync,
+    )..setActiveSessionForTest(server.id, user.id);
+    GetIt.instance.registerSingleton<MediaServerClient>(factory.client);
+    addTearDown(() => GetIt.instance.reset());
+    final generationsAtLogout = <int?>[];
+    factory.client.authApiFake.duringLogout = () async {
+      generationsAtLogout.add(repo.accountSelectionGeneration);
+      repo.onNetworkRegained();
+    };
+
+    await repo.destroyCurrentSession();
+
+    expect(generationsAtLogout, [null]);
+    expect(factory.client.authApiFake.logoutCalls, 1);
+    expect(sync.pinReplays, 0);
   });
 }

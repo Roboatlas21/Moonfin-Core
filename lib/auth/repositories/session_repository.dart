@@ -131,6 +131,11 @@ class SessionRepository {
   SessionState _state = SessionState.ready;
   int _accountSelectionGeneration = 0;
   int _accountChangesInProgress = 0;
+  ({
+    MediaServerClient client,
+    String serverId,
+    String? userId,
+  })? _pendingGuidePinRetry;
   StreamSubscription<ServerWebSocketMessage>? _remoteCommandSubscription;
 
   /// Silo's per-session control lane, for a Silo session playing from any
@@ -284,7 +289,7 @@ class SessionRepository {
     _remoteVolumeGeneration++;
     _remoteNavigationGeneration++;
     _remoteSearch?.close();
-    _pluginSyncService.resetState();
+    _pluginSyncService.resetState(keepPendingPinProfileRestores: true);
     ItemMembershipService.instance.clearCache();
     if (GetIt.instance.isRegistered<AchievementsService>()) {
       GetIt.instance<AchievementsService>().reset();
@@ -381,6 +386,8 @@ class SessionRepository {
       } catch (_) {}
     }
 
+    final accountChanged = serverId != _activeServerId || userId != _activeUserId;
+    if (accountChanged) _pluginSyncService.discardPendingPinProfileRestores();
     setActiveServerClient(client);
     if (GetIt.instance.isRegistered<RemoteMediaNotificationService>()) {
       GetIt.instance<RemoteMediaNotificationService>().clearSessions();
@@ -403,7 +410,7 @@ class SessionRepository {
     userDataSync.bindTo(_socketHandler.events, userId: userId, serverId: serverId);
     _refreshCarBrowseTree(signedIn: true);
 
-    if (serverId != _activeServerId || userId != _activeUserId) {
+    if (accountChanged) {
       _forgetUnrememberedPinOfActive();
     }
     _activeServerId = serverId;
@@ -669,8 +676,42 @@ class SessionRepository {
   /// Called when the device regains a network, so a socket part way through
   /// its backoff reconnects now rather than at the end of the wait.
   void onNetworkRegained() {
-    if (_socketSuspended) return;
-    _socketHandler.retryNow();
+    if (!_socketSuspended) _socketHandler.retryNow();
+    final client = GetIt.instance.maybeGet<MediaServerClient>();
+    final serverId = _activeServerId;
+    if (client == null || serverId == null) return;
+    _retryGuidePins(client, serverId, _activeUserId);
+  }
+
+  void _retryGuidePins(MediaServerClient client, String serverId, String? userId) {
+    final selection = _accountSelectionGeneration;
+    var retryRequested = false;
+    bool sessionIsStable() {
+      if (retryRequested ||
+          serverId != _activeServerId ||
+          userId != _activeUserId ||
+          !identical(client, GetIt.instance.maybeGet<MediaServerClient>())) {
+        return false;
+      }
+      if (_accountChangesInProgress == 0 && selection == _accountSelectionGeneration) {
+        return true;
+      }
+      retryRequested = true;
+      if (_accountChangesInProgress > 0) {
+        _pendingGuidePinRetry = (client: client, serverId: serverId, userId: userId);
+      } else {
+        // A failed switch can invalidate this retry and leave the same account active.
+        _retryGuidePins(client, serverId, userId);
+      }
+      return false;
+    }
+
+    if (!sessionIsStable()) return;
+    unawaited(_pluginSyncService.retryPendingGuidePins(
+      client,
+      serverId: serverId,
+      sessionIsStable: sessionIsStable,
+    ));
   }
 
   void _evaluateSocketIdle() {
@@ -1122,6 +1163,13 @@ class SessionRepository {
       return await change();
     } finally {
       _accountChangesInProgress--;
+      if (_accountChangesInProgress == 0) {
+        final pending = _pendingGuidePinRetry;
+        _pendingGuidePinRetry = null;
+        if (pending != null) {
+          _retryGuidePins(pending.client, pending.serverId, pending.userId);
+        }
+      }
     }
   }
 

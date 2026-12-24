@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -11,10 +12,13 @@ import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:server_core/server_core.dart';
 import 'package:server_plex/server_plex.dart' show plexItemToJellyfin;
 import 'package:server_silo/server_silo.dart';
+import 'package:synchronized/synchronized.dart';
 
 import '../../auth/services/silo_token_storage.dart';
+import '../offline/connectivity_aware_media_server_client.dart';
 import '../../data/repositories/seerr_repository.dart';
 import 'seerr/seerr_discover_sliders.dart';
+import 'guide_pin_transport.dart';
 import 'incomplete_recordings_service.dart';
 import 'recording_owners_service.dart';
 import 'moonbase_endpoint.dart';
@@ -33,6 +37,39 @@ import '../../util/platform_detection.dart';
 import '../../util/signed_in_server_features.dart';
 
 enum _PluginAvailabilityStatus { available, unavailable, unknown }
+
+enum ProfilePushResult { saved, savedWithPinErrors, failed, accountChanged }
+
+extension _GuidePinQueueEntry on String {
+  // Persist whether the requested membership matches the rollback state,
+  // including when a newer tap replaces an unacknowledged edit.
+  static const unchangedPrefix = 'unchanged-';
+  static const serverUnchangedPrefix = 'server-unchanged-';
+
+  String get _membershipPrefix {
+    if (startsWith(serverUnchangedPrefix)) return serverUnchangedPrefix;
+    if (hasUnchangedLocalMembership) return unchangedPrefix;
+    return '';
+  }
+
+  String get pinFilter => substring(indexOf(':') + 1);
+  bool get hasUnchangedLocalMembership => startsWith(unchangedPrefix);
+  bool get preservesMembership => _membershipPrefix.isNotEmpty;
+  bool get rollbackPinned => pinAction == 'add' ? preservesMembership : !preservesMembership;
+
+  String withRollbackMembership(bool pinned, {bool fromServer = false}) {
+    final action = pinAction;
+    if (pinned != (action == 'add')) return '$action:$pinFilter';
+    final prefix = fromServer ? serverUnchangedPrefix : unchangedPrefix;
+    return '$prefix$action:$pinFilter';
+  }
+
+  String get pinAction {
+    final separator = indexOf(':');
+    if (separator < 0) return '';
+    return substring(_membershipPrefix.length, separator);
+  }
+}
 
 /// Bounds for the plugin's own requests.
 ///
@@ -77,8 +114,11 @@ class PluginSyncService extends ChangeNotifier {
       ? GetIt.instance<RecordingOwnersService>()
       : null;
 
+  Future<_PluginAvailabilityStatus>? _availabilityRefresh;
   bool _pluginAvailable = false;
   bool get pluginAvailable => _pluginAvailable;
+  bool get _syncEnabled =>
+      _pluginAvailable && _prefs.get(UserPreferences.pluginSyncEnabled);
 
   String? _pluginVersion;
   String? get pluginVersion => _pluginVersion;
@@ -199,7 +239,9 @@ class PluginSyncService extends ChangeNotifier {
   /// phone. Older plugins leave the flag out and all of them could push.
   bool _pushSupported = false;
   bool get pushSupported => _pluginAvailable && _pushSupported;
-  String? _activeThemeCacheServerId;
+  String? _signInServerId;
+  final _pendingPinProfileRestores =
+      <String, ({String? serverId, Map<String, dynamic> baseline})>{};
 
   final _seerrNotifications =
       StreamController<SeerrNotificationEvent>.broadcast();
@@ -218,6 +260,20 @@ class PluginSyncService extends ChangeNotifier {
   int _settingsStreamReconnectAttempt = 0;
 
   bool _isSyncingFromServer = false;
+  // Order pin saves and incoming settings so an old response cannot win.
+  final _guidePinSync = Lock();
+  final _profileWrites = Lock();
+  final _localGuidePins = Lock();
+  int _sessionGeneration = 0;
+  int _profileSelectionRevision = 0;
+  int _profileResetRevision = 0;
+  bool Function()? _restoringResetAccount;
+  bool get _restoringResetProfile => _restoringResetAccount?.call() ?? false;
+  late int _lastNonPinChange;
+  // A tap awaiting its turn owns the upload (and any rejection) for that pin.
+  final _pendingGuidePinTaps = <String, Completer<List<String>?>>{};
+  // Network writes are serialized. A different choice on this filter invalidates its reply.
+  String? _guidePinAwaitingReply;
   Timer? _pushDebounceTimer;
   static const _pushDebounce = Duration(milliseconds: 1000);
 
@@ -227,10 +283,15 @@ class PluginSyncService extends ChangeNotifier {
   final Map<String, String> _lastSyncedProfileJson = {};
 
   /// Set while sign-in is still working out what the server holds.
-  bool _readingProfileOnSignIn = false;
+  Completer<void>? _signInProfileRead;
+
+  late final Future<Response<Map<String, dynamic>>> Function(RequestOptions) _sendGuidePin;
 
   PluginSyncService(this._prefs, this._store, {@visibleForTesting Dio? dio})
     : _dio = dio ?? Dio(pluginRequestOptions()) {
+    _sendGuidePin = kIsWeb && dio == null
+        ? postBrowserGuidePin
+        : _dio.fetch<Map<String, dynamic>>;
     // An injected Dio brings its own adapter, so only the one built here needs
     // the server interceptors.
     if (dio == null) {
@@ -261,6 +322,7 @@ class PluginSyncService extends ChangeNotifier {
         ),
       );
     }
+    _lastNonPinChange = _prefs.nonPinChangeRevision;
     _prefs.addListener(_onPrefsChanged);
   }
 
@@ -305,15 +367,25 @@ class PluginSyncService extends ChangeNotifier {
     return value is num && value >= 0 ? value.toInt() : null;
   }
 
+  void discardPendingPinProfileRestores() {
+    _pendingPinProfileRestores.clear();
+  }
+
   void resetState({
     bool notify = true,
     bool stopStream = true,
     bool keepIncompleteRecordings = false,
+    bool keepPendingPinProfileRestores = false,
   }) {
     _syncRetryTimer?.cancel();
     _signInSettingsRead.clear();
     if (stopStream) {
+      _sessionGeneration++;
+      _availabilityRefresh = null;
+      _pendingGuidePinTaps.clear();
       _stopSettingsStream();
+      _signInServerId = null;
+      if (!keepPendingPinProfileRestores) discardPendingPinProfileRestores();
     }
     // A snapshot describes the server state of the session being torn down, so
     // keeping it could wrongly suppress the next user's first push.
@@ -341,7 +413,6 @@ class PluginSyncService extends ChangeNotifier {
     _pushSupported = false;
     if (!keepIncompleteRecordings) _incompleteRecordings?.setSupported(false);
     if (!keepIncompleteRecordings) _recordingOwners?.setSupported(false);
-    _activeThemeCacheServerId = null;
     if (notify) {
       _siloRequestsAvailable = false;
       _setLocalSeerrEnabled(false);
@@ -414,18 +485,7 @@ class PluginSyncService extends ChangeNotifier {
         return _PluginAvailabilityStatus.unknown;
       }
 
-      final installed = _readBool(pingResult, 'installed');
-      if (installed != null && !installed) {
-        _incompleteRecordings?.setSupported(false);
-        _recordingOwners?.setSupported(false);
-        _stopSettingsStream();
-        _setPluginSeerrEnabled(client, false);
-        notifyListeners();
-        return _PluginAvailabilityStatus.unavailable;
-      }
-
-      final syncEnabled = _readBool(pingResult, 'settingsSyncEnabled');
-      if (syncEnabled != null && !syncEnabled) {
+      if (!_supportsSettingsSync(pingResult)) {
         _incompleteRecordings?.setSupported(false);
         _recordingOwners?.setSupported(false);
         _stopSettingsStream();
@@ -512,10 +572,22 @@ class PluginSyncService extends ChangeNotifier {
     }
   }
 
-  Future<bool> refreshAvailability(MediaServerClient client) async {
-    final status = await _refreshAvailabilityStatus(client);
-    return status == _PluginAvailabilityStatus.available;
+  Future<_PluginAvailabilityStatus> _recheckAvailability(MediaServerClient client) async {
+    final refresh = _refreshAvailabilityStatus(client);
+    _availabilityRefresh = refresh;
+    try {
+      return await refresh;
+    } finally {
+      if (identical(_availabilityRefresh, refresh)) _availabilityRefresh = null;
+    }
   }
+
+  Future<bool> refreshAvailability(MediaServerClient client) async =>
+      await _recheckAvailability(client) == _PluginAvailabilityStatus.available;
+
+  bool _supportsSettingsSync(Map<String, dynamic> ping) =>
+      _readBool(ping, 'installed') != false &&
+      _readBool(ping, 'settingsSyncEnabled') != false;
 
   String get _profileName {
     if (PlatformDetection.isTV) return 'tv';
@@ -585,10 +657,26 @@ class PluginSyncService extends ChangeNotifier {
     }
   }
 
+  Future<void> setSyncEnabled(bool enabled) async {
+    final client = GetIt.instance.maybeGet<MediaServerClient>();
+    final current = client == null ? null : _guidePinAccountCheck(client);
+    final profile = syncProfile;
+    final selection = _profileSelectionRevision;
+    await _prefs.set(UserPreferences.pluginSyncEnabled, enabled);
+    notifyListeners();
+    if (!enabled || client == null || current == null) return;
+    await _waitForSignInProfile();
+    if (!_syncEnabled || !current()) return;
+    if (syncProfile == profile && selection == _profileSelectionRevision) {
+      await pushSettings(client, force: true);
+    }
+  }
+
   /// Picking the device's own profile goes back to following it.
   Future<void> setSyncProfile(String profile) async {
     if (!supportedProfiles.contains(profile)) return;
     if (profile == syncProfile) return;
+    _profileSelectionRevision++;
     // Picking only changes where sync points. Without a snapshot the next
     // preference write of any kind would push this device's settings over the
     // picked profile, so only a real settings edit sends anything.
@@ -620,12 +708,14 @@ class PluginSyncService extends ChangeNotifier {
   }
 
   Future<void> syncOnLogin(MediaServerClient client, {String? serverId}) async {
-    _readingProfileOnSignIn = true;
+    final accountCurrent = _guidePinAccountCheck(client);
+    final readDone = Completer<void>();
+    _signInProfileRead = readDone;
     final userKey = _userSyncKey(client, serverId: serverId);
     _signInSettingsRead.remove(userKey);
     var retrying = false;
     try {
-      _activeThemeCacheServerId = serverId;
+      _signInServerId = serverId;
       await _hydrateCachedThemes(client, serverId: serverId);
 
       final availability = await _refreshAvailabilityStatus(client);
@@ -641,54 +731,51 @@ class PluginSyncService extends ChangeNotifier {
           UserPreferences.pluginSyncInitializedForServer(
             _serverSyncKey(client, serverId: serverId),
           );
-      if (_prefs.get(syncInitializedPref)) {
-        if (_prefs.get(UserPreferences.pluginSyncEnabled) &&
-            availability == _PluginAvailabilityStatus.available) {
-          await _refreshCustomThemes(client, serverId: serverId);
-
-          final profile = syncProfile;
-          final resolved = await _fetchResolvedProfile(client, profile);
-          if (resolved != null) {
-            await _applyServerSettings(client, profile, resolved);
-          }
-
-          unawaited(_startSettingsStream(client));
-        }
-
-        if (availability == _PluginAvailabilityStatus.unknown) {
-          retrying = _scheduleSyncRetry(client, serverId: serverId);
-        }
-        return;
-      }
-
+      final initialized = _prefs.get(syncInitializedPref);
       if (availability == _PluginAvailabilityStatus.unknown) {
         retrying = _scheduleSyncRetry(client, serverId: serverId);
         return;
       }
-
       if (availability != _PluginAvailabilityStatus.available) {
-        await _prefs.set(syncInitializedPref, true);
-        await _applyFallbackHomeRows();
+        if (!initialized) {
+          await _prefs.set(syncInitializedPref, true);
+          await _applyFallbackHomeRows();
+        }
+        return;
+      }
+      if (initialized && !_prefs.get(UserPreferences.pluginSyncEnabled)) {
         return;
       }
 
       await _refreshCustomThemes(client, serverId: serverId);
-
-      final profile = syncProfile;
-      final resolved = await _fetchResolvedProfile(client, profile);
-      if (resolved == null) {
-        return;
+      bool current() =>
+          identical(_signInProfileRead, readDone) && accountCurrent() &&
+          (_syncEnabled || (!initialized && _pluginAvailable &&
+              !_prefs.containsPreference(UserPreferences.pluginSyncEnabled)));
+      var restored = false;
+      // Keep sign-in reads and application ordered with settings events.
+      await _guidePinSync.synchronized(() async {
+        if (!current()) return;
+        final profile = syncProfile;
+        bool profileCurrent() => current() && syncProfile == profile;
+        restored = await _pullProfile(
+          client, profile, serverId: serverId, current: profileCurrent,
+          enableOnRestore: !initialized,
+        );
+        if (restored && !initialized && profileCurrent()) {
+          await _prefs.set(syncInitializedPref, true);
+        }
+      });
+      if (current() && (initialized || restored)) {
+        unawaited(_startSettingsStream(client));
       }
-
-      await _prefs.set(UserPreferences.pluginSyncEnabled, true);
-
-      await _applyServerSettings(client, profile, resolved);
-      await _prefs.set(syncInitializedPref, true);
-      unawaited(_startSettingsStream(client));
     } catch (_) {
       resetState();
     } finally {
-      _readingProfileOnSignIn = false;
+      if (identical(_signInProfileRead, readDone)) {
+        _signInProfileRead = null;
+      }
+      readDone.complete();
       // A retry reads them later, so the wait isn't over yet.
       if (!retrying) _signInSettingsRead.add(userKey);
     }
@@ -818,18 +905,23 @@ class PluginSyncService extends ChangeNotifier {
       return;
     }
 
-    if (type != 'settingsUpdated') {
-      return;
-    }
+    if (type != 'settingsUpdated' || !_prefs.get(UserPreferences.pluginSyncEnabled)) return;
 
+    final accountCurrent = _guidePinAccountCheck(client);
     final profile = syncProfile;
-    final resolved = await _fetchResolvedProfile(client, profile);
-    if (resolved == null) {
-      return;
+    bool current() => accountCurrent() && _syncEnabled && syncProfile == profile;
+    // A capability recheck temporarily clears availability while events can still arrive.
+    if (!_pluginAvailable) {
+      final refresh = _availabilityRefresh;
+      if (refresh == null || !accountCurrent() ||
+          await refresh != _PluginAvailabilityStatus.available) {
+        return;
+      }
     }
-
-    await _applyServerSettings(client, profile, resolved);
-    notifyListeners();
+    await _guidePinSync.synchronized(() async {
+      if (!current()) return;
+      if (await _pullProfile(client, profile, current: current)) notifyListeners();
+    });
   }
 
   /// Sign-in leaves this running rather than waiting on it. The server can
@@ -842,12 +934,11 @@ class PluginSyncService extends ChangeNotifier {
     // here.
     if (!client.features.supportsPluginSettingsStream) return;
 
-    if (!_pluginAvailable || !_prefs.get(UserPreferences.pluginSyncEnabled)) {
-      return;
-    }
+    if (!_syncEnabled) return;
 
+    final current = _guidePinAccountCheck(client);
     final ep = await moonbaseEndpoint(client, _dio);
-    if (ep == null) {
+    if (ep == null || !_syncEnabled || !current()) {
       return;
     }
     final headers = ep.headers;
@@ -904,6 +995,9 @@ class PluginSyncService extends ChangeNotifier {
             },
             cancelOnError: false,
           );
+      if (current() && !cancelToken.isCancelled) {
+        unawaited(retryPendingGuidePins(client));
+      }
     } catch (_) {
       if (!cancelToken.isCancelled) {
         _scheduleSettingsStreamReconnect(client);
@@ -967,7 +1061,7 @@ class PluginSyncService extends ChangeNotifier {
       if (delay > Duration.zero) await Future<void>.delayed(delay);
 
       if (!_pluginAvailable) {
-        final status = await _refreshAvailabilityStatus(client);
+        final status = await _recheckAvailability(client);
         if (status == _PluginAvailabilityStatus.unavailable) return false;
         if (!_pluginAvailable) continue;
       }
@@ -980,7 +1074,7 @@ class PluginSyncService extends ChangeNotifier {
           password: password,
         );
         if (seerrRepo.isAvailable) await _enableSeerrOnceSignedIn(client);
-        await _refreshAvailabilityStatus(client);
+        await _recheckAvailability(client);
       } catch (_) {
         continue;
       }
@@ -997,6 +1091,603 @@ class PluginSyncService extends ChangeNotifier {
     await pushSettings(client);
   }
 
+  /// Use the existing settings/profile route for intentional pin changes.
+  /// A legacy Moonbase may accept the request without supporting pin updates.
+  Future<List<String>?> _postGuidePinsChange(
+    MediaServerClient client,
+    String profile,
+    Map<String, dynamic> change, {
+    required bool Function() canSend,
+  }) async {
+    final ep = await moonbaseEndpoint(client, _dio);
+    if (ep == null || !canSend()) return null;
+    final request = Options(
+      method: 'POST',
+      headers: {...ep.headers, 'Content-Type': 'application/json'},
+      followRedirects: false,
+      extra: {sameOriginRedirectsOnly: true},
+    ).compose(
+      _dio.options,
+      '${ep.base}/Moonfin/Settings/Profile/$profile',
+      data: {
+        'profile': <String, dynamic>{},
+        'clientId': 'moonfin-flutter',
+        'liveTvSavedFilterChange': change,
+      },
+    );
+    final response = await _sendGuidePin(request);
+    final pins = response.data?['liveTvSavedFilters'] ??
+        response.data?['LiveTvSavedFilters'];
+    if (pins == null) return null; // Older Moonbase ignored the pin change.
+    if (pins is! List || pins.any((value) => value is! String)) {
+      throw const FormatException('Moonbase did not return saved guide filters');
+    }
+    return List<String>.from(pins);
+  }
+
+  Future<void> retryPendingGuidePins(
+    MediaServerClient client, {
+    String? serverId,
+    bool Function()? sessionIsStable,
+  }) async {
+    final current = _guidePinAccountCheck(client, serverId: serverId);
+    bool canRetry() =>
+        (sessionIsStable?.call() ?? true) &&
+        current() &&
+        _signInProfileRead == null &&
+        _prefs.get(UserPreferences.pluginSyncEnabled);
+    bool hasPending() =>
+        _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty;
+    bool hasRestore() => _pendingPinProfileRestores.containsKey(syncProfile);
+    bool hasWork() => hasPending() || hasRestore();
+    await _waitForSignInProfile();
+    if (!canRetry()) return;
+    try {
+      await _guidePinSync.synchronized(() async {
+        // A reset can temporarily hold the journal while it waits for the server.
+        if (!canRetry() || !hasWork()) return;
+        // After an offline launch, check the server's sync flag without
+        // resetting the session's settings stream or profile snapshots.
+        if (!_pluginAvailable) {
+          final ping = await _ping(client);
+          if (!canRetry() || ping == null || !_supportsSettingsSync(ping)) return;
+        }
+        if (hasRestore()) {
+          await _profileWrites.synchronized(
+            () => _restorePinCreatedProfile(client, canRetry),
+          );
+        }
+        if (!canRetry() || !hasPending()) return;
+        await _replayGuidePinsAfterSignIn(
+          client,
+          syncProfile,
+          serverId: serverId,
+          current: canRetry,
+          allowSync: canRetry,
+          sessionIsStable: sessionIsStable,
+        );
+      });
+    } catch (error) {
+      debugPrint('Could not replay pending guide pins (${error.runtimeType})');
+    } finally {
+      // A failed upload can finish without checking the session after its reply.
+      sessionIsStable?.call();
+    }
+  }
+
+  // Sign-in uses the same network queue, so wait outside the lock.
+  Future<void> _waitForSignInProfile() async {
+    while (_signInProfileRead != null) {
+      await _signInProfileRead!.future;
+    }
+  }
+
+  /// Save each tap locally, then send pending changes to Moonbase in order.
+  Future<List<String>?> changePinnedGuideFilter(
+    MediaServerClient client, {
+    required String filter,
+    bool? pinned,
+    VoidCallback? onLocalChange,
+  }) async {
+    if (_prefs.activeProfileScopeSuffix() == null) {
+      throw StateError('Saving a guide shortcut requires an active account');
+    }
+    final current = _guidePinAccountCheck(client);
+    void requireCurrent() {
+      if (!current()) {
+        throw StateError(
+          'Live TV account changed while saving a guide shortcut',
+        );
+      }
+    }
+
+    final tap = Completer<List<String>?>();
+    Future<List<String>?>? existingUpload;
+    final upload = await _localGuidePins.synchronized(() async {
+      requireCurrent();
+      final pinsPref = _prefs.getEffectivePreference(
+        UserPreferences.liveTvSavedFilters,
+      );
+      final changesPref = _prefs.getEffectivePreference(
+        UserPreferences.liveTvSavedFilterChanges,
+      );
+      final previousPins = _prefs.get(UserPreferences.liveTvSavedFilters);
+      final previousChanges = _prefs.get(UserPreferences.liveTvSavedFilterChanges);
+      final pins = previousPins.toSet();
+      final add = pinned ?? !pins.contains(filter);
+      final length = switch (client.serverType) {
+        ServerType.plex || ServerType.silo => utf8.encode(filter).length,
+        _ => filter.length,
+      };
+      if (add && length > 1024) {
+        throw const FormatException('Guide shortcut is too long');
+      }
+      final action = add ? 'add' : 'remove';
+      final previous = previousChanges.lastWhereOrNull((change) => change.pinFilter == filter);
+      final repeated = previous?.pinAction == action;
+      final rollbackPinned = previous?.rollbackPinned ?? pins.contains(filter);
+      final queued = '$action:$filter'.withRollbackMembership(rollbackPinned);
+      if (add) {
+        pins.add(filter);
+      } else {
+        pins.remove(filter);
+      }
+      // An identical pending choice already has its rollback state and queue position.
+      final changes = repeated ? previousChanges : [
+        for (final change in previousChanges)
+          if (change.pinFilter != filter) change,
+        if (length <= 1024) queued,
+      ];
+      await _prefs.batchNotifications(() async {
+        try {
+          await _prefs.set(changesPref, changes);
+          await _prefs.set(pinsPref, pins.toList());
+        } catch (_) {
+          // A failed write may already have updated the preferences cache.
+          try {
+            await _prefs.set(changesPref, previousChanges);
+          } finally {
+            await _prefs.set(pinsPref, previousPins);
+          }
+          rethrow;
+        }
+      });
+      if (!repeated && _guidePinAwaitingReply == filter) _guidePinAwaitingReply = null;
+      requireCurrent();
+      onLocalChange?.call();
+      if (!_syncEnabled) return false;
+      final owner = _pendingGuidePinTaps[filter];
+      if (repeated && owner != null) {
+        existingUpload = owner.future;
+        return false;
+      }
+      _pendingGuidePinTaps[filter] = tap;
+      return true;
+    });
+    if (!upload) return existingUpload;
+    bool stillPending() =>
+        identical(_pendingGuidePinTaps[filter], tap) &&
+        _prefs.get(UserPreferences.liveTvSavedFilterChanges)
+            .any((change) => change.pinFilter == filter);
+
+    Future<List<String>?> send() async {
+      try {
+        await _waitForSignInProfile();
+        List<String>? saved;
+        do {
+          Future<List<String>?>? earlierTap;
+          saved = await _guidePinSync.synchronized(() {
+            requireCurrent();
+            return _replayGuidePinsAfterSignIn(
+              client,
+              syncProfile,
+              current: current,
+              allowSync: () => current() && _syncEnabled,
+              tap: tap,
+              editedFilter: filter,
+              onDeferredToTap: (future) => earlierTap = future,
+            );
+          });
+          requireCurrent();
+          final earlier = earlierTap;
+          if (earlier == null || !stillPending()) return saved;
+
+          // Let the earlier tap finish outside the network lock and keep this tap's owner.
+          try {
+            await earlier;
+          } catch (_) {
+            // The earlier tap reports its own failure.
+          }
+          requireCurrent();
+        } while (stillPending());
+        return saved;
+      } finally {
+        if (identical(_pendingGuidePinTaps[filter], tap)) {
+          _pendingGuidePinTaps.remove(filter);
+        }
+      }
+    }
+    tap.complete(send());
+    return tap.future;
+  }
+
+  Future<List<String>?> _replayGuidePinsAfterSignIn(
+    MediaServerClient client,
+    String profile, {
+    required bool Function() current,
+    String? serverId,
+    Object? tap,
+    String? editedFilter,
+    bool Function()? allowSync,
+    bool Function()? sessionIsStable,
+    ValueChanged<Future<List<String>?>>? onDeferredToTap,
+  }) async {
+    Future<List<String>?> replay({VoidCallback? onPinSaved}) =>
+        _replayPendingGuidePins(
+          client,
+          profile,
+          serverId: serverId,
+          tap: tap,
+          editedFilter: editedFilter,
+          allowSync: allowSync,
+          sessionIsStable: sessionIsStable,
+          onPinSaved: onPinSaved,
+          onDeferredToTap: onDeferredToTap,
+        );
+    final signInServerId = serverId ?? _signInServerId;
+    final initializedPref = UserPreferences.pluginSyncInitializedForServer(
+      _serverSyncKey(client, serverId: signInServerId),
+    );
+    if (_prefs.get(initializedPref) ||
+        (signInServerId == null && !hasReadSignInSettings(client))) {
+      return replay();
+    }
+
+    // Read the newly created profile before an ordinary settings upload can
+    // overwrite its inherited values.
+    return _profileWrites.synchronized(() async {
+      final accountCurrent = _guidePinAccountCheck(client, serverId: serverId);
+      final localEditBaseline = _buildProfileFromLocal();
+      var savedAnyPin = false;
+      bool profileCurrent() =>
+          current() && (allowSync?.call() ?? _syncEnabled) && syncProfile == profile;
+      try {
+        return await replay(onPinSaved: () {
+          if (!accountCurrent()) return;
+          savedAnyPin = true;
+          // Keep the first read even if a switch interrupts local acknowledgement.
+          _pendingPinProfileRestores[profile] ??= (
+            serverId: signInServerId,
+            baseline: localEditBaseline,
+          );
+        });
+      } finally {
+        if (savedAnyPin && profileCurrent()) {
+          try {
+            await _restorePinCreatedProfile(client, profileCurrent);
+          } catch (error) {
+            debugPrint('Could not finish settings sync (${error.runtimeType})');
+          }
+        }
+      }
+    });
+  }
+
+  Future<bool> _restorePinCreatedProfile(
+    MediaServerClient client,
+    bool Function() current,
+  ) async {
+    final profile = syncProfile;
+    final pending = _pendingPinProfileRestores[profile];
+    if (pending == null) return true;
+    return _pullProfile(
+      client,
+      profile,
+      serverId: pending.serverId,
+      current: () =>
+          current() &&
+          syncProfile == profile &&
+          _pendingPinProfileRestores[profile] == pending,
+      replayPendingPins: false,
+    );
+  }
+
+  // Active clients have an offline wrapper; compare their online clients.
+  static MediaServerClient _onlineClient(MediaServerClient client) =>
+      client is ConnectivityAwareMediaServerClient
+          ? client.onlineClient
+          : client;
+
+  // Capture the account once so queued operations reject stale responses.
+  bool Function() _guidePinAccountCheck(
+    MediaServerClient client, {
+    String? serverId,
+  }) {
+    final userId = client.userId;
+    final generation = _sessionGeneration;
+    final scope = _prefs.activeProfileScopeSuffix();
+    return () =>
+        generation == _sessionGeneration &&
+        client.userId == userId &&
+        _prefs.activeProfileScopeSuffix() == scope &&
+        (!GetIt.instance.isRegistered<MediaServerClient>() ||
+            identical(
+              _onlineClient(GetIt.instance<MediaServerClient>()),
+              _onlineClient(client),
+            )) &&
+        (serverId == null || scope == '${serverId}_${userId ?? ''}');
+  }
+
+  /// Only the network work is serialized. A reply may arrive after the viewer
+  /// has changed this or another pin locally.
+  Future<List<String>?> _replayPendingGuidePins(
+    MediaServerClient client,
+    String profile, {
+    String? serverId,
+    Object? tap,
+    String? editedFilter,
+    bool reportRejections = false,
+    bool Function()? allowSync,
+    bool Function()? sessionIsStable,
+    VoidCallback? onPinSaved,
+    ValueChanged<Future<List<String>?>>? onDeferredToTap,
+    List<String>? downloadedPins,
+  }) async {
+    final current = _guidePinAccountCheck(client, serverId: serverId);
+    bool canSend() => current() && (allowSync?.call() ?? _syncEnabled);
+    if (!canSend()) return null;
+    final pinsPref = _prefs.getEffectivePreference(
+      UserPreferences.liveTvSavedFilters,
+    );
+    final changesPref = _prefs.getEffectivePreference(
+      UserPreferences.liveTvSavedFilterChanges,
+    );
+    final latest = <String, String>{};
+    Future<void> mergeConfirmedPins(
+      List<String> reply,
+      List<String> pending, {
+      String? supersededFilter,
+    }) async {
+      final confirmed = reply.toSet();
+      final visible = {...confirmed};
+      final updated = <String>[];
+      for (final change in pending) {
+        final filter = change.pinFilter;
+        final entry = filter == supersededFilter || !change.hasUnchangedLocalMembership
+            ? change.withRollbackMembership(confirmed.contains(filter), fromServer: true)
+            : change;
+        updated.add(entry);
+        if (latest[filter] == change) latest[filter] = entry;
+        if (change.pinAction == 'add') visible.add(filter);
+        if (change.pinAction == 'remove') visible.remove(filter);
+      }
+      await _prefs.set(pinsPref, visible.toList());
+      await _prefs.set(changesPref, updated);
+    }
+
+    // Older queues can contain several choices for the same shortcut.
+    for (final entry in _prefs.get(changesPref)) {
+      final key = entry.pinFilter;
+      latest.remove(key);
+      latest[key] = entry;
+    }
+    List<String>? pins;
+    var rollbackPins = downloadedPins;
+    DioException? reportedRejection;
+    for (final entry in latest.entries) {
+      if (!canSend()) return null;
+      final filter = entry.key;
+      // Follow the durable queue's latest ordering. A re-pinned filter moves
+      // to the end, and its newest tap will send it when that turn arrives.
+      final owner = _pendingGuidePinTaps[filter];
+      if (owner != null && !identical(owner, tap)) {
+        onDeferredToTap?.call(owner.future);
+        break;
+      }
+      final encoded = entry.value;
+      final action = encoded.pinAction;
+      final shouldSend = await _localGuidePins.synchronized(() {
+        if (!canSend() ||
+            !identical(owner, _pendingGuidePinTaps[filter]) ||
+            !_prefs.get(UserPreferences.liveTvSavedFilterChanges).contains(encoded)) {
+          return false;
+        }
+        _guidePinAwaitingReply = filter;
+        return true;
+      });
+      if (!shouldSend) continue;
+      List<String>? pinReply;
+      DioException? rejection;
+      try {
+        if ((action == 'add' || action == 'remove') && filter.isNotEmpty) {
+          pinReply = await _postGuidePinsChange(client, profile, {
+            'action': action,
+            'filter': filter,
+          }, canSend: canSend);
+          pins = pinReply;
+          if (pinReply == null) break;
+          rollbackPins = null;
+          onPinSaved?.call();
+        }
+      } on DioException catch (error) {
+        if (error.response?.statusCode != 400) {
+          pins = null;
+          break;
+        }
+        rejection = error;
+      } catch (_) {
+        pins = null;
+        break;
+      }
+
+      await _localGuidePins.synchronized(() async {
+        if (!current()) return;
+        final pending = _prefs.get(changesPref);
+        bool forThisFilter(String change) => change.pinFilter == filter;
+        final index = pending.lastIndexWhere(forThisFilter);
+        if (_guidePinAwaitingReply != filter) {
+          if (index >= 0 && pinReply != null && canSend()) {
+            // Keep the newer choice visible while merging the confirmed list.
+            await mergeConfirmedPins(pinReply, pending, supersededFilter: filter);
+          }
+          return;
+        }
+        _guidePinAwaitingReply = null;
+        if (pinReply != null && sessionIsStable?.call() == false) return;
+        // If a tap joined a background retry, leave a rejected edit for its owner to report.
+        if (rejection != null &&
+            (!canSend() || !identical(owner, _pendingGuidePinTaps[filter]))) {
+          return;
+        }
+        // A newer choice for this group supersedes this response.
+        if (index < 0 || pending[index] != encoded) return;
+        final remaining = pending.where((e) => !forThisFilter(e)).toList();
+        if (pinReply != null && canSend()) {
+          // Keep pins from other devices visible even if a later queued tap
+          // fails. Pending local choices still take precedence for their pins.
+          await mergeConfirmedPins(pinReply, remaining);
+          return;
+        }
+        if (rejection != null && rollbackPins != null) {
+          await mergeConfirmedPins(rollbackPins, remaining);
+        } else {
+          if (rejection != null && !pending[index].preservesMembership) {
+            final local = _prefs.get(pinsPref).toSet();
+            if (action == 'add') {
+              local.remove(filter);
+            } else {
+              local.add(filter);
+            }
+            await _prefs.set(pinsPref, local.toList());
+          }
+          await _prefs.set(changesPref, remaining);
+        }
+        if (rejection != null && (reportRejections || filter == editedFilter)) {
+          reportedRejection = rejection;
+        }
+      });
+    }
+    if (reportedRejection != null) throw reportedRejection!;
+    return current() ? pins : null;
+  }
+
+  Future<bool> _pullProfile(
+    MediaServerClient client,
+    String profile, {
+    String? serverId,
+    required bool Function() current,
+    bool enableOnRestore = false,
+    bool replayPendingPins = true,
+  }) async {
+    final accountCurrent = _guidePinAccountCheck(client, serverId: serverId);
+    final restore = profile == syncProfile ? _pendingPinProfileRestores[profile] : null;
+    var confirmedEmptyPins = false;
+    Future<Map<String, dynamic>?> fetchAndApply({
+      List<String>? replayedPins,
+      Map<String, dynamic>? beforeReplay,
+    }) async {
+      final resolved = await _fetchResolvedProfile(
+        client, profile, serverId: serverId, allowSync: current,
+        onConfirmedEmptyPins: () { confirmedEmptyPins = true; },
+      );
+      if (resolved == null || !current()) return null;
+      if (enableOnRestore) {
+        await _prefs.set(UserPreferences.pluginSyncEnabled, true);
+        if (!current()) return null;
+      }
+      if (replayedPins != null) resolved['liveTvSavedFilters'] = replayedPins;
+      var hasLocalEdits = false;
+      if (beforeReplay != null) {
+        const equality = DeepCollectionEquality();
+        for (final entry in _buildProfileFromLocal().entries) {
+          if (!equality.equals(entry.value, beforeReplay[entry.key]) &&
+              !equality.equals(entry.value, _readValue(resolved, entry.key))) {
+            resolved[entry.key] = entry.value;
+            hasLocalEdits = true;
+          }
+        }
+      }
+      // A pin retry can take long enough for the user to edit another setting.
+      // Apply this snapshot now. Queued pins already take precedence during apply.
+      await _applyServerSettings(client, profile, resolved);
+      if (hasLocalEdits && current()) {
+        // These changes are still local. Let the queued settings upload send them.
+        _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
+      }
+      return resolved;
+    }
+
+    final beforeReplay = replayPendingPins ? _buildProfileFromLocal() : null;
+    final resolved = await fetchAndApply(beforeReplay: restore?.baseline);
+    if (!current()) return false;
+    if (resolved != null &&
+        restore != null &&
+        restore == _pendingPinProfileRestores[profile]) {
+      if (_signInProfileRead == null) {
+        final initialized = UserPreferences.pluginSyncInitializedForServer(
+          _serverSyncKey(client, serverId: restore.serverId),
+        );
+        if (!_prefs.get(initialized)) {
+          await _prefs.set(initialized, true);
+          if (current()) unawaited(_startSettingsStream(client));
+        }
+      }
+      if (restore == _pendingPinProfileRestores[profile]) {
+        _pendingPinProfileRestores.remove(profile);
+      }
+    }
+    if (!replayPendingPins || _prefs.get(UserPreferences.liveTvSavedFilterChanges).isEmpty) {
+      return resolved != null;
+    }
+    Future<bool> replayAndApply() async {
+      var savedAnyPin = false;
+      final saved = resolved == null ? null : _readValue(resolved, 'liveTvSavedFilters');
+      List<String>? pins;
+      try {
+        pins = await _replayPendingGuidePins(
+          client,
+          profile,
+          serverId: serverId,
+          // First sign-in can read before this device has enabled sync.
+          allowSync: () => _syncEnabled && current(),
+          onPinSaved: () => savedAnyPin = true,
+          downloadedPins: saved is List && saved.every((item) => item is String)
+              ? List<String>.from(saved)
+              : null,
+        );
+      } catch (error) {
+        if (!savedAnyPin || resolved != null) rethrow;
+        debugPrint('Could not store a guide pin reply (${error.runtimeType})');
+      }
+      if (resolved != null) return current();
+      if (!savedAnyPin) {
+        if (confirmedEmptyPins && current()) await _clearUnqueuedGuidePins(current);
+        return false;
+      }
+
+      // The pin created a profile even if the viewer has already selected another.
+      if (current()) {
+        try {
+          if (await fetchAndApply(replayedPins: pins, beforeReplay: beforeReplay) != null) {
+            return current();
+          }
+        } catch (error) {
+          debugPrint('Could not finish settings sync (${error.runtimeType})');
+        }
+      }
+      if (accountCurrent()) {
+        _pendingPinProfileRestores[profile] ??= (
+          serverId: serverId ?? _signInServerId,
+          baseline: beforeReplay!,
+        );
+      }
+      return false;
+    }
+
+    // A pin can create a profile. Read it before an automatic save sends defaults.
+    return resolved == null ? _profileWrites.synchronized(replayAndApply) : replayAndApply();
+  }
+
   Future<void> pushSettings(
     MediaServerClient client, {
     bool force = false,
@@ -1005,47 +1696,100 @@ class PluginSyncService extends ChangeNotifier {
       client,
       profile: syncProfile,
       force: force,
+      requireSelectedProfile: true,
     );
   }
 
   /// [force] skips the identity check, since an explicit push means overwrite
   /// whatever the server holds. The snapshot only proves what this device sent
   /// last, not what another device has written since.
-  Future<void> pushSettingsForProfile(
+  /// Automatic uploads require the same selection when their turn to write arrives.
+  Future<ProfilePushResult> pushSettingsForProfile(
     MediaServerClient client, {
     required String profile,
     bool force = false,
+    bool requireSelectedProfile = false,
   }) async {
-    if (!_pluginAvailable) return;
-    if (!_prefs.get(UserPreferences.pluginSyncEnabled)) return;
+    if (!_syncEnabled || !supportedProfiles.contains(profile)) return ProfilePushResult.failed;
+    if (!force && _restoringResetProfile) return ProfilePushResult.failed;
+    final accountCurrent = _guidePinAccountCheck(client);
+    final selection = _profileSelectionRevision;
+    final resetRevision = _profileResetRevision;
+    bool current() =>
+        _syncEnabled && accountCurrent() &&
+        (force || resetRevision == _profileResetRevision) &&
+        (!requireSelectedProfile ||
+            (selection == _profileSelectionRevision && profile == syncProfile));
+    if (force && _signInProfileRead != null &&
+        _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty) {
+      await _waitForSignInProfile();
+      if (!accountCurrent()) return ProfilePushResult.accountChanged;
+      if (!current()) return ProfilePushResult.failed;
+    }
 
-    if (!supportedProfiles.contains(profile)) return;
-
-    try {
-      final payloadProfile = _buildProfileFromLocal();
-      final ep = await moonbaseEndpoint(client, _dio);
-      if (ep == null) return;
-      final headers = ep.headers;
-
-      // Pushing a payload the server already has makes the plugin broadcast a
-      // settingsUpdated event straight back at this device, and the resulting
-      // apply and push echo never converges on its own.
-      final snapshotKey = _snapshotKey(client, profile);
-      final payloadJson = jsonEncode(payloadProfile);
-      if (!force && _lastSyncedProfileJson[snapshotKey] == payloadJson) {
-        return;
+    Future<ProfilePushResult> push() async {
+      if (!current()) return ProfilePushResult.failed;
+      if (!force &&
+          _pendingPinProfileRestores.containsKey(profile) &&
+          !await _restorePinCreatedProfile(client, current)) {
+        return ProfilePushResult.failed;
       }
+      if (!current()) return ProfilePushResult.failed;
+      final ep = await moonbaseEndpoint(client, _dio);
+      if (ep == null || !current()) return ProfilePushResult.failed;
+      final payload = _buildProfileFromLocal();
+      final key = _snapshotKey(client, profile);
+      final json = jsonEncode(payload);
+      if (!force && _lastSyncedProfileJson[key] == json) return ProfilePushResult.saved;
 
-      await _dio.post(
-        '${ep.base}/Moonfin/Settings/Profile/$profile',
-        data: {'profile': payloadProfile, 'clientId': 'moonfin-flutter'},
-        options: Options(
-          headers: {...headers, 'Content-Type': 'application/json'},
-        ),
-      );
-      // Only after the POST lands, so a failed push retries on the next change.
-      _lastSyncedProfileJson[snapshotKey] = payloadJson;
-    } catch (_) {}
+      await _postProfile(ep, profile, payload);
+      if (!accountCurrent()) return ProfilePushResult.accountChanged;
+      if (current()) _lastSyncedProfileJson[key] = json;
+      if (force && _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty) {
+        var deferredToTap = false;
+        try {
+          await _replayPendingGuidePins(
+            client,
+            profile,
+            reportRejections: true,
+            allowSync: current,
+            onDeferredToTap: (_) => deferredToTap = true,
+          );
+        } catch (_) {
+          return ProfilePushResult.savedWithPinErrors;
+        }
+        if (!deferredToTap &&
+            _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty) {
+          return ProfilePushResult.savedWithPinErrors;
+        }
+      }
+      return ProfilePushResult.saved;
+    }
+
+    ProfilePushResult result;
+    try {
+      // Keep ordinary writes independent of the pin queue. A restore or
+      // explicit transfer must take the pin lock before the profile lock.
+      final ordinary = force
+          ? null
+          : await _profileWrites.synchronized(() async {
+              if (_pendingPinProfileRestores.containsKey(profile)) return null;
+              return push();
+            });
+      result = ordinary ??
+          await _guidePinSync.synchronized(() => _profileWrites.synchronized(push));
+    } catch (_) {
+      result = ProfilePushResult.failed;
+    }
+    return accountCurrent() ? result : ProfilePushResult.accountChanged;
+  }
+
+  Future<void> _postProfile(MoonbaseEndpoint ep, String profile, Map<String, dynamic> payload) async {
+    await _dio.post(
+      '${ep.base}/Moonfin/Settings/Profile/$profile',
+      data: {'profile': payload, 'clientId': 'moonfin-flutter'},
+      options: Options(headers: {...ep.headers, 'Content-Type': 'application/json'}),
+    );
   }
 
   Future<void> pushNotificationPrefs(MediaServerClient client) async {
@@ -1306,20 +2050,22 @@ class PluginSyncService extends ChangeNotifier {
   Future<bool> pullSettingsForProfile(
     MediaServerClient client, {
     required String profile,
+    bool replayPendingPins = true,
   }) async {
     try {
       if (!supportedProfiles.contains(profile)) return false;
-      if (!_pluginAvailable) return false;
+      if (!_syncEnabled) return false;
 
+      final accountCurrent = _guidePinAccountCheck(client);
+      bool current() => accountCurrent() && _syncEnabled;
+      if (!current()) return false;
       await _refreshCustomThemes(client);
 
-      final resolved = await _fetchResolvedProfile(client, profile);
-      if (resolved == null) {
-        return false;
-      }
-      await _applyServerSettings(client, profile, resolved);
-
-      return true;
+      // Order the manual pull with pin saves and incoming settings events.
+      return await _guidePinSync.synchronized(() {
+        if (!current()) return false;
+        return _pullProfile(client, profile, current: current, replayPendingPins: replayPendingPins);
+      });
     } catch (_) {
       return false;
     }
@@ -1334,44 +2080,113 @@ class PluginSyncService extends ChangeNotifier {
     MediaServerClient client, {
     required String profile,
   }) async {
-    if (!_pluginAvailable) return false;
-    if (!_prefs.get(UserPreferences.pluginSyncEnabled)) return false;
-    if (!supportedProfiles.contains(profile)) return false;
+    if (!_syncEnabled || !supportedProfiles.contains(profile)) return false;
 
-    final ep = await moonbaseEndpoint(client, _dio);
-    if (ep == null) return false;
-    final headers = ep.headers;
+    final current = _guidePinAccountCheck(client);
+    final selection = _profileSelectionRevision;
+    final pinScope = profile == 'global' ? _prefs.activeProfileScopeSuffix() : null;
+    bool canRestore() => current() && _syncEnabled && selection == _profileSelectionRevision;
+    var pinCleanupSucceeded = true;
+    Future<bool> deleteAndClear() async {
+      if (!canRestore()) return false;
+      final ep = await moonbaseEndpoint(client, _dio);
+      if (ep == null || !canRestore()) return false;
 
-    // A push queued by an earlier edit would put the old settings back moments
-    // after the delete, so drop it before anything is removed.
-    _pushDebounceTimer?.cancel();
+      final pendingPins = pinScope != null
+          ? await _prefs.holdGuidePinQueueForReset(pinScope)
+          : const <String>[];
+      if (!canRestore()) {
+        if (pinScope != null) {
+          await _prefs.restoreGuidePinQueueAfterRefusedReset(pinScope, pendingPins);
+        }
+        return false;
+      }
+      try {
+        await _dio.delete(
+          profile == 'global'
+              ? '${ep.base}/Moonfin/Settings'
+              : '${ep.base}/Moonfin/Settings/Profile/$profile',
+          options: Options(headers: ep.headers),
+        );
+      } on DioException catch (error) {
+        // On native Dio wraps socket errors from opening the connection in
+        // connectionError. A closed connection awaiting a reply uses HttpException.
+        final failedToSend = !kIsWeb &&
+            (error.type == DioExceptionType.connectionTimeout ||
+                (error.type == DioExceptionType.connectionError &&
+                    error.error is SocketException));
+        final response = error.response;
+        final body = response?.data;
+        // A gateway can report an error after Moonbase has already deleted the settings.
+        final refused = switch (response?.statusCode) {
+          400 || 401 || 403 || 404 || 405 => true,
+          503 => body is Map<String, dynamic> &&
+              _readString(body, 'error') == 'Settings sync is disabled',
+          _ => false,
+        };
+        if (pinScope != null && (refused || failedToSend)) {
+          await _prefs.restoreGuidePinQueueAfterRefusedReset(pinScope, pendingPins);
+        }
+        rethrow;
+      }
+      final restoreCurrentProfile = canRestore();
+      if (current()) {
+        if (profile == 'global') {
+          _pendingPinProfileRestores.clear();
+          _lastSyncedProfileJson.clear();
+        } else {
+          _pendingPinProfileRestores.remove(profile);
+          _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
+        }
+      }
+      if (restoreCurrentProfile || (profile == 'global' && current())) {
+        // A confirmed delete supersedes queued automatic uploads, even if
+        // clearing this device's preferences fails. Global deletes also cover
+        // the same account's other device profiles.
+        _pushDebounceTimer?.cancel();
+        _profileResetRevision++;
+      }
+      if (restoreCurrentProfile) _restoringResetAccount = current;
+      if (pinScope != null) {
+        try {
+          await _prefs.clearSavedGuidePins(accountScope: pinScope);
+        } catch (_) {
+          pinCleanupSucceeded = false;
+        }
+      }
+      if (!canRestore()) return false;
 
-    try {
-      await _dio.delete(
-        profile == 'global'
-            ? '${ep.base}/Moonfin/Settings'
-            : '${ep.base}/Moonfin/Settings/Profile/$profile',
-        options: Options(headers: headers),
-      );
-    } catch (_) {
-      return false;
+      await _restoreLocalDefaults();
+      return true;
     }
 
-    // Nothing this device sent still stands, so a later push must not be
-    // skipped for matching a snapshot the server no longer holds.
-    if (profile == 'global') {
-      _lastSyncedProfileJson.clear();
-    } else {
-      _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
+    Future<bool> reset() async {
+      final deleted = pinScope == null
+          ? await deleteAndClear()
+          : await _localGuidePins.synchronized(deleteAndClear);
+      if (!deleted || !canRestore()) return false;
+      await _refreshCustomThemes(client);
+      if (!canRestore()) return false;
+      final inherited = await _fetchResolvedProfile(client, profile, allowSync: canRestore);
+      if (!canRestore()) return false;
+
+      if (inherited != null) {
+        await _applyServerSettings(client, profile, inherited);
+      }
+      return pinCleanupSucceeded;
     }
 
-    await _restoreLocalDefaults();
-
-    // Admin defaults, plus the global profile when this was a device one, are
-    // what the profile resolves to from here on.
-    await pullSettingsForProfile(client, profile: profile);
-
-    return true;
+    return _guidePinSync.synchronized(
+      () => _profileWrites.synchronized(() async {
+        try {
+          return await reset();
+        } catch (_) {
+          return false;
+        } finally {
+          _restoringResetAccount = null;
+        }
+      }),
+    );
   }
 
   /// Drops the stored value of every setting a profile carries so each one
@@ -1472,23 +2287,49 @@ class PluginSyncService extends ChangeNotifier {
 
   Future<Map<String, dynamic>?> _fetchResolvedProfile(
     MediaServerClient client,
-    String profile,
-  ) async {
+    String profile, {
+    String? serverId,
+    required bool Function() allowSync,
+    VoidCallback? onConfirmedEmptyPins,
+  }) async {
+    final current = _guidePinAccountCheck(client, serverId: serverId);
     final ep = await moonbaseEndpoint(client, _dio);
-    if (ep == null) return null;
+    if (ep == null || !allowSync()) return null;
     final headers = ep.headers;
 
     try {
       final response = await _dio.get(
         '${ep.base}/Moonfin/Settings/Resolved/$profile',
+        queryParameters: {'includeLiveTvSavedFilters': true},
         options: Options(headers: headers),
       );
       if (response.data is Map<String, dynamic>) {
         return response.data as Map<String, dynamic>;
       }
+    } on DioException catch (error) {
+      final body = error.response?.data;
+      final pins = body is Map
+          ? body['liveTvSavedFilters'] ?? body['LiveTvSavedFilters']
+          : null;
+      if (error.response?.statusCode == 404 && pins is List && pins.isEmpty) {
+        // A pin-aware server confirmed this user has no profile. Older plugins
+        // and network failures provide no authority to erase local shortcuts.
+        onConfirmedEmptyPins?.call();
+        await _clearUnqueuedGuidePins(() => allowSync() && current());
+      }
     } catch (_) {}
     return null;
   }
+
+  Future<void> _clearUnqueuedGuidePins(bool Function() current) =>
+      _localGuidePins.synchronized(() async {
+        if (!current() ||
+            _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty ||
+            _prefs.get(UserPreferences.liveTvSavedFilters).isEmpty) {
+          return;
+        }
+        await _prefs.set(UserPreferences.liveTvSavedFilters, <String>[]);
+      });
 
   Future<Map<String, dynamic>?> fetchSimilarItems(
     MediaServerClient client,
@@ -1643,7 +2484,7 @@ class PluginSyncService extends ChangeNotifier {
     try {
       final baseDirectory = await GetIt.instance<StoragePathService>()
           .getThemeCacheDir();
-      final effectiveServerId = serverId ?? _activeThemeCacheServerId;
+      final effectiveServerId = serverId ?? _signInServerId;
       final scopedDirectory = Directory(
         '${baseDirectory.path}/${_serverSyncKey(client, serverId: effectiveServerId)}',
       );
@@ -1808,6 +2649,9 @@ class PluginSyncService extends ChangeNotifier {
     String profile,
     Map<String, dynamic> resolved,
   ) async {
+    final hasOtherPinRestores = _pendingPinProfileRestores.keys.any((key) => key != profile);
+    final canRebasePins = hasOtherPinRestores ? _guidePinAccountCheck(client) : null;
+    final beforeApply = hasOtherPinRestores ? _buildProfileFromLocal() : null;
     // Batched so the dozens of pref writes below collapse into one listener
     // notification instead of one per key. Every notification makes the nav
     // chrome reload its libraries from the server.
@@ -1828,9 +2672,24 @@ class PluginSyncService extends ChangeNotifier {
     // Local now matches the server for every synced field, so a later push of
     // this same payload is the echo of this apply and gets skipped.
     try {
-      _lastSyncedProfileJson[_snapshotKey(client, profile)] = jsonEncode(
-        _buildProfileFromLocal(),
-      );
+      final local = _buildProfileFromLocal();
+      _lastSyncedProfileJson[_snapshotKey(client, profile)] = jsonEncode(local);
+      if (beforeApply != null && canRebasePins?.call() == true) {
+        const equality = DeepCollectionEquality();
+        // Settings this load left alone still need their original baselines.
+        final applied = {
+          for (final key in {...beforeApply.keys, ...local.keys})
+            if (!equality.equals(beforeApply[key], local[key])) key: local[key],
+        };
+        if (applied.isEmpty) return;
+        for (final entry in _pendingPinProfileRestores.entries) {
+          if (entry.key == profile) continue;
+          _pendingPinProfileRestores[entry.key] = (
+            serverId: entry.value.serverId,
+            baseline: {...entry.value.baseline, ...applied},
+          );
+        }
+      }
     } catch (_) {}
   }
 
@@ -2196,6 +3055,9 @@ class PluginSyncService extends ChangeNotifier {
       case SyncCodec.csvList:
         _applyStringList(
             data, field.serverKey, field.pref as Preference<String>);
+      case SyncCodec.stringList:
+        _applyStringArray(
+            data, field.serverKey, field.pref as Preference<List<String>>);
     }
   }
 
@@ -2229,6 +3091,9 @@ class PluginSyncService extends ChangeNotifier {
         return _formatArgb(_prefs.get(field.pref) as int);
       case SyncCodec.csvList:
         return _csvToList(field.pref as Preference<String>);
+      case SyncCodec.stringList:
+        return List<String>.of(
+            _prefs.get(field.pref as Preference<List<String>>));
     }
   }
 
@@ -2426,6 +3291,24 @@ class PluginSyncService extends ChangeNotifier {
     }
   }
 
+  void _applyStringArray(
+    Map<String, dynamic> data,
+    String serverKey,
+    Preference<List<String>> pref,
+  ) {
+    if (pref == UserPreferences.liveTvSavedFilters &&
+        (_prefs.activeProfileScopeSuffix() == null ||
+            _prefs.get(UserPreferences.liveTvSavedFilterChanges).isNotEmpty)) {
+      return;
+    }
+    final value = _readValue(data, serverKey);
+    if (value is! List || value.any((item) => item is! String)) return;
+    _store.set(
+      _prefs.getEffectivePreference(pref),
+      List<String>.from(value),
+    );
+  }
+
   void _applyMediaBarMode(Map<String, dynamic> data) {
     final modeFromServer = _readString(data, 'mediaBarMode');
     if (modeFromServer != null && modeFromServer.trim().isNotEmpty) {
@@ -2561,7 +3444,10 @@ class PluginSyncService extends ChangeNotifier {
   }
 
   void _onPrefsChanged() {
-    if (_isSyncingFromServer) return;
+    final revision = _prefs.nonPinChangeRevision;
+    if (revision == _lastNonPinChange) return;
+    _lastNonPinChange = revision;
+    if (_isSyncingFromServer || _restoringResetProfile) return;
     if (!_pluginAvailable || !_prefs.get(UserPreferences.pluginSyncEnabled)) {
       return;
     }
@@ -2575,7 +3461,7 @@ class PluginSyncService extends ChangeNotifier {
   /// made in that window would write local state over the stored profile and
   /// take the rows it defines with it. Waiting keeps the change.
   void _pushWhenProfileRead() {
-    if (_readingProfileOnSignIn) {
+    if (_signInProfileRead != null) {
       _pushDebounceTimer = Timer(_pushDebounce, _pushWhenProfileRead);
       return;
     }

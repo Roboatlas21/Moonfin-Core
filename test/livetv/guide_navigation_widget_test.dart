@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,10 +10,12 @@ import 'package:go_router/go_router.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:playback_core/playback_core.dart';
+import 'package:moonfin/auth/repositories/session_repository.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
+import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
@@ -45,6 +48,8 @@ class _DialogBackObserver extends WidgetsBindingObserver {
 
 class _MockMediaServerClient extends Mock implements MediaServerClient {}
 
+class _MockSession extends Mock implements SessionRepository {}
+
 class _MockLiveTvApi extends Mock implements LiveTvApi, ChannelGroupApi {}
 
 class _MockImageApi extends Mock implements ImageApi {}
@@ -59,7 +64,7 @@ class _PickerPreferences extends UserPreferences {
 
   @override
   Future<void> set<T>(Preference<T> pref, T value) async {
-    if (pref.key == UserPreferences.liveTvSavedFilters.key && save != null) {
+    if (save != null && pref.key == getEffectivePreference(UserPreferences.liveTvSavedFilters).key) {
       await save!.future;
     }
     await super.set(pref, value);
@@ -146,6 +151,16 @@ Future<void> _sendKeyAndPump(WidgetTester tester, LogicalKeyboardKey key) async 
 }
 
 /// Drive a real held Select (rather than a tap) through the TV focus path.
+/// Drive a real held Select (rather than a tap) through the TV focus path.
+Future<void> _holdSelect(WidgetTester tester) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+  await tester.pump(const Duration(milliseconds: 550));
+  await _pumpFrames(tester);
+  await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+  await _pumpFrames(tester);
+}
+
 /// Every focus node in the guide carries a debug label, which is the only
 /// handle a test has on the rows' private nodes.
 FocusNode _nodeLabelled(WidgetTester tester, String label) => tester
@@ -282,6 +297,14 @@ void main() {
     });
 
     GetIt.instance.registerSingleton<MediaServerClient>(client);
+    // Production always registers the sync service, even without Moonbase.
+    GetIt.instance.registerLazySingleton<PluginSyncService>(
+      () => PluginSyncService(
+        GetIt.instance<UserPreferences>(),
+        GetIt.instance<PreferenceStore>(),
+      ),
+      dispose: (service) => service.dispose(),
+    );
   });
 
   tearDown(() async {
@@ -900,11 +923,12 @@ void main() {
     }
   });
 
-  testWidgets('holding Select pins a group and reports storage errors', (tester) async {
+  testWidgets('holding Select requires an account to pin a group and reports save errors', (tester) async {
     useTvLayout();
     final prefs = _PickerPreferences(GetIt.instance<PreferenceStore>());
     await GetIt.instance.unregister<UserPreferences>();
     GetIt.instance.registerSingleton<UserPreferences>(prefs);
+    await prefs.set(UserPreferences.lastServerId, 'srv');
     await prefs.set(
       UserPreferences.liveTvCategoryDisplay,
       LiveTvCategoryDisplay.both,
@@ -922,6 +946,13 @@ void main() {
     tester.widget<ListTile>(rows().first).focusNode!.requestFocus();
     await _pumpFrames(tester);
     await _holdSelect(tester);
+    expect(find.text("Couldn't save filter. Try again."), findsOneWidget);
+    expect(rows(), findsOneWidget);
+    await prefs.set(UserPreferences.lastUserId, 'user');
+    expect(prefs.get(UserPreferences.liveTvSavedFilters), isEmpty);
+    expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
+    await _holdSelect(tester);
+    expect(find.text("Couldn't save filter. Try again."), findsNothing);
     expect(rows(), findsNWidgets(2));
     final previous = prefs.get(UserPreferences.liveTvSavedFilters);
     tester.widget<ListTile>(rows().first).focusNode!.requestFocus();
@@ -934,6 +965,215 @@ void main() {
     expect(prefs.get(UserPreferences.liveTvSavedFilters), previous);
     expect(picker, findsOneWidget);
   });
+
+  testWidgets('an open picker follows pin edits from another device', (tester) async {
+    useTvLayout();
+    final prefs = GetIt.instance<UserPreferences>();
+    final store = GetIt.instance<PreferenceStore>();
+    await prefs.set(UserPreferences.lastServerId, 'srv');
+    await prefs.set(UserPreferences.lastUserId, 'user');
+    await prefs.set(UserPreferences.pluginSyncEnabled, true);
+    await prefs.set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    GetIt.instance.registerSingleton<SeerrPreferences>(
+      SeerrPreferences(store, _MockSession()),
+    );
+    when(() => client.baseUrl).thenReturn('http://plugin.test');
+    when(() => client.accessToken).thenReturn('token');
+    when(() => client.deviceInfo).thenReturn(const DeviceInfo(
+      id: 'device', name: 'test', appName: 'moonfin', appVersion: '0',
+    ));
+    var remotePins = <String>[];
+    final rejectRemoval = Completer<void>();
+    final dio = Dio();
+    dio.interceptors.add(InterceptorsWrapper(
+      onRequest: (request, handler) async {
+        if (request.data is Map && request.data['liveTvSavedFilterChange'] != null) {
+          await rejectRemoval.future;
+          return handler.reject(DioException.badResponse(
+            statusCode: 400,
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: 400),
+          ));
+        }
+        handler.resolve(Response(
+          requestOptions: request,
+          statusCode: 200,
+          data: request.path.contains('/Settings/Resolved/')
+              ? {'LiveTvSavedFilters': remotePins}
+              : <String, dynamic>{},
+        ));
+      },
+    ));
+    final sync = PluginSyncService(prefs, store, dio: dio);
+    await GetIt.instance.unregister<PluginSyncService>();
+    GetIt.instance.registerSingleton<PluginSyncService>(
+      sync,
+      dispose: (service) => service.dispose(),
+    );
+    // Dio schedules requests on the event queue. Drive them with the widget clock.
+    final available = sync.refreshAvailability(client);
+    await _pumpFrames(tester);
+    expect(await available, isTrue);
+    stubGroups(const ChannelGroupLineup({'ch1': {'CA| SPORTS', 'UK| SPORTS'}}));
+    await pumpGuide(tester);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    Finder groupRows(String name) => find.descendant(
+      of: picker,
+      matching: find.widgetWithText(ListTile, name),
+    );
+    final rows = groupRows('CA| SPORTS');
+    final original = tester.widget<ListTile>(rows).focusNode!;
+    original.requestFocus();
+    await _pumpFrames(tester);
+    Future<void> receive(List<String> pins) async {
+      remotePins = pins;
+      final update = sync.handleServerEvent(client, {'type': 'settingsUpdated'});
+      await _pumpFrames(tester);
+      await update;
+    }
+    for (final added in [true, false]) {
+      await receive([if (added) 'group:CA| SPORTS']);
+      expect(rows, findsNWidgets(added ? 2 : 1));
+      expect(original.hasFocus, isTrue);
+      expect(
+        find.descendant(of: picker, matching: find.byIcon(Icons.favorite)),
+        added ? findsNWidgets(2) : findsNothing,
+      );
+    }
+    await receive(['group:CA| SPORTS', 'group:UK| SPORTS']);
+    tester.widget<ListTile>(rows.first).focusNode!.requestFocus();
+    await _pumpFrames(tester);
+    final neighbor = groupRows('UK| SPORTS').first;
+    await _holdSelect(tester);
+    expect(rows, findsOneWidget);
+    expect(tester.widget<ListTile>(neighbor).focusNode!.hasFocus, isTrue);
+    original.requestFocus();
+    await _pumpFrames(tester);
+    rejectRemoval.complete();
+    await _pumpFrames(tester);
+    expect(rows, findsNWidgets(2));
+    expect(original.hasFocus, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await GetIt.instance.unregister<PluginSyncService>();
+  });
+
+  testWidgets('a pin save warning fits above the phone keyboard', (tester) async {
+    useLayout(InterfaceLayout.phone);
+    channelCount = 3;
+    final prefs = _PickerPreferences(GetIt.instance<PreferenceStore>());
+    await GetIt.instance.unregister<UserPreferences>();
+    GetIt.instance.registerSingleton<UserPreferences>(prefs);
+    await prefs.set(UserPreferences.lastServerId, 'srv');
+    await prefs.set(UserPreferences.lastUserId, 'user');
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+    stubGroups(const ChannelGroupLineup({'ch1': {'Sports'}}));
+
+    const screen = Size(640, 360);
+    const keyboardHeight = 280.0;
+    await pumpGuide(tester, surface: screen);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    final sports = find.descendant(of: picker, matching: find.widgetWithText(ListTile, 'Sports'));
+    final save = prefs.save = Completer<void>();
+    await tester.longPress(sports);
+    await tester.pump();
+
+    final search = find.descendant(of: picker, matching: find.byType(TextField));
+    await tester.tap(search);
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboardHeight);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    prefs.save = null;
+    save.completeError(StateError('Storage unavailable'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    final warning = find.text("Couldn't save filter. Try again.");
+    expect(warning, findsOneWidget);
+    expect(tester.getRect(warning).bottom, lessThanOrEqualTo(screen.height - keyboardHeight));
+  });
+
+  Future<void> checkPinSaveWarning(WidgetTester tester, {required bool sameShortcut}) async {
+    useTvLayout();
+    final store = GetIt.instance<PreferenceStore>();
+    final prefs = _PickerPreferences(store);
+    await GetIt.instance.unregister<UserPreferences>();
+    GetIt.instance.registerSingleton<UserPreferences>(prefs);
+    await prefs.set(UserPreferences.lastServerId, 'srv');
+    await prefs.set(UserPreferences.lastUserId, 'user');
+    await prefs.set(UserPreferences.pluginSyncEnabled, true);
+    await prefs.set(UserPreferences.liveTvCategoryDisplay, LiveTvCategoryDisplay.groups);
+    GetIt.instance.registerSingleton<SeerrPreferences>(SeerrPreferences(store, _MockSession()));
+    when(() => client.baseUrl).thenReturn('http://plugin.test');
+    when(() => client.accessToken).thenReturn('token');
+    when(() => client.deviceInfo).thenReturn(const DeviceInfo(
+      id: 'device', name: 'test', appName: 'moonfin', appVersion: '0',
+    ));
+
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final dio = Dio()..interceptors.add(InterceptorsWrapper(
+      onRequest: (request, handler) async {
+        final isPin = request.data is Map && request.data['liveTvSavedFilterChange'] != null;
+        if (isPin) {
+          started.complete();
+          await release.future;
+        }
+        handler.resolve(Response(
+          requestOptions: request,
+          statusCode: 200,
+          data: isPin ? {'liveTvSavedFilters': ['group:Sports']} : <String, dynamic>{},
+        ));
+      },
+    ));
+    final sync = PluginSyncService(prefs, store, dio: dio);
+    await GetIt.instance.unregister<PluginSyncService>();
+    GetIt.instance.registerSingleton<PluginSyncService>(sync, dispose: (service) => service.dispose());
+    final available = sync.refreshAvailability(client);
+    await _pumpFrames(tester);
+    expect(await available, isTrue);
+
+    stubGroups(const ChannelGroupLineup({'ch1': {'News', 'Sports'}}));
+    await pumpGuide(tester);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    Future<void> holdRow(String name) async {
+      final row = find.descendant(of: picker, matching: find.widgetWithText(ListTile, name)).first;
+      tester.widget<ListTile>(row).focusNode!.requestFocus();
+      await _pumpFrames(tester);
+      await _holdSelect(tester);
+    }
+
+    await holdRow('Sports');
+    expect(started.isCompleted, isTrue);
+    final failedSave = prefs.save = Completer<void>();
+    await holdRow(sameShortcut ? 'Sports' : 'News');
+    prefs.save = null;
+    failedSave.completeError(StateError('Storage unavailable'));
+    await _pumpFrames(tester);
+    final warning = find.text("Couldn't save filter. Try again.");
+    expect(warning, findsOneWidget);
+
+    release.complete();
+    await _pumpFrames(tester);
+    expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
+    expect(prefs.get(UserPreferences.liveTvSavedFilters), ['group:Sports']);
+    expect(warning, findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await GetIt.instance.unregister<PluginSyncService>();
+  }
+
+  testWidgets(
+    'an earlier pin save cannot dismiss an error for another pin',
+    (tester) => checkPinSaveWarning(tester, sameShortcut: false),
+  );
+  testWidgets(
+    'an earlier pin save cannot dismiss a newer error for the same pin',
+    (tester) => checkPinSaveWarning(tester, sameShortcut: true),
+  );
 
   test(
     'saved filter order and exact group names survive reopening within an account',

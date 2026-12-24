@@ -24,6 +24,11 @@ class _MockSessionRepository extends Mock implements SessionRepository {}
 class _StreamAdapter implements HttpClientAdapter {
   final List<StreamController<Uint8List>> streams = [];
   final List<RequestOptions> streamRequests = [];
+  final List<String> syncEvents = [];
+  final resolved = <String, dynamic>{};
+  final List<RequestOptions> pinRequests = [];
+  int pinStatus = 503;
+  Completer<void>? reopenGate;
 
   void send(String text) =>
       streams.last.add(Uint8List.fromList(utf8.encode(text)));
@@ -35,10 +40,19 @@ class _StreamAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final path = options.uri.path;
+    if (options.method == 'POST' && options.data is Map &&
+        (options.data as Map).containsKey('liveTvSavedFilterChange')) {
+      pinRequests.add(options);
+      syncEvents.add('pin POST');
+      return ResponseBody.fromString('{"liveTvSavedFilters":["group:Sports"]}', pinStatus,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]});
+    }
     if (path.endsWith('/Moonfin/Settings/Stream')) {
+      streamRequests.add(options);
+      if (streams.isNotEmpty) await reopenGate?.future;
       final body = StreamController<Uint8List>();
       streams.add(body);
-      streamRequests.add(options);
+      syncEvents.add('stream opened');
       return ResponseBody(
         body.stream,
         200,
@@ -50,6 +64,8 @@ class _StreamAdapter implements HttpClientAdapter {
     Map<String, dynamic>? body;
     if (path.endsWith('/Moonfin/Ping')) {
       body = {'installed': true, 'settingsSyncEnabled': true};
+    } else if (path.contains('/Moonfin/Settings/Resolved/')) {
+      body = resolved;
     } else if (path.contains('/Moonfin/Settings/')) {
       body = {};
     }
@@ -77,15 +93,19 @@ Map<String, dynamic> _seerrEvent({String route = '/seerr/media/1'}) => {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late PluginSyncService service;
+  late PluginSyncService Function() createService;
   late _StreamAdapter adapter;
   late _MockClient client;
+  late UserPreferences prefs;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({'pref_last_server_id': 'srv1'});
+    SharedPreferences.setMockInitialValues({
+      'pref_last_server_id': 'srv1',
+      'pref_last_user_id': 'user1',
+    });
     final store = PreferenceStore();
     await store.init();
-    final prefs = UserPreferences(store);
+    prefs = UserPreferences(store);
 
     final session = _MockSessionRepository();
     when(() => session.activeUserId).thenReturn('user1');
@@ -96,6 +116,7 @@ void main() {
     client = _MockClient();
     when(() => client.baseUrl).thenReturn('http://plugin.test');
     when(() => client.accessToken).thenReturn('token');
+    when(() => client.userId).thenReturn('user1');
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.deviceInfo).thenReturn(
       const DeviceInfo(
@@ -108,7 +129,8 @@ void main() {
     GetIt.instance.registerSingleton<MediaServerClient>(client);
 
     adapter = _StreamAdapter();
-    service = PluginSyncService(
+    // Construct the service in the clock zone that drives its sign-in queue.
+    createService = () => PluginSyncService(
       prefs,
       store,
       dio: Dio(pluginRequestOptions())..httpClientAdapter = adapter,
@@ -119,8 +141,40 @@ void main() {
   tearDown(() => GetIt.instance.reset());
 
   group('settings stream', () {
+    test('reopening a healthy stream replays queued pins without a settings event', () {
+      fakeAsync((async) {
+        final service = createService();
+        service.syncOnLogin(client, serverId: 'srv1');
+        async.elapse(const Duration(seconds: 5));
+        service.changePinnedGuideFilter(client, filter: 'group:Sports');
+        async.elapse(const Duration(seconds: 2));
+        expect(adapter.pinRequests, hasLength(1));
+        expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), ['add:group:Sports']);
+        adapter.pinStatus = 200;
+        adapter.send(':connected\n\n');
+        final reopen = adapter.reopenGate = Completer<void>();
+        async.elapse(const Duration(seconds: 90));
+        expect(adapter.streamRequests, hasLength(2));
+        expect(adapter.syncEvents, ['stream opened', 'pin POST']);
+
+        reopen.complete();
+        async.elapse(Duration.zero);
+        expect(adapter.syncEvents, ['stream opened', 'pin POST', 'stream opened', 'pin POST']);
+        expect(adapter.pinRequests, hasLength(2));
+        final replay = adapter.pinRequests.last;
+        expect(replay.uri.path, '/Moonfin/Settings/Profile/${service.syncProfile}');
+        expect(replay.data['liveTvSavedFilterChange'], {
+          'action': 'add',
+          'filter': 'group:Sports',
+        });
+        expect(prefs.get(UserPreferences.liveTvSavedFilterChanges), isEmpty);
+        expect(prefs.get(UserPreferences.liveTvSavedFilters), ['group:Sports']);
+        service.dispose();
+      });
+    });
     test('a quiet stream stays open past the server heartbeat', () {
       fakeAsync((async) {
+        final service = createService();
         final heard = <SeerrNotificationEvent>[];
         service.seerrNotifications.listen(heard.add);
         service.syncOnLogin(client, serverId: 'srv1');
@@ -141,6 +195,7 @@ void main() {
       when(() => client.serverType).thenReturn(ServerType.plex);
       when(() => client.baseUrl).thenReturn('http://plex.test:32400');
       fakeAsync((async) {
+        final service = createService();
         final heard = <SeerrNotificationEvent>[];
         service.seerrNotifications.listen(heard.add);
         service.syncOnLogin(client, serverId: 'srv1');
@@ -164,6 +219,7 @@ void main() {
 
     test('a stream quiet past the idle limit opens again', () {
       fakeAsync((async) {
+        final service = createService();
         service.syncOnLogin(client, serverId: 'srv1');
         async.elapse(const Duration(seconds: 5));
         adapter.send(':connected\n\n');
@@ -177,6 +233,9 @@ void main() {
   });
 
   group('Seerr notifications', () {
+    late PluginSyncService service;
+    setUp(() => service = createService());
+
     test('every listener hears one, even after another stops', () async {
       final kept = <SeerrNotificationEvent>[];
       final dropped = service.seerrNotifications.listen((_) {});
