@@ -1451,7 +1451,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final program = _currentProgram;
     if (program == null) return;
     if (_hasRecordingMetadata(program) || !DateTime.now().isBefore(program.endDate)) {
-      await _fetchCurrentProgram();
+      // The next cached airing may have a series rule but no matching timer.
+      await _fetchCurrentProgram(forceListings: true);
       return;
     }
     final revision = _programRequestRevision;

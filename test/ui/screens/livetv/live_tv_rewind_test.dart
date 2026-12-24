@@ -1342,8 +1342,11 @@ void main() {
     });
   }
 
-  for (final (visible, gap) in [(false, false), (true, false), (false, true), (true, true)]) {
-    testTvPlayer('a new cached airing checks skipped series status (visible: $visible, gap: $gap)', (tester) async {
+  for (final (visible, gap, reopen) in [
+    (false, false, false), (true, false, false), (false, true, false),
+    (true, true, false), (false, false, true),
+  ]) {
+    testTvPlayer('a new cached airing checks skipped series status (visible: $visible, gap: $gap, reopen: $reopen)', (tester) async {
       final api = stubGuideGroups();
       final reads = <List<String>>[];
       guideRequest(api).thenAnswer(trackedListings(reads, (_) {
@@ -1353,6 +1356,7 @@ void main() {
             minutesAgo: initial && gap ? -5 : 1, minutesLeft: 30);
         return {'Items': [{
           ...(page['Items'] as List).single as Map<String, dynamic>,
+          if (initial && reopen) 'SeriesTimerId': 'old-series',
           if (reads.length > 2) 'SeriesTimerId': 'series',
         }]};
       }));
@@ -1360,6 +1364,7 @@ void main() {
       await openCarousel(tester, ['ard', 'zdf']);
       final warm = tester.widget<ChannelCarouselOverlay>(find.byType(ChannelCarouselOverlay)).prewarm!;
       await pressAndSettle(tester, LogicalKeyboardKey.escape);
+      if (reopen) await tester.pump(const Duration(seconds: 15));
       if (visible) {
         await GetIt.instance<UserPreferences>().set(UserPreferences.controlsHideDelay, 120000);
         await press(tester, LogicalKeyboardKey.arrowDown);
@@ -1370,7 +1375,7 @@ void main() {
         channelIds: ['ard'], from: now.subtract(const Duration(minutes: 15)),
         to: now.add(const Duration(hours: 2)),
       );
-      await tester.pump(const Duration(minutes: 1));
+      if (!reopen) await tester.pump(const Duration(minutes: 1));
       if (!visible) {
         expect(reads, hasLength(2));
         await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
