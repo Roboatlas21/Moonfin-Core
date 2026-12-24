@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,7 @@ import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_filter_rail.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_program_cell.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_hero_preview.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
@@ -666,23 +668,6 @@ void main() {
     expect(tuned?.channels.single.id, 'ch2');
   });
 
-  testWidgets('holding OK tunes once on key down without changing favorites', (tester) async {
-    useTvLayout();
-    final api = _MockUserLibrary();
-    when(() => client.userLibraryApi).thenReturn(api);
-    final tuned = <String>[];
-    await pumpGuide(tester, miniPlayerMode: true, onChannelSelected: (id, _) => tuned.add(id));
-    await focusGuideNode(tester, 'GuideChannel:0');
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
-    expect(tuned, ['ch0']);
-    await tester.pump(const Duration(milliseconds: 550));
-    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
-    await _pumpFrames(tester);
-    expect(tuned, ['ch0']);
-    verifyNever(() => api.markFavorite(any()));
-  });
-
   testWidgets('player search narrows the guide without shrinking the surfing group', (tester) async {
     useTvLayout();
     channelCount = 3;
@@ -1203,6 +1188,38 @@ void main() {
     },
   );
 
+  testWidgets('holding Select updates Favorites and rolls back failures', (tester) async {
+    useTvLayout();
+    userDataSync.reset();
+    addTearDown(userDataSync.reset);
+    final api = _MockUserLibrary();
+    when(() => client.userLibraryApi).thenReturn(api);
+    when(() => api.markFavorite('ch0')).thenAnswer((_) async {});
+    when(() => api.unmarkFavorite('ch0')).thenThrow(Exception('offline'));
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.groups,
+    );
+    stubGroups(const ChannelGroupLineup({'ch1': {'Local'}}));
+    await pumpGuide(tester);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    bool isFavorite() => tester.widget<EpgChannelCell>(
+      find.byType(EpgChannelCell).first,
+    ).isFavorite;
+    await _holdSelect(tester);
+    verify(() => api.markFavorite('ch0')).called(1);
+    expect(isFavorite(), isTrue);
+    await _holdSelect(tester);
+    expect(isFavorite(), isTrue);
+    when(() => api.unmarkFavorite('ch0')).thenAnswer((_) async {});
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    await tapAndPump(tester, pickerOption('Favorites'));
+    expect(isFavorite(), isTrue);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _holdSelect(tester);
+    expect(find.byType(EpgChannelCell), findsNothing);
+  });
+
   /// Focuses a row-0 cell two hours into the window and then steps right once,
   /// which is the only move permitted to rewrite the anchor. Returns the
   /// anchor's offset in minutes from the window start.
@@ -1545,9 +1562,42 @@ void main() {
   double keyboardTop(WidgetTester tester) =>
       (tester.view.physicalSize.height - tester.view.viewInsets.bottom) / tester.view.devicePixelRatio;
 
-  testWidgets('landscape search keeps its field and matches above a tall keyboard', (tester) async {
+  for (final view in [EpgMobileView.grid, EpgMobileView.list]) {
+    testWidgets('long press toggles channel favorites in the ${view.name} guide', (tester) async {
+      useLayout(InterfaceLayout.phone);
+      addTearDown(userDataSync.reset);
+      channelCount = 1;
+      await GetIt.instance<UserPreferences>().set(UserPreferences.epgMobileView, view);
+      final api = _MockUserLibrary();
+      when(() => client.userLibraryApi).thenReturn(api);
+      when(() => api.markFavorite('ch0')).thenAnswer((_) async {});
+      when(() => api.unmarkFavorite('ch0')).thenAnswer((_) async {});
+      await pumpGuide(tester, surface: phone);
+      final channel = find.byType(view == EpgMobileView.grid ? EpgChannelCell : EpgNowNextCard);
+      await tester.longPress(channel);
+      await _pumpFrames(tester);
+      verify(() => api.markFavorite('ch0')).called(1);
+      expect(guideModel(tester).channelForId('ch0')!.isFavorite, isTrue);
+      if (view == EpgMobileView.list) {
+        await tester.tap(channel, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      } else {
+        await tester.longPress(channel);
+      }
+      await _pumpFrames(tester);
+      verify(() => api.unmarkFavorite('ch0')).called(1);
+      expect(guideModel(tester).channelForId('ch0')!.isFavorite, isFalse);
+    });
+  }
+
+  testWidgets('compact search keeps matches above the keyboard and supports long-press favorites', (tester) async {
     useLayout(InterfaceLayout.phone);
+    userDataSync.reset();
+    addTearDown(userDataSync.reset);
     channelCount = 5;
+    final api = _MockUserLibrary();
+    when(() => client.userLibraryApi).thenReturn(api);
+    when(() => api.markFavorite('ch4')).thenAnswer((_) async {});
+    when(() => api.unmarkFavorite('ch4')).thenAnswer((_) async {});
     await pumpGuide(tester, surface: const Size(640, 360));
     final field = find.byType(TextField);
     await tester.tap(field);
@@ -1557,10 +1607,18 @@ void main() {
     tester.testTextInput.enterText('Channel 4');
     await _pumpFrames(tester);
     final match = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
+    final heart = find.descendant(of: match, matching: find.byIcon(Icons.favorite));
     expect(match, findsOneWidget);
     final visibleBottom = keyboardTop(tester);
     expect(tester.getBottomLeft(field).dy, lessThanOrEqualTo(visibleBottom));
     expect(tester.getBottomLeft(match).dy, lessThanOrEqualTo(visibleBottom));
+    expect(heart, findsNothing);
+    await tester.longPress(match);
+    await _pumpFrames(tester);
+    expect(heart, findsOneWidget);
+    await tester.longPress(match);
+    await _pumpFrames(tester);
+    expect(heart, findsNothing);
     expect(tester.takeException(), isNull);
   });
 

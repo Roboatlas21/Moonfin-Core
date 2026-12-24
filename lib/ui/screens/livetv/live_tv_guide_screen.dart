@@ -224,6 +224,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   late List<String> _savedFilters;
   final _browseFocus = FocusNode(debugLabel: 'GuideBrowse');
   final _shortcutNodes = <GuideFilterChoice, FocusNode>{};
+  final _channelHold = FocusedKeyHold();
   // Keep the active keyboard when group metadata moves search into the Browse row.
   final _channelSearchKey = GlobalKey();
   final _channelSearchFocus = FocusNode(debugLabel: 'GuideSearch');
@@ -396,7 +397,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
+    if (state != AppLifecycleState.resumed) {
+      _channelHold.cancelAction();
+      return;
+    }
     final now = widget.now();
     _scheduleReanchor();
     unawaited(_resumeGuide(now));
@@ -1211,6 +1215,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _timeHeaderHorizontalScrollController.dispose();
     _guideHorizontalScrollController.dispose();
     _miniPlayerFocusNode.dispose();
+    _channelHold.dispose();
     for (final node in _shortcutNodes.values) {
       node.dispose();
     }
@@ -2545,6 +2550,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             title: Text(channel.name),
             trailing: channel.number == null ? null : Text(channel.number!),
             onTap: () => _watchChannel(channel.id),
+            onLongPress: () => _toggleGuideChannelFavorite(channel.id, index),
           );
         }
         final nowNext = _vm.nowNextForChannel(channel.id);
@@ -2585,8 +2591,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             isLive: isLive,
             apple: _apple,
             isFavorite: channel.isFavorite,
+            onLongPress: () => _toggleGuideChannelFavorite(channel.id, index),
             onTap: () => _watchChannel(channel.id),
             focusNode: _channelFocusNodeFor(index),
+            onKeyEvent: (node, event) =>
+                _handleChannelSelect(node, event, channel.id, index),
           ),
         );
       },
@@ -3086,6 +3095,55 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
+  Future<void> _toggleGuideChannelFavorite(String id, int index) async {
+    final removingFocused =
+        _vm.filter == GuideFilter.favorites &&
+        _channelFocusNodeFor(index).hasFocus;
+    try {
+      final write = _vm.toggleChannelFavorite(id);
+      // The optimistic update removes the channel synchronously. Its successor
+      // inherits the row index except at the bottom of the list.
+      if (removingFocused) {
+        final remaining = _vm.filteredChannels;
+        if (remaining.isEmpty) {
+          _focusGuideHeader();
+        } else {
+          _focusChannelRow(min(index, remaining.length - 1), animate: false);
+        }
+      }
+      await write;
+    } catch (_) {
+      if (mounted && _mayTakeFocus) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context).failedToUpdateFavoriteChannel,
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  KeyEventResult _handleChannelSelect(
+    FocusNode node,
+    KeyEvent event,
+    String channelId,
+    int index,
+  ) {
+    if (!event.logicalKey.isSelectKey) return KeyEventResult.ignored;
+    return _channelHold.start(
+      event,
+      origin: node,
+      stillFocused: () =>
+          _mayTakeFocus &&
+          node.hasPrimaryFocus &&
+          _vm.filteredChannels.elementAtOrNull(index)?.id == channelId,
+      onTap: () => _watchChannel(channelId),
+      onHold: () => _toggleGuideChannelFavorite(channelId, index),
+    );
+  }
+
   Widget _buildChannelCell(GuideChannel channel, int index) {
     final imageUrl = channel.imageTag != null
         ? _vm.imageApi.getPrimaryImageUrl(
@@ -3102,7 +3160,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       gestureKey: ValueKey(channel.id),
       focusNode: _channelFocusNodeFor(index),
       onPressed: () => _watchChannel(channel.id),
-      onKeyEvent: (_, event) {
+      onLongPress: () => _toggleGuideChannelFavorite(channel.id, index),
+      onKeyEvent: (node, event) {
+        final select = _handleChannelSelect(node, event, channel.id, index);
+        if (select != KeyEventResult.ignored) return select;
         if (!event.isActionable) return KeyEventResult.ignored;
         final pageDirection = _pageDirectionFor(event);
         if (pageDirection == null) return KeyEventResult.handled;
@@ -4528,6 +4589,7 @@ class _GuidePillButtonState extends State<_GuidePillButton> {
 class _GuideFocusableSurface extends StatefulWidget {
   final Key? gestureKey;
   final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
   final ValueChanged<bool>? onFocusChange;
   final Widget Function(bool focused) builder;
   final BorderRadiusGeometry? borderRadius;
@@ -4538,6 +4600,7 @@ class _GuideFocusableSurface extends StatefulWidget {
     this.gestureKey,
     required this.builder,
     this.onPressed,
+    this.onLongPress,
     this.onFocusChange,
     this.borderRadius,
     this.focusNode,
@@ -4591,6 +4654,7 @@ class _GuideFocusableSurfaceState extends State<_GuideFocusableSurface> {
         key: widget.gestureKey,
         behavior: HitTestBehavior.opaque,
         onTap: widget.onPressed,
+        onLongPress: widget.onLongPress,
         child: child,
       ),
     );
