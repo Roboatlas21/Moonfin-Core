@@ -183,10 +183,228 @@ void main() {
       when(() => client.baseUrl).thenReturn('fixture');
       when(() => _guide(api)).thenAnswer((_) async => {'Items': []});
     });
+    LiveTvGuideViewModel createGuide() {
+      final model = LiveTvGuideViewModel(client);
+      addTearDown(model.dispose);
+      return model;
+    }
+
+    for (final selected in ChannelGroupSource.values) {
+      test('keeps ${selected.name} during a DVR outage and clears it after removal', () async {
+        final dvr = ChannelGroupSource.dvr.groupId;
+        final free = ChannelGroupSource.plexFreeTv.groupId;
+        when(() => client.serverType).thenReturn(ServerType.plex);
+        var lineup = ChannelGroupLineup(
+          {'one': {dvr}, 'two': {free, 'Sports', 'Comedy'}}, channels: [_channel('one'), _channel('two')],
+          sources: ChannelGroupSource.values,
+          promoted: PromotedChannelGroup('Featured', () async => {'two'}),
+        );
+        when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => lineup);
+        final vm = createGuide();
+        await vm.load();
+        expect(vm.availableGroups, [dvr, free, PromotedChannelGroup.groupId, 'Comedy', 'Sports']);
+        expect(vm.filters, isNot(contains(anyOf(GuideFilter.sports, GuideFilter.kids, GuideFilter.news))));
+        vm.setGroup(selected.groupId);
+        lineup = ChannelGroupLineup(
+          {'two': {free, 'News'}}, channels: [_channel('two')], sources: ChannelGroupSource.values,
+          partial: true, unresolvedChannelIds: const {},
+        );
+        await vm.load();
+        expect(vm.selectedGroup, selected.groupId);
+        expect(vm.filteredChannels.map((row) => row.id),
+            selected == ChannelGroupSource.dvr ? isEmpty : ['two']);
+        lineup = ChannelGroupLineup(
+          {}, channels: [_channel('two')], partial: true, unresolvedChannelIds: const {'two'},
+        );
+        await vm.load();
+        expect(vm.selectedGroup, isNull);
+        expect(vm.availableGroups, ['News']);
+      });
+    }
+
+    test('promoted and genre groups with the same title keep separate membership', () async {
+      when(() => client.serverType).thenReturn(ServerType.plex);
+      final promoted = PromotedChannelGroup('Featured', () async => {'one'});
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => ChannelGroupLineup(
+          {
+            'two': {'Featured'},
+          },
+          channels: [_channel('one'), _channel('two')],
+          promoted: promoted,
+        ),
+      );
+      final vm = createGuide();
+      await vm.load();
+      vm.setGroup(PromotedChannelGroup.groupId);
+      await pumpEventQueue();
+      expect(vm.availableGroups, [PromotedChannelGroup.groupId, 'Featured']);
+      expect(vm.groupLabel(PromotedChannelGroup.groupId), 'Featured');
+      expect(vm.channelCountForGroup(PromotedChannelGroup.groupId), 1);
+      expect(vm.filteredChannels.map((c) => c.id), ['one']);
+      vm.setGroup('Featured');
+      expect(vm.channelCountForGroup('Featured'), 1);
+      expect(vm.filteredChannels.map((c) => c.id), ['two']);
+    });
+
+    for (final leaveFeatured in [false, true]) {
+      test('opening Featured loads listings for the active filter (leave: $leaveFeatured)', () async {
+        when(() => client.serverType).thenReturn(ServerType.plex);
+        final started = Completer<void>();
+        final membership = Completer<Set<String>>();
+        final promoted = PromotedChannelGroup('Featured', () {
+          started.complete();
+          return membership.future;
+        });
+        when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async =>
+            ChannelGroupLineup({}, channels: [_channel('one'), _channel('two')], promoted: promoted));
+        final requests = <String>[];
+        when(() => _guide(api)).thenAnswer((inv) async {
+          requests.addAll(_requestedIds(inv));
+          return {'Items': [for (final id in _requestedIds(inv)) _program('p-$id', id)]};
+        });
+        final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.all, PromotedChannelGroup.groupId));
+        addTearDown(vm.dispose);
+        final opening = vm.load();
+        await started.future;
+        expect(vm.state, GuideState.loading);
+        if (leaveFeatured) {
+          vm.setFilter(GuideFilter.all);
+          await pumpEventQueue();
+          expect(vm.state, GuideState.ready);
+          expect(requests, unorderedEquals(['one', 'two']));
+          membership.completeError(Exception('Featured unavailable'));
+        } else {
+          expect(requests, isEmpty);
+          membership.complete({'two'});
+        }
+        await opening;
+        await pumpEventQueue();
+        expect(vm.state, GuideState.ready);
+        expect(vm.error, isNull);
+        expect(vm.programsForChannel('two').single.id, 'p-two');
+        expect(requests, unorderedEquals(leaveFeatured ? ['one', 'two'] : ['two']));
+      });
+    }
+
+    test('completing Featured preserves an unresolved News selection', () async {
+      when(() => client.serverType).thenReturn(ServerType.plex);
+      final membership = Completer<Set<String>>();
+      final promoted = PromotedChannelGroup('Featured', () => membership.future);
+      var lineup = ChannelGroupLineup(
+        {
+          'one': {'News'},
+        },
+        channels: [_channel('one')],
+        promoted: promoted,
+      );
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => lineup);
+      final vm = createGuide();
+      await vm.load();
+      vm.setGroup(PromotedChannelGroup.groupId);
+      await pumpEventQueue();
+      vm.setGroup('News');
+      lineup = ChannelGroupLineup(
+        {},
+        channels: [_channel('two')],
+        promoted: promoted,
+        partial: true,
+      );
+      await vm.load();
+      expect(vm.selectedGroup, 'News');
+      membership.complete({'two'});
+      await pumpEventQueue();
+      expect(vm.selectedGroup, 'News');
+    });
+
+    test('opening Featured retries unavailable provider metadata without switching to All', () async {
+      when(() => client.serverType).thenReturn(ServerType.plex);
+      const featured = PromotedChannelGroup.groupId;
+      final channels = [_channel('one'), _channel('two')];
+      final outage = StateError('Provider unavailable');
+      var lineup = ChannelGroupLineup({}, channels: channels, partial: true, promotedError: outage);
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => lineup);
+      final vm = LiveTvGuideViewModel(client, initialFilter: (GuideFilter.all, featured));
+      addTearDown(vm.dispose);
+      await vm.load();
+      expect(vm.selectedGroup, featured);
+      expect(vm.error, same(outage));
+      expect(vm.state, GuideState.error);
+      expect(vm.filteredChannels, isEmpty);
+
+      lineup = ChannelGroupLineup({}, channels: channels,
+          promoted: PromotedChannelGroup('Featured', () async => {'two'}));
+      await vm.load();
+      await pumpEventQueue();
+      expect(vm.selectedGroup, featured);
+      expect(vm.state, GuideState.ready);
+      expect(vm.filteredChannels.map((c) => c.id), ['two']);
+    });
+
+    test('removing Featured clears its selection even if a tuner is unresolved', () async {
+      when(() => client.serverType).thenReturn(ServerType.plex);
+      final membership = Completer<Set<String>>();
+      var lineup = ChannelGroupLineup(
+        {}, channels: [_channel('one')],
+        promoted: PromotedChannelGroup('Featured', () => membership.future),
+      );
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async => lineup);
+      final vm = createGuide();
+      await vm.load();
+      vm.setGroup(PromotedChannelGroup.groupId);
+      lineup = ChannelGroupLineup(
+        {}, channels: [_channel('one')], partial: true, unresolvedChannelIds: {'one'},
+      );
+      await vm.load();
+      membership.complete({'one'});
+      await pumpEventQueue();
+      expect(vm.selectedGroup, isNull);
+      expect(vm.availableGroups, isEmpty);
+      expect(vm.filteredChannels.map((c) => c.id), ['one']);
+    });
+
+    test('Next follows a Featured lineup change while listings are pending', () async {
+      var featured = 'one';
+      when(() => client.serverType).thenReturn(ServerType.plex);
+      when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => ChannelGroupLineup(
+          {},
+          channels: [_channel('one'), _channel('two')],
+          promoted: PromotedChannelGroup('Featured', () async => {featured}),
+        ),
+      );
+      final vm = createGuide();
+      await vm.load();
+      vm.setGroup(PromotedChannelGroup.groupId);
+      await pumpEventQueue();
+      expect(vm.filteredChannels.single.id, 'one');
+
+      final next = vm.windowEnd;
+      final oldReply = Completer<Map<String, dynamic>>();
+      final requests = <String>[];
+      when(() => _guide(api)).thenAnswer((inv) async {
+        final id = _requestedIds(inv).single;
+        requests.add(id);
+        if (id == 'one') return oldReply.future;
+        final start = inv.namedArguments[#startDate] as DateTime;
+        return {'Items': [_program('new', id, start: start)]};
+      });
+      final move = vm.setWindowStart(next, paging: true);
+      await pumpEventQueue();
+      expect(requests, ['one']);
+
+      featured = 'two';
+      await vm.refreshPromotedGroup(force: true);
+      oldReply.complete({'FailedChannelIds': ['one']});
+
+      expect(await move, isTrue);
+      expect(requests, ['one', 'two']);
+      expect(vm.windowStart, next);
+      expect(vm.programsForChannel('two').single.startDate, next);
+    });
 
     test('missing group metadata restores program categories', () async {
-      final vm = LiveTvGuideViewModel(client);
-      addTearDown(vm.dispose);
+      final vm = createGuide();
       _stubChannels(api, [_channel('one')]);
       when(() => api.getChannelGroups(userId: 'user')).thenAnswer(
         (_) async => const ChannelGroupLineup({}, programmeCategories: {}),

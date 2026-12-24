@@ -203,6 +203,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _channelSearch = TextEditingController();
   Timer? _channelSearchDebounce;
   bool _pickerOpen = false;
+  bool _routeVisible = true;
   ({
     Object request,
     String? channelId,
@@ -370,8 +371,24 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     });
   }
 
+  void _syncGuideVisibility(AppLifecycleState? state) {
+    _vm.setGuideVisible(
+      _routeVisible && (state == null || state == AppLifecycleState.resumed),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeVisible =
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    _syncGuideVisibility(WidgetsBinding.instance.lifecycleState);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _syncGuideVisibility(state);
     if (state != AppLifecycleState.resumed) {
       _channelHold.cancelAction();
       return;
@@ -2105,8 +2122,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildBrowseControls({bool compact = false}) {
     final l10n = AppLocalizations.of(context);
     final group = _vm.selectedGroup;
-    final filterLabel = group ??
-        (_vm.filter == GuideFilter.all ? l10n.guideAllChannels : _filterLabel(_vm.filter, l10n));
+    final filterLabel = group != null
+        ? guideGroupLabel(_vm, group, l10n)
+        : (_vm.filter == GuideFilter.all
+              ? l10n.guideAllChannels
+              : _filterLabel(_vm.filter, l10n));
     final shortcuts = PlatformDetection.isTV
         ? _shortcuts
         : const <GuideFilterChoice>[];
@@ -3962,6 +3982,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _openProgramDetails(GuideProgram program) {
     final pageContext = context;
     final channel = _vm.channelForId(program.channelId);
+    final canRecord = _vm.canRecordChannel(program.channelId);
     final isFavoriteChannel = channel?.isFavorite ?? false;
     final hasTimer = program.hasTimer;
     final hasSeriesTimer = program.hasSeriesTimer;
@@ -4000,7 +4021,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         (o) => !timerOthers.any((t) => t.userId == o.userId),
       ),
     ];
-    final canManage = canManageLiveTv();
+    final canManage = canRecord && canManageLiveTv();
     // A series episode is joined through its series, so only a one-off
     // recording offers Add to My Recordings.
     final joinProgram =
@@ -4015,7 +4036,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         owners?.isMine(OwnedKind.series, seriesTimerId) == false;
     final chipLabels = [
       for (final group in _vm.groupsForChannel(program.channelId))
-        group,
+        guideGroupLabel(_vm, group, l10n),
       if (program.isMovie) l10n.movie,
       if (program.isSeries) l10n.series,
       if (program.isSports) l10n.sports,

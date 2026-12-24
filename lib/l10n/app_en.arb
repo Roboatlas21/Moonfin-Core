@@ -3578,6 +3578,10 @@
   "@noChannelsFound": {
     "description": "Empty state when no TV channels match the filter"
   },
+  "liveTvChannelCannotRecord": "This channel cannot be recorded.",
+  "@liveTvChannelCannotRecord": {
+    "description": "Message when the viewer presses Record on a channel that does not support recording"
+  },
   "noProgramData": "No program data",
   "@noProgramData": {
     "description": "Guide cell label for a real EPG schedule gap, not a genre-filtered program"
@@ -11521,6 +11525,14 @@
   "liveTvChannelGroups": "Channel groups",
   "@liveTvChannelGroups": {
     "description": "Heading for channel groups supplied by the Live TV tuner or M3U playlist, not program categories."
+  },
+  "guideDvrChannels": "DVR Channels",
+  "@guideDvrChannels": {
+    "description": "Live TV guide shortcut for all channels from the viewer's Plex DVR tuners."
+  },
+  "guidePlexFreeTv": "Plex Free TV",
+  "@guidePlexFreeTv": {
+    "description": "Live TV guide shortcut for all free streaming channels supplied by Plex."
   },
   "guideAllChannels": "All channels",
   "@guideAllChannels": {

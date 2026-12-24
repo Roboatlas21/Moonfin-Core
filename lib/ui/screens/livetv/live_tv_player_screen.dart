@@ -15,6 +15,7 @@ import 'package:volume_controller/volume_controller.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../../data/services/log_service.dart';
+import '../../../data/services/plex_live_tv_favorites.dart';
 import '../../../data/services/user_data_sync.dart';
 import '../../../data/repositories/item_mutation_repository.dart';
 import '../../../playback/subtitle_style.dart';
@@ -1181,7 +1182,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   bool get _canRecordCurrentProgram =>
-      canRecordAiring(_currentProgram);
+      canRecordChannelAiring(_client, _currentChannel.id, _currentProgram);
 
   Future<void> _showRecordingDialog() async {
     if (_recordingActionInProgress ||
@@ -1191,6 +1192,12 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       return;
     }
     final l10n = AppLocalizations.of(context);
+    if (isPlexFreeTvChannel(_client, _currentChannel.id)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.liveTvChannelCannotRecord)),
+      );
+      return;
+    }
     _recordingActionInProgress = true;
     _hideTimer?.cancel();
     String? message;
