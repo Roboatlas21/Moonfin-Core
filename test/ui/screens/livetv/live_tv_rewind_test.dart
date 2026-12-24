@@ -960,6 +960,30 @@ void main() {
       ...airingProgramme('p-$id', id, '$prefix $id', DateTime.now(), minutesAgo: minutesAgo, minutesLeft: 30)['Items']],
   };
 
+  for (final sameStation in [false, true]) {
+    testTvPlayer('a corrected Guide listing replaces an older carousel listing (same: $sameStation)', (tester) async {
+      final requests = <List<String>>[];
+      final now = DateTime.now();
+      final station = sameStation ? ard : zdf;
+      await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf],
+          listings: trackedListings(requests, (ids) {
+        final title = requests.length == 1 ? 'Old listings' : 'Corrected listings';
+        return airingProgramme(title, station.id, title, now, minutesAgo: 1, minutesLeft: 30);
+      }));
+      if (sameStation) {
+        await openGuide(tester);
+      } else {
+        await openNews(tester);
+      }
+      await tester.tap(find.widgetWithText(EpgChannelCell, station.name).first);
+      await tester.pumpAndSettle();
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Corrected listings'), findsWidgets);
+      expect(requests, [['ard', 'zdf'], ['ard'], if (!sameStation) ['zdf', 'news24']]);
+    });
+  }
+
   testTvPlayer('same-station Guide selection keeps a newer pending programme', (tester) async {
     final pending = Completer<Map<String, dynamic>>();
     final requests = <List<String>>[];

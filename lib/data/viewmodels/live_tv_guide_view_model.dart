@@ -255,12 +255,13 @@ enum GuideFilter {
 
 typedef GuideFilterChoice = (GuideFilter, String?);
 typedef GuidePlaybackResult = ({String channelId, GuideFilterChoice filter});
+typedef _ListingsWindow = ({DateTime from, DateTime to, int read});
 
 /// The unfiltered listings already read for the playback neighbourhood.
 class GuideListingsSnapshot {
   final MediaServerClient _client;
   final (String?, int, int) _scope;
-  final Map<String, (List<GuideProgram>, (DateTime, DateTime))> _listings;
+  final Map<String, (List<GuideProgram>, _ListingsWindow)> _listings;
 
   const GuideListingsSnapshot._(this._client, this._scope, this._listings);
 }
@@ -331,7 +332,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _programsHighWater = 0;
 
   // Records the requested range even when a channel had no programs in it.
-  final _programsLoadedWindows = <String, (DateTime, DateTime)>{};
+  final _programsLoadedWindows = <String, _ListingsWindow>{};
 
   // Channel ids with a program request out, its generation and recording
   // revision, and when it's done.
@@ -844,7 +845,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return null;
     }
     final now = _now();
-    final listings = <String, (List<GuideProgram>, (DateTime, DateTime))>{};
+    final listings = <String, (List<GuideProgram>, _ListingsWindow)>{};
     for (final id in ids) {
       final window = _programsLoadedWindows[id];
       final programs = _programsByChannel[id];
@@ -869,23 +870,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     for (final entry in snapshot._listings.entries) {
       final id = entry.key;
       final (programs, window) = entry.value;
-      if (now.isBefore(window.$1) || !now.isBefore(window.$2) ||
+      if (now.isBefore(window.from) || !now.isBefore(window.to) ||
           !_coversPlayback(programs, now)) {
         continue;
       }
-      final cached = _programsByChannel[id];
-      if (_loadedRecordingRevision == liveTvRecordingRevision.value &&
-          _hasLoadedPrograms(id, now) && cached != null &&
-          _coversPlayback(cached, now)) {
-        continue;
-      }
+      // Keep the original request order, even if the snapshot is handed
+      // over while a newer player request is still in flight.
+      if (window.read <= (_carouselReadsByChannel[id] ?? 0)) continue;
       _programsByChannel[id] = programs;
       _programsLoadedWindows[id] = window;
+      _carouselReadsByChannel[id] = window.read;
       changed = true;
     }
     if (!changed) return;
-    // A snapshot is cached data. Keep the last server read so an in-flight
-    // player request can still replace it with fresher listings.
     _programGeneration++;
     _trimCarouselCache();
     _notifyListeners();
@@ -1673,6 +1670,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (ids.isEmpty) return;
 
     final replacements = <String, List<GuideProgram>>{};
+    final window = (from: start, to: end, read: beginCarouselRead());
     final batchSize = _carouselIds == null ? _guidePageSize : _programBatchSize;
     for (var i = 0; i < ids.length; i += batchSize) {
       final chunk = ids.sublist(i, min(i + batchSize, ids.length));
@@ -1691,7 +1689,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_disposed || generation != _programGeneration) return;
     _programsByChannel.addAll(replacements);
     for (final id in replacements.keys) {
-      _programsLoadedWindows[id] = (start, end);
+      _programsLoadedWindows[id] = window;
     }
     _processedBoundaries.clear();
     _notifyListeners();
@@ -1912,7 +1910,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _programsByChannel.clear();
     _programsLoadedWindows.clear();
     _carouselReadsByChannel.clear();
-    _carouselReadFloor = _carouselRead;
+    _carouselReadFloor = _nextListingsRead;
     _programsHighWater = 0;
     _processedBoundaries.clear();
     _resetCategory();
@@ -2075,7 +2073,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   bool _hasLoadedPrograms(String id, DateTime? at) {
     final window = _programsLoadedWindows[id];
     return window != null &&
-        (at == null || (!at.isBefore(window.$1) && at.isBefore(window.$2)));
+        (at == null || (!at.isBefore(window.from) && at.isBefore(window.to)));
   }
 
   /// Replaces the cached programs for [channelIds] over an explicit [from]-[to]
@@ -2331,10 +2329,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   static const _carouselCacheLimit = 500;
   final _carouselReadsByChannel = <String, int>{};
-  int _carouselRead = 0;
+  // Guide and carousel view models need a common order for their requests.
+  static int _nextListingsRead = 0;
   int _carouselReadFloor = 0;
 
-  int beginCarouselRead() => ++_carouselRead;
+  int beginCarouselRead() => ++_nextListingsRead;
 
   bool carouselReadSuperseded(String channelId, int read) =>
       read < (_carouselReadsByChannel[channelId] ?? 0);
@@ -2870,13 +2869,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     required int read,
   }) {
     final parsed = _parsePrograms(response);
+    final window = (from: from, to: to, read: read);
     for (final id in ids) {
       if (_carouselIds != null) {
         if (read < (_carouselReadsByChannel[id] ?? 0)) continue;
         _carouselReadsByChannel[id] = read;
       }
       _programsByChannel[id] = parsed[id] ?? <GuideProgram>[];
-      _programsLoadedWindows[id] = (from, to);
+      _programsLoadedWindows[id] = window;
     }
     _trimCarouselCache();
   }

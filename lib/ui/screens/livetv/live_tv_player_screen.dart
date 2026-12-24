@@ -2113,7 +2113,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         selection.channel.id == _currentChannel.id &&
         _isCurrentTuneReady(_manager.bringupState)) {
       setState(() => _adoptGuideSelection(selection));
+      final guide = _carouselPrewarm?.viewModel;
+      final before = guide?.carouselCurrentProgram(selection.channel.id);
       _warmChannelCarousel();
+      // A same-station selection skips tuning, so apply a newly seeded
+      // programme without restarting a pending player request.
+      final after = guide?.carouselCurrentProgram(selection.channel.id);
+      if (!identical(before, after)) setState(() => _updateCurrentProgram(after));
       return;
     }
     await _switchChannel(selection.index, selection: selection);
