@@ -1105,6 +1105,36 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:0');
   });
 
+  testTvGuide('a new station can replace an early recording lookup', (tester) async {
+    final listings = Completer<void>();
+    final recordings = Completer<Map<String, dynamic>>();
+    stubListings((ids, _) async {
+      await listings.future;
+      return {
+        'Items': [
+          for (final id in ids)
+            for (final program in _programsFor(id))
+              {...program, if (id == 'ch0') 'TimerId': 'timer'},
+        ],
+      };
+    });
+    when(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated'))
+        .thenAnswer((_) => recordings.future);
+    await pumpRoutedGuide(tester, now: () => _fixtureWindowStart.add(const Duration(minutes: 25)));
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
+    await releasePage(tester, listings);
+    verify(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated')).called(1);
+    expect(_alertDialog, findsNothing);
+
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:1');
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:1');
+    expect(playerSelection(tester).channel.id, 'ch1');
+    recordings.complete({'Items': [{'Id': 'recording', 'TimerId': 'timer'}]});
+    await _pumpFrames(tester);
+    expect(_alertDialog, findsNothing);
+    expect(playerSelection(tester).channel.id, 'ch1');
+  });
+
   testTvGuide('changing the sort cancels a tune waiting for opening listings', (tester) async {
     final gate = Completer<void>();
     stubListings((ids, _) async {
