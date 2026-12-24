@@ -10,6 +10,7 @@ import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
+import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/user_preferences.dart';
@@ -51,6 +52,19 @@ class _MockImageApi extends Mock implements ImageApi {}
 class _MockUserLibrary extends Mock implements UserLibraryApi {}
 
 class _MockPlaybackManager extends Mock implements PlaybackManager {}
+
+class _PickerPreferences extends UserPreferences {
+  _PickerPreferences(super.store);
+  Completer<void>? save;
+
+  @override
+  Future<void> set<T>(Preference<T> pref, T value) async {
+    if (pref.key == UserPreferences.liveTvSavedFilters.key && save != null) {
+      await save!.future;
+    }
+    await super.set(pref, value);
+  }
+}
 
 /// Deliberately asymmetric row shapes: differing program durations give the
 /// rows differing cell counts and boundaries, which is what makes a drifting
@@ -587,6 +601,109 @@ void main() {
     expect(picked, 'ch46');
   });
 
+  testWidgets('player picker restores the channel on cancel and only commits a new lineup on tune', (tester) async {
+    useTvLayout();
+    channelCount = 3;
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    stubGroups(const ChannelGroupLineup({
+      'ch0': {'Local'},
+      'ch1': {'Local'},
+      'ch2': {'National'},
+    }));
+    GuidePlaybackLineup? tuned;
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      currentChannel: GuideChannel.fromRawItem(_channelRaw(1)),
+      initialFilter: (GuideFilter.all, 'Local'),
+      onChannelSelected: (_, lineup) => tuned = lineup,
+    );
+    expect(_focusedLabel(), 'GuideChannel:1');
+    expect(find.text('Local'), findsOneWidget);
+    expect(find.byType(LocalSearchField), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Favorites'), findsOneWidget);
+    expect(find.byIcon(Icons.calendar_today), findsNothing);
+
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    expect(pickerOption('National'), findsOneWidget);
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowRight, 'GuideChannel:1');
+    expect(guideModel(tester).selectedGroup, 'Local');
+
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowDown);
+    await expectFocusAfter(tester, LogicalKeyboardKey.select, 'GuideChannel:0');
+    expect(find.text('National'), findsOneWidget);
+    expect(guideModel(tester).filteredChannels.single.id, 'ch2');
+    expect(tuned, isNull);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
+    expect(tuned?.filter, (GuideFilter.all, 'National'));
+    expect(tuned?.channels.single.id, 'ch2');
+  });
+
+  testWidgets('holding OK tunes once on key down without changing favorites', (tester) async {
+    useTvLayout();
+    final api = _MockUserLibrary();
+    when(() => client.userLibraryApi).thenReturn(api);
+    final tuned = <String>[];
+    await pumpGuide(tester, miniPlayerMode: true, onChannelSelected: (id, _) => tuned.add(id));
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    expect(tuned, ['ch0']);
+    await tester.pump(const Duration(milliseconds: 550));
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await _pumpFrames(tester);
+    expect(tuned, ['ch0']);
+    verifyNever(() => api.markFavorite(any()));
+  });
+
+  testWidgets('player search narrows the guide without shrinking the surfing group', (tester) async {
+    useTvLayout();
+    channelCount = 3;
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    stubGroups(const ChannelGroupLineup({'ch0': {'Local'}, 'ch1': {'Local'}}));
+    GuidePlaybackLineup? tuned;
+    await pumpGuide(
+      tester,
+      miniPlayerMode: true,
+      initialFilter: (GuideFilter.all, 'Local'),
+      onChannelSelected: (_, lineup) => tuned = lineup,
+    );
+    await focusGuideNode(tester, 'GuideSearch');
+    tester.widget<LocalSearchField>(find.byType(LocalSearchField)).controller.text = 'Channel 1';
+    await _pumpFrames(tester);
+    expect(guideModel(tester).filteredChannels.single.id, 'ch1');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideMiniPlayer');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideChannel:0');
+    expect(tuned, isNull);
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.enter);
+    expect(tuned?.filter, (GuideFilter.all, 'Local'));
+    expect(tuned?.channels.map((c) => c.id), ['ch0', 'ch1']);
+  });
+
+  testWidgets('touch player uses the full-screen picker and keeps groups-only mode', (tester) async {
+    channelCount = 2;
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.groups,
+    );
+    stubGroups(const ChannelGroupLineup({'ch1': {'CA | Sports'}}));
+    const landscapePhone = Size(844, 390);
+    await pumpGuide(tester, miniPlayerMode: true, surface: landscapePhone);
+    await tapAndPump(tester, find.byTooltip('Filters'));
+    expect(tester.getSize(picker).width, landscapePhone.width);
+    expect(pickerOption('Sports'), findsNothing);
+    await tapAndPump(tester, pickerOption('CA | Sports'));
+    expect(find.text('CA | Sports'), findsOneWidget);
+    expect(guideModel(tester).filteredChannels.single.id, 'ch1');
+  });
+
   testWidgets('a reopened Sports Guide focuses the playing station beyond its first page', (tester) async {
     useTvLayout();
     channelCount = 251;
@@ -783,6 +900,69 @@ void main() {
     }
   });
 
+  testWidgets('holding Select pins a group and reports storage errors', (tester) async {
+    useTvLayout();
+    final prefs = _PickerPreferences(GetIt.instance<PreferenceStore>());
+    await GetIt.instance.unregister<UserPreferences>();
+    GetIt.instance.registerSingleton<UserPreferences>(prefs);
+    await prefs.set(
+      UserPreferences.liveTvCategoryDisplay,
+      LiveTvCategoryDisplay.both,
+    );
+    stubGroups(const ChannelGroupLineup({
+        'ch1': {'CA| SPORTS'},
+      }, programmeCategories: {'sports'}));
+    await pumpGuide(tester);
+    await focusGuideNode(tester, 'GuideChannel:0');
+    await _sendKeyAndPump(tester, LogicalKeyboardKey.arrowLeft);
+    Finder rows() => find.descendant(
+      of: picker,
+      matching: find.widgetWithText(ListTile, 'CA| SPORTS'),
+    );
+    tester.widget<ListTile>(rows().first).focusNode!.requestFocus();
+    await _pumpFrames(tester);
+    await _holdSelect(tester);
+    expect(rows(), findsNWidgets(2));
+    final previous = prefs.get(UserPreferences.liveTvSavedFilters);
+    tester.widget<ListTile>(rows().first).focusNode!.requestFocus();
+    await _pumpFrames(tester);
+    prefs.save = Completer<void>();
+    await _holdSelect(tester);
+    prefs.save!.completeError(StateError('storage unavailable'));
+    await _pumpFrames(tester);
+    expect(find.text("Couldn't save filter. Try again."), findsOneWidget);
+    expect(prefs.get(UserPreferences.liveTvSavedFilters), previous);
+    expect(picker, findsOneWidget);
+  });
+
+  test(
+    'saved filter order and exact group names survive reopening within an account',
+    () async {
+      final prefs = GetIt.instance<UserPreferences>();
+      await prefs.set(UserPreferences.lastServerId, 'one');
+      await prefs.set(UserPreferences.lastUserId, 'viewer');
+      final vm = LiveTvGuideViewModel(client);
+      addTearDown(vm.dispose);
+      const group = (GuideFilter.all, 'CA| SPORTS');
+      const category = (GuideFilter.sports, null);
+      await vm.toggleSavedFilter(group);
+      await vm.toggleSavedFilter(category);
+      await vm.toggleSavedFilter(group);
+      await vm.toggleSavedFilter(group);
+      final reopened = UserPreferences(GetIt.instance<PreferenceStore>());
+      addTearDown(reopened.dispose);
+      List<String> saved() => reopened.get(UserPreferences.liveTvSavedFilters);
+      expect(saved(), ['category:sports', 'group:CA| SPORTS']);
+      await prefs.set(UserPreferences.lastUserId, 'other');
+      expect(saved(), isEmpty);
+      await prefs.set(UserPreferences.lastUserId, 'viewer');
+      await prefs.set(UserPreferences.lastServerId, 'two');
+      expect(saved(), isEmpty);
+      await prefs.set(UserPreferences.lastServerId, 'one');
+      expect(saved(), ['category:sports', 'group:CA| SPORTS']);
+    },
+  );
+
   /// Focuses a row-0 cell two hours into the window and then steps right once,
   /// which is the only move permitted to rewrite the anchor. Returns the
   /// anchor's offset in minutes from the window start.
@@ -924,6 +1104,7 @@ void main() {
     await pumpGuide(tester);
     Future<void> move(LogicalKeyboardKey key, String label) => expectFocusAfter(tester, key, label);
     await focusGuideNode(tester, 'GuideProgramRow0:0');
+    expect(find.byIcon(Icons.calendar_today), findsOneWidget);
     await move(LogicalKeyboardKey.arrowUp, 'GuideWindowBar:0');
     await move(LogicalKeyboardKey.arrowUp, 'GuideFilter:0');
     await move(LogicalKeyboardKey.arrowDown, 'GuideWindowBar:0');
@@ -1126,13 +1307,7 @@ void main() {
 
   testWidgets('landscape search keeps its field and matches above a tall keyboard', (tester) async {
     useLayout(InterfaceLayout.phone);
-    userDataSync.reset();
-    addTearDown(userDataSync.reset);
     channelCount = 5;
-    final api = _MockUserLibrary();
-    when(() => client.userLibraryApi).thenReturn(api);
-    when(() => api.markFavorite('ch4')).thenAnswer((_) async {});
-    when(() => api.unmarkFavorite('ch4')).thenAnswer((_) async {});
     await pumpGuide(tester, surface: const Size(640, 360));
     final field = find.byType(TextField);
     await tester.tap(field);
@@ -1142,18 +1317,10 @@ void main() {
     tester.testTextInput.enterText('Channel 4');
     await _pumpFrames(tester);
     final match = find.widgetWithText(ListTile, 'Channel 4').hitTestable();
-    final heart = find.descendant(of: match, matching: find.byIcon(Icons.favorite));
     expect(match, findsOneWidget);
     final visibleBottom = keyboardTop(tester);
     expect(tester.getBottomLeft(field).dy, lessThanOrEqualTo(visibleBottom));
     expect(tester.getBottomLeft(match).dy, lessThanOrEqualTo(visibleBottom));
-    expect(heart, findsNothing);
-    await tester.longPress(match);
-    await _pumpFrames(tester);
-    expect(heart, findsOneWidget);
-    await tester.longPress(match);
-    await _pumpFrames(tester);
-    expect(heart, findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1189,6 +1356,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
     await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideMiniPlayer');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowUp, 'GuideFilter:0');
+    await expectFocusAfter(tester, LogicalKeyboardKey.arrowDown, 'GuideMiniPlayer');
     await tester.pump(const Duration(seconds: 1));
     verifyNever(() => liveTvApi.getProgram(any(), userId: any(named: 'userId')));
   });
