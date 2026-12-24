@@ -1191,6 +1191,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   Future<bool> _fetchCurrentProgram({
     bool withRecording = true,
     bool forceListings = false,
+    bool minuteRefresh = false,
     Future<void>? tuneListings,
     Map<String, dynamic>? timerResponse,
   }) async {
@@ -1313,12 +1314,20 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
             (_hasRecordingMetadata(_currentProgram) ||
              _recordingState?.timerId != null ||
              _recordingState?.seriesTimerId != null)));
-      final reusedListings = loaded && !((gap || recordingMetadata) && tuneListings == null);
+      // A skipped series airing has no matching timer. Check the airing we
+      // just selected, since the previous programme may have ended.
+      // An empty schedule gaining its first programme already fetched it.
+      final recordingDue = minuteRefresh && _currentProgram != null && canRecordAiring(cached);
+      final needsListings = gap || recordingMetadata || (recordingDue && withRecording);
+      final reusedListings = loaded && !(needsListings && tuneListings == null);
       if (!reusedListings) {
         if (!await fetchListings()) return false;
         _recordingListingsDue = false;
-      } else if (!identical(cached, _currentProgram)) {
-        setState(() => _updateCurrentProgram(cached));
+      } else {
+        if (!identical(cached, _currentProgram)) {
+          setState(() => _updateCurrentProgram(cached));
+        }
+        if (recordingDue) _recordingListingsDue = true;
       }
       if (!withRecording) return true;
       final program = _currentProgram;
@@ -1424,12 +1433,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   void _startProgramRefresh() {
     _programRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!_recordingActionInProgress) {
-        // A skipped series airing has no matching timer. Only the listing
-        // carries the series ID, so recheck it when the controls are visible.
-        _recordingListingsDue = _carouselPrewarm != null && _canRecordCurrentProgram;
         unawaited(_fetchCurrentProgram(
           withRecording: _infoVisible,
-          forceListings: _infoVisible && _recordingListingsDue,
+          minuteRefresh: true,
         ));
       }
     });
