@@ -34,7 +34,7 @@ struct MacPlayerMetadata {
     var channelNumber = ""
     var program: LiveProgram?
     var record: (series: Bool, timer: Bool)?
-    var channels: [ChannelCarouselEntry] = []
+    var channels = ChannelCarouselLineup()
     var currentChannelId = ""
     var dimming = 0.0
     var hideDelay: TimeInterval = 5
@@ -89,11 +89,8 @@ struct MacPlayerMetadata {
         record = (args["liveRecord"] as? [String: Any]).map {
             (($0["series"] as? Bool) ?? false, ($0["timer"] as? Bool) ?? false)
         }
-        let rawChannels = list("channelList")
-        channels = rawChannels.map(ChannelCarouselEntry.init(dictionary:))
-            .filter { !$0.channelId.isEmpty }
-        currentChannelId =
-            (rawChannels.first { ($0["selected"] as? Bool) == true }?["id"] as? String) ?? ""
+        channels = args["channelList"] as? ChannelCarouselLineup ?? ChannelCarouselLineup()
+        currentChannelId = channels.isEmpty ? "" : channels.stations[channels.selectedIndex].id
         dimming = number("controlsDimming")?.doubleValue ?? 0
         hideDelay = (number("hideDelayMs")?.doubleValue ?? 5000) / 1000
         rewindsOnPlay = flag("rewindsOnPlay")

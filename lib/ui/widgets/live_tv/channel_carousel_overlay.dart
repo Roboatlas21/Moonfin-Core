@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:collection/collection.dart' show IterableExtension;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:moonfin_design/moonfin_design.dart';
@@ -28,19 +30,40 @@ const Duration kCarouselExitDuration = Duration(milliseconds: 140);
 /// Viewport capacity assumed before the strip has been laid out once.
 const int _defaultVisibleCards = 5;
 
-/// The run of channels around [centeredId] the strip can show, wrapping at
+/// The player and strip normally share an order. Favourites First can move
+/// a station in the strip while the player's surfing order stays the same.
+int carouselIndex(List<GuideChannel> channels, String id, int? index) {
+  if (index != null &&
+      index >= 0 &&
+      index < channels.length &&
+      channels[index].id == id) {
+    return index;
+  }
+  return channels.indexWhere((c) => c.id == id);
+}
+
+/// The run of channels around [center] the strip can show, wrapping at
 /// both ends. Shared so a warm fetch asks for exactly what an open one would.
 List<String> carouselNeighborhood(
   List<GuideChannel> channels,
-  String centeredId,
-  int visibleCards,
+  int center, [
+  int visibleCards = _defaultVisibleCards,
+]) => _channelIdsAround(channels, center, (visibleCards / 2).ceil() + 1);
+
+List<String> carouselInitialNeighborhood(
+  List<GuideChannel> channels, int center, int radius,
+) {
+  final nearby = carouselNeighborhood(channels, center);
+  if (radius <= 4 || nearby.length >= channels.length) return nearby;
+  return _channelIdsAround(channels, center, math.min(radius, channels.length ~/ 2));
+}
+
+List<String> _channelIdsAround(
+  List<GuideChannel> channels,
+  int center,
+  int radius,
 ) {
   if (channels.isEmpty) return const [];
-  final center = math.max(
-    0,
-    channels.indexWhere((channel) => channel.id == centeredId),
-  );
-  final radius = (visibleCards / 2).ceil() + 1;
   return {
     for (var offset = -radius; offset <= radius; offset++)
       channels[(center + offset) % channels.length].id,
@@ -56,8 +79,7 @@ List<String> carouselNeighborhood(
 /// entries a closed overlay could produce are mostly placeholders that the
 /// neighbourhood fetch invalidates a moment later anyway.
 class ChannelCarouselPrewarm {
-  /// A tune is often one step of channel surfing, so the complete channel
-  /// program fetch waits for the lineup to settle rather than firing per step.
+  /// Let rapid channel changes settle before fetching nearby listings.
   static const Duration settleDelay = Duration(seconds: 1);
 
   final LiveTvGuideViewModel viewModel;
@@ -65,9 +87,11 @@ class ChannelCarouselPrewarm {
   final DateTime Function() _now;
 
   Timer? _timer;
+  Timer? _visibleRetry;
   Timer? _hourlyTimer;
   DateTime? _hourlyDueAt;
   Future<void>? _inFlight;
+  List<String> _inFlightWarmIds = const [];
   bool _warmPending = false;
   bool _canRetryWarm = false;
   bool _hourlyPending = false;
@@ -82,7 +106,6 @@ class ChannelCarouselPrewarm {
        viewModel =
            viewModelFactory?.call(client) ?? LiveTvGuideViewModel(client) {
     liveTvRecordingRevision.addListener(_onRecordingsChanged);
-    userDataSync.addListener(viewModel.syncChannelUserData);
   }
 
   /// The cached programs carry each showing's recording state, so a change
@@ -103,19 +126,57 @@ class ChannelCarouselPrewarm {
   @visibleForTesting
   DateTime? get hourlyDueAt => _hourlyDueAt;
 
-  /// Called when a channel is tuned. The delayed load covers the complete
-  /// carousel lineup after rapid channel changes settle.
-  void tuned(List<GuideChannel> channels, String channelId) {
-    if (_disposed || channels.isEmpty) return;
-    _channels = List<GuideChannel>.of(channels);
-    viewModel.setCarouselLineup(_channels);
+  List<String> _warmIds = const [];
+  String? _refreshChannel;
+  int? _lastCenter;
+  int _browseStep = 0;
+  ({List<GuideChannel> source, List<GuideChannel> sorted})? _favoriteOrder;
+
+  // A confirmed empty schedule is reusable. A gap in a populated one isn't.
+  bool _canReuseListings(String id) =>
+      viewModel.hasUnfilteredListingsFor(id, at: _now()) &&
+      (viewModel.unfilteredProgramsForChannel(id).isEmpty ||
+          viewModel.nowNextForChannel(id).now != null);
+
+  /// A cache miss starts one batch that the player can also use for its title.
+  Future<void>? tuned(List<GuideChannel> channels, String channelId, {
+    int? index,
+  }) {
+    if (_disposed) return null;
+    _timer?.cancel();
+    _visibleRetry?.cancel();
+    if (!identical(_favoriteOrder?.source, channels)) _favoriteOrder = null;
+    final center = math.max(0, carouselIndex(channels, channelId, index));
+    resetBrowseCenter(center);
+    final nearby = carouselNeighborhood(channels, center);
+    // Keep Plex free-channel requests near the viewport. Other servers preload
+    // 249 stations on cold playback; recurring refreshes stay local.
+    _warmIds = isWarm
+        ? nearby
+        : carouselInitialNeighborhood(channels, center, viewModel.carouselInitialPreloadRadius);
+    viewModel.setCarouselTune(nearby);
+    _refreshChannel = null;
     _warmPending = false;
     _canRetryWarm = true;
-    _timer?.cancel();
-    _timer = Timer(settleDelay, _requestWarm);
+    if (_warmIds.isEmpty) return null;
+    if (_canReuseListings(channelId)) {
+      _timer = Timer(settleDelay, _requestWarm);
+      return null;
+    }
+    _refreshChannel = channelId;
+    final pending = _inFlightWarmIds.isEmpty
+        ? viewModel.adoptPendingCarouselTune(channelId)
+        : null;
+    _requestWarm();
+    return pending ?? (_inFlightWarmIds.contains(channelId)
+        ? _waitForExclusiveWork(channelId: channelId)
+        : null);
   }
 
-  List<GuideChannel> _channels = const [];
+  bool _missing(List<String> ids) {
+    final now = _now();
+    return ids.any((id) => !viewModel.hasUnfilteredListingsFor(id, at: now));
+  }
 
   void _requestWarm() {
     if (_disposed) return;
@@ -127,36 +188,35 @@ class ChannelCarouselPrewarm {
   }
 
   Future<void> _warm() async {
-    if (_disposed || _channels.isEmpty) return;
-    final ids = _channels.map((channel) => channel.id).toSet().toList();
-    final wasCold = !isWarm;
+    if (_disposed || _warmIds.isEmpty) return;
+    final ids = _warmIds;
+    final refresh = _refreshChannel;
+    _refreshChannel = null;
     await _runExclusive(() async {
-      await _warmPrograms(ids);
-      // A recording changed during the first load was ignored, since nothing
-      // was warm yet to refresh.
-      if (wasCold && isWarm) await viewModel.reloadIfRecordingsChanged();
-    });
+      await _warmPrograms(ids, refresh);
+      // A recording change may have occurred before warming or its refresh
+      // may have been superseded by the latest tune.
+      if (!_disposed && isWarm && !_hourlyPending) {
+        await viewModel.reloadIfRecordingsChanged();
+      }
+    }, warmIds: ids);
     if (_disposed) return;
+    // Hourly refresh only covers cached rows. Retry a missing first page too.
+    if (identical(ids, _warmIds) && _canRetryWarm && _missing(ids)) {
+      _canRetryWarm = false;
+      _timer = Timer(settleDelay, _requestWarm);
+    }
     viewModel.scheduleBoundaryRefresh();
     if (_hourlyDueAt == null) _armHourly();
   }
 
-  Future<void> _warmPrograms(List<String> ids) async {
+  Future<void> _warmPrograms(List<String> ids, String? refresh) async {
     if (isWarm) {
-      final lineup = _channels;
-      try {
+      // A preceding batch may already have supplied a queued tune.
+      if (refresh != null && !_canReuseListings(refresh)) {
+        await viewModel.refreshCarouselTune(refresh, ids);
+      } else {
         await viewModel.ensureProgramsForChannels(ids, fromPlaybackLineup: true);
-      } catch (_) {
-        // Failed rows remain missing.
-      }
-      // Hourly refresh only covers cached rows. Retry missing rows once per tune.
-      final now = _now();
-      if (!_disposed &&
-          identical(lineup, _channels) &&
-          _canRetryWarm &&
-          ids.any((id) => !viewModel.hasUnfilteredListingsFor(id, at: now))) {
-        _canRetryWarm = false;
-        _timer = Timer(settleDelay, _requestWarm);
       }
       return;
     }
@@ -167,12 +227,15 @@ class ChannelCarouselPrewarm {
     );
   }
 
-  Future<void> _runExclusive(Future<void> Function() work) async {
+  Future<void> _runExclusive(Future<void> Function() work, {
+    List<String> warmIds = const [],
+  }) async {
     final inFlight = _inFlight;
     if (inFlight != null) {
       await inFlight;
       return;
     }
+    _inFlightWarmIds = warmIds;
     late Future<void> tracked;
     tracked = Future<void>.sync(work)
         .catchError((Object _) {
@@ -181,6 +244,7 @@ class ChannelCarouselPrewarm {
         .whenComplete(() {
           if (identical(_inFlight, tracked)) {
             _inFlight = null;
+            _inFlightWarmIds = const [];
             _drainPending();
           }
         });
@@ -222,8 +286,14 @@ class ChannelCarouselPrewarm {
     _armHourly();
   }
 
-  Future<void> _waitForExclusiveWork() async {
+  Future<void> _waitForExclusiveWork({String? channelId}) async {
     while (!_disposed) {
+      // A tune only needs its own listings, even if the next warm batch has
+      // already started fetching the surrounding stations.
+      if (channelId != null &&
+          (_canReuseListings(channelId) || !_inFlightWarmIds.contains(channelId))) {
+        return;
+      }
       final inFlight = _inFlight;
       if (inFlight == null) return;
       await inFlight;
@@ -243,29 +313,117 @@ class ChannelCarouselPrewarm {
     if (!_disposed) viewModel.scheduleBoundaryRefresh();
   }
 
-  Future<void> ensureVisibleChannels(
+  static const _maxCoalescedBrowseStep = 20;
+
+  void resetBrowseCenter([int? center]) {
+    _lastCenter = center;
+    _browseStep = 0;
+  }
+
+  // Track movement even while a listings request is in flight. Small
+  // coalesced moves have a direction; distant jumps load only visible cards.
+  void _observeBrowseCenter(int count, int center) {
+    final previous = _lastCenter;
+    _lastCenter = center;
+    if (count <= 1 || previous == null) {
+      _browseStep = 0;
+      return;
+    }
+    final forward = (center - previous) % count;
+    if (forward == 0) return;
+    final backward = count - forward;
+    if (forward == backward ||
+        math.min(forward, backward) > _maxCoalescedBrowseStep) {
+      _browseStep = 0;
+    } else {
+      _browseStep = forward < backward ? 1 : -1;
+    }
+  }
+
+  ({int step, int offset})? _browsePreload(
+    List<GuideChannel> channels,
+    int center,
+  ) {
+    final count = channels.length;
+    final step = _browseStep;
+    if (count <= 1 || step == 0) return null;
+    final now = _now();
+    // Start at the first missing station within the backend’s lookahead.
+    final limit = math.min(viewModel.carouselBrowseLookahead + 1, count - 1);
+    for (var offset = 1; offset <= limit; offset++) {
+      final id = channels[(center + step * offset) % count].id;
+      if (!viewModel.hasUnfilteredListingsFor(id, at: now)) {
+        return (step: step, offset: offset);
+      }
+    }
+    return null;
+  }
+
+  // Preload ahead without adding the extra stations to the hourly refresh.
+  List<String> _browseBatch(
+    List<String> ids,
+    List<GuideChannel> channels,
+    int center,
+  ) {
+    _observeBrowseCenter(channels.length, center);
+    final preload = _browsePreload(channels, center);
+    _browseStep = 0;
+    final count = channels.length;
+    if (preload == null || ids.isEmpty || ids.length >= count) return ids;
+    final end = math.min(preload.offset + viewModel.carouselPreloadBatchSize, count);
+    return {
+      ...ids,
+      // Include the cached lookahead so loading the next batch keeps it recent.
+      for (var i = 1; i < end; i++)
+        channels[(center + preload.step * i) % count].id,
+    }.toList();
+  }
+
+  /// Returns whether the initial visible load ran before being superseded.
+  Future<bool> ensureVisibleChannels(
     List<String> channelIds, {
+    ({List<GuideChannel> channels, int center})? strip,
     bool Function()? isCurrent,
     bool Function()? isVisible,
   }) async {
-    while (_inFlight != null && !_disposed) {
-      await _waitForExclusiveWork();
+    final tune = _warmIds;
+    bool current() =>
+        !_disposed && identical(tune, _warmIds) && isCurrent?.call() != false;
+    bool visible() => current() && isVisible?.call() != false;
+    if (!visible()) return false;
+    viewModel.setVisibleCarouselChannels(channelIds);
+    Future<bool> load(List<String> ids) async {
+      while (_inFlight != null && !_disposed) {
+        await _waitForExclusiveWork();
+      }
+      if (!visible()) return false;
+      await _runExclusive(
+        () => viewModel.ensureProgramsForChannels(
+          ids,
+          isCurrent: current,
+          fromPlaybackLineup: true,
+        ),
+      );
+      if (!_disposed) viewModel.scheduleBoundaryRefresh();
+      return true;
     }
-    if (_disposed || isCurrent?.call() == false || isVisible?.call() == false) {
-      return;
+
+    _visibleRetry?.cancel();
+    final batch = strip == null
+        ? channelIds
+        : _browseBatch(channelIds, strip.channels, strip.center);
+    final attempted = await load(batch);
+    if (visible() && _missing(batch)) {
+      _visibleRetry?.cancel();
+      _visibleRetry = Timer(settleDelay, () => unawaited(load(batch)));
     }
-    await _runExclusive(
-      () => viewModel.ensureProgramsForChannels(
-        channelIds,
-        isCurrent: isCurrent,
-        fromPlaybackLineup: true,
-      ),
-    );
-    if (!_disposed) viewModel.scheduleBoundaryRefresh();
+    return attempted;
   }
 
   Future<void> ensureReady() async {
     if (_disposed) return;
+    // Join a pending first fetch when the strip opens.
+    if (!isWarm && _inFlight != null) return _waitForExclusiveWork();
     if (isWarm) {
       final due = _hourlyDueAt;
       if (due == null || !due.isAfter(_now())) {
@@ -285,8 +443,8 @@ class ChannelCarouselPrewarm {
   void dispose() {
     _disposed = true;
     liveTvRecordingRevision.removeListener(_onRecordingsChanged);
-    userDataSync.removeListener(viewModel.syncChannelUserData);
     _timer?.cancel();
+    _visibleRetry?.cancel();
     _hourlyTimer?.cancel();
     _hourlyTimer = null;
     _hourlyDueAt = null;
@@ -300,6 +458,9 @@ class ChannelCarouselOverlay extends StatefulWidget {
   final MediaServerClient client;
   final List<GuideChannel> channels;
   final String currentChannelId;
+
+  /// When present, the player supplies the ordered lineup and favourite changes.
+  final int? playbackIndex;
   final bool preservePlaybackOrder;
   final int selectionRevision;
   final ValueChanged<String> onChannelSelected;
@@ -317,6 +478,7 @@ class ChannelCarouselOverlay extends StatefulWidget {
     required this.client,
     required this.channels,
     required this.currentChannelId,
+    this.playbackIndex,
     this.preservePlaybackOrder = false,
     this.selectionRevision = 0,
     required this.onChannelSelected,
@@ -364,26 +526,19 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     fontSize: AppTypography.fontSizeLg,
     height: 1.25,
   );
-  // Keep the prewarm holder paired with the view model while the overlay is open.
-  late final ChannelCarouselPrewarm? _prewarm;
-  late final LiveTvGuideViewModel _vm;
-
-  /// False when the view model came from a prewarm holder, which owns it.
-  late final bool _ownsViewModel;
+  late final ChannelCarouselPrewarm _prewarm;
+  LiveTvGuideViewModel get _vm => _prewarm.viewModel;
+  late final bool _ownsPrewarm;
   late final AnimationController _slide;
   late final Animation<Offset> _offset;
   late List<GuideChannel> _channels;
 
-  /// Presentation entries, recomputed only when the guide data changes.
-  /// Building them per frame would walk the whole lineup, reformatting times
-  /// and image URLs it already had.
-  List<ChannelCarouselEntry> _entries = const [];
-  bool _entriesDirty = true;
-  late String _centeredId;
+  List<ChannelCarouselEntry>? _entries;
+  int _center = 0;
+  String get _centeredId => _channels.isEmpty ? '' : _channels[_center].id;
   Timer? _headerTimer;
   Timer? _loadTimer;
   Timer? _hideTimer;
-  Timer? _quarterTimer;
   GuideProgram? _headerProgram;
   GuideChannel? _headerChannel;
   int _visibleCards = _defaultVisibleCards;
@@ -400,13 +555,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   @override
   void initState() {
     super.initState();
-    _prewarm = widget.prewarm;
-    final warm = _prewarm;
-    _ownsViewModel = warm == null;
-    _vm =
-        warm?.viewModel ??
-        widget.viewModelFactory?.call(widget.client) ??
-        LiveTvGuideViewModel(widget.client);
+    _ownsPrewarm = widget.prewarm == null;
+    _prewarm = widget.prewarm ?? ChannelCarouselPrewarm(
+      widget.client, viewModelFactory: widget.viewModelFactory,
+    );
     _slide = AnimationController(
       vsync: this,
       duration: kCarouselEnterDuration,
@@ -421,26 +573,20 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     );
     _slide.addStatusListener(_onSlideStatus);
     _slide.forward();
-    _channels = List.of(widget.channels);
-    if (_ownsViewModel) _vm.setCarouselLineup(_channels);
-    if (!widget.preservePlaybackOrder) {
-      _channels.sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
-    }
-    _centeredId = widget.currentChannelId;
-    if (_channels.isNotEmpty &&
-        !_channels.any((channel) => channel.id == _centeredId)) {
-      _centeredId = _channels.first.id;
-    }
-    // Warm data is adopted by assignment only. Nothing here builds entries, so
-    // no localised formatting runs before the first build has a context.
-    if (warm?.isWarm == true) _adoptWarmChannels();
+    _channels = _playbackLineup(widget.channels);
+    _center = math.max(0, _playingIndex);
+    // The player already has the lineup. Only listings need to wait.
+    _updateHeader();
+    _ready = _prewarm.isWarm && _channels.isNotEmpty;
     _vm.addListener(_onDataChanged);
     userDataSync.addListener(_onChannelUserDataChanged);
-    if (warm?.isWarm == true) unawaited(warm!.ensureReady());
-    if (_ownsViewModel) WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addObserver(this);
+    if (_ownsPrewarm) {
+      _prewarm.tuned(_channels, _centeredId, index: _center);
+    } else {
+      _prewarm.resetBrowseCenter(_center);
+    }
     _resetInactivity();
-    if (_ownsViewModel) _vm.scheduleBoundaryRefresh();
-    if (_ownsViewModel) _scheduleQuarterRefresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _carouselFocus.canRequestFocus) {
         FocusScope.of(context).requestFocus(_carouselFocus);
@@ -448,6 +594,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     });
     if (_ready) {
       // Already warm: top up only what the neighbourhood is missing.
+      unawaited(_prewarm.ensureReady());
       _scheduleHeader();
       _scheduleVisibleLoad();
     } else {
@@ -455,41 +602,30 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     }
   }
 
-  /// Takes the lineup straight off the warmed view model so the first frame
-  /// renders real cards. Field assignment only, so it is safe in `initState`.
-  void _adoptWarmChannels() {
-    final warmed = _playbackLineup();
-    if (warmed.isEmpty) return;
-    _channels = warmed;
-    if (!_channels.any((channel) => channel.id == _centeredId)) {
-      _centeredId = _channels.first.id;
-    }
-    // Both lookups are context-free, so the header is on screen from the
-    // first frame instead of after the debounce.
-    _updateHeader();
-    _ready = true;
-  }
+  int get _playingIndex =>
+      carouselIndex(_channels, widget.currentChannelId, widget.playbackIndex);
 
-  List<GuideChannel> _playbackLineup() {
-    if (widget.preservePlaybackOrder) {
-      return [
-        for (final channel in widget.channels) channel.withSyncedUserData(),
-      ];
-    }
-    final missingIds = {for (final channel in widget.channels) channel.id};
-    final channels = [
-      for (final channel in _vm.filteredChannels)
-        if (missingIds.remove(channel.id)) channel,
-    ];
-    if (missingIds.isEmpty) return channels;
+  bool get _sortFavorites =>
+      !widget.preservePlaybackOrder && _vm.sortBy == ChannelSortBy.favoritesFirst;
 
-    // A schedule cache can be older than the Guide's selected lineup.
-    for (final channel in widget.channels) {
-      if (missingIds.remove(channel.id)) {
-        channels.add(channel.withSyncedUserData());
-      }
+  List<GuideChannel> _playbackLineup(List<GuideChannel> channels) {
+    if (widget.preservePlaybackOrder ||
+        (widget.playbackIndex != null && !_sortFavorites)) {
+      return channels;
     }
-    return channels..sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
+    // The player replaces the list on a favourite change or a new lineup.
+    final cached = _prewarm._favoriteOrder;
+    if (_sortFavorites && cached != null && identical(cached.source, channels)) {
+      return cached.sorted;
+    }
+    final compare = LiveTvGuideViewModel.comparatorFor(_vm.sortBy);
+    final sorted = channels.isSorted(compare)
+        ? channels
+        : (channels.toList()..sort(compare));
+    if (_sortFavorites) {
+      _prewarm._favoriteOrder = (source: channels, sorted: sorted);
+    }
+    return sorted;
   }
 
   @override
@@ -504,22 +640,27 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _restoreCarouselFocus();
     final selectionChanged =
         oldWidget.selectionRevision != widget.selectionRevision;
+    final lineupChanged = oldWidget.channels != widget.channels;
     if (oldWidget.currentChannelId == widget.currentChannelId &&
         !selectionChanged) {
+      if (lineupChanged) _updateFavorites(widget.channels);
       return;
     }
-    final lineupChanged =
-        selectionChanged && oldWidget.channels != widget.channels;
+    _directionalBackoff?.cancel();
     if (lineupChanged) {
-      _channels = _playbackLineup();
-      if (_ownsViewModel) _vm.setCarouselLineup(_channels);
+      _channels = _playbackLineup(widget.channels);
       if (_channels.isNotEmpty) _ready = true;
       _invalidateEntries();
     }
-    if (!_channels.any((channel) => channel.id == widget.currentChannelId)) {
-      return;
+    final index = _playingIndex;
+    if (index < 0 && !lineupChanged) return;
+    _center = math.max(0, index);
+    if (_ownsPrewarm) {
+      _prewarm.tuned(_channels, _centeredId, index: _center);
+    } else {
+      _prewarm.resetBrowseCenter(_center);
     }
-    _centeredId = widget.currentChannelId;
+    if (_channels.isEmpty) return;
     if (lineupChanged) _updateHeader();
     _scheduleHeader();
     _scheduleVisibleLoad();
@@ -527,15 +668,18 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
 
   @override
   void dispose() {
-    if (_ownsViewModel) WidgetsBinding.instance.removeObserver(this);
+    WidgetsBinding.instance.removeObserver(this);
     _headerTimer?.cancel();
     _loadTimer?.cancel();
+    _directionalBackoff?.cancel();
     _hideTimer?.cancel();
-    _quarterTimer?.cancel();
     userDataSync.removeListener(_onChannelUserDataChanged);
     _vm.removeListener(_onDataChanged);
-    if (_ownsViewModel) _vm.cancelBoundaryRefresh();
-    if (_ownsViewModel) _vm.dispose();
+    if (_ownsPrewarm) {
+      _prewarm.dispose();
+    } else {
+      _vm.setVisibleCarouselChannels(const []);
+    }
     _slide.dispose();
     _overlayFocus.dispose();
     _carouselFocus.dispose();
@@ -545,61 +689,45 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (_ownsViewModel) {
-        _vm.scheduleBoundaryRefresh();
-        _scheduleQuarterRefresh();
-      }
+      if (_ownsPrewarm) unawaited(_prewarm.onAppResumed());
       _scheduleHeader();
       setState(_invalidateEntries);
     }
   }
 
   Future<void> _load() async {
-    final prewarm = _prewarm;
-    if (prewarm != null) {
-      await prewarm.ensureReady();
-    } else {
-      await _vm.load(
-        initialChannelIds: _neighborhood(),
-        windowStart: guideLeftEdge(DateTime.now()),
-        livePosition: true,
-      );
-    }
+    await _prewarm.ensureReady();
     if (!mounted) return;
     setState(() {
-      _channels = _playbackLineup();
       _ready = true;
-      if (_channels.isNotEmpty &&
-          !_channels.any((channel) => channel.id == _centeredId)) {
-        _centeredId = _channels.first.id;
-      }
       _invalidateEntries();
     });
     if (_channels.isEmpty) {
       _dismiss();
       return;
     }
-    if (_ownsViewModel) _vm.scheduleBoundaryRefresh();
     _scheduleHeader();
     _scheduleVisibleLoad();
   }
 
   List<String> _neighborhood() =>
-      carouselNeighborhood(_channels, _centeredId, _visibleCards);
+      carouselNeighborhood(_channels, _center, _visibleCards);
 
   void _onChannelUserDataChanged() {
-    if (!mounted) return;
-    if (_ownsViewModel) _vm.syncChannelUserData();
+    if (!mounted || widget.playbackIndex != null) return;
     final updated = GuideChannel.withSyncedUserDataAll(_channels);
-    if (updated == null) return;
-    if (!widget.preservePlaybackOrder &&
-        _vm.sortBy == ChannelSortBy.favoritesFirst) {
-      updated.sort(LiveTvGuideViewModel.comparatorFor(_vm.sortBy));
+    if (updated != null) setState(() => _updateFavorites(updated));
+  }
+
+  void _updateFavorites(List<GuideChannel> updated) {
+    final id = _centeredId;
+    _channels = _playbackLineup(updated);
+    _center = math.max(0, carouselIndex(_channels, id, _center));
+    _invalidateEntries();
+    if (_sortFavorites) {
+      _prewarm.resetBrowseCenter(_center);
+      _scheduleVisibleLoad();
     }
-    setState(() {
-      _channels = updated;
-      _invalidateEntries();
-    });
   }
 
   void _onDataChanged() {
@@ -613,9 +741,7 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   }
 
   void _updateHeader() {
-    _headerChannel =
-        (widget.preservePlaybackOrder ? null : _vm.channelForId(_centeredId)) ??
-        _channels.where((channel) => channel.id == _centeredId).firstOrNull;
+    _headerChannel = _channels.isEmpty ? null : _channels[_center];
     _headerProgram = _currentProgram(_centeredId);
   }
 
@@ -635,36 +761,27 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     });
   }
 
-  void _invalidateEntries() => _entriesDirty = true;
+  void _invalidateEntries() => _entries = null;
 
-  /// Rebuilt lazily from `build`, where localisations are available, with one
-  /// `now` for the whole lineup. The list identity is stable between data
-  /// changes, which is what lets the strip reuse its card widgets.
+  // List.map supports indexed access. Only format the cards the strip builds.
   List<ChannelCarouselEntry> get _currentEntries {
-    if (!_entriesDirty) return _entries;
-    _entriesDirty = false;
-    final now = DateTime.now();
-    var changed = _entries.length != _channels.length;
-    final next = <ChannelCarouselEntry>[];
-    for (var i = 0; i < _channels.length; i++) {
-      final fresh = _entry(_channels[i], now);
-      final previous = i < _entries.length ? _entries[i] : null;
-      if (previous != null && previous == fresh) {
-        next.add(previous);
-      } else {
-        changed = true;
-        next.add(fresh);
-      }
-    }
-    // An unchanged lineup keeps its list identity, which is what lets the
-    // strip reuse every built card instead of rebuilding the visible run.
-    if (changed) _entries = next;
-    return _entries;
+    final cached = _entries;
+    if (cached != null) return cached;
+    final now = _prewarm._now();
+    final entries = Map<GuideChannel, ChannelCarouselEntry>.identity();
+    return _entries = UnmodifiableListView(
+      _channels.map(
+        (channel) => entries.putIfAbsent(channel, () => _entry(channel, now)),
+      ),
+    );
   }
 
   void _centered(int index) {
-    _centeredId = _channels[index].id;
-    _clearHeader();
+    setState(() {
+      _center = index;
+      _headerChannel = null;
+      _headerProgram = null;
+    });
     _scheduleHeader();
     _scheduleVisibleLoad();
   }
@@ -682,9 +799,17 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
   /// repeated key event.
   static const _blindThrottle = Duration(milliseconds: 500);
   DateTime? _lastBlindLoad;
+  Timer? _directionalBackoff;
 
   void _scheduleVisibleLoad() {
     _loadTimer?.cancel();
+    _prewarm._observeBrowseCenter(_channels.length, _center);
+    // A held scroll can keep the debounce from firing. Start the next batch
+    // as soon as it reaches the lookahead threshold instead.
+    if (_ready && _prewarm._browsePreload(_channels, _center) != null) {
+      if (_directionalBackoff?.isActive != true) unawaited(_loadVisible());
+      return;
+    }
     if (_ready && _vm.unfilteredProgramsForChannel(_centeredId).isEmpty) {
       final now = DateTime.now();
       final last = _lastBlindLoad;
@@ -706,52 +831,41 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     _loadingVisible = true;
     final revision = widget.selectionRevision;
     final center = _centeredId;
+    final preload = _prewarm._browsePreload(_channels, _center);
+    final firstMissing = preload == null ? null :
+        _channels[(_center + preload.step * preload.offset) % _channels.length].id;
     bool isCurrent() =>
         mounted &&
         !_dismissed &&
         revision == widget.selectionRevision;
     bool isVisible() => isCurrent() && center == _centeredId;
+    var attempted = false;
     try {
-      final prewarm = _prewarm;
-      if (prewarm != null) {
-        await prewarm.ensureVisibleChannels(
-          _neighborhood(),
-          isCurrent: isCurrent,
-          isVisible: isVisible,
-        );
-      } else {
-        await _vm.ensureProgramsForChannels(
-          _neighborhood(),
-          isCurrent: isCurrent,
-          fromPlaybackLineup: true,
-        );
-        if (mounted) _vm.scheduleBoundaryRefresh();
-      }
+      attempted = await _prewarm.ensureVisibleChannels(
+        _neighborhood(),
+        strip: (channels: _channels, center: _center),
+        isCurrent: isCurrent,
+        isVisible: isVisible,
+      );
     } catch (_) {
       // Keep cached cards until the next visible load or scheduled refresh.
     } finally {
+      if (attempted && isCurrent() && firstMissing != null &&
+          !_vm.hasUnfilteredListingsFor(firstMissing, at: _prewarm._now())) {
+        _directionalBackoff?.cancel();
+        _directionalBackoff = Timer(_blindThrottle, () {
+          // Stationary browsing already has a one-shot batch retry.
+          if (mounted && !_dismissed && _prewarm._browseStep != 0) {
+            _scheduleVisibleLoad();
+          }
+        });
+      }
       _loadingVisible = false;
       if (mounted && !_dismissed && _loadAgain) {
         _loadAgain = false;
         _scheduleVisibleLoad();
       }
     }
-  }
-
-  void _scheduleQuarterRefresh() {
-    _quarterTimer?.cancel();
-    final now = DateTime.now();
-    final next = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      now.hour,
-      (now.minute ~/ 15 + 1) * 15,
-    );
-    _quarterTimer = Timer(next.difference(now), () {
-      unawaited(_vm.refreshAtQuarterHour());
-      _scheduleQuarterRefresh();
-    });
   }
 
   void _scheduleHeader() {
@@ -761,7 +875,10 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
         _scheduleHeader();
         return;
       }
-      setState(_updateHeader);
+      setState(() {
+        _invalidateEntries();
+        _updateHeader();
+      });
     });
   }
 
@@ -1025,19 +1142,14 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
                 children: [
                   SizedBox(height: _headerExtent(context), child: _header()),
                   const SizedBox(height: 12),
-                  if (_ready && _channels.isNotEmpty)
+                  if (_channels.isNotEmpty)
                     NotificationListener<ScrollNotification>(
                       onNotification: _onScroll,
                       child: ChannelCarousel(
                         focusNode: _carouselFocus,
                         channels: _currentEntries,
                         selectionRevision: widget.selectionRevision,
-                        initialIndex: math.max(
-                          0,
-                          _channels.indexWhere(
-                            (channel) => channel.id == _centeredId,
-                          ),
-                        ),
+                        initialIndex: _center,
                         onChannelCentered: _centered,
                         onChannelSelected: (entry) =>
                             widget.onChannelSelected(entry.channelId),

@@ -178,6 +178,28 @@ void main() {
     return vm;
   }
 
+  ChannelCarouselPrewarm warmAt(DateTime Function() now) =>
+      ChannelCarouselPrewarm(client, now: now,
+          viewModelFactory: (client) => LiveTvGuideViewModel(client, now: now));
+
+  Future<LiveTvGuideViewModel> loadCarousel(List<String> tuned, {
+    List<String>? initialIds,
+    DateTime Function()? now,
+  }) async {
+    final vm = makeGuide(now: now ?? () => firstWindow)..setCarouselTune(tuned);
+    await vm.load(initialChannelIds: initialIds ?? tuned, windowStart: firstWindow);
+    return vm;
+  }
+
+  Future<void> withWarm(ChannelCarouselPrewarm warm,
+      Future<void> Function(ChannelCarouselPrewarm) run) async {
+    try {
+      await run(warm);
+    } finally {
+      warm.dispose();
+    }
+  }
+
   _GroupedLiveTvApi stubGroups(
     List<Map<String, dynamic>> channels, {
     Map<String, Set<String>>? groups,
@@ -970,6 +992,40 @@ void main() {
     expect(vm.hasUnfilteredListingsFor('left'), isFalse);
   });
 
+  for (final change in ['tune', 'recordings', 'viewer', 'window']) {
+    test('adopted carousel listings respect a later $change change', () async {
+      var now = firstWindow;
+      final vm = makeGuide(now: () => now);
+      final pending = Completer<Map<String, dynamic>>();
+      const ids = ['first', 'second', 'offscreen'];
+      stubListings((_, _) => pending.future);
+      vm.setCarouselTune(['old']);
+      var visible = true;
+      final request = vm.ensureProgramsForChannels(ids,
+          fromPlaybackLineup: true, isCurrent: () => visible);
+      await pumpEventQueue();
+      vm.setCarouselTune(['first']);
+      expect(vm.adoptPendingCarouselTune('first'), isNotNull);
+      visible = false;
+      switch (change) {
+        case 'tune':
+          vm.setCarouselTune(['second']);
+          expect(vm.adoptPendingCarouselTune('second'), isNotNull);
+        case 'recordings':
+          notifyLiveTvRecordingsChanged();
+        case 'viewer':
+          when(() => client.userId).thenReturn('next');
+        case 'window':
+          now = now.add(const Duration(hours: 3));
+      }
+      pending.complete(_listings(ids, start: firstWindow));
+      await request;
+      expect(vm.hasProgramsFor('first'), isFalse);
+      expect(vm.hasProgramsFor('second'), change == 'tune');
+      expect(vm.hasProgramsFor('offscreen'), isFalse);
+    });
+  }
+
   test('a superseded targeted open cannot update the current lineup', () async {
     _stubChannels(liveTv, [_channel('c0')]);
     final retired = Completer<void>();
@@ -1069,11 +1125,68 @@ void main() {
     }
   }
 
-  for (final outcome in ['recovers', 'later batch', 'fails again', 'switches group', 'disposed']) {
+  for (final (type, radius, batchSize, lookahead) in [
+    (ServerType.jellyfin, 124, 250, 125),
+    (ServerType.emby, 124, 250, 125),
+    (ServerType.plex, 4, 16, 8),
+  ]) {
+    testWidgets('carousel keeps ${type.name} preloads ahead in either direction', (tester) async {
+      when(() => client.serverType).thenReturn(type);
+      final channels = _numberedChannels(1024).map(GuideChannel.fromRawItem).toList();
+      final first = radius > lookahead ? radius - lookahead : 1;
+      final second = radius + batchSize - lookahead;
+      for (final step in [-1, 1]) {
+        final requests = stubListings((_, _) => emptyPage);
+        await withWarm(ChannelCarouselPrewarm(client), (warm) async {
+          warm.tuned(channels, 'c0');
+          await warm.ensureReady();
+          expect(requests.single, [
+            for (var offset = -radius; offset <= radius; offset++)
+              channels[offset % channels.length].id,
+          ]);
+          for (var offset = 1; offset <= second + 1; offset++) {
+            final center = (step * offset) % channels.length;
+            await warm.ensureVisibleChannels(
+              carouselNeighborhood(channels, center),
+              strip: (channels: channels, center: center),
+            );
+            expect(requests, hasLength(offset < first ? 1 : offset < second ? 2 : 3));
+          }
+          expect(requests.skip(1), [
+            List.generate(batchSize, (i) => channels[(step * (radius + 1 + i)) % channels.length].id),
+            List.generate(batchSize, (i) => channels[(step * (radius + 1 + batchSize + i)) % channels.length].id),
+          ]);
+        });
+      }
+    });
+  }
+
+  testWidgets('only cached tunes wait a second and rapid steps warm the final station', (tester) async {
+    final channels = _numberedChannels(300).map(GuideChannel.fromRawItem).toList();
+    final requests = stubListings((ids, start) => _listings(ids.where((id) => id != 'c246'), start: start));
+    final warm = ChannelCarouselPrewarm(client);
+    warm.tuned(channels, 'c124');
+    await tester.pump();
+    expect(requests.single, List.generate(249, (i) => 'c$i'));
+    warm.tuned(channels, 'c245');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(warm.viewModel.hasUnfilteredListingsFor('c246'), isTrue);
+    expect(warm.viewModel.unfilteredProgramsForChannel('c246'), isEmpty);
+    warm.tuned(channels, 'c246');
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(requests, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(requests.last, ['c249', 'c250']);
+    warm.tuned(channels, 'c251');
+    await tester.pump();
+    expect(requests, hasLength(3));
+    expect(requests.last, carouselNeighborhood(channels, 251));
+    warm.dispose();
+  });
+
+  for (final outcome in ['recovers', 'fails again', 'switches group', 'disposed']) {
     testWidgets('carousel retries missing listings once after a group change ($outcome)', (tester) async {
-      final rows = _numberedChannels(52);
-      _stubChannels(liveTv, rows);
-      final channels = rows.map(GuideChannel.fromRawItem).toList();
+      final channels = _numberedChannels(52).map(GuideChannel.fromRawItem).toList();
       var attempts = 0;
       final requests = stubListings((ids, start) {
         if (ids.contains('c51') && (++attempts == 1 || outcome == 'fails again')) {
@@ -1081,13 +1194,12 @@ void main() {
         }
         return _listings(ids, start: start);
       });
-      final warm = ChannelCarouselPrewarm(client);
       final first = [channels.first];
-      try {
+      await withWarm(ChannelCarouselPrewarm(client), (warm) async {
         warm.tuned(first, 'c0');
-        await tester.pump(ChannelCarouselPrewarm.settleDelay);
-        warm.tuned(outcome == 'later batch' ? channels.skip(1).toList() : [channels.last], 'c51');
-        await tester.pump(ChannelCarouselPrewarm.settleDelay);
+        await tester.pump();
+        warm.tuned([channels.last], 'c51');
+        await tester.pump();
         expect(attempts, 1);
         expect(warm.viewModel.hasProgramsFor('c51'), isFalse);
         requests.clear();
@@ -1102,16 +1214,59 @@ void main() {
           expect(requests, [['c51']]);
           expect(warm.viewModel.hasProgramsFor('c51'), outcome != 'fails again');
         }
-      } finally {
-        warm.dispose();
-      }
+      });
     });
   }
 
+  testWidgets('carousel publishes each loaded batch and retries only missing cards', (tester) async {
+    final channels = _numberedChannels(500).map(GuideChannel.fromRawItem).toList();
+    final warm = ChannelCarouselPrewarm(client);
+    final vm = warm.viewModel;
+    var published = false;
+    vm.addListener(() => published = vm.hasProgramsFor('c498'));
+    final requests = stubListings((ids, _) {
+      if (ids.singleOrNull == 'c499') {
+        throw TimeoutException('last batch');
+      }
+      return emptyPage;
+    });
+    try {
+      warm.tuned(channels, 'c124');
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await warm.ensureVisibleChannels(channels.skip(249).map((c) => c.id).toList());
+      expect(requests.map((ids) => ids.length), [249, 250, 1]);
+      expect(published, isTrue);
+      expect(vm.hasProgramsFor('c499'), isFalse);
+      final retried = stubListings((_, _) => emptyPage);
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(retried, [['c499']]);
+      expect(vm.hasProgramsFor('c499'), isTrue);
+
+      // A later refresh must also keep its first batch when the next fails.
+      var failRefresh = true;
+      final refresh = stubListings((ids, start) {
+        if (ids.contains('c499') && failRefresh) {
+          failRefresh = false;
+          throw TimeoutException('last refresh batch');
+        }
+        return _listings(ids, start: start);
+      });
+      await vm.refreshCarouselPrograms();
+      expect(refresh.map((ids) => ids.length), [50, 50, 50, 50, 50, 10]);
+      expect(vm.programsForChannel('c123').single.id, 'p-c123');
+      expect(vm.hasProgramsFor('c499'), isTrue);
+      expect(vm.programsForChannel('c499'), isEmpty);
+      refresh.clear();
+      await tester.pump(LiveTvGuideViewModel.failureBackoff);
+      expect(refresh.expand((ids) => ids), contains('c499'));
+      expect(vm.programsForChannel('c499').single.id, 'p-c499');
+    } finally {
+      warm.dispose();
+    }
+  });
+
   testWidgets('carousel retries a warm batch superseded by a programme boundary', (tester) async {
-    final rows = _numberedChannels(52);
-    _stubChannels(liveTv, rows);
-    final channels = rows.map(GuideChannel.fromRawItem).toList();
+    final channels = _numberedChannels(52).map(GuideChannel.fromRawItem).toList();
     var now = firstWindow;
     final boundary = now.add(const Duration(seconds: 3));
     final pending = Completer<Map<String, dynamic>>();
@@ -1127,52 +1282,136 @@ void main() {
       if (ids.contains('c51') && ++lastRequests == 1) return pending.future;
       return schedule(ids);
     });
-    final warm = ChannelCarouselPrewarm(
-      client,
-      now: () => now,
-      viewModelFactory: (client) => LiveTvGuideViewModel(client, now: () => now),
-    );
     Future<void> tick() async {
       now = now.add(ChannelCarouselPrewarm.settleDelay);
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
     }
-    try {
-      warm.tuned([channels.first], 'c0');
+    await withWarm(warmAt(() => now), (warm) async {
+      warm.tuned([channels[50]], 'c50');
       await tick();
       expect(warm.viewModel.boundaryDueAt?.isAtSameMomentAs(boundary), isTrue);
-      warm.tuned(channels.skip(1).toList(), 'c51');
+      warm.tuned(channels.skip(50).toList(), 'c51');
       await tick();
       expect(lastRequests, 1);
       expect(warm.viewModel.hasProgramsFor('c50'), isTrue);
       expect(warm.viewModel.hasProgramsFor('c51'), isFalse);
       // The scheduled boundary refresh retires the outstanding last batch.
       await tick();
-      expect(requests.where((ids) => ids.contains('c50')), hasLength(2));
-      pending.complete(schedule(['c51']));
+      expect(requests, [['c50'], ['c51', 'c50'], ['c50']]);
+      pending.complete(schedule(['c51', 'c50']));
       await tester.pump();
       expect(warm.viewModel.hasProgramsFor('c51'), isFalse);
       await tick();
       expect(lastRequests, 2, reason: 'the superseded batch should be retried');
       expect(requests.last, ['c51']);
       expect(warm.viewModel.hasProgramsFor('c51'), isTrue);
-    } finally {
-      warm.dispose();
-    }
+    });
+  });
+
+  for (final resetSession in [false, true]) {
+    test('a targeted carousel reload clears listings after a viewer change (session reset: $resetSession)', () async {
+      var title = 'old';
+      final requests = stubListings((ids, start) => {'Items': [_program(title, 'c0', start: start)]});
+      final carousel = await loadCarousel(['c0']);
+      expect(carousel.unfilteredProgramsForChannel('c0').single.id, 'old');
+      if (resetSession) {
+        userDataSync.reset();
+      } else {
+        when(() => client.userId).thenReturn('next');
+      }
+      title = 'new';
+      await carousel.load(initialChannelIds: ['c0'], windowStart: firstWindow);
+      expect(requests, [['c0'], ['c0']]);
+      expect(carousel.unfilteredProgramsForChannel('c0').single.id, 'new');
+    });
+  }
+
+  for (final retune in [false, true]) {
+    testWidgets('a carousel refresh failure preserves the next boundary (retune: $retune)', (tester) async {
+      final boundary = firstWindow.add(const Duration(seconds: 10));
+      var now = firstWindow;
+      var attempts = 0;
+      final requests = stubListings((ids, _) {
+        if (++attempts == 2) throw TimeoutException('refresh');
+        return {'Items': [
+          _span('old', 'c0', firstWindow, nextWindow),
+          _span('current', 'c1', firstWindow, boundary),
+          _span('next', 'c1', boundary, nextWindow),
+        ]};
+      });
+      final vm = await loadCarousel(['c0'], initialIds: ['c0', 'c1'], now: () => now);
+      await vm.refreshCarouselPrograms();
+      expect(vm.boundaryDueAt?.toUtc(), firstWindow.add(LiveTvGuideViewModel.failureBackoff));
+      if (retune) {
+        vm.setCarouselTune(['c1']);
+        vm.scheduleBoundaryRefresh();
+      } else {
+        await vm.refreshCarouselPrograms();
+      }
+      expect(vm.boundaryDueAt?.toUtc(), retune ? boundary : nextWindow);
+      final interval = retune ? boundary.difference(now) : LiveTvGuideViewModel.failureBackoff;
+      now = now.add(interval);
+      await tester.pump(interval);
+      expect(requests, [['c0', 'c1'], ['c0'], [retune ? 'c1' : 'c0']]);
+      vm.cancelBoundaryRefresh();
+    });
+  }
+
+  testWidgets('carousel refresh stays local after browsing 1000 stations', (tester) async {
+    final channels = _numberedChannels(30000).map(GuideChannel.fromRawItem).toList();
+    final end = firstWindow.add(const Duration(hours: 2));
+    final requests = stubListings((ids, _) => {
+      'Items': [for (final id in ids) _span('p-$id', id, firstWindow, end)],
+    });
+    var now = firstWindow;
+    await withWarm(warmAt(() => now), (warm) async {
+      warm.tuned(channels, 'c124');
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      expect(requests.single, List.generate(249, (i) => 'c$i'));
+      final tuned = carouselNeighborhood(channels, 124);
+      for (var center = 13; center < 999; center += 9) {
+        await warm.ensureVisibleChannels(carouselNeighborhood(channels, center));
+        // Revisit c100 before the oldest 500 stations leave the cache.
+        if (center == 544) await warm.ensureVisibleChannels(['c100']);
+      }
+      final visible = carouselNeighborhood(channels, 995);
+      await warm.ensureVisibleChannels(visible);
+      final visited = requests.expand((ids) => ids).toSet();
+      expect(visited, hasLength(1000));
+      final cached = visited.where(warm.viewModel.hasProgramsFor);
+      expect(cached, hasLength(500));
+      expect(cached, containsAll([...tuned, ...visible, 'c100']));
+      expect(warm.viewModel.programsForChannel('c101'), isEmpty);
+
+      requests.clear();
+      now = nextWindow;
+      await tester.pump(const Duration(hours: 1));
+      expect(requests, hasLength(1));
+      expect(requests.single, unorderedEquals([...tuned, ...visible]));
+
+      // A recent station skipped by the hourly refresh is still cached.
+      await warm.ensureVisibleChannels(['c100']);
+      expect(requests, hasLength(1));
+      await warm.ensureVisibleChannels(['c100', 'c101']);
+      expect(requests.last, ['c101']);
+      notifyLiveTvRecordingsChanged();
+      await tester.pump();
+      expect(requests.last, unorderedEquals([...tuned, 'c100', 'c101']));
+    });
   });
 
   testWidgets('carousel refresh skips the previous group after a tune', (tester) async {
     final rows = _numberedChannels(52);
     _stubChannels(liveTv, rows);
-    final requests = stubListings((_, _) => emptyPage);
+    final requests = stubListings((ids, start) => _listings(ids, start: start));
     final channels = rows.map(GuideChannel.fromRawItem).toList();
     const interval = Duration(seconds: 5);
-    final warm = ChannelCarouselPrewarm(client, hourlyRefreshInterval: interval);
-    try {
+    await withWarm(ChannelCarouselPrewarm(client, hourlyRefreshInterval: interval), (warm) async {
       warm.tuned(channels.take(50).toList(), 'c0');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
       warm.tuned(channels.skip(50).toList(), 'c50');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      expect(requests.first, hasLength(50));
+      expect(requests.first, List.generate(50, (i) => 'c${(i + 25) % 50}'));
       requests.clear();
       await tester.pump(interval);
       notifyLiveTvRecordingsChanged();
@@ -1181,16 +1420,14 @@ void main() {
       const active = ['c50', 'c51'];
       expect(requests, [active, active, active]);
 
-      // Only c0 missed the refresh. Switching back again reuses both cached rows.
+      // c0 missed the refresh. Switching back again reuses both cached rows.
       requests.clear();
       warm.tuned([channels.first, channels[50]], 'c0');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
       warm.tuned(channels.skip(50).toList(), 'c50');
       await tester.pump(ChannelCarouselPrewarm.settleDelay);
-      expect(requests, [['c0']]);
-    } finally {
-      warm.dispose();
-    }
+      expect(requests, [['c0', 'c50']]);
+    });
   });
 
   test('group Retry refreshes the lineup after a viewer session change', () async {
@@ -2266,6 +2503,40 @@ void main() {
         vm.cancelBoundaryRefresh();
       },
     );
+
+    test('carousel boundary refresh stays near live after six hours', () async {
+      seedLapsingSchedule();
+      final warm = warmAt(() => clock);
+      addTearDown(warm.dispose);
+      warm.tuned([GuideChannel.fromRawItem(_channel('c0'))], 'c0');
+      await warm.ensureReady();
+
+      clock = at(360);
+      items = [_span('live', 'c0', at(300), at(390))];
+      await warm.viewModel.handleBoundaryElapsed();
+      expect(guideCalls, 2);
+      expect(requestedFrom.last, at(345));
+      expect(requestedTo.last, at(510));
+      expect(warm.viewModel.nowNextForChannel('c0').now?.id, 'live');
+    });
+
+    test('revisiting a station whose last programme ended loads it on demand', () async {
+      final vm = makeGuide(now: () => clock);
+      vm.setCarouselTune(['c0']);
+      items = [_span('long', 'c0', at(-10), at(90)), _span('short', 'c1', at(0), at(20))];
+      await vm.load(initialChannelIds: ['c0', 'c1']);
+      vm.setVisibleCarouselChannels(['c1']);
+      expect(vm.nextBoundaryAt, at(20));
+      vm.setVisibleCarouselChannels(const []);
+      expect(vm.nextBoundaryAt, at(90));
+
+      clock = at(30);
+      items = [_span('next', 'c1', at(20), at(60))];
+      vm.setVisibleCarouselChannels(['c1']);
+      await vm.ensureProgramsForChannels(['c1'], fromPlaybackLineup: true);
+      expect(requestedChannelIds.last, ['c1']);
+      expect(vm.nowNextForChannel('c1').now?.id, 'next');
+    });
 
     test(
       'rolling refresh reanchors beyond cached coverage in one bounded window',

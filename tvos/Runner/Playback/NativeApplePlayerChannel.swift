@@ -101,6 +101,16 @@ final class NativeApplePlayerChannel: NSObject, FlutterStreamHandler {
                 }
                 return
             }
+            if call.method == "setUiMetadata",
+                (call.arguments as? [String: Any])?["isLive"] as? Bool == true
+            {
+                // Apply Live TV metadata in channel order before acknowledging a lineup.
+                DispatchQueue.main.async {
+                    self?.handle(call)
+                    result(nil)
+                }
+                return
+            }
             result(nil)
             Task { @MainActor in self?.handle(call) }
         }
@@ -174,8 +184,15 @@ final class NativeApplePlayerChannel: NSObject, FlutterStreamHandler {
             ClientIdentityStore.setClientCertificates(
                 (args["certificates"] as? [[String: Any]]) ?? [])
         case "setUiMetadata":
-            lastMetadata = args
-            playerVC?.applyUiMetadata(args)
+            var metadata = args
+            if args["isLive"] as? Bool == true {
+                // A recreated player receives the complete order as well as the latest cards.
+                metadata["channelList"] = ChannelCarouselLineup(
+                    args, previous: lastMetadata?["channelList"] as? ChannelCarouselLineup)
+                metadata.removeValue(forKey: "channelLineup")
+            }
+            lastMetadata = metadata
+            playerVC?.applyUiMetadata(metadata)
             player?.applyNowPlayingMetadata(args)
         case "showNextUp":
             playerVC?.showNextUpCard(args)
