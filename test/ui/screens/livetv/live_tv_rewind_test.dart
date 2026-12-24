@@ -2156,27 +2156,41 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testTvPlayer('a direct recording refresh outlives older carousel coverage', (tester) async {
-    var updated = false;
-    final requests = <List<String>>[];
-    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: trackedListings(requests, (_) =>
-        airingProgramme(updated ? 'new' : 'old', 'ard', updated ? 'New listings' : 'Old listings', DateTime.now(),
-            minutesAgo: 1, minutesLeft: 30)));
-    expect(requests.single, ['ard', 'zdf']);
-    updated = true;
-    await pressUnmapped(tester, LogicalKeyboardKey.mediaRecord);
-    await tester.pumpAndSettle();
-    expect(find.text(l10n.recordCurrentProgram), findsOneWidget);
-    await tester.tap(find.text(l10n.close));
-    await tester.pumpAndSettle();
-    final before = requests.length;
-    await tester.pump(const Duration(minutes: 1));
-    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
-    expect(find.text('Old listings'), findsNothing);
-    expect(find.text('New listings'), findsWidgets);
-    expect(find.byTooltip(l10n.record), findsOneWidget);
-    expect(requests, hasLength(before));
-  });
+  for (final newerCarousel in [false, true]) {
+    testTvPlayer('recording refresh uses the newest listings (carousel: $newerCarousel)', (tester) async {
+      var updated = false;
+      final pending = Completer<Map<String, dynamic>>();
+      final requests = <List<String>>[];
+      Map<String, dynamic> listings(bool fresh) => airingProgramme(fresh ? 'new' : 'old', 'ard',
+          fresh ? 'New listings' : 'Old listings', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+      await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf], listings: trackedListings(requests, (ids) =>
+          newerCarousel && !updated && ids.length == 1 ? pending.future : listings(updated)));
+      expect(requests.single, ['ard', 'zdf']);
+      if (!newerCarousel) updated = true;
+      await pressUnmapped(tester, LogicalKeyboardKey.mediaRecord);
+      if (newerCarousel) {
+        expect(requests.last, ['ard']);
+        updated = true;
+        notifyLiveTvRecordingsChanged();
+        await tester.pump();
+        expect(requests.last, ['ard', 'zdf']);
+        pending.complete(listings(false));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.recordCurrentProgram), findsOneWidget);
+      expect(find.text('New listings'), findsWidgets);
+      expect(find.text('Old listings'), findsNothing);
+      await tester.tap(find.text(l10n.close));
+      await tester.pumpAndSettle();
+      final before = requests.length;
+      await tester.pump(const Duration(minutes: 1));
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Old listings'), findsNothing);
+      expect(find.text('New listings'), findsWidgets);
+      expect(find.byTooltip(l10n.record), findsOneWidget);
+      expect(requests, hasLength(before));
+    });
+  }
 
   testWidgets('Record with nothing airing says so', (tester) async {
     await pumpPlayer(tester);

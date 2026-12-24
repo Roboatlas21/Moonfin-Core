@@ -909,7 +909,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (_disposed || _carouselIds == null || read <= _carouselReadFloor ||
         (!_programsByChannel.containsKey(channelId) && !pending && !warmTune) ||
         recordingRevision != liveTvRecordingRevision.value ||
-        read < (_carouselReadsByChannel[channelId] ?? 0)) {
+        carouselReadSuperseded(channelId, read)) {
       return;
     }
     try {
@@ -2335,6 +2335,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   int _carouselReadFloor = 0;
 
   int beginCarouselRead() => ++_carouselRead;
+
+  bool carouselReadSuperseded(String channelId, int read) =>
+      read < (_carouselReadsByChannel[channelId] ?? 0);
 
   // Browsing adds a second neighbourhood without displacing the playing one.
   List<String> _tunedIds = const [];

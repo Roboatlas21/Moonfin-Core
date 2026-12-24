@@ -1216,8 +1216,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       );
       final items = (response['Items'] as List?) ?? [];
       if (!isCurrent()) return false;
-      if (read != null && viewer == (_client.userId, userDataSync.session)) {
-        guide?.cacheDirectCarouselListings(channelId, response,
+      if (guide != null && read != null && viewer == (_client.userId, userDataSync.session)) {
+        if (guide.carouselReadSuperseded(channelId, read)) {
+          final at = DateTime.now();
+          if (!guide.hasUnfilteredListingsFor(channelId, at: at)) return false;
+          final cached = guide.carouselCurrentProgram(channelId, at: at);
+          setState(() => _updateCurrentProgram(cached));
+          return cached != null;
+        }
+        guide.cacheDirectCarouselListings(channelId, response,
             from: from, to: to, read: read, recordingRevision: recordingRevision);
       }
       final playbackTime = guide == null ? now : DateTime.now();
