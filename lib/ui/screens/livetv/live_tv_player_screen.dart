@@ -1267,7 +1267,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       final selectedProgramEnd = selectedEnd;
 
       setState(() {
-        _recordingState = null;
         _updateCurrentProgram(GuideProgram(
           id: selectedMap['Id']?.toString() ?? '',
           channelId: channelId,
@@ -1327,8 +1326,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       try {
         timers = await _client.liveTvApi.getTimers();
       } catch (_) {
+        if (!isCurrent() || _isStopping) return false;
+        if (_recordingState != null) setState(() => _recordingState = null);
         // A cached programme may miss a newly scheduled timer if lookup fails.
-        if (reusedListings && isCurrent() && !_isStopping) await fetchListings();
+        if (reusedListings) await fetchListings();
         return false;
       }
       if (!isCurrent() || !identical(program, _currentProgram)) return false;
@@ -1445,9 +1446,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         );
       });
     } catch (_) {
+      final guide = _carouselPrewarm?.viewModel;
+      if (guide == null || !isCurrent() || _isStopping) return;
+      if (_recordingState != null) setState(() => _recordingState = null);
       // A direct listings read already refreshed the flags; only retry cached data.
-      if (isCurrent() && !_isStopping && identical(
-          program, _carouselPrewarm?.viewModel.carouselCurrentProgram(program.channelId))) {
+      if (identical(program, guide.carouselCurrentProgram(program.channelId))) {
         await _fetchCurrentProgram(withRecording: false, forceListings: true);
       }
     } finally {

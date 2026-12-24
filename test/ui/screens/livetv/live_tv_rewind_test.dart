@@ -1276,6 +1276,31 @@ void main() {
     });
   }
 
+  testTvPlayer('refreshing the same airing keeps its recording status while timers load', (tester) async {
+    final api = stubGuideGroups();
+    guideRequest(api).thenAnswer((_) async {
+      final page = airingProgramme('p', 'ard', 'Live news', DateTime.now(),
+          minutesAgo: 1, minutesLeft: 30);
+      return {'Items': [{...(page['Items'] as List).single as Map<String, dynamic>, 'TimerId': 'timer'}]};
+    });
+    final pending = Completer<void>();
+    var timerReads = 0;
+    when(api.getTimers).thenAnswer((_) async {
+      if (++timerReads == 2) await pending.future;
+      return {'Items': [{'Id': 'timer', 'ProgramId': 'p', 'Status': 'InProgress'}]};
+    });
+    await pumpPlayer(tester);
+    expect(timerReads, 1);
+    await tester.pump(const Duration(minutes: 1));
+    expect(timerReads, 1);
+
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+    expect(timerReads, 2);
+    expect(find.byTooltip(l10n.cancelRecordingAction), findsOneWidget);
+    pending.complete();
+    await tester.pumpAndSettle();
+  });
+
   for (final failed in [false, true]) {
     testTvPlayer('carousel refresh recovers listings (request failed: $failed)', (tester) async {
       final requests = <List<String>>[];
