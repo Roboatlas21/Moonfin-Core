@@ -27,11 +27,10 @@ Map<String, dynamic>? activeRecordingForTimer(
 /// Tuning to a channel whose current program is being recorded asks whether
 /// to watch it live or from the start of the recording. Returns false to tune
 /// live, true once the recording is playing, and null when the viewer backs
-/// out of the question or [isCurrent] reports a newer selection.
+/// out of the question.
 Future<bool?> offerRecordingFromStart(
   BuildContext context, {
   required String timerId,
-  bool Function()? isCurrent,
 }) async {
   final client = GetIt.instance<MediaServerClient>();
   Map<String, dynamic>? found;
@@ -45,7 +44,6 @@ Future<bool?> offerRecordingFromStart(
       timerId,
     );
   } catch (_) {}
-  if (isCurrent?.call() == false) return null;
   final recording = found;
   if (recording == null || !context.mounted) return false;
 
@@ -78,7 +76,7 @@ Future<bool?> offerRecordingFromStart(
     ),
   );
   if (fromStart != true) return fromStart;
-  if (!context.mounted || isCurrent?.call() == false) return null;
+  if (!context.mounted) return null;
 
   final manager = GetIt.instance<PlaybackManager>();
   final item = AggregatedItem(

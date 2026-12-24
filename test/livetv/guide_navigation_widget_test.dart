@@ -1037,8 +1037,8 @@ void main() {
     );
   }
 
-  for (final timesOut in [false, true]) {
-    testTvGuide('early tune checks for a recording without blocking playback (timeout: $timesOut)', (tester) async {
+  for (final listingsReady in [false, true]) {
+    testTvGuide('Guide offers Watch from start only with available listings (ready: $listingsReady)', (tester) async {
       final gate = Completer<void>();
       final requests = stubListings((ids, _) async {
         await gate.future;
@@ -1054,129 +1054,27 @@ void main() {
           .thenAnswer((_) async => {
                 'Items': [{'Id': 'recording', 'TimerId': 'timer', 'Name': 'Recording in progress'}],
               });
+      if (listingsReady) gate.complete();
       await pumpRoutedGuide(tester, now: () => _fixtureWindowStart.add(const Duration(minutes: 25)));
 
       await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
-      if (timesOut) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pump();
-        expect(_focusedLabel(), 'GuideChannel:1');
-        await press(tester, LogicalKeyboardKey.select);
-      } else {
-        await press(tester, LogicalKeyboardKey.select);
-      }
-      expect(find.text('Player'), findsNothing);
       expect(requests, hasLength(1));
-
-      if (timesOut) {
-        await tester.pump(const Duration(seconds: 1));
-        await _pumpFrames(tester);
-        expect(playerSelection(tester).channel.id, 'ch1');
-        gate.complete();
-        await _pumpFrames(tester);
-        verifyNever(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated'));
-      } else {
-        gate.complete();
-        await _pumpFrames(tester);
+      if (listingsReady) {
         expect(find.text('Watch from the start'), findsOneWidget);
         expect(find.text('Player'), findsNothing);
         verify(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated')).called(1);
         await tester.tap(find.text('Watch channel live'));
         await _pumpFrames(tester);
-        expect(playerSelection(tester).channel.id, 'ch0');
+      }
+      expect(find.text('Player'), findsOneWidget);
+      expect(playerSelection(tester).channel.id, 'ch0');
+      if (!listingsReady) {
+        await releasePage(tester, gate);
+        expect(_alertDialog, findsNothing);
+        verifyNever(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated'));
       }
     });
   }
-
-  testTvGuide('Back cancels a tune waiting for opening listings', (tester) async {
-    final gate = Completer<void>();
-    stubListings((ids, _) async {
-      await gate.future;
-      return _schedule(ids);
-    });
-    await pumpRoutedGuide(tester);
-    await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideChannel:0', to: 'GuideChannel:1');
-    await press(tester, LogicalKeyboardKey.select);
-
-    await tester.binding.handlePopRoute();
-    gate.complete();
-    await _pumpFrames(tester);
-    expect(find.text('Player'), findsNothing);
-    expect(_focusedLabel(), 'GuideChannel:0');
-  });
-
-  testTvGuide('a new station can replace an early recording lookup', (tester) async {
-    final listings = Completer<void>();
-    final recordings = Completer<Map<String, dynamic>>();
-    stubListings((ids, _) async {
-      await listings.future;
-      return {
-        'Items': [
-          for (final id in ids)
-            for (final program in _programsFor(id))
-              {...program, if (id == 'ch0') 'TimerId': 'timer'},
-        ],
-      };
-    });
-    when(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated'))
-        .thenAnswer((_) => recordings.future);
-    await pumpRoutedGuide(tester, now: () => _fixtureWindowStart.add(const Duration(minutes: 25)));
-    await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
-    await releasePage(tester, listings);
-    verify(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated')).called(1);
-    expect(_alertDialog, findsNothing);
-
-    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:1');
-    await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:1');
-    expect(playerSelection(tester).channel.id, 'ch1');
-    recordings.complete({'Items': [{'Id': 'recording', 'TimerId': 'timer'}]});
-    await _pumpFrames(tester);
-    expect(_alertDialog, findsNothing);
-    expect(playerSelection(tester).channel.id, 'ch1');
-  });
-
-  testTvGuide('changing the sort cancels a tune waiting for opening listings', (tester) async {
-    final gate = Completer<void>();
-    stubListings((ids, _) async {
-      await gate.future;
-      return _schedule(ids);
-    });
-    await pumpRoutedGuide(tester);
-    await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
-
-    await tester.tap(find.byIcon(Icons.sort));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.tap(find.text(ChannelSortBy.name.displayName));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(_alertDialog, findsNothing);
-
-    gate.complete();
-    await _pumpFrames(tester);
-    expect(find.text('Player'), findsNothing);
-  });
-
-  testTvGuide('early tuning uses the updated Favorites First lineup', (tester) async {
-    addTearDown(userDataSync.reset);
-    channelCount = 4;
-    stubChannelLineup(favoriteIndex: 0);
-    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
-    final gate = Completer<void>();
-    stubListings((ids, _) async {
-      await gate.future;
-      return _schedule(ids);
-    });
-    await pumpRoutedGuide(tester);
-    await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
-    userDataSync.publish('ch3', {'IsFavorite': true});
-    gate.complete();
-    await _pumpFrames(tester);
-
-    final selection = playerSelection(tester);
-    expect(selection.channel.id, 'ch0');
-    expect(selection.channels.map((channel) => channel.id), ['ch0', 'ch3', 'ch1', 'ch2']);
-  });
 
   void expectSelection(GuidePlaybackSelection selection, String id, GuideFilterChoice filter) {
     expect(selection.channel.id, id);

@@ -551,12 +551,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _lineupSession == userDataSync.session &&
       !_filter.isProgrammeCategory;
 
-  Future<void>? pendingOpeningListingsFor(String channelId) {
-    if (!showingChannelsWhileLoading) return null;
-    final pending = _programsPending[channelId];
-    return pending?.generation == _programGeneration ? pending?.done : null;
-  }
-
   GuideState get state {
     if (_state == GuideState.ready && _listingLoadError != null) {
       return GuideState.error;
