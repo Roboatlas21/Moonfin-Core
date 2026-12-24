@@ -1178,7 +1178,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       setState(() {
         _pendingGuideTune = selection;
         if (selection == null) _currentIndex = newIndex;
-        _currentProgram = null;
+        _updateCurrentProgram(null);
         _infoVisible = true;
       });
       await _playCurrentChannel();
@@ -1255,10 +1255,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       final scheduleGap = guide != null && selectedStart != null && selectedEnd != null &&
           (playbackTime.isBefore(selectedStart) || !playbackTime.isBefore(selectedEnd));
       if (items.isEmpty || scheduleGap) {
-        setState(() {
-          _currentProgram = null;
-          _recordingState = null;
-        });
+        setState(() => _updateCurrentProgram(null));
         return false;
       }
       if (selected == null || selectedStart == null || selectedEnd == null) {
@@ -1353,8 +1350,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _updateCurrentProgram(GuideProgram? program) {
-    if (_currentProgram?.id != program?.id) _recordingListingsDue = false;
-    if (_currentProgram?.id != program?.id ||
+    final changed = program == null || _currentProgram?.id != program.id;
+    if (changed) _recordingListingsDue = false;
+    if (changed ||
         _currentProgram?.rawData['TimerId'] != program?.rawData['TimerId'] ||
         _currentProgram?.rawData['SeriesTimerId'] != program?.rawData['SeriesTimerId']) {
       _recordingState = null;
@@ -1669,7 +1667,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       setState(() {
         _pendingGuideTune = null;
         _currentIndex = selectedIndex;
-        _currentProgram = null;
+        _updateCurrentProgram(null);
         _infoVisible = false;
       });
       final succeeded = await _playCurrentChannel();
@@ -1687,13 +1685,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       // and its metadata. The overlay owns the visible centered selection.
       setState(() {
         _currentIndex = previousIndex;
-        _currentProgram = previousProgram;
+        _updateCurrentProgram(previousProgram);
         _infoVisible = false;
         _carouselSelectionRevision++;
       });
       final recovered = await _playCurrentChannel();
       if (!recovered && mounted) {
-        setState(() => _currentProgram = null);
+        setState(() => _updateCurrentProgram(null));
       }
     } finally {
       _isSwitching = false;

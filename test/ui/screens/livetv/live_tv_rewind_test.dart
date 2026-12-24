@@ -988,6 +988,35 @@ void main() {
 
   }
 
+  testTvPlayer('rollback clears the failed station’s recording while restored timers load', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.controlsHideDelay, 120000);
+    final api = stubGuideGroups();
+    guideRequest(api).thenAnswer((call) async =>
+        airingProgrammes(call.namedArguments[#channelIds] as List<String>));
+    final restored = Completer<void>();
+    when(api.getTimers).thenAnswer((_) async {
+      if (manager.playedChannelIds.length == 3) await restored.future;
+      return {'Items': [{'Id': 'timer', 'ProgramId': 'p-zdf', 'Status': 'InProgress'}]};
+    });
+    await pumpPlayer(tester);
+    await tester.pump(const Duration(seconds: 55));
+    await openCarousel(tester, ['ard', 'zdf']);
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowRight);
+    manager.failedChannel = 'zdf';
+    final pending = holdNextTune();
+    await pressAndSettle(tester, LogicalKeyboardKey.select);
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.byTooltip(l10n.cancelRecordingAction), findsOneWidget);
+    await releaseAndSettle(tester, pending);
+    expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+    expect(find.text('Live ard'), findsWidgets);
+    expect(find.byTooltip(l10n.record), findsOneWidget);
+    await releaseAndSettle(tester, restored);
+  });
+
   testTvPlayer('recovering from a failed carousel tune clears stale programme metadata', (tester) async {
     final api = stubGuideGroups(
       carouselChannels: const [ardRow, zdfRow, newsRow],
