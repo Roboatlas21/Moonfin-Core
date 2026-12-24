@@ -865,7 +865,6 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       return;
     }
     final now = _now();
-    final read = beginCarouselRead();
     var changed = false;
     for (final entry in snapshot._listings.entries) {
       final id = entry.key;
@@ -882,10 +881,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       _programsByChannel[id] = programs;
       _programsLoadedWindows[id] = window;
-      _carouselReadsByChannel[id] = read;
       changed = true;
     }
     if (!changed) return;
+    // A snapshot is cached data. Keep the last server read so an in-flight
+    // player request can still replace it with fresher listings.
     _programGeneration++;
     _trimCarouselCache();
     _notifyListeners();

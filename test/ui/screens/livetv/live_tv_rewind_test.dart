@@ -960,6 +960,34 @@ void main() {
       ...airingProgramme('p-$id', id, '$prefix $id', DateTime.now(), minutesAgo: minutesAgo, minutesLeft: 30)['Items']],
   };
 
+  testTvPlayer('same-station Guide selection keeps a newer pending programme', (tester) async {
+    final pending = Completer<Map<String, dynamic>>();
+    final requests = <List<String>>[];
+    await pumpGroupPlayer(tester, native: false, channels: const [ard, zdf],
+        listings: trackedListings(requests, (ids) {
+      if (requests.length == 1) {
+        return airingProgramme('later', 'ard', 'Later', DateTime.now(), minutesAgo: -5, minutesLeft: 30);
+      }
+      if (requests.length == 2) {
+        return airingProgramme('old', 'ard', 'Old listings', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+      }
+      return pending.future;
+    }));
+    await openGuide(tester);
+    await tester.pump(const Duration(minutes: 1));
+    expect(requests, [['ard', 'zdf'], ['ard'], ['ard']]);
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'Das Erste').first);
+    await tester.pump();
+    expect(find.byType(LiveTvGuideScreen), findsNothing);
+    pending.complete(airingProgramme('fresh', 'ard', 'New listings', DateTime.now(), minutesAgo: 1, minutesLeft: 30));
+    await tester.pumpAndSettle();
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+    expect(find.text('New listings'), findsWidgets);
+    final strip = await openCarousel(tester, ['ard'], selected: ard);
+    expect(strip.channels.single.programTitle, 'New listings');
+    expect(requests, hasLength(3));
+  });
+
   for (final native in [false, true]) {
     testTvPlayer('group tune reuses the mini Guide listings (native: $native)', (tester) async {
       final requests = <List<String>>[];
