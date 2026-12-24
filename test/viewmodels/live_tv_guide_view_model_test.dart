@@ -1182,6 +1182,36 @@ void main() {
     expect(carousel.unfilteredProgramsForChannel('c1').single.hasTimer, isTrue);
   });
 
+  for (final newer in [false, true]) {
+    test('seeding re-arms the boundary and preserves request order (newer refresh: $newer)', () async {
+      _stubChannels(liveTv, _numberedChannels(1));
+      final pending = Completer<Map<String, dynamic>>();
+      final boundary = firstWindow.add(const Duration(minutes: 1));
+      Map<String, dynamic> page(String id, DateTime end) =>
+          {'Items': [_span(id, 'c0', firstWindow, end)]};
+      stubListings((_, _) => page('initial', nextWindow));
+      final carousel = await loadCarousel(['c0']);
+      carousel.scheduleBoundaryRefresh();
+      expect(carousel.boundaryDueAt?.toUtc(), nextWindow);
+
+      Future<GuideListingsSnapshot?> snapshot() async {
+        stubListings((_, _) => page('guide', boundary));
+        final guide = await loadGuide(now: () => firstWindow, windowStart: firstWindow);
+        return guide.snapshotListings(['c0']);
+      }
+
+      final earlier = newer ? await snapshot() : null;
+      stubListings((_, _) => pending.future);
+      final refresh = carousel.replacePrograms(channelIds: ['c0'], from: firstWindow, to: nextWindow);
+      carousel.seedCarouselListings(earlier ?? await snapshot());
+      expect(carousel.unfilteredProgramsForChannel('c0').single.id, 'guide');
+      expect(carousel.boundaryDueAt?.toUtc(), boundary);
+      pending.complete(page('refresh', nextWindow));
+      await refresh;
+      expect(carousel.unfilteredProgramsForChannel('c0').single.id, newer ? 'refresh' : 'guide');
+    });
+  }
+
   for (final (opening, uncachedTune, directOlder, directCompletesFirst) in [
     (true, false, false, true),
     (false, true, false, true),

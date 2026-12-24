@@ -883,9 +883,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       changed = true;
     }
     if (!changed) return;
-    _programGeneration++;
+    // Resolve overlapping requests per station so a newer read can finish.
     _trimCarouselCache();
     _notifyListeners();
+    _rearmBoundaryIfEnabled();
   }
 
   /// Apply a direct player response if no newer read has already populated
