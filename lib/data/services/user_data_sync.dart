@@ -14,6 +14,11 @@ String serverChannelKey(String serverId, String channelId) => 'channel:$serverId
 
 bool _isServerChannelKey(String key) => key.startsWith('channel:') && key.contains('\u0000');
 
+bool _isInternalFavoriteKey(String key) =>
+    _isServerChannelKey(key) ||
+    ((key.startsWith('plex-free:') || key.startsWith('plex-dvr:')) &&
+        key.contains('\u0000'));
+
 String serverChannelKeyFor(MediaServerClient client, String channelId) {
   final factory = GetIt.instance.maybeGet<MediaServerClientFactory>();
   return serverChannelKey(factory?.serverIdOf(client) ?? client.baseUrl, channelId);
@@ -26,9 +31,14 @@ Map<String, dynamic> withServerChannelKey(MediaServerClient client, Map<String, 
   return {...item, 'ChannelFavoriteSyncKey': (key: serverChannelKeyFor(client, id))};
 }
 
-String? channelFavoriteKey(Map<String, dynamic> row) => switch (row['ChannelFavoriteSyncKey']) {
+String? plexChannelFavoriteKey(Map<String, dynamic> row) => switch (row['PlexFavoriteSyncKey']) {
   (key: final String key) => key,
   _ => null,
+};
+
+String? channelFavoriteKey(Map<String, dynamic> row) => switch (row['ChannelFavoriteSyncKey']) {
+  (key: final String key) => key,
+  _ => plexChannelFavoriteKey(row),
 };
 
 String _channelServerId(String stored) {
@@ -70,7 +80,7 @@ class UserDataSync extends ChangeNotifier {
   final Map<String, int> _itemRevisions = {};
   final _activeFavoriteReads = <({int start, bool Function(String) includes})>[];
   final Map<String, bool> _pendingFavorites = {};
-  final Map<String, bool> _confirmedFavorites = {};
+  final _confirmedFavorites = <String, ({bool value, bool observed})>{};
   int _revision = 0;
   int get revision => _revision;
   int revisionFor(String itemId) => _itemRevisions[itemId] ?? 0;
@@ -98,7 +108,7 @@ class UserDataSync extends ChangeNotifier {
   /// has it, so a quick next toggle starts from what the user last chose.
   void requestFavorite(String itemId, bool value) {
     if (!_pendingFavorites.containsKey(itemId)) {
-      _confirmedFavorites[itemId] = favoriteFor(itemId) ?? !value;
+      _confirmedFavorites[itemId] = (value: favoriteFor(itemId) ?? !value, observed: false);
     }
     _pendingFavorites[itemId] = value;
     _publishFavoriteDisplay(itemId, value);
@@ -107,12 +117,24 @@ class UserDataSync extends ChangeNotifier {
   /// The flag the user last asked for, while the server is catching up.
   bool? pendingFavorite(String itemId) => _pendingFavorites[itemId];
 
-  /// The flag the server last confirmed for a change still in progress.
-  bool? confirmedFavorite(String itemId) => _confirmedFavorites[itemId];
+  /// The rollback flag for an active edit. [observedOnly] requires a
+  /// successful server read or write since the edit started.
+  bool? confirmedFavorite(String itemId, {bool observedOnly = false}) {
+    final state = _confirmedFavorites[itemId];
+    if (state == null || (observedOnly && !state.observed)) return null;
+    return state.value;
+  }
+
+  /// Updates the rollback value without replacing the viewer's pending edit.
+  void observeFavoriteWhilePending(String itemId, bool value) {
+    if (favoriteChangePending(itemId)) {
+      _confirmedFavorites[itemId] = (value: value, observed: true);
+    }
+  }
 
   /// The server now holds [value]. The change ends if that's what was asked.
   void confirmFavorite(String itemId, bool value) {
-    _confirmedFavorites[itemId] = value;
+    observeFavoriteWhilePending(itemId, value);
     final settles = _pendingFavorites[itemId] == value;
     if (settles || _isServerChannelKey(itemId)) _itemRevisions[itemId] = ++_revision;
     if (!settles) return;
@@ -120,12 +142,13 @@ class UserDataSync extends ChangeNotifier {
     _confirmedFavorites.remove(itemId);
   }
 
-  /// Drops the change and shows what the server last confirmed.
-  void failFavoriteChange(String itemId) {
+  /// Drops the change and restores the favorite shown to the viewer.
+  void failFavoriteChange(String itemId, {bool? displayedFavorite}) {
     final confirmed = _confirmedFavorites.remove(itemId);
     if (_pendingFavorites.remove(itemId) == null) return;
     if (!_isServerChannelKey(itemId)) _itemRevisions[itemId] = ++_revision;
-    if (confirmed != null) _publishFavoriteDisplay(itemId, confirmed);
+    final restored = displayedFavorite ?? confirmed?.value;
+    if (restored != null) _publishFavoriteDisplay(itemId, restored);
   }
 
   // Local display changes leave the last confirmed channel read revision intact.
@@ -212,8 +235,10 @@ class UserDataSync extends ChangeNotifier {
 
   /// Returns [item] itself when nothing newer is known, so callers can compare
   /// with `identical` and skip rebuilding a list that did not move.
+  /// A [favoriteOverride] replaces stored scoped data after pending edits.
   AggregatedItem apply(AggregatedItem item, {
     bool? Function(AggregatedItem)? favoriteFallback,
+    bool? Function(AggregatedItem)? favoriteOverride,
   }) {
     final original = _userData[item.id];
     final scopedKey = channelFavoriteKey(item.rawData) ??
@@ -221,7 +246,10 @@ class UserDataSync extends ChangeNotifier {
             ? serverChannelKey(_channelServerId(item.serverId), item.id)
             : null);
     final scopedFavorite = scopedKey is String
-        ? favoriteFor(scopedKey) ?? favoriteFallback?.call(item)
+        ? pendingFavorite(scopedKey) ??
+              favoriteOverride?.call(item) ??
+              favoriteFor(scopedKey) ??
+              favoriteFallback?.call(item)
         : null;
     if (original == null && scopedFavorite == null) return item;
     final patch = <String, dynamic>{...?original};
@@ -251,11 +279,21 @@ class UserDataSync extends ChangeNotifier {
   /// stable for the caches that key off it.
   List<AggregatedItem> applyAll(List<AggregatedItem> items, {
     bool? Function(AggregatedItem)? favoriteFallback,
+    bool? Function(AggregatedItem)? favoriteOverride,
   }) {
-    if (_userData.isEmpty && _channelFavorites.isEmpty && favoriteFallback == null) return items;
+    if (_userData.isEmpty &&
+        _channelFavorites.isEmpty &&
+        favoriteFallback == null &&
+        favoriteOverride == null) {
+      return items;
+    }
     List<AggregatedItem>? patched;
     for (var i = 0; i < items.length; i++) {
-      final updated = apply(items[i], favoriteFallback: favoriteFallback);
+      final updated = apply(
+        items[i],
+        favoriteFallback: favoriteFallback,
+        favoriteOverride: favoriteOverride,
+      );
       if (identical(updated, items[i])) continue;
       patched ??= List<AggregatedItem>.of(items);
       patched[i] = updated;
@@ -271,7 +309,7 @@ class UserDataSync extends ChangeNotifier {
   ) async {
     final all = <String>{
       for (final id in itemIds)
-        if (id.isNotEmpty && !_isServerChannelKey(id)) id,
+        if (id.isNotEmpty && !_isInternalFavoriteKey(id)) id,
     }.toList();
     // A server that reads items one at a time narrows the list to what may
     // have changed (Silo).
@@ -304,7 +342,7 @@ class UserDataSync extends ChangeNotifier {
             if (raw is! Map) continue;
             final id = raw['Id']?.toString();
             final userData = raw['UserData'];
-            if (id == null || id.isEmpty || _isServerChannelKey(id) || userData is! Map) continue;
+            if (id == null || id.isEmpty || _isInternalFavoriteKey(id) || userData is! Map) continue;
             changes[id] = Map<String, dynamic>.from(userData);
             if (userData['IsFavorite'] is bool && MediaStreamResolver.isLiveTvItem(raw)) {
               final key = serverChannelKeyFor(client, id);
@@ -339,7 +377,7 @@ class UserDataSync extends ChangeNotifier {
       for (final entry in event.userDataList) {
         final id = entry['ItemId']?.toString();
         // Preserve the app-owned channel key namespace at the server boundary.
-        if (id == null || id.isEmpty || _isServerChannelKey(id)) continue;
+        if (id == null || id.isEmpty || _isInternalFavoriteKey(id)) continue;
         final patch = Map<String, dynamic>.from(entry)..remove('ItemId');
         if (patch.isNotEmpty) changes[id] = patch;
         if (serverId != null && patch['IsFavorite'] is bool) {

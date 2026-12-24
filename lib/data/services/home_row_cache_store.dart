@@ -17,6 +17,8 @@ import '../models/home_row.dart';
 class HomeRowCacheStore {
   static const _fileName = 'home_rows_cache.json';
 
+  static const _favoriteKeyFields = ['ChannelFavoriteSyncKey', 'PlexFavoriteSyncKey'];
+
   static const _maxAge = Duration(days: 3);
 
   /// Rows whose items are only true for the minutes they describe. Replaying
@@ -110,10 +112,29 @@ class HomeRowCacheStore {
     'title': row.title,
     'rowType': row.rowType.name,
     'totalCount': row.totalCount,
-    'items': row.items
-        .map((i) => {'id': i.id, 'serverId': i.serverId, 'rawData': i.rawData})
-        .toList(growable: false),
+    'items': row.items.map(_itemToJson).toList(growable: false),
   };
+
+  Map<String, dynamic> _itemToJson(AggregatedItem item) {
+    final rawData = item.rawData;
+    // Only store app-assigned keys in the cache's own metadata. Raw server
+    // fields, including those in older cache files, cannot become tags.
+    final favoriteKeys = <String, String>{
+      for (final field in _favoriteKeyFields)
+        if (rawData[field] case (key: final String key)) field: key,
+    };
+    return {
+      'id': item.id,
+      'serverId': item.serverId,
+      'rawData': _withoutFavoriteKeys(rawData),
+      if (favoriteKeys.isNotEmpty) 'favoriteKeys': favoriteKeys,
+    };
+  }
+
+  Map<String, dynamic> _withoutFavoriteKeys(Map<String, dynamic> rawData) {
+    if (!_favoriteKeyFields.any(rawData.containsKey)) return rawData;
+    return Map.of(rawData)..removeWhere((field, _) => _favoriteKeyFields.contains(field));
+  }
 
   HomeRow? _rowFromJson(Map<String, dynamic> json) {
     final id = json['id']?.toString();
@@ -138,13 +159,21 @@ class HomeRowCacheStore {
         final m = raw.cast<String, dynamic>();
         final itemId = m['id']?.toString();
         final serverId = m['serverId']?.toString();
-        final rawData = m['rawData'];
-        if (itemId == null || serverId == null || rawData is! Map) continue;
+        final data = m['rawData'];
+        if (itemId == null || serverId == null || data is! Map) continue;
+        var rawData = _withoutFavoriteKeys(data.cast<String, dynamic>());
+        if (m['favoriteKeys'] case final Map favoriteKeys) {
+          rawData = {
+            ...rawData,
+            for (final field in _favoriteKeyFields)
+              if (favoriteKeys[field] case final String key) field: (key: key),
+          };
+        }
         items.add(
           AggregatedItem(
             id: itemId,
             serverId: serverId,
-            rawData: rawData.cast<String, dynamic>(),
+            rawData: rawData,
           ),
         );
       }

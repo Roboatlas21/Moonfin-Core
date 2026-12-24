@@ -3,6 +3,7 @@ import 'package:server_core/server_core.dart';
 
 import '../../preference/user_preferences.dart';
 import '../services/user_data_sync.dart';
+import '../services/plex_live_tv_favorites.dart';
 
 class ItemMutationRepository {
   final MediaServerClient _client;
@@ -21,8 +22,15 @@ class ItemMutationRepository {
   Future<void> setFavorite(String itemId, {
     required bool isFavorite,
     bool isChannel = false,
+    String? expectedChannelKey,
   }) async {
-    final stateId = isChannel ? serverChannelKeyFor(_client, itemId) : itemId;
+    final stateId = isChannel && _client.serverType != ServerType.plex
+        ? serverChannelKeyFor(_client, itemId)
+        : PlexLiveTvFavorites.syncKey(_client, itemId);
+    if (expectedChannelKey != null && isPlexLiveTvChannel(_client, itemId) &&
+        expectedChannelKey != stateId) {
+      throw StateError('Plex channel changed since this row was loaded');
+    }
     userDataSync.requestFavorite(stateId, isFavorite);
     final session = userDataSync.session;
     final key = '$session:$stateId';
@@ -35,27 +43,53 @@ class ItemMutationRepository {
   }
 
   Future<void> _syncFavorite(String itemId, String stateId, int session, String key) async {
+    final plexChannel = isPlexLiveTvChannel(_client, itemId);
     try {
       // Lets setFavorite store this run before it can finish and remove it.
       await Future<void>.value();
       while (userDataSync.session == session) {
         final wanted = userDataSync.pendingFavorite(stateId);
         if (wanted == null) return;
-        if (wanted == userDataSync.confirmedFavorite(stateId)) {
+        // Plex's account list can change without refreshing this connection's
+        // local favorite flag. Its save checks the cloud list before any PUT.
+        if (!plexChannel && wanted == userDataSync.confirmedFavorite(stateId)) {
           userDataSync.confirmFavorite(stateId, wanted);
           return;
         }
+        var observedThisAttempt = false;
         try {
-          if (wanted) {
+          if (plexChannel) {
+            await PlexLiveTvFavorites.setFavorite(
+              _client,
+              itemId,
+              isFavorite: wanted,
+              expectedSyncKey: stateId,
+              onCloudFavoriteRead: (value) {
+                observedThisAttempt = true;
+                userDataSync.observeFavoriteWhilePending(stateId, value);
+              },
+            );
+          } else if (wanted) {
             await _client.userLibraryApi.markFavorite(itemId);
           } else {
             await _client.userLibraryApi.unmarkFavorite(itemId);
           }
         } catch (error, stackTrace) {
           if (userDataSync.session != session) return;
-          final confirmed = userDataSync.confirmedFavorite(stateId) ?? !wanted;
-          userDataSync.failFavoriteChange(stateId);
-          throw _FavoriteSyncFailure(error, stackTrace, confirmed: confirmed);
+          final confirmed = userDataSync.confirmedFavorite(stateId, observedOnly: plexChannel);
+          // A verified account list can restore the heart while this edit still fails.
+          final displayedFavorite = plexChannel && !observedThisAttempt
+              ? PlexLiveTvFavorites.cachedFavoriteFor(
+                  _client, itemId, stateId, verifiedOnly: true,
+                )
+              : null;
+          userDataSync.failFavoriteChange(
+            stateId,
+            displayedFavorite: displayedFavorite,
+          );
+          throw _FavoriteSyncFailure(
+            error, stackTrace, confirmed: plexChannel ? confirmed : (confirmed ?? !wanted),
+          );
         }
         if (userDataSync.session != session) return;
         userDataSync.confirmFavorite(stateId, wanted);
@@ -148,5 +182,5 @@ class _FavoriteSyncFailure {
 
   final Object error;
   final StackTrace stackTrace;
-  final bool confirmed;
+  final bool? confirmed;
 }

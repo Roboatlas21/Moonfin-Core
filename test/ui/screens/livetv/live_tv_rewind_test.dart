@@ -10,6 +10,7 @@ import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:playback_core/playback_core.dart';
 import 'package:server_core/server_core.dart';
+import 'package:server_plex/server_plex.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:moonfin/auth/models/user.dart';
@@ -17,6 +18,7 @@ import 'package:moonfin/auth/repositories/user_repository.dart';
 import 'package:moonfin/data/models/aggregated_item.dart';
 import 'package:moonfin/data/services/log_service.dart';
 import 'package:moonfin/data/services/media_server_client_factory.dart';
+import 'package:moonfin/data/services/plex_live_tv_favorites.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
@@ -26,6 +28,7 @@ import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_channel_cell.dart';
+import 'package:moonfin/ui/screens/livetv/live_tv_channel_player_loader.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_player_screen.dart';
 import 'package:moonfin/ui/screens/playback/appletv_livetv_player_host_screen.dart';
@@ -295,6 +298,84 @@ void main() {
     expect(find.text(l10n.noProgramData), findsNothing);
   });
 
+  testWidgets('the channel loader localizes the error after the viewer changes', (tester) async {
+    const locale = Locale('es');
+    final strings = await AppLocalizations.delegate.load(locale);
+    final api = GetIt.instance<MediaServerClient>().liveTvApi;
+    final lineup = Completer<Map<String, dynamic>>();
+    when(() => api.getChannels(
+      fields: 'ImageTags,UserData', enableTotalRecordCount: false, userId: 'user',
+    )).thenAnswer((_) => lineup.future);
+
+    await tester.pumpWidget(const MaterialApp(
+      locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: [locale],
+      home: LiveTvChannelPlayerLoader(channelId: 'channel-plex-news'),
+    ));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    userDataSync.reset();
+    lineup.complete({'Items': []});
+    await tester.pumpAndSettle();
+
+    expect(find.text(strings.failedToLoad), findsOneWidget);
+  });
+
+  testWidgets('opening a Plex channel by ID refreshes its favorite without holding playback', (tester) async {
+    const id = 'channel-plex-news';
+    const device = DeviceInfo(id: 'device', name: 'Test', appName: 'Moonfin', appVersion: '1');
+    final client = GetIt.instance<MediaServerClient>();
+    when(() => client.serverType).thenReturn(ServerType.plex);
+    when(() => client.deviceInfo).thenReturn(device);
+    final api = client.liveTvApi;
+    when(() => api.getChannels(
+      fields: 'ImageTags,UserData', enableTotalRecordCount: false, userId: 'user',
+    )).thenAnswer((_) async => {
+      'Items': [{'Id': id, 'Name': 'Plex News', 'Type': 'TvChannel'}],
+    });
+    GetIt.instance<UserRepository>().setCurrentUser(PrivateUser(
+      id: 'user', name: 'Viewer', serverId: 'plex', accessToken: 'pms-token',
+      plexToken: 'account-token', lastUsed: DateTime(2026),
+    ));
+    final cloudReply = Completer<void>();
+    final cloud = Dio()..interceptors.add(InterceptorsWrapper(
+      onRequest: (request, handler) async {
+        await cloudReply.future;
+        handler.resolve(Response(requestOptions: request, data: {
+          'MediaContainer': {
+            'FavoriteChannel': [{'source': 'provider://tv.plex.provider.epg', 'id': 'news'}],
+          },
+        }));
+      },
+    ));
+    PlexLiveTvFavorites.resetForTesting();
+    PlexLiveTvFavorites.testApi = PlexLiveTvFavoritesApi(dio: cloud);
+    addTearDown(() {
+      PlexLiveTvFavorites.resetForTesting();
+      cloud.close();
+    });
+
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: [Locale('en')],
+      home: LiveTvChannelPlayerLoader(channelId: id),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(manager.playedChannelIds, [id]);
+    expect(find.byTooltip(l10n.favoriteChannel), findsOneWidget);
+
+    cloudReply.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byTooltip(l10n.unfavoriteChannel), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   void useSavedPlexAccount() {
     final client = GetIt.instance<MediaServerClient>();
     when(() => client.baseUrl).thenReturn('https://plex.tv');
@@ -442,6 +523,88 @@ void main() {
 
   for (final native in [false, true]) {
     final player = native ? 'native' : 'Flutter';
+    testWidgets('$player keeps the verified Plex DVR heart over an older update', (tester) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+      const id = 'channel-2-4';
+      const device = DeviceInfo(id: 'device', name: 'Test', appName: 'Moonfin', appVersion: '1');
+      const station = {
+        'Id': id,
+        'Type': 'TvChannel',
+        'Name': 'News',
+        'PlexFavoriteSource': 'server://pms-a/epg',
+        'PlexFavoriteId': '4',
+      };
+      final client = GetIt.instance<MediaServerClient>();
+      final other = _Client();
+      when(() => client.serverType).thenReturn(ServerType.plex);
+      when(() => client.deviceInfo).thenReturn(device);
+      when(() => other.serverType).thenReturn(ServerType.plex);
+      when(() => other.userId).thenReturn('user');
+      when(() => other.deviceInfo).thenReturn(device);
+      GetIt.instance<UserRepository>().setCurrentUser(PrivateUser(
+        id: 'user', name: 'Viewer', serverId: 'plex-cloud-viewer',
+        accessToken: 'pms-token', plexToken: 'account-token', lastUsed: DateTime(2026),
+      ));
+
+      var favorites = <Map<String, dynamic>>[];
+      final writes = <List<dynamic>>[];
+      final cloud = Dio()..interceptors.add(InterceptorsWrapper(
+        onRequest: (request, handler) {
+          if (request.method == 'PUT') writes.add(request.data as List);
+          handler.resolve(Response(requestOptions: request, data: {
+            'MediaContainer': {'FavoriteChannel': favorites},
+          }));
+        },
+      ));
+      PlexLiveTvFavorites.resetForTesting();
+      PlexLiveTvFavorites.testApi = PlexLiveTvFavoritesApi(dio: cloud);
+      addTearDown(() {
+        PlexLiveTvFavorites.resetForTesting();
+        cloud.close();
+      });
+
+      final channel = (await tester.runAsync(() async {
+        final oldRow = PlexLiveTvFavorites.applyToItem(client, station);
+        final key = channelFavoriteKey(oldRow)!;
+        await PlexLiveTvFavorites.refresh(client);
+        favorites = [{'source': station['PlexFavoriteSource'], 'id': '4'}];
+        await PlexLiveTvFavorites.refresh(other);
+        expect(userDataSync.favoriteFor(key), isFalse);
+        return GuideChannel.fromRawItem(PlexLiveTvFavorites.applyToItem(client, station));
+      }))!;
+      expect(channel.isFavorite, isTrue);
+
+      final metadata = native ? prepareNativePlayer(tester) : null;
+      if (metadata == null) {
+        await pumpPlayer(tester, channels: [channel]);
+      } else {
+        await pumpNativeHost(tester, [channel]);
+      }
+      Future<void> expectFavorite() async {
+        if (metadata == null) {
+          expect(find.byTooltip(l10n.unfavoriteChannel), findsOneWidget);
+        } else {
+          await sendNativeAction(tester, {'event': 'requestChannelList'});
+          final card = (metadata['channelList'] as List).single as Map;
+          expect(card['isFavorite'], isTrue);
+        }
+      }
+      await expectFavorite();
+      userDataSync.publish('unrelated-episode', {'Played': true});
+      await tester.pump();
+      await expectFavorite();
+
+      if (native) {
+        await sendNativeAction(tester, {'event': 'toggleFavorite'});
+      } else {
+        await tester.tap(find.byTooltip(l10n.unfavoriteChannel));
+      }
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(writes, [isEmpty]);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('$player prewarm follows a Favorites First reorder', (tester) async {
       final prefs = GetIt.instance<UserPreferences>();
       await prefs.set(UserPreferences.liveTvChannelSortBy, ChannelSortBy.favoritesFirst);
