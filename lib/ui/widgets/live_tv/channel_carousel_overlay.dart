@@ -656,7 +656,11 @@ class _ChannelCarouselOverlayState extends State<ChannelCarouselOverlay>
     final index = _playingIndex;
     if (index < 0 && !lineupChanged) return;
     _center = math.max(0, index);
-    if (_ownsPrewarm) _prewarm.tuned(_channels, _centeredId, index: _center);
+    if (_ownsPrewarm) {
+      _prewarm.tuned(_channels, _centeredId, index: _center);
+    } else {
+      _prewarm.resetBrowseCenter(_center);
+    }
     if (_channels.isEmpty) return;
     if (lineupChanged) _updateHeader();
     _scheduleHeader();

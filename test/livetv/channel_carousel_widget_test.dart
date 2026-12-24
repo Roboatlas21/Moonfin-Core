@@ -320,6 +320,42 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('recentering an adopted carousel does not start a browse preload', (tester) async {
+    final client = _CarouselClient();
+    final channels = _guideChannels(32);
+    final vm = _CarouselGuide(client, channels)..ready = true;
+    vm._loaded.addAll(channels.skip(1).map((channel) => channel.id));
+    final prewarm = ChannelCarouselPrewarm(client, viewModelFactory: (_) => vm);
+
+    Widget overlay(int index, int revision) => MaterialApp(
+      theme: AppTheme.buildTheme(ThemeRegistry.active),
+      home: ChannelCarouselOverlay(
+        client: client,
+        channels: channels,
+        currentChannelId: channels[index].id,
+        playbackIndex: index,
+        selectionRevision: revision,
+        prewarm: prewarm,
+        onChannelSelected: (_) {},
+        onDismiss: () {},
+        onShowControls: () {},
+      ),
+    );
+
+    await tester.pumpWidget(overlay(12, 0));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(overlay(11, 1));
+    await tester.pumpAndSettle();
+    expect(vm.requests.expand((ids) => ids), isNot(contains('ch0')));
+
+    vm.requests.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(vm.requests.expand((ids) => ids), contains('ch0'));
+    await tester.pumpWidget(const SizedBox.shrink());
+    prewarm.dispose();
+  });
+
   testWidgets('open carousel cards follow favorite changes', (tester) async {
     userDataSync.reset();
     addTearDown(userDataSync.reset);
