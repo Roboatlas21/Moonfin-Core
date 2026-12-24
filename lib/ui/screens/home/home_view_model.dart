@@ -19,6 +19,7 @@ import '../../../data/repositories/multi_server_repository.dart';
 import '../../../data/repositories/user_views_repository.dart';
 import '../../../data/utils/latest_media_row_normalizer.dart';
 import '../../../data/services/connectivity_service.dart';
+import '../../../data/services/media_server_client_factory.dart';
 import '../../../data/services/plex_live_tv_favorites.dart';
 import '../../../data/services/home_row_cache_store.dart';
 import '../../../data/services/row_data_source.dart';
@@ -116,6 +117,7 @@ class HomeViewModel extends ChangeNotifier {
       row.isLoading && row.items.isEmpty && _emptySectionIds.contains(row.id);
 
   bool _isLoading = false;
+  bool? _cloudKidsModeAtLoad;
   bool get isLoading => _isLoading;
   Future<void> _loadDone = Future<void>.value();
   bool _disposed = false;
@@ -123,6 +125,7 @@ class HomeViewModel extends ChangeNotifier {
   Future<void>? _returnCloudFavorites;
   bool _liveTvFavoritesReloadPending = false;
   int _homeLoadGeneration = 0;
+  int _lastFullHomeLoadGeneration = 0;
   Future<void> _bgMerge = Future<void>.value();
   bool _bgMergeInFlight = false;
   bool _bgResumeRefreshInFlight = false;
@@ -163,6 +166,11 @@ class HomeViewModel extends ChangeNotifier {
   bool get _multiServerEnabled =>
       !_isOffline && _prefs.get(UserPreferences.enableMultiServerLibraries);
 
+  bool get _cloudOnlyPlex => isCloudOnlyPlexClient(_client);
+
+  /// Whether this connection is Plex Free TV without a media server.
+  bool get isCloudOnlyPlex => _cloudOnlyPlex;
+
   /// Whether a stored address is the server this client is on, ignoring the
   /// harmless ways the two spellings differ, such as a trailing slash or the
   /// `/web/index.html` the dashboard runs under.
@@ -193,27 +201,76 @@ class HomeViewModel extends ChangeNotifier {
   /// loads and pages from, by row id.
   Map<String, ServerUserSession> _otherServerRows = const {};
 
-  Future<Map<String, ServerUserSession>> _findOtherServerRows(
-    List<HomeSectionConfig> configs,
-  ) async {
-    final foreign = configs.where(
-      (c) =>
-          c.pluginSource == HomeSectionPluginSource.collections &&
-          !_isThisServer(c.serverId),
-    );
-    if (foreign.isEmpty) return const {};
+  // Cloud Home can reuse cached library rows only for the same signed-in accounts.
+  Map<String, String> _cloudLibraryUsers = const {};
+  int _cloudLibraryGeneration = 0;
+  bool get _hasCloudHomeLibrary =>
+      _multiServerEnabled && _cloudLibraryUsers.isNotEmpty;
+
+  Future<Map<String, ServerUserSession>> _otherLibrarySessions() async {
     try {
-      final sessions = {
-        for (final s in await _multiServerRepo.getLoggedInServers())
-          normalizeServerBaseUrl(s.client.baseUrl): s,
-      };
       return {
-        for (final c in foreign)
-          c.stableId: ?sessions[normalizeServerBaseUrl(c.serverId ?? '')],
+        for (final s in await _multiServerRepo.getLoggedInServers())
+          if (!s.server.cloudOnly && !_isThisServer(s.client.baseUrl))
+            normalizeServerBaseUrl(s.client.baseUrl): s,
       };
     } catch (_) {
       return const {};
     }
+  }
+
+  Future<void> _resolveOtherServerRows(List<HomeSectionConfig> configs) async {
+    final foreign = configs.where(
+      (c) =>
+          c.isPluginDynamic &&
+          c.pluginSource == HomeSectionPluginSource.collections &&
+          !_isThisServer(c.serverId),
+    );
+    final needsSessions = _cloudOnlyPlex ? _multiServerEnabled : foreign.isNotEmpty;
+    final sessions = needsSessions
+        ? await _otherLibrarySessions()
+        : const <String, ServerUserSession>{};
+    if (_cloudOnlyPlex) {
+      _cloudLibraryUsers = {
+        for (final url in sessions.keys.sorted()) url: sessions[url]!.userId,
+      };
+    }
+    _otherServerRows = {
+      for (final c in foreign)
+        c.stableId: ?sessions[normalizeServerBaseUrl(c.serverId ?? '')],
+    };
+  }
+
+  bool _canShowOnCloudHome(HomeSectionConfig config, bool kidsMode) {
+    if (config.isPluginDynamic) {
+      return _otherServerRows.containsKey(config.stableId);
+    }
+    final type = config.type;
+    if ((!kidsMode && type == HomeSectionType.onNow) ||
+        _isSeerrSectionType(type) ||
+        _isTmdbSectionType(type) ||
+        externalCharts.containsKey(type) ||
+        type == HomeSectionType.mdblistWatchingNow) {
+      return true;
+    }
+    // Only these built-ins have a multi-server loader. The media bar and
+    // other active-server sections have no library to query on plex.tv.
+    if (!_hasCloudHomeLibrary) return false;
+    return _isFavoriteSectionType(type) ||
+        _isAudioSectionType(type) ||
+        switch (type) {
+          HomeSectionType.resume ||
+          HomeSectionType.resumeAudio ||
+          HomeSectionType.nextUp ||
+          HomeSectionType.latestMedia ||
+          HomeSectionType.playlists ||
+          HomeSectionType.collections ||
+          HomeSectionType.genres ||
+          HomeSectionType.studios ||
+          HomeSectionType.libraryTilesSmall ||
+          HomeSectionType.libraryButtons => true,
+          _ => false,
+        };
   }
 
   String _homeCacheKey() {
@@ -226,7 +283,10 @@ class HomeViewModel extends ChangeNotifier {
     // an offline home (and vice versa).
     final offline = _isOffline;
     final shape = RowDataSource.fieldShapeToken;
-    return '$_serverId|$userId|$sections|$multiServer|$merge|$blocked|offline:$offline|fields:$shape';
+    final cloudSources = _cloudLibraryUsers.isEmpty
+        ? ''
+        : '|sources:${jsonEncode(_cloudLibraryUsers)}|kids:${_prefs.get(UserPreferences.kidsModeEnabled)}';
+    return '$_serverId|$userId|$sections|$multiServer|$merge|$blocked|offline:$offline|fields:$shape$cloudSources';
   }
 
   /// Called again when the resume and next up rows refresh on their own, or
@@ -411,18 +471,30 @@ class HomeViewModel extends ChangeNotifier {
     }
     newSectionsOnly = newSectionsOnly && _rows.isNotEmpty;
     if (newSectionsOnly) preserveExisting = true;
-    _homeLoadGeneration++;
+    final generation = ++_homeLoadGeneration;
     _isLoading = true;
     final done = Completer<void>();
     _loadDone = done.future;
-    if (!newSectionsOnly) {
-      _mediaBarViewModel.load(force: forceRefresh);
-      _rowOffsets.clear();
-      _multiServerRepo.clearOffsets();
-      _rowsPagedThisLoad.clear();
-    }
+    if (!newSectionsOnly && !_cloudOnlyPlex) _mediaBarViewModel.load(force: forceRefresh);
     notifyListeners();
     try {
+      if (_cloudOnlyPlex) {
+        final previousUsers = _cloudLibraryUsers;
+        await _resolveOtherServerRows(_prefs.activeHomeSectionConfigs);
+        if (!mapEquals(previousUsers, _cloudLibraryUsers)) {
+          _cloudLibraryGeneration++;
+          _bgMergeInFlight = false;
+          _emptySectionIds.clear();
+          _rows = [];
+          newSectionsOnly = false;
+        }
+      }
+      if (!newSectionsOnly) {
+        _lastFullHomeLoadGeneration = generation;
+        _rowOffsets.clear();
+        _multiServerRepo.clearOffsets();
+        _rowsPagedThisLoad.clear();
+      }
       var hydratedFromCache = false;
       if (_rows.isEmpty) {
         final cached = await _cacheStore.read(_homeCacheKey());
@@ -435,7 +507,22 @@ class HomeViewModel extends ChangeNotifier {
 
       final activeConfigs = _prefs.activeHomeSectionConfigs;
       final fallbackUsed = activeConfigs.isEmpty;
-      final configs = fallbackUsed
+      final cloudKidsMode = _cloudOnlyPlex
+          ? _prefs.get(UserPreferences.kidsModeEnabled)
+          : null;
+      _cloudKidsModeAtLoad = cloudKidsMode;
+      final configs = cloudKidsMode != null
+          ? <HomeSectionConfig>[
+              if (!cloudKidsMode)
+                const HomeSectionConfig(
+                  type: HomeSectionType.liveTv,
+                  enabled: true,
+                  order: 0,
+                ),
+              for (final config in activeConfigs)
+                if (_canShowOnCloudHome(config, cloudKidsMode)) config,
+            ]
+          : fallbackUsed
           ? const [
               HomeSectionConfig(
                 type: HomeSectionType.resume,
@@ -454,7 +541,7 @@ class HomeViewModel extends ChangeNotifier {
               ),
             ]
           : activeConfigs;
-      _otherServerRows = await _findOtherServerRows(configs);
+      if (!_cloudOnlyPlex) await _resolveOtherServerRows(configs);
       final showFavoritesRows = _prefs.get(
         UserPreferences.displayFavoritesRows,
       );
@@ -549,7 +636,7 @@ class HomeViewModel extends ChangeNotifier {
         _watchingNowTimer = null;
       }
 
-      if (!sections.contains(HomeSectionType.mediaBar)) {
+      if (!_cloudOnlyPlex && !sections.contains(HomeSectionType.mediaBar)) {
         _mediaBarViewModel.load(force: forceRefresh);
       }
 
@@ -644,8 +731,19 @@ class HomeViewModel extends ChangeNotifier {
             sectionRows = const <HomeRow>[];
           }
         }
+        // A deferred collection can finish after its server was switched off
+        // or its viewer changed. Its saved section is still enabled then.
+        if (_cloudOnlyPlex &&
+            cfg.isPluginDynamic &&
+            (!_hasCloudHomeLibrary || generation < _lastFullHomeLoadGeneration)) {
+          return;
+        }
         final currentConfigs = _prefs.activeHomeSectionConfigs;
-        final isStillActive = currentConfigs.any((c) => c.stableId == cfg.stableId);
+        final isStillActive =
+            (_cloudOnlyPlex &&
+                !_prefs.get(UserPreferences.kidsModeEnabled) &&
+                cfg.type == HomeSectionType.liveTv) ||
+            currentConfigs.any((c) => c.stableId == cfg.stableId);
         if (!isStillActive) return;
         // Cleanup runs even when the load failed, so the section's loading
         // placeholder is cleared instead of spinning forever.
@@ -1133,13 +1231,23 @@ class HomeViewModel extends ChangeNotifier {
     }
   }
 
+  Future<void> refreshForPreferenceChange({required bool layoutChanged}) async {
+    // Cloud Home builds its Live TV rows only when Kids Mode is off.
+    final previousMode = _cloudKidsModeAtLoad;
+    if (layoutChanged ||
+        (previousMode != null &&
+            previousMode != _prefs.get(UserPreferences.kidsModeEnabled))) {
+      await refresh();
+    }
+  }
+
   Future<void> refresh({
     bool preserveExisting = true,
     bool newMediaBar = false,
     bool newSectionsOnly = false,
   }) async {
     if (newMediaBar) {
-      unawaited(_mediaBarViewModel.load(force: true));
+      if (!_cloudOnlyPlex) unawaited(_mediaBarViewModel.load(force: true));
       // The user asked for a fresh Home, so the libraries are read again too.
       final getIt = GetIt.instance;
       if (getIt.isRegistered<GameLibraryRegistry>()) {
@@ -1166,7 +1274,7 @@ class HomeViewModel extends ChangeNotifier {
       await _loadDone;
     }
     await Future.wait([
-      _refreshResumeRows(),
+      if (!_cloudOnlyPlex || _hasCloudHomeLibrary) _refreshResumeRows(),
       _refreshOnNowRows(),
       if (!_disposed &&
           (_client.userId ?? '') == _ownerUserId &&
@@ -1448,6 +1556,7 @@ class HomeViewModel extends ChangeNotifier {
       final section = cfg.pluginSection;
       if (section == null || section.isEmpty) return const [];
       final other = _otherServerRows[cfg.stableId];
+      if (_cloudOnlyPlex && (other == null || !_multiServerEnabled)) return [];
       final row = await _dataSourceFor(other).loadDynamicSection(
         rowId: cfg.stableId,
         section: section,
@@ -1901,10 +2010,13 @@ class HomeViewModel extends ChangeNotifier {
                 ),
         ];
       case HomeSectionType.liveTv:
-        try {
-          if (!await _dataSource.hasLiveTvChannels()) return [];
-        } catch (_) {
-          return [];
+        // Keep Live TV visible even if the Cloud lineup is unavailable.
+        if (!_cloudOnlyPlex) {
+          try {
+            if (!await _dataSource.hasLiveTvChannels()) return [];
+          } catch (_) {
+            return [];
+          }
         }
         final rows = <HomeRow>[
           HomeRow(
@@ -2742,7 +2854,10 @@ class HomeViewModel extends ChangeNotifier {
   }
 
   Future<void> _loadResumeAndNextUpInBackground() {
-    if (_bgMergeInFlight) return Future<void>.value();
+    if (_bgMergeInFlight || (_cloudOnlyPlex && !_hasCloudHomeLibrary)) {
+      return Future<void>.value();
+    }
+    final libraryGeneration = _cloudLibraryGeneration;
     _bgMergeInFlight = true;
     return _bgMerge = () async {
       try {
@@ -2759,7 +2874,10 @@ class HomeViewModel extends ChangeNotifier {
             'next up',
             () => _multiServerRepo.getAggregatedNextUp(),
           );
-          _applyMergedResumeRows(await resumeFuture, await nextUpFuture);
+          final resume = await resumeFuture;
+          final nextUp = await nextUpFuture;
+          if (_disposed || libraryGeneration != _cloudLibraryGeneration) return;
+          _applyMergedResumeRows(resume, nextUp);
         } else {
           final resumeFuture = _loadRowOrNull(
             'resume',
@@ -2774,7 +2892,9 @@ class HomeViewModel extends ChangeNotifier {
       } catch (e) {
         debugPrint('[Home] Merged resume and next up load failed: $e');
       } finally {
-        _bgMergeInFlight = false;
+        if (libraryGeneration == _cloudLibraryGeneration) {
+          _bgMergeInFlight = false;
+        }
       }
     }();
   }

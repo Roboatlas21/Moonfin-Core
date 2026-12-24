@@ -12,6 +12,7 @@ import 'package:server_core/server_core.dart';
 
 import '../../../data/models/aggregated_item.dart';
 import '../../../data/repositories/multi_server_repository.dart';
+import '../../../data/services/media_server_client_factory.dart';
 import '../../../data/repositories/seerr_repository.dart';
 import '../../../data/services/seerr/seerr_discover_sliders.dart';
 import '../../../data/utils/playlist_utils.dart';
@@ -110,6 +111,9 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen> {
   bool _serverHasLiveTv = true;
 
   /// Read once: who is signed in doesn't change while this screen is open.
+  final bool _cloudOnlyPlex = isCloudOnlyPlexClient(
+    GetIt.instance<MediaServerClient>(),
+  );
   final bool _liveTvOnAnyServer = liveTvOnAnySignedInServer();
   final bool _musicOnAnyServer = musicOnAnySignedInServer();
   final bool _playlistsOnAnyServer = playlistsOnAnySignedInServer();
@@ -162,6 +166,17 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen> {
     }
 
     for (final section in _sections) {
+      if (_cloudOnlyPlex) {
+        // A library probe against plex.tv cannot tell whether a row supplied
+        // by another server has content. Live TV still uses the active client.
+        final liveTv = section.type == HomeSectionType.liveTv ||
+            section.type == HomeSectionType.onNow ||
+            section.type == HomeSectionType.activeRecordings;
+        if (_isCollectionSection(section) ||
+            (_otherServerNames.isNotEmpty && !liveTv)) {
+          continue;
+        }
+      }
       final stableId = section.stableId;
       if (section.isBuiltin) {
         switch (section.type) {
@@ -489,9 +504,10 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen> {
     }
   }
 
-  bool _isCollectionsSectionType(HomeSectionType type) {
-    return type == HomeSectionType.collections;
-  }
+  bool _isCollectionSection(HomeSectionConfig section) =>
+      section.type == HomeSectionType.collections ||
+      (section.isPluginDynamic &&
+          section.pluginSource == HomeSectionPluginSource.collections);
 
   bool _isGenresSectionType(HomeSectionType type) {
     return type == HomeSectionType.genres;
@@ -609,6 +625,9 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen> {
       UserPreferences.isTmdbSectionType(type);
 
   bool _isHiddenByRowVisibilityGates(HomeSectionConfig section) {
+    // Free TV pins this row so the guide stays reachable from its Home.
+    if (_cloudOnlyPlex && section.type == HomeSectionType.liveTv) return true;
+
     final showFavoritesRows = _prefs.get(UserPreferences.displayFavoritesRows);
     final showCollectionsRows = _prefs.get(
       UserPreferences.displayCollectionsRows,
@@ -619,15 +638,20 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen> {
 
     final hiddenByFavorites =
         !showFavoritesRows && _isFavoriteSectionType(section.type);
+    final multiServer = _prefs.get(UserPreferences.enableMultiServerLibraries);
+    final hasCollectionSource =
+        !_cloudOnlyPlex ||
+        (multiServer &&
+            (section.isBuiltin
+                ? _otherServerNames.isNotEmpty
+                : _otherServerName(section) != null));
     final hiddenByCollections =
-        !showCollectionsRows &&
-        ((section.isBuiltin && _isCollectionsSectionType(section.type)) ||
-            (section.isPluginDynamic &&
-                section.pluginSource == HomeSectionPluginSource.collections));
+        (!showCollectionsRows || !hasCollectionSource) &&
+        _isCollectionSection(section);
     final hiddenByServer =
         section.pluginSource == HomeSectionPluginSource.collections &&
         _otherServerName(section) != null &&
-        !_prefs.get(UserPreferences.enableMultiServerLibraries);
+        !multiServer;
     final hiddenByGenres =
         !showGenresRows &&
         ((section.isBuiltin && _isGenresSectionType(section.type)) ||
@@ -952,14 +976,20 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen> {
   /// server that couldn't be reached is left out, so its rows are kept.
   Future<Map<String, List<_DiscoveredCollectionRow>>>
   _fetchCollectionsPerServer() async {
+    final multiServer = _prefs.get(UserPreferences.enableMultiServerLibraries);
+    if (_cloudOnlyPlex && !multiServer) {
+      _otherServerNames = const {};
+      return const {};
+    }
     final active = GetIt.instance<MediaServerClient>();
     var others = const <ServerUserSession>[];
     try {
       others = [
         for (final session in await GetIt.instance<MultiServerRepository>()
             .getLoggedInServers())
-          if (normalizeServerBaseUrl(session.client.baseUrl) !=
-              normalizeServerBaseUrl(active.baseUrl))
+          if (!session.server.cloudOnly &&
+              normalizeServerBaseUrl(session.client.baseUrl) !=
+                  normalizeServerBaseUrl(active.baseUrl))
             session,
       ];
     } catch (_) {}
@@ -967,10 +997,13 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen> {
       for (final session in others)
         normalizeServerBaseUrl(session.client.baseUrl): session.server.name,
     };
+    if (_cloudOnlyPlex && !_prefs.get(UserPreferences.displayCollectionsRows)) {
+      return const {};
+    }
 
     final clients = [
-      active,
-      if (_prefs.get(UserPreferences.enableMultiServerLibraries))
+      if (!_cloudOnlyPlex) active,
+      if (multiServer)
         for (final session in others) session.client,
     ];
     final found = await Future.wait(

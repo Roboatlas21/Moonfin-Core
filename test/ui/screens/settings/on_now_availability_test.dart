@@ -11,9 +11,12 @@ import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/screens/settings/home_sections_screen.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
+import 'package:server_plex/server_plex.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _MockClient extends Mock implements MediaServerClient {}
+
+class _MockCloudClient extends _MockClient implements PlexMediaServerClient {}
 
 class _MockLiveTvApi extends Mock implements LiveTvApi {}
 
@@ -105,6 +108,37 @@ void main() {
     expect(find.text('Live TV'), findsNothing);
     expect(find.text('On Now'), findsNothing);
     expect(find.text('Active Recordings'), findsNothing);
+  });
+
+  testWidgets('Free TV hides its fixed Live TV setting and keeps the saved layout', (
+    tester,
+  ) async {
+    final prefs = GetIt.instance<UserPreferences>();
+    HomeSectionConfig liveTvConfig() => prefs.homeSectionsConfig.singleWhere(
+      (section) => section.type == HomeSectionType.liveTv,
+    );
+    final saved = liveTvConfig();
+    final mediaServer = GetIt.instance<MediaServerClient>();
+    final cloud = _MockCloudClient();
+    when(() => cloud.cloudOnly).thenReturn(true);
+    when(() => cloud.userId).thenReturn('user');
+    when(() => cloud.baseUrl).thenReturn('https://plex.tv');
+    when(() => cloud.liveTvApi).thenReturn(liveTv);
+    when(() => liveTv.getRecommendedPrograms(limit: 1, isAiring: true))
+        .thenAnswer((_) async => {'Items': [{'Id': 'program'}]});
+    await GetIt.instance.unregister<MediaServerClient>();
+    GetIt.instance.registerSingleton<MediaServerClient>(cloud);
+    await pump(tester);
+    expect(find.text('Live TV'), findsNothing);
+    expect(tile(tester, 'On Now').onTap, isNotNull);
+    expect(liveTvConfig().enabled, saved.enabled);
+    expect(liveTvConfig().order, saved.order);
+
+    await tester.pumpWidget(const SizedBox());
+    await GetIt.instance.unregister<MediaServerClient>();
+    GetIt.instance.registerSingleton<MediaServerClient>(mediaServer);
+    await pump(tester);
+    expect(tile(tester, 'Live TV').onTap, isNotNull);
   });
 
   testWidgets('airing programs make standalone On Now available', (
