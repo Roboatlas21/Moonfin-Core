@@ -1276,6 +1276,36 @@ void main() {
     });
   }
 
+  for (final visible in [false, true]) {
+    testTvPlayer('a skipped series airing appears when recording controls are visible ($visible)', (tester) async {
+      if (visible) {
+        await GetIt.instance<UserPreferences>().set(UserPreferences.controlsHideDelay, 120000);
+      }
+      final api = stubGuideGroups();
+      final reads = <List<String>>[];
+      var skipped = false;
+      guideRequest(api).thenAnswer(trackedListings(reads, (ids) {
+        final page = airingProgramme('p', 'ard', 'Live news', DateTime.now(),
+            minutesAgo: 1, minutesLeft: 30);
+        return {'Items': [{
+          ...(page['Items'] as List).single as Map<String, dynamic>,
+          if (skipped) 'SeriesTimerId': 'series',
+        }]};
+      }));
+      await pumpPlayer(tester);
+      expect(reads.single, ['ard', 'zdf']);
+      skipped = true;
+      await tester.pump(const Duration(minutes: 1));
+      if (!visible) {
+        expect(reads, hasLength(1));
+        await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expect(reads, [['ard', 'zdf'], ['ard']]);
+      expect(find.byIcon(Icons.fiber_smart_record), findsOneWidget);
+      verify(api.getTimers).called(2);
+    });
+  }
+
   testTvPlayer('refreshing the same airing keeps its recording status while timers load', (tester) async {
     final api = stubGuideGroups();
     guideRequest(api).thenAnswer((_) async {
@@ -2209,11 +2239,12 @@ void main() {
       await tester.pumpAndSettle();
       final before = requests.length;
       await tester.pump(const Duration(minutes: 1));
+      expect(requests, hasLength(before));
       await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
       expect(find.text('Old listings'), findsNothing);
       expect(find.text('New listings'), findsWidgets);
       expect(find.byTooltip(l10n.record), findsOneWidget);
-      expect(requests, hasLength(before));
+      expect(requests.skip(before), [['ard']]);
     });
   }
 

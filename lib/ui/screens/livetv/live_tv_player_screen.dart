@@ -142,6 +142,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   LiveTvRecordingState? _recordingState;
   bool _recordingActionInProgress = false;
   bool _recordingRefreshInProgress = false;
+  bool _recordingListingsDue = false;
   int _programRequestRevision = 0;
   Timer? _programRefreshTimer;
   StreamSubscription<PlayerBackend>? _backendSub;
@@ -1191,6 +1192,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     bool withRecording = true,
     bool forceListings = false,
     Future<void>? tuneListings,
+    Map<String, dynamic>? timerResponse,
   }) async {
     final channelId = _currentChannel.id;
     final revision = ++_programRequestRevision;
@@ -1316,6 +1318,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       final reusedListings = loaded && !((gap || recordingMetadata) && tuneListings == null);
       if (!reusedListings) {
         if (!await fetchListings()) return false;
+        _recordingListingsDue = false;
       } else if (!identical(cached, _currentProgram)) {
         setState(() => _updateCurrentProgram(cached));
       }
@@ -1324,7 +1327,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       if (program == null) return false;
       final Map<String, dynamic> timers;
       try {
-        timers = await _client.liveTvApi.getTimers();
+        timers = timerResponse ?? await _client.liveTvApi.getTimers();
       } catch (_) {
         if (!isCurrent() || _isStopping) return false;
         if (_recordingState != null) setState(() => _recordingState = null);
@@ -1346,6 +1349,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   }
 
   void _updateCurrentProgram(GuideProgram? program) {
+    if (_currentProgram?.id != program?.id) _recordingListingsDue = false;
     if (_currentProgram?.id != program?.id ||
         _currentProgram?.rawData['TimerId'] != program?.rawData['TimerId'] ||
         _currentProgram?.rawData['SeriesTimerId'] != program?.rawData['SeriesTimerId']) {
@@ -1418,7 +1422,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   void _startProgramRefresh() {
     _programRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!_recordingActionInProgress) {
-        unawaited(_fetchCurrentProgram(withRecording: _infoVisible));
+        // A skipped series airing has no matching timer. Only the listing
+        // carries the series ID, so recheck it when the controls are visible.
+        _recordingListingsDue = _carouselPrewarm != null && _canRecordCurrentProgram;
+        unawaited(_fetchCurrentProgram(
+          withRecording: _infoVisible,
+          forceListings: _infoVisible && _recordingListingsDue,
+        ));
       }
     });
   }
@@ -1439,12 +1449,15 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     try {
       final timers = await _client.liveTvApi.getTimers();
       if (!isCurrent()) return;
-      setState(() {
-        _recordingState = LiveTvRecordingState.fromProgram(
-          program.rawData,
-          (timers['Items'] as List?) ?? const [],
-        );
-      });
+      final state = LiveTvRecordingState.fromProgram(
+        program.rawData,
+        (timers['Items'] as List?) ?? const [],
+      );
+      if (_recordingListingsDue && state.timerId == null && state.seriesTimerId == null) {
+        await _fetchCurrentProgram(forceListings: true, timerResponse: timers);
+        return;
+      }
+      setState(() => _recordingState = state);
     } catch (_) {
       final guide = _carouselPrewarm?.viewModel;
       if (guide == null || !isCurrent() || _isStopping) return;
