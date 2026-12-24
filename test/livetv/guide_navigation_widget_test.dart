@@ -1086,6 +1086,23 @@ void main() {
     });
   }
 
+  testTvGuide('Back cancels a tune waiting for opening listings', (tester) async {
+    final gate = Completer<void>();
+    stubListings((ids, _) async {
+      await gate.future;
+      return _schedule(ids);
+    });
+    await pumpRoutedGuide(tester);
+    await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideChannel:0', to: 'GuideChannel:1');
+    await press(tester, LogicalKeyboardKey.select);
+
+    await tester.binding.handlePopRoute();
+    gate.complete();
+    await _pumpFrames(tester);
+    expect(find.text('Player'), findsNothing);
+    expect(_focusedLabel(), 'GuideChannel:0');
+  });
+
   void expectSelection(GuidePlaybackSelection selection, String id, GuideFilterChoice filter) {
     expect(selection.channel.id, id);
     expect(selection.channels.map((channel) => channel.id), ['ch0', 'ch1']);

@@ -1516,6 +1516,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        _openingTune = null;
         if (_consumeBackIfExploring()) return;
         Navigator.of(context).pop();
       },
