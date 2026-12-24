@@ -1342,13 +1342,15 @@ void main() {
     });
   }
 
-  for (final visible in [false, true]) {
-    testTvPlayer('a new cached airing checks skipped series status (visible: $visible)', (tester) async {
+  for (final (visible, gap) in [(false, false), (true, false), (false, true), (true, true)]) {
+    testTvPlayer('a new cached airing checks skipped series status (visible: $visible, gap: $gap)', (tester) async {
       final api = stubGuideGroups();
       final reads = <List<String>>[];
       guideRequest(api).thenAnswer(trackedListings(reads, (_) {
-        final id = reads.length == 1 ? 'first' : 'next';
-        final page = airingProgramme(id, 'ard', id, DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+        final initial = reads.length == 1;
+        final id = initial && !gap ? 'first' : 'next';
+        final page = airingProgramme(id, 'ard', id, DateTime.now(),
+            minutesAgo: initial && gap ? -5 : 1, minutesLeft: 30);
         return {'Items': [{
           ...(page['Items'] as List).single as Map<String, dynamic>,
           if (reads.length > 2) 'SeriesTimerId': 'series',
@@ -1358,16 +1360,16 @@ void main() {
       await openCarousel(tester, ['ard', 'zdf']);
       final warm = tester.widget<ChannelCarouselOverlay>(find.byType(ChannelCarouselOverlay)).prewarm!;
       await pressAndSettle(tester, LogicalKeyboardKey.escape);
+      if (visible) {
+        await GetIt.instance<UserPreferences>().set(UserPreferences.controlsHideDelay, 120000);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+      }
       // Advance the cache independently of the player's minute timer.
       final now = DateTime.now();
       await warm.viewModel.replacePrograms(
         channelIds: ['ard'], from: now.subtract(const Duration(minutes: 15)),
         to: now.add(const Duration(hours: 2)),
       );
-      if (visible) {
-        await GetIt.instance<UserPreferences>().set(UserPreferences.controlsHideDelay, 120000);
-        await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
-      }
       await tester.pump(const Duration(minutes: 1));
       if (!visible) {
         expect(reads, hasLength(2));

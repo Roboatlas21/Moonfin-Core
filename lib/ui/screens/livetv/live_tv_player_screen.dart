@@ -1256,7 +1256,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       final scheduleGap = guide != null && selectedStart != null && selectedEnd != null &&
           (playbackTime.isBefore(selectedStart) || !playbackTime.isBefore(selectedEnd));
       if (items.isEmpty || scheduleGap) {
-        setState(() => _updateCurrentProgram(null));
+        setState(() {
+          _updateCurrentProgram(null);
+          // A cached future airing can start without a new server request.
+          _recordingListingsDue = scheduleGap;
+        });
         return false;
       }
       if (selected == null || selectedStart == null || selectedEnd == null) {
@@ -1316,8 +1320,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
              _recordingState?.seriesTimerId != null)));
       // A skipped series airing has no matching timer. Check the airing we
       // just selected, since the previous programme may have ended.
-      // An empty schedule gaining its first programme already fetched it.
-      final recordingDue = minuteRefresh && _currentProgram != null && canRecordAiring(cached);
+      // Only a confirmed empty schedule needs a new read to gain an airing.
+      final recordingDue = minuteRefresh && (_currentProgram != null || _recordingListingsDue) &&
+          canRecordAiring(cached);
       final needsListings = gap || recordingMetadata || (recordingDue && withRecording);
       final reusedListings = loaded && !(needsListings && tuneListings == null);
       if (!reusedListings) {
@@ -1327,7 +1332,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         if (!identical(cached, _currentProgram)) {
           setState(() => _updateCurrentProgram(cached));
         }
-        if (recordingDue) _recordingListingsDue = true;
+        if (recordingDue || gap) _recordingListingsDue = true;
       }
       if (!withRecording) return true;
       final program = _currentProgram;
