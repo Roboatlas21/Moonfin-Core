@@ -1195,6 +1195,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     Map<String, dynamic>? timerResponse,
   }) async {
     final channelId = _currentChannel.id;
+    final previousProgramId = _currentProgram?.id;
     final revision = ++_programRequestRevision;
     bool isCurrent() => mounted &&
         _currentChannel.id == channelId &&
@@ -1327,7 +1328,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       if (program == null) return false;
       final Map<String, dynamic> timers;
       try {
-        timers = timerResponse ?? await _client.liveTvApi.getTimers();
+        // A recording may have started between the timer and listings reads.
+        final canReuseTimers = timerResponse != null &&
+            program.id == previousProgramId && !program.hasTimer;
+        timers = canReuseTimers ? timerResponse : await _client.liveTvApi.getTimers();
       } catch (_) {
         if (!isCurrent() || _isStopping) return false;
         if (_recordingState != null) setState(() => _recordingState = null);

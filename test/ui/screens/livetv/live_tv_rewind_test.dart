@@ -1276,33 +1276,40 @@ void main() {
     });
   }
 
-  for (final visible in [false, true]) {
-    testTvPlayer('a skipped series airing appears when recording controls are visible ($visible)', (tester) async {
+  for (final (visible, scheduled) in [(false, false), (true, false), (false, true)]) {
+    testTvPlayer('recording changes during listings refresh (visible: $visible, scheduled: $scheduled)', (tester) async {
       if (visible) {
         await GetIt.instance<UserPreferences>().set(UserPreferences.controlsHideDelay, 120000);
       }
       final api = stubGuideGroups();
       final reads = <List<String>>[];
-      var skipped = false;
+      var changed = false;
+      var refresh = false;
+      when(api.getTimers).thenAnswer((_) async => {'Items': [
+        if (changed && scheduled) {'Id': 'timer', 'ProgramId': 'p', 'Status': 'InProgress'},
+      ]});
       guideRequest(api).thenAnswer(trackedListings(reads, (ids) {
+        if (refresh) changed = true;
         final page = airingProgramme('p', 'ard', 'Live news', DateTime.now(),
             minutesAgo: 1, minutesLeft: 30);
         return {'Items': [{
           ...(page['Items'] as List).single as Map<String, dynamic>,
-          if (skipped) 'SeriesTimerId': 'series',
+          if (changed && !scheduled) 'SeriesTimerId': 'series',
+          if (changed && scheduled) 'TimerId': 'timer',
         }]};
       }));
       await pumpPlayer(tester);
       expect(reads.single, ['ard', 'zdf']);
-      skipped = true;
+      refresh = true;
       await tester.pump(const Duration(minutes: 1));
       if (!visible) {
         expect(reads, hasLength(1));
         await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
       }
       expect(reads, [['ard', 'zdf'], ['ard']]);
-      expect(find.byIcon(Icons.fiber_smart_record), findsOneWidget);
-      verify(api.getTimers).called(2);
+      expect(find.byIcon(Icons.fiber_smart_record), scheduled ? findsNothing : findsOneWidget);
+      expect(find.byTooltip(scheduled ? l10n.cancelRecordingAction : l10n.record), findsOneWidget);
+      verify(api.getTimers).called(scheduled ? 3 : 2);
     });
   }
 
