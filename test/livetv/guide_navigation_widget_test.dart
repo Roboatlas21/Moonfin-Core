@@ -1061,7 +1061,7 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pump();
         expect(_focusedLabel(), 'GuideChannel:1');
-        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await press(tester, LogicalKeyboardKey.select);
       } else {
         await press(tester, LogicalKeyboardKey.select);
       }

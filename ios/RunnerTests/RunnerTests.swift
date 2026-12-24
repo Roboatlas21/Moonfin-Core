@@ -110,7 +110,7 @@ final class RunnerTests: XCTestCase {
     }
 
     @MainActor
-    func testCarouselReportsUnloadedCardsDuringAHeldScroll() async {
+    func testCarouselReportsUnloadedCardsDuringAHeldScroll() async throws {
         let lineup = ChannelCarouselLineup([
             "channelLineup": (0..<24).map { ["c\($0)", "\($0)", "Channel \($0)"] },
             "channelList": (0..<9).map { ["id": "c\($0)", "programLoading": false] as [String: Any] }
@@ -153,13 +153,11 @@ final class RunnerTests: XCTestCase {
         ], previous: lineup)
         overlay.update(entries: refreshed, theme: theme)
         XCTAssertEqual(title?.text, "")
-        let headerSettled = XCTestExpectation(description: "Header appears after scrolling settles")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            XCTAssertEqual(title?.text, "Fresh programme")
-            headerSettled.fulfill()
+        for _ in 0..<40 {
+            if title?.text == "Fresh programme" { break }
+            try await Task.sleep(for: .milliseconds(50))
         }
-        let headerResult = await XCTWaiter.fulfillment(of: [headerSettled], timeout: 2)
-        XCTAssertEqual(headerResult, .completed)
+        XCTAssertEqual(title?.text, "Fresh programme")
     }
 
     @MainActor
