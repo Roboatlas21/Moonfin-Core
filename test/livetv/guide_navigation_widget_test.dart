@@ -1026,6 +1026,48 @@ void main() {
     return router;
   }
 
+  for (final timesOut in [false, true]) {
+    testTvGuide('early tune checks for a recording without blocking playback (timeout: $timesOut)', (tester) async {
+      final gate = Completer<void>();
+      final requests = stubListings((ids, _) async {
+        await gate.future;
+        return {
+          'Items': [
+            for (final id in ids)
+              for (final program in _programsFor(id))
+                {...program, if (id == 'ch0') 'TimerId': 'timer'},
+          ],
+        };
+      });
+      when(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated'))
+          .thenAnswer((_) async => {
+                'Items': [{'Id': 'recording', 'TimerId': 'timer', 'Name': 'Recording in progress'}],
+              });
+      await pumpRoutedGuide(tester, now: () => _fixtureWindowStart.add(const Duration(minutes: 25)));
+
+      await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
+      await press(tester, LogicalKeyboardKey.select);
+      expect(find.text('Player'), findsNothing);
+      expect(requests, hasLength(1));
+
+      if (timesOut) {
+        await tester.pump(const Duration(seconds: 1));
+        await _pumpFrames(tester);
+        gate.complete();
+        verifyNever(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated'));
+      } else {
+        gate.complete();
+        await _pumpFrames(tester);
+        expect(find.text('Watch from the start'), findsOneWidget);
+        expect(find.text('Player'), findsNothing);
+        verify(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated')).called(1);
+        await tester.tap(find.text('Watch channel live'));
+      }
+      await _pumpFrames(tester);
+      expect(find.text('Player'), findsOneWidget);
+    });
+  }
+
   GuidePlaybackSelection playerSelection(WidgetTester tester) {
     final context = tester.element(find.text('Player'));
     final args = GoRouterState.of(context).extra as Map<String, dynamic>;

@@ -329,6 +329,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   DateTime? _lastDpadEventAt;
   int _navigationRevision = 0;
   int _playbackReturnRevision = 0;
+  bool _checkingOpeningRecording = false;
 
   /// Mounted program rows by row index, so the screen can focus a cell in a
   /// row whose focus nodes are private to that row's state.
@@ -4121,6 +4122,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Future<void> _watchChannel(String channelId, {bool fromDetails = false}) async {
+    if (_checkingOpeningRecording) return;
     if (!fromDetails &&
         !_vm.filteredChannels.any((channel) => channel.id == channelId)) {
       return;
@@ -4146,7 +4148,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       index = channels.indexOf(channel);
     }
     final filter = _vm.filterChoice;
-    final listings = _vm.snapshotListings(
+    GuideListingsSnapshot? snapshotListings() => _vm.snapshotListings(
       carouselInitialNeighborhood(channels, index, _vm.carouselInitialPreloadRadius),
     );
     if (widget.embedded || widget.miniPlayerMode) {
@@ -4154,7 +4156,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         channels: channels,
         index: index,
         filter: filter,
-        listings: listings,
+        listings: snapshotListings(),
       );
       if (widget.embedded) {
         widget.onChannelSelected?.call(selection);
@@ -4163,14 +4165,33 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       return;
     }
-    unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
-    final timerId = _vm.nowNextForChannel(channelId).now?.rawData['TimerId'];
-    if (timerId != null) {
-      final handled = await offerRecordingFromStart(
-        context,
-        timerId: timerId.toString(),
-      );
-      if (handled != false || !mounted) return;
+    final pending = _vm.pendingOpeningListingsFor(channelId);
+    final GuideListingsSnapshot? listings;
+    _checkingOpeningRecording = pending != null;
+    try {
+      if (pending != null) {
+        // Join the existing request briefly so early channel selection can
+        // still offer an in-progress recording without holding up a slow tune.
+        final intent = (_navigationRevision, _channelSearchRevision);
+        await pending.timeout(const Duration(seconds: 1), onTimeout: () {});
+        if (!mounted ||
+            intent != (_navigationRevision, _channelSearchRevision) ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+      }
+      listings = snapshotListings();
+      unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
+      final timerId = _vm.nowNextForChannel(channelId).now?.rawData['TimerId'];
+      if (timerId != null) {
+        final handled = await offerRecordingFromStart(
+          context,
+          timerId: timerId.toString(),
+        );
+        if (handled != false || !mounted) return;
+      }
+    } finally {
+      _checkingOpeningRecording = false;
     }
     _vm.resetWindowOnExit(windowStart: guideLeftEdge(widget.now()));
     // With the setting off nothing is awaited, so the built-in player still
