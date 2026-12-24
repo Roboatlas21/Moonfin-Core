@@ -329,6 +329,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   DateTime? _lastDpadEventAt;
   int _navigationRevision = 0;
   int _playbackReturnRevision = 0;
+  ({String channelId, (int, int) revisions, Future<void> wait})? _openingTune;
   bool _checkingOpeningRecording = false;
 
   /// Mounted program rows by row index, so the screen can focus a cell in a
@@ -4166,20 +4167,30 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     final pending = _vm.pendingOpeningListingsFor(channelId);
+    if (pending != null) {
+      final revisions = (_navigationRevision, _channelSearchRevision);
+      final previous = _openingTune;
+      if (previous?.channelId == channelId && previous?.revisions == revisions) {
+        return;
+      }
+      // Join the existing request briefly so early channel selection can
+      // still offer an in-progress recording without holding up a slow tune.
+      final wait = pending.timeout(const Duration(seconds: 1), onTimeout: () {});
+      _openingTune = (channelId: channelId, revisions: revisions, wait: wait);
+      await wait;
+      if (!identical(_openingTune?.wait, wait)) return;
+      _openingTune = null;
+      if (!mounted ||
+          revisions != (_navigationRevision, _channelSearchRevision) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+    } else {
+      _openingTune = null;
+    }
     final GuideListingsSnapshot? listings;
     _checkingOpeningRecording = pending != null;
     try {
-      if (pending != null) {
-        // Join the existing request briefly so early channel selection can
-        // still offer an in-progress recording without holding up a slow tune.
-        final intent = (_navigationRevision, _channelSearchRevision);
-        await pending.timeout(const Duration(seconds: 1), onTimeout: () {});
-        if (!mounted ||
-            intent != (_navigationRevision, _channelSearchRevision) ||
-            ModalRoute.of(context)?.isCurrent != true) {
-          return;
-        }
-      }
       listings = snapshotListings();
       unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
       final timerId = _vm.nowNextForChannel(channelId).now?.rawData['TimerId'];

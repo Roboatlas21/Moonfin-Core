@@ -1026,6 +1026,17 @@ void main() {
     return router;
   }
 
+  GuidePlaybackSelection playerSelection(WidgetTester tester) {
+    final context = tester.element(find.text('Player'));
+    final args = GoRouterState.of(context).extra as Map<String, dynamic>;
+    return GuidePlaybackSelection(
+      channels: args['channels'] as List<GuideChannel>,
+      index: args['startIndex'] as int,
+      filter: args['guideFilter'] as GuideFilterChoice,
+      listings: args['guideListings'] as GuideListingsSnapshot?,
+    );
+  }
+
   for (final timesOut in [false, true]) {
     testTvGuide('early tune checks for a recording without blocking playback (timeout: $timesOut)', (tester) async {
       final gate = Completer<void>();
@@ -1046,7 +1057,14 @@ void main() {
       await pumpRoutedGuide(tester, now: () => _fixtureWindowStart.add(const Duration(minutes: 25)));
 
       await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
-      await press(tester, LogicalKeyboardKey.select);
+      if (timesOut) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        expect(_focusedLabel(), 'GuideChannel:1');
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      } else {
+        await press(tester, LogicalKeyboardKey.select);
+      }
       expect(find.text('Player'), findsNothing);
       expect(requests, hasLength(1));
 
@@ -1064,19 +1082,8 @@ void main() {
         await tester.tap(find.text('Watch channel live'));
       }
       await _pumpFrames(tester);
-      expect(find.text('Player'), findsOneWidget);
+      expect(playerSelection(tester).channel.id, timesOut ? 'ch1' : 'ch0');
     });
-  }
-
-  GuidePlaybackSelection playerSelection(WidgetTester tester) {
-    final context = tester.element(find.text('Player'));
-    final args = GoRouterState.of(context).extra as Map<String, dynamic>;
-    return GuidePlaybackSelection(
-      channels: args['channels'] as List<GuideChannel>,
-      index: args['startIndex'] as int,
-      filter: args['guideFilter'] as GuideFilterChoice,
-      listings: args['guideListings'] as GuideListingsSnapshot?,
-    );
   }
 
   void expectSelection(GuidePlaybackSelection selection, String id, GuideFilterChoice filter) {
