@@ -984,6 +984,35 @@ void main() {
     });
   }
 
+  testTvPlayer('pending timers use the series rule from the reselected station', (tester) async {
+    final api = stubGuideGroups();
+    final pending = Completer<void>();
+    var timerReads = 0;
+    when(api.getTimers).thenAnswer((_) async {
+      if (++timerReads == 2) await pending.future;
+      return const {'Items': []};
+    });
+    var skipped = false;
+    guideRequest(api).thenAnswer((_) async {
+      final page = airingProgramme('p', 'ard', 'Live news', DateTime.now(), minutesAgo: 1, minutesLeft: 30);
+      return {'Items': [{
+        ...(page['Items'] as List).single as Map<String, dynamic>,
+        if (skipped) 'SeriesTimerId': 'series',
+      }]};
+    });
+    await pumpPlayer(tester);
+    await tester.pump(const Duration(seconds: 15));
+    await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+    expect(timerReads, 2);
+    skipped = true;
+    await openGuide(tester);
+    await tester.tap(find.widgetWithText(EpgChannelCell, 'Das Erste').first);
+    await tester.pump();
+    await releaseAndSettle(tester, pending);
+    expect(find.byIcon(Icons.fiber_smart_record), findsOneWidget);
+    expect(timerReads, 2);
+  });
+
   testTvPlayer('same-station Guide selection keeps a newer pending programme', (tester) async {
     final pending = Completer<Map<String, dynamic>>();
     final requests = <List<String>>[];

@@ -1463,8 +1463,9 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     try {
       final timers = await _client.liveTvApi.getTimers();
       if (!isCurrent()) return;
+      // The Guide may have updated this airing while the timers were loading.
       final state = LiveTvRecordingState.fromProgram(
-        program.rawData,
+        _currentProgram!.rawData,
         (timers['Items'] as List?) ?? const [],
       );
       if (_recordingListingsDue && state.timerId == null && state.seriesTimerId == null) {
