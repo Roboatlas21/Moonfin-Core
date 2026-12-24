@@ -7,10 +7,48 @@ abstract interface class ChannelGroupApi {
 /// plugin lookup. Failures must not fetch the same channels a second time.
 abstract interface class DirectChannelGroupApi implements ChannelGroupApi {}
 
+enum ChannelGroupSource {
+  dvr,
+  plexFreeTv;
+
+  String get groupId => 'source:$name';
+}
+
+/// Provider picks loaded separately from the main channel lineup.
+class PromotedChannelGroup {
+  PromotedChannelGroup(this.name, this._fetchIds);
+
+  static const groupId = 'promoted:featured';
+  static const lifetime = Duration(minutes: 10);
+  final String name;
+  final Future<Set<String>> Function() _fetchIds;
+  Set<String>? _ids;
+  Set<String>? get channelIds => _ids;
+  DateTime? _expiresAt;
+  DateTime? get expiresAt => _expiresAt;
+  Future<void>? _pending;
+
+  /// Retains the last verified picks and requires another membership read.
+  PromotedChannelGroup withExpiredMembership() =>
+      PromotedChannelGroup(name, _fetchIds).._ids = _ids;
+
+  Future<void> refresh(DateTime Function() now) => _pending ??= _fetchIds()
+      .then((ids) {
+        _ids = Set.unmodifiable(ids);
+        _expiresAt = now().add(lifetime);
+      })
+      .whenComplete(() => _pending = null);
+}
+
 class ChannelGroupLineup {
   static const unavailable = ChannelGroupLineup({}, endpointAvailable: false);
 
   final Map<String, Set<String>> groupsByChannelId;
+  final List<ChannelGroupSource> sources;
+  final PromotedChannelGroup? promoted;
+
+  /// The provider couldn't determine whether the promoted group exists.
+  final Object? promotedError;
 
   /// Channels this viewer can access, or null if Moonbase doesn't provide them.
   final List<Map<String, dynamic>>? channels;
@@ -34,6 +72,9 @@ class ChannelGroupLineup {
     this.groupsByChannelId, {
     this.channels,
     this.channelsComplete = true,
+    this.sources = const [],
+    this.promoted,
+    this.promotedError,
     this.partial = false,
     this.endpointAvailable = true,
     this.unresolvedChannelIds,
