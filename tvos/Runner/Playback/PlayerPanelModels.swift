@@ -261,8 +261,9 @@ struct ChannelCarouselLineup: RandomAccessCollection {
         // Dart's selected index still refers to the original, unfiltered order.
         let index = args["selectedChannelIndex"] as? Int ?? 0
         let validIndex = index - rejectedIndices.prefix { $0 < index }.count
-        selectedIndex = stations.indices.contains(validIndex) && !rejectedIndices.contains(index)
-            ? validIndex : 0
+        let inRange = stations.indices.contains(validIndex)
+        let rejected = rejectedIndices.contains(index)
+        selectedIndex = inRange && !rejected ? validIndex : 0
         for card in (args["channelList"] as? [[String: Any]]) ?? [] {
             let entry = ChannelCarouselEntry(dictionary: card)
             cards[entry.channelId] = entry
