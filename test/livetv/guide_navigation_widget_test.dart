@@ -1071,7 +1071,9 @@ void main() {
       if (timesOut) {
         await tester.pump(const Duration(seconds: 1));
         await _pumpFrames(tester);
+        expect(playerSelection(tester).channel.id, 'ch1');
         gate.complete();
+        await _pumpFrames(tester);
         verifyNever(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated'));
       } else {
         gate.complete();
@@ -1080,9 +1082,9 @@ void main() {
         expect(find.text('Player'), findsNothing);
         verify(() => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated')).called(1);
         await tester.tap(find.text('Watch channel live'));
+        await _pumpFrames(tester);
+        expect(playerSelection(tester).channel.id, 'ch0');
       }
-      await _pumpFrames(tester);
-      expect(playerSelection(tester).channel.id, timesOut ? 'ch1' : 'ch0');
     });
   }
 
