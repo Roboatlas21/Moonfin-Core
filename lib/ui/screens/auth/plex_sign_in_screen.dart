@@ -38,9 +38,14 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
   String? _token;
   List<PlexServer>? _servers;
   PlexServer? _connecting;
+  bool _connectingCloud = false;
   String? _errorMessage;
+  String? _discoveryError;
+  int _discoveryRequest = 0;
+  int _lastDiscoveryResult = 0;
   Timer? _pollTimer;
-  bool _polling = false;
+  int _pinAttempt = 0;
+  int? _pollingAttempt;
   bool _usePassword = false;
   bool _tvKeyboardVisible = false;
 
@@ -64,87 +69,148 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     }
   }
 
+  bool _isCurrentPinAttempt(int attempt) => mounted && attempt == _pinAttempt;
+
   Future<void> _requestPin() async {
+    final attempt = ++_pinAttempt;
     _pollTimer?.cancel();
     try {
       final pin = await _plexTv.createPin();
-      if (!mounted) return;
+      if (!_isCurrentPinAttempt(attempt)) return;
       setState(() => _pin = pin);
       // plex.tv asks native apps to poll once a second.
-      _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) => _poll());
+      _pollTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _poll(pin, attempt),
+      );
     } catch (e) {
-      _showError(e);
+      if (_isCurrentPinAttempt(attempt)) _showError(e);
     }
   }
 
-  Future<void> _poll() async {
-    final pin = _pin;
-    if (_polling || pin == null) return;
+  Future<void> _poll(PlexPin pin, int attempt) async {
+    if (_pollingAttempt == attempt) return;
     if (DateTime.now().isAfter(pin.expiresAt)) {
       await _requestPin();
       return;
     }
 
-    _polling = true;
+    _pollingAttempt = attempt;
     String? token;
     try {
       token = await _plexTv.checkPin(pin.id);
     } on DioException catch (e) {
+      if (!_isCurrentPinAttempt(attempt)) return;
       // Dropped connections, 429 and 5xx usually clear up, so the next tick
       // retries those. Any other answer won't fix itself.
       final status = e.response?.statusCode;
       if (status != null && status < 500 && status != 429) _showError(e);
       return;
     } finally {
-      _polling = false;
+      if (_pollingAttempt == attempt) _pollingAttempt = null;
     }
-    if (token == null || !mounted) return;
+    if (token == null || !_isCurrentPinAttempt(attempt)) return;
     await _signedIn(token);
   }
 
   Future<void> _signedIn(String token) async {
+    // Cancelling the timer still lets an in-flight PIN request finish.
+    _pinAttempt++;
     _pollTimer?.cancel();
-    setState(() => _token = token);
+    _lastDiscoveryResult = _discoveryRequest;
+    // Show Plex Free TV before server discovery finishes.
+    setState(() {
+      _token = token;
+      _servers = const [];
+    });
     await _loadServers(token);
   }
 
   Future<void> _loadServers(String token) async {
+    final request = ++_discoveryRequest;
+    bool current() =>
+        mounted && _token == token && request > _lastDiscoveryResult;
+
+    if (mounted) setState(() => _discoveryError = null);
     try {
       final servers = await _plexRepository.loadServers(
         token,
         address: widget.address,
       );
-      if (!mounted) return;
-      setState(() => _servers = servers);
-      if (servers.length == 1) await _connect(servers.first);
-    } catch (e) {
-      _showError(e);
+      if (!current()) return;
+      _lastDiscoveryResult = request;
+      setState(() {
+        _servers = servers;
+        _discoveryError = null;
+      });
+    } catch (error) {
+      // Keep Free TV selectable if server discovery fails.
+      if (!current()) return;
+      _lastDiscoveryResult = request;
+      setState(() {
+        _servers ??= const [];
+        _discoveryError = describeError(error, AppLocalizations.of(context));
+      });
     }
   }
 
   Future<void> _connect(PlexServer server) async {
     final token = _token;
-    if (token == null || _connecting != null) return;
+    if (token == null || _connecting != null || _connectingCloud) return;
     setState(() {
       _connecting = server;
       _errorMessage = null;
     });
     try {
       final connected = await _plexRepository.connect(server, token);
-      if (!mounted) return;
+      if (!mounted || _token != token) return;
       if (connected) {
         context.go(Destinations.home);
         return;
       }
       setState(() {
-        _connecting = null;
         _errorMessage = AppLocalizations.of(context)
             .unableToConnectTo(server.name);
       });
     } catch (e) {
-      _connecting = null;
-      _showError(e);
+      _showConnectionError(token, e);
+    } finally {
+      if (mounted) setState(() => _connecting = null);
     }
+  }
+
+  Future<void> _connectCloud() async {
+    final token = _token;
+    if (token == null || _connecting != null || _connectingCloud) return;
+    setState(() {
+      _connectingCloud = true;
+      _errorMessage = null;
+    });
+    try {
+      final connected = await _plexRepository.connectCloud(token);
+      if (!mounted || _token != token) return;
+      if (connected) {
+        context.go(Destinations.home);
+      } else {
+        setState(() => _errorMessage = AppLocalizations.of(context).loginFailed);
+      }
+    } catch (e) {
+      _showConnectionError(token, e);
+    } finally {
+      if (mounted) setState(() => _connectingCloud = false);
+    }
+  }
+
+  void _showConnectionError(String token, Object error) {
+    if (!mounted || _token != token) return;
+    // Request fresh approval only when Plex rejects the account token.
+    if (error is DioException && error.response?.statusCode == 401) {
+      _token = null;
+      _servers = null;
+      _discoveryError = null;
+      _usePassword = false;
+    }
+    _showError(error);
   }
 
   void _showError(Object e) {
@@ -155,8 +221,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     );
   }
 
-  /// An approved code stays approved, so only a failure before approval
-  /// needs a new one.
+  /// Retry discovery with the current Plex approval, or request a new PIN.
   void _retry() {
     final token = _token;
     setState(() {
@@ -164,9 +229,9 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
       if (token == null) _pin = null;
     });
     if (token == null) {
-      _requestPin();
-    } else if (_servers == null) {
-      _loadServers(token);
+      unawaited(_requestPin());
+    } else {
+      unawaited(_loadServers(token));
     }
   }
 
@@ -223,11 +288,13 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
                       style: _focusableButtonStyle(),
                     ),
                   ),
-                  if (_errorMessage != null) ...[
+                  if (_errorMessage != null || _discoveryError != null) ...[
                     const SizedBox(width: 12),
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: _retry,
+                        onPressed: _connecting != null || _connectingCloud
+                            ? null
+                            : _retry,
                         icon: const Icon(Icons.refresh, size: 18),
                         label: FittedBox(
                           fit: BoxFit.scaleDown,
@@ -250,6 +317,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
   PlexPin? get _shownPin =>
       _errorMessage == null &&
           _connecting == null &&
+          !_connectingCloud &&
           _servers == null &&
           !_usePassword &&
           _token == null
@@ -272,7 +340,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
 
   Widget _buildBody(AppLocalizations l10n) {
     final secondary = AppColorScheme.onSurface.withValues(alpha: 0.7);
-    if (_errorMessage != null) {
+    if (_errorMessage != null && _servers == null) {
       return Text(
         _errorMessage!,
         style: TextStyle(color: AppColorScheme.statusRequested),
@@ -280,25 +348,62 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
       );
     }
 
+    if (_connectingCloud) {
+      return _buildLoading(l10n.plexConnectingToFreeTv);
+    }
     if (_connecting != null) {
       return _buildLoading(l10n.connectingToServerEllipsis);
     }
 
     final servers = _servers;
     if (servers != null) {
-      if (servers.isEmpty) {
-        return Text(l10n.plexNoServers, style: TextStyle(color: secondary));
-      }
+      final occurrences = <String, int>{};
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_errorMessage != null) ...[
+            Text(
+              _errorMessage!,
+              style: TextStyle(color: AppColorScheme.statusRequested),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+          ],
           Text(
             l10n.selectAServer,
             style: Theme.of(context).textTheme.titleMedium
                 ?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          ...servers.map(_buildServerTile),
+          _buildServerTile(null, const ValueKey('plex-free-tv')),
+          for (final server in servers)
+            _buildServerTile(
+              server,
+              ValueKey((
+                server.id,
+                occurrences.update(server.id, (count) => count + 1, ifAbsent: () => 1),
+              )),
+            ),
+          if (_lastDiscoveryResult < _discoveryRequest)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  l10n.loadingLinkedServers,
+                  style: TextStyle(color: secondary),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          if (_discoveryError != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _discoveryError!,
+              style: TextStyle(color: AppColorScheme.statusRequested),
+              textAlign: TextAlign.center,
+            ),
+          ],
         ],
       );
     }
@@ -393,15 +498,18 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
     );
   }
 
-  Widget _buildServerTile(PlexServer server) {
+  /// A null server means Plex Free TV (Cloud).
+  Widget _buildServerTile(PlexServer? server, Key key) {
+    final l10n = AppLocalizations.of(context);
     return Padding(
+      key: key,
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
         color: AppColorScheme.surface.withValues(alpha: 0.5),
         borderRadius: AppRadius.circular(12),
         child: InkWell(
           borderRadius: AppRadius.circular(12),
-          onTap: () => _connect(server),
+          onTap: () => server == null ? _connectCloud() : _connect(server),
           focusColor: AppColorScheme.accent,
           hoverColor: AppColorScheme.onSurface.withValues(alpha: 0.08),
           child: Padding(
@@ -415,7 +523,7 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        server.name,
+                        server?.name ?? l10n.plexFreeTvCloudTitle,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: AppColorScheme.onSurface.withValues(
@@ -424,8 +532,10 @@ class _PlexSignInScreenState extends State<PlexSignInScreen> {
                         ),
                       ),
                       Text(
-                        server.address ??
-                            AppLocalizations.of(context).noReachableAddress,
+                        server == null
+                            ? l10n.plexNoMediaServerRequired
+                            : server.address ??
+                                  l10n.noReachableAddress,
                         style: TextStyle(
                           fontSize: 13,
                           color: AppColorScheme.onSurface.withValues(
