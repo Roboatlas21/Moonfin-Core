@@ -1287,6 +1287,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           groupValue: _vm.sortBy,
           onChanged: (value) {
             if (value == null) return;
+            _openingTune = null;
             _prefs.set(UserPreferences.liveTvChannelSortBy, value);
             _cancelPendingVerticalMove();
             _vm.setSortBy(value);

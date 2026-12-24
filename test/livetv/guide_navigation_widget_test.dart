@@ -1103,6 +1103,28 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:0');
   });
 
+  testTvGuide('changing the sort cancels a tune waiting for opening listings', (tester) async {
+    final gate = Completer<void>();
+    stubListings((ids, _) async {
+      await gate.future;
+      return _schedule(ids);
+    });
+    await pumpRoutedGuide(tester);
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
+
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text(ChannelSortBy.name.displayName));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(_alertDialog, findsNothing);
+
+    gate.complete();
+    await _pumpFrames(tester);
+    expect(find.text('Player'), findsNothing);
+  });
+
   void expectSelection(GuidePlaybackSelection selection, String id, GuideFilterChoice filter) {
     expect(selection.channel.id, id);
     expect(selection.channels.map((channel) => channel.id), ['ch0', 'ch1']);
