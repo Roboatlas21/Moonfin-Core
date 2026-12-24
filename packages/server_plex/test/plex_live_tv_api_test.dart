@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:server_plex/src/api/plex_live_tv_api.dart';
 import 'package:server_plex/src/api/plex_playback_api.dart';
 import 'package:test/test.dart';
@@ -492,12 +493,126 @@ void main() {
       }
       final expected = [tuner, if (!denied) 'channel-plex-jazz'];
       expect((await api.getChannels())['Items'], hasLength(expected.length));
+      if (denied) {
+        server.fail('/lineups/plex/channels', 503);
+        expect((await api.getChannels())['Items'].single['Id'], tuner);
+      }
       release.complete();
       final published = await guide;
       expect(published.channels!.map((c) => c['Id']), unorderedEquals(expected));
       expect(published.partial, denied);
       if (!denied) {
         expect(published.groupsByChannelId['channel-plex-jazz'], contains('Music'));
+      }
+    });
+  }
+
+  test('a Free TV catalog denial propagates with or without guide channel IDs', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    expect((await api.testGuide([free]))['Items'], isNotEmpty);
+
+    server.fail('/lineups/plex/channels', 403);
+    await Future.wait([
+      expectLater(api.getChannelGroups(), _httpError(403)),
+      expectLater(api.testGuide([free]), _httpError(403)),
+      expectLater(api.testGuide(), _httpError(403)),
+    ]);
+  });
+
+  test('an explicit Free TV guide reports catalog denial on its first request', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    server.fail('/lineups/plex/channels', 403);
+
+    await expectLater(api.testGuide([free]), _httpError(403));
+    expect(server.reads('/grid'), 0);
+  });
+
+  test('a warm Free TV guide still reports a wrapped certificate failure', () async {
+    final (dio, _) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    expect((await api.getChannelGroups()).channels, hasLength(2));
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) {
+      if (request.uri.path == '/lineups/plex/channels') {
+        handler.reject(DioException(
+          requestOptions: request,
+          error: 'HandshakeException: CERTIFICATE_VERIFY_FAILED',
+        ));
+      } else {
+        handler.next(request);
+      }
+    }));
+    await expectLater(
+      api.getChannelGroups(),
+      throwsA(isA<DioException>().having((error) => error.error, 'cause', contains('CERTIFICATE_VERIFY_FAILED'))),
+    );
+  });
+
+  test('a fresh cloud guide reports its certificate failure after access was denied', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    expect((await api.getChannelGroups()).channels, hasLength(2));
+    const path = '/lineups/plex/channels';
+    server.fail(path, 403);
+    await expectLater(api.getChannelGroups(), _httpError(403));
+
+    final certificateFailure = InterceptorsWrapper(onRequest: (request, handler) {
+      if (request.uri.path == path) {
+        handler.reject(DioException(
+          requestOptions: request,
+          type: DioExceptionType.badCertificate,
+        ));
+      } else {
+        handler.next(request);
+      }
+    });
+    dio.interceptors.insert(0, certificateFailure);
+    await expectLater(
+      api.getChannelGroups(),
+      throwsA(isA<DioException>().having((e) => e.type, 'type', DioExceptionType.badCertificate)),
+    );
+    dio.interceptors.remove(certificateFailure);
+    server.fail(path, 503);
+    await expectLater(api.getChannelGroups(), _httpError(503));
+    server.failWhen = null;
+    expect((await api.getChannelGroups()).channels, hasLength(2));
+  });
+
+  for (final (status, recovered) in [(401, false), (403, false), (403, true)]) {
+    test('pending cloud guide honors catalog denial until recovery ($status, recovered: $recovered)', () async {
+      final (dio, server) = _server();
+      final api = PlexLiveTvApi(dio, cloudOnly: true);
+      await api.getChannelGroups();
+      final metadataRequested = Completer<void>();
+      final release = Completer<void>();
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/' && !metadataRequested.isCompleted) {
+          metadataRequested.complete();
+          await release.future;
+        }
+        handler.next(request);
+      }));
+      server.fail('/lineups/plex/channels', 503);
+      final guide = api.getChannelGroups();
+      await metadataRequested.future.timeout(const Duration(seconds: 3));
+      server.fail('/lineups/plex/channels', status);
+      await expectLater(api.getChannels(), _httpError(status));
+      server.fail('/lineups/plex/channels', 503);
+      await expectLater(api.getChannels(), _httpError(503));
+      if (recovered) {
+        server.failWhen = null;
+        expect((await api.getChannels())['Items'], hasLength(2));
+      }
+      release.complete();
+      if (recovered) {
+        expect((await guide).channels, hasLength(2));
+      } else {
+        await expectLater(guide, _httpError(status));
+        server.failWhen = null;
+        final restored = await api.getChannelGroups();
+        expect(restored.channels, hasLength(2));
+        expect(restored.partial, isFalse);
       }
     });
   }
@@ -1012,6 +1127,40 @@ void main() {
     expect(server.requests.last.headers['X-Plex-Provider-Version'], '7.2');
   });
 
+  test('full lineup refresh picks up new Free TV channels and genres', () async {
+    var name = 'Sports';
+    final server = _FakeServer((request) => switch (request.uri.path) {
+      '/lineups/plex/channels' => {'MediaContainer': {'Channel': [
+        {'id': name, 'title': name, 'genreRatingKeys': ['genre']},
+      ]}},
+      '/' => {'MediaProvider': {'Feature': [
+        {'type': 'grid', 'GridChannelFilter': [
+          {'genreRatingKey': 'genre', 'title': name},
+        ]},
+      ]}},
+      _ => throw StateError('Unexpected request ${request.uri.path}'),
+    });
+    final api = PlexLiveTvApi(Dio()..interceptors.add(server), cloudOnly: true);
+    await api.getChannelGroups();
+    name = 'News';
+    final (lineup, concurrent) = await (api.getChannelGroups(), api.getChannelGroups()).wait;
+    expect(concurrent, same(lineup));
+    expect(lineup.groupsByChannelId, {'channel-plex-News': {'News'}});
+    expect((await api.getChannels())['Items'], lineup.channels);
+    expect(server.requests, hasLength(4));
+
+    server.fail('/lineups/plex/channels', 503);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final stale = await api.getChannelGroups();
+      expect(stale.channels, lineup.channels);
+      expect(stale.partial, isTrue);
+      expect(stale.unresolvedChannelIds, isNull);
+    }
+    server.failWhen = null;
+    name = 'Movies';
+    final recovered = (await api.getChannels())['Items'] as List;
+    expect(recovered.single['Id'], 'channel-plex-Movies');
+  });
 
   test('tuner errors preserve healthy sources until discovery confirms removal', () async {
     final (dio, server) = _server(secondDvr: true);
@@ -1055,7 +1204,7 @@ void main() {
       List<Object?> rows = [{'id': 'news'}, {'id': 'film'}, {'id': 'locked', 'drm': true}];
       var size = rows.length;
       server.replies['/lineups/plex/channels'] = (_) => _channels(rows, size: size);
-      final api = PlexLiveTvApi(dio);
+      final api = PlexLiveTvApi(dio, cloudOnly: cloudOnly);
       final healthy = await api.getChannelGroups();
       final dvrIds = [if (!cloudOnly) 'channel-2-4'];
       expect(healthy.groupsByChannelId.keys, unorderedEquals([...dvrIds, 'channel-plex-news', 'channel-plex-film']));
@@ -1085,9 +1234,1685 @@ void main() {
     });
   }
 
+  test('cloud-only lineup failures propagate while Plex DVRs remain usable', () async {
+    final (dio, server) = _server();
+    const catalog = '/lineups/plex/channels';
+    final attemptedPaths = <String>[];
+    server.failWhen = (request) {
+      final path = request.uri.path;
+      attemptedPaths.add(path);
+      return path == catalog;
+    };
+
+    final cloud = PlexLiveTvApi(dio, cloudOnly: true);
+    final cloudFailure = isA<DioException>().having(
+      (error) => error.type,
+      'Free TV connection failure',
+      DioExceptionType.connectionError,
+    );
+    await expectLater(cloud.getChannelGroups(), throwsA(cloudFailure));
+    expect(attemptedPaths, [catalog]);
+    await expectLater(cloud.getChannels(), throwsA(cloudFailure));
+    expect(attemptedPaths, [catalog, catalog]);
+
+    final serverWithDvr = PlexLiveTvApi(dio);
+    final lineup = await serverWithDvr.getChannelGroups();
+    expect(lineup.channels?.map((channel) => channel['Id']), ['channel-2-4']);
+    expect(lineup.partial, isTrue);
+    expect(lineup.unresolvedChannelIds, isNull);
+    expect(lineup.groupsByChannelId, {
+      'channel-2-4': {'source:dvr'},
+    });
+    expect(lineup.sources.map((source) => source.groupId), ['source:dvr']);
+  });
+
+  test('cloud-only On Now can retry a denied or unavailable hub immediately', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    for (final status in [401, 403, 503]) {
+      server.fail(hub, status);
+      await expectLater(api.getRecommendedPrograms(), _httpError(status));
+    }
+    server.failWhen = null;
+    expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
+  });
+
+  test('cloud-only On Now retries an unusable hub response', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    final invalidResponses = [
+      {'unavailable': true},
+      _schedule('Unrepresentable time', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': 9000000000000000},
+      ]),
+      _schedule('Reversed time', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds + 60, 'endsAt': seconds - 60},
+      ]),
+      _schedule('Unusable time', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': 'unknown'},
+      ]),
+      _schedule('Malformed time and incomplete sibling', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': 'invalid', 'endsAt': seconds + 60},
+        {},
+      ]),
+      {'MediaContainer': {'size': 1, 'Metadata': 7}},
+      {
+        'MediaContainer': {
+          'Hub': [
+            {'Metadata': [{'Media': [false]}]},
+          ],
+        },
+      },
+    ];
+    for (final response in invalidResponses) {
+      server.replies[hub] = (_) => response;
+      await expectLater(api.getRecommendedPrograms(), throwsFormatException);
+    }
+
+    final valid = _schedule('On Now', [
+      {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+    server.replies[hub] = (_) => {
+      'MediaContainer': {
+        ...valid['MediaContainer'] as Map<String, dynamic>,
+        'Directory': 7,
+      },
+    };
+    final result = await api.getRecommendedPrograms();
+    expect((result['Items'] as List).single['ChannelId'], free);
+    expect(server.reads(hub), invalidResponses.length + 1);
+  });
+
+  final endedBeforeHomeLoads = _liveDvrTime.millisecondsSinceEpoch ~/ 1000 - 1;
+  for (final badEnd in [null, 'unknown', endedBeforeHomeLoads]) {
+    test('On Now skips station checks for an unusable end time ($badEnd)', () {
+      fakeAsync((clock) {
+        final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        const hub = '/hubs/sections/home/whatsOnNow';
+        const catalog = '/lineups/plex/channels';
+        final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+        server.replies[hub] = (_) => _schedule('On Now', [
+          {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+          {'channelGridKey': 'unknown', 'beginsAt': seconds - 60, if (badEnd != null) 'endsAt': badEnd},
+        ]);
+        final release = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog && ++catalogReads == 2) {
+            await release.future;
+          }
+          handler.next(request);
+        }));
+
+        Map<String, dynamic>? result;
+        Object? failure;
+        api.getRecommendedPrograms().then<void>(
+          (value) => result = value,
+          onError: (Object error) => failure = error,
+        );
+        clock.elapse(const Duration(seconds: 3));
+        release.complete();
+        clock.elapse(Duration.zero);
+
+        expect(failure, isNull);
+        expect((result?['Items'] as List).single['ChannelId'], free);
+        expect(catalogReads, 1);
+      });
+    });
+  }
+
+  test('On Now checks the station of a future airing when it starts', () {
+    fakeAsync((clock) {
+      var now = _liveDvrTime;
+      final (dio, server) = _server(liveDvrAt: now);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+      const hub = '/hubs/sections/home/whatsOnNow';
+      const catalog = '/lineups/plex/channels';
+      final seconds = now.millisecondsSinceEpoch ~/ 1000;
+      server.replies[catalog] = (_) => _channels([
+        {'id': 'abc-66635fc0'},
+        {'id': 'next', 'gridKey': 'series-next'},
+      ]);
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': seconds + 90},
+        {'channelGridKey': 'series-next', 'beginsAt': seconds + 30, 'endsAt': seconds + 120},
+      ]);
+      final release = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++catalogReads == 2) {
+          await release.future;
+        }
+        handler.next(request);
+      }));
+
+      Iterable<Object?>? ids;
+      Object? failure;
+      void loadHome() {
+        api.getRecommendedPrograms().then<void>(
+          (value) => ids = (value['Items'] as List).map((item) => item['ChannelId']),
+          onError: (Object error) => failure = error,
+        );
+      }
+      loadHome();
+      clock.elapse(const Duration(seconds: 3));
+      final earlyIds = ids;
+      final earlyFailure = failure;
+      final earlyReads = catalogReads;
+      now = now.add(const Duration(seconds: 30));
+      failure = null;
+      loadHome();
+      clock.elapse(Duration.zero);
+      release.complete();
+      clock.elapse(Duration.zero);
+
+      expect(earlyFailure, isNull);
+      expect(earlyIds, [free]);
+      expect(earlyReads, 1);
+      expect(failure, isNull);
+      expect(ids, unorderedEquals([free, 'channel-plex-next']));
+      expect(catalogReads, 2);
+      expect(server.reads(hub), 1);
+    });
+  });
+
+  test('On Now rechecks a new alias airing after another was verified', () async {
+    var now = _liveDvrTime;
+    final (dio, server) = _server(liveDvrAt: now);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    const catalog = '/lineups/plex/channels';
+    final seconds = now.millisecondsSinceEpoch ~/ 1000;
+    var owner = 'north';
+    server.replies[catalog] = (_) => _channels([
+      {'id': 'abc-66635fc0', 'gridKey': 'provider-42'},
+      for (final id in ['north', 'south'])
+        {'id': id, if (id == owner) 'gridKey': 'series-next'},
+    ]);
+    server.replies[hub] = (_) => _schedule('On Now', [
+      {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 90},
+      {'channelGridKey': 'series-next', 'beginsAt': seconds + 30, 'endsAt': seconds + 120},
+    ]);
+    Future<Iterable<Object?>> onNow() async =>
+        ((await api.getRecommendedPrograms())['Items'] as List)
+            .map((item) => item['ChannelId']);
+
+    expect(await onNow(), [free]);
+    expect(server.reads(catalog), 2);
+    now = now.add(const Duration(seconds: 29));
+    expect(await onNow(), [free]);
+    expect(server.reads(catalog), 2);
+    expect(server.reads(hub), 1);
+
+    owner = 'south';
+    now = now.add(const Duration(seconds: 1));
+    expect(await onNow(), unorderedEquals([free, 'channel-plex-south']));
+    expect(server.reads(hub), 2);
+  });
+
+  for (final firstEnds in [false, true]) {
+    test('a new airing needs its own catalog verification (first ends: $firstEnds)', () {
+      fakeAsync((clock) {
+        var now = _liveDvrTime;
+        final (dio, server) = _server(liveDvrAt: now);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+        const hub = '/hubs/sections/home/whatsOnNow';
+        const catalog = '/lineups/plex/channels';
+        final seconds = now.millisecondsSinceEpoch ~/ 1000;
+        var owner = 'north';
+        server.replies[catalog] = (_) => _channels([
+          {'id': 'abc-66635fc0', 'gridKey': 'provider-42'},
+          for (final id in ['north', 'south'])
+            {'id': id, if (id == owner) 'gridKey': 'series-next'},
+        ]);
+        server.replies[hub] = (_) => _schedule('On Now', [
+          {
+            'channelGridKey': 'provider-42',
+            'beginsAt': seconds - 60,
+            'endsAt': seconds + (firstEnds ? 1 : 90),
+          },
+          {'channelGridKey': 'series-next', 'beginsAt': seconds + 1, 'endsAt': seconds + 120},
+        ]);
+        final release = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog && ++catalogReads == 2) {
+            final snapshot = server.replies[catalog]!(request);
+            await release.future;
+            handler.resolve(Response(requestOptions: request, data: snapshot));
+            return;
+          }
+          handler.next(request);
+        }));
+
+        Iterable<Object?>? ids;
+        void refreshHome() {
+          api.getRecommendedPrograms().then((value) {
+            ids = (value['Items'] as List).map((item) => item['ChannelId']);
+          });
+        }
+        refreshHome();
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 2);
+        expect(ids, isNull);
+        now = now.add(const Duration(seconds: 1));
+        owner = 'south';
+        release.complete();
+        clock.elapse(Duration.zero);
+        if (firstEnds) {
+          expect(ids, ['channel-plex-south']);
+        } else {
+          expect(ids, [free]);
+          refreshHome();
+          clock.elapse(Duration.zero);
+          expect(ids, unorderedEquals([free, 'channel-plex-south']));
+        }
+      });
+    });
+  }
+
+  test('cloud-only On Now caches a valid empty hub', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    server.replies[hub] = (_) => {'MediaContainer': {'size': 0}};
+    expect((await api.getRecommendedPrograms())['Items'], isEmpty);
+    server.replies.remove(hub);
+    expect((await api.getRecommendedPrograms())['Items'], isEmpty);
+    expect(server.reads(hub), 1);
+  });
+
+  test('cloud-only On Now retries a failed hub read replaced by a new lineup', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+      if (request.uri.path != hub || entered.isCompleted) {
+        handler.next(request);
+        return;
+      }
+      entered.complete();
+      await release.future;
+      handler.reject(DioException.badResponse(
+        statusCode: 503,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 503),
+      ));
+    }));
+
+    final pending = api.getRecommendedPrograms();
+    final checked = expectLater(pending, completion(containsPair('Items', [
+      isA<Map>().having((item) => item['ChannelId'], 'channel', free),
+    ])));
+    try {
+      await entered.future.timeout(const Duration(seconds: 2));
+      server.replies['/lineups/plex/channels'] = (_) => _channels([
+        {'id': 'abc-66635fc0', 'gridKey': 'replacement-key'},
+      ]);
+      await api.getChannelGroups();
+    } finally {
+      release.complete();
+    }
+    await checked;
+    expect(server.reads(hub), 1);
+  });
+
+  test('a pending Free TV On Now read preserves catalog denial through a retry', () async {
+    var now = _liveDvrTime;
+    final (dio, server) = _server(liveDvrAt: now);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+    expect((await api.getRecommendedPrograms())['Items'], isNotEmpty);
+    now = now.add(const Duration(minutes: 6));
+
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+      if (request.uri.path == '/hubs/sections/home/whatsOnNow' && !entered.isCompleted) {
+        entered.complete();
+        await release.future;
+      }
+      handler.next(request);
+    }));
+
+    final pending = api.getRecommendedPrograms();
+    try {
+      await entered.future.timeout(const Duration(seconds: 2));
+      const catalog = '/lineups/plex/channels';
+      server.fail(catalog, 403);
+      await expectLater(api.getChannelGroups(), _httpError(403));
+      server.fail(catalog, 503);
+    } finally {
+      release.complete();
+    }
+    await expectLater(pending, _httpError(403));
+  });
+
+  for (final shared in [false, true]) {
+    test('a timed-out Free TV On Now read preserves active waiters (shared: $shared)', () {
+      fakeAsync((clock) {
+        final (dio, _) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        final release = Completer<void>();
+        var hubReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == '/lineups/plex/channels') {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          } else if (request.uri.path == '/hubs/sections/home/whatsOnNow' && ++hubReads == 1) {
+            await release.future;
+          }
+          handler.next(request);
+        }));
+
+        Object? firstFailure;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('The first request should time out'),
+          onError: (Object error) => firstFailure = error,
+        );
+        clock.elapse(const Duration(milliseconds: 500));
+        expect(hubReads, 1);
+
+        Map<String, dynamic>? nextResult;
+        Object? nextFailure;
+        void loadAgain() {
+          api.getRecommendedPrograms().then<void>(
+            (result) => nextResult = result,
+            onError: (Object error) => nextFailure = error,
+          );
+        }
+        clock.elapse(const Duration(seconds: 2));
+        if (shared) loadAgain();
+        clock.elapse(const Duration(milliseconds: 500));
+        expect(firstFailure, isA<TimeoutException>());
+        if (shared) {
+          clock.elapse(const Duration(seconds: 1));
+          release.complete();
+        } else {
+          loadAgain();
+        }
+        clock.elapse(Duration.zero);
+        expect(nextFailure, isNull);
+        expect(nextResult?['Items'], hasLength(1));
+        expect(hubReads, shared ? 1 : 2);
+        if (!release.isCompleted) release.complete();
+        clock.elapse(Duration.zero);
+      });
+    });
+  }
+
+  for (final shared in [false, true]) {
+    test('a timed-out Free TV catalog stays alive for active browse reads (shared: $shared)', () {
+      fakeAsync((clock) {
+        final (dio, _) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        final release = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 1) {
+            await release.future;
+          }
+          handler.next(request);
+        }));
+        Object? firstFailure;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('The first request should time out'),
+          onError: (Object error) => firstFailure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 1);
+
+        Map<String, dynamic>? browseResult;
+        if (shared) {
+          api.getChannels().then((result) => browseResult = result);
+          clock.elapse(Duration.zero);
+        }
+        clock.elapse(const Duration(seconds: 3));
+        expect(firstFailure, isA<TimeoutException>());
+
+        Map<String, dynamic>? nextResult;
+        api.getRecommendedPrograms().then((result) => nextResult = result);
+        clock.elapse(Duration.zero);
+        expect(catalogReads, shared ? 1 : 2);
+        if (shared) expect(nextResult, isNull);
+        release.complete();
+        clock.elapse(Duration.zero);
+        expect(nextResult?['Items'], hasLength(1));
+        if (shared) expect(browseResult?['Items'], hasLength(2));
+      });
+    });
+  }
+
+  for (final (denied, replacementFailsFirst, replacementTimesOut) in [
+    (false, false, false),
+    (true, false, false),
+    (true, true, false),
+    (true, false, true),
+    (true, true, true),
+  ]) {
+    test('Guide responds to a retired On Now catalog (denied: $denied, replacement fails first: $replacementFailsFirst, replacement times out: $replacementTimesOut)', () {
+      fakeAsync((clock) {
+        final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        const catalog = '/lineups/plex/channels';
+        const hub = '/hubs/sections/home/whatsOnNow';
+        final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+        server.replies[hub] = (_) => _schedule('On Now', [
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        ]);
+        final releaseGrid = Completer<void>();
+        final releaseCatalog = Completer<void>();
+        final releaseReplacement = Completer<void>();
+        var gridStarted = false;
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == '/grid') {
+            gridStarted = true;
+            await releaseGrid.future;
+          } else if (request.uri.path == catalog && ++catalogReads == 2) {
+            await releaseCatalog.future;
+            if (denied) {
+              handler.reject(DioException.badResponse(
+                statusCode: 403,
+                requestOptions: request,
+                response: Response(requestOptions: request, statusCode: 403),
+              ));
+            } else {
+              handler.resolve(Response(
+                requestOptions: request,
+                data: _channels([{'id': 'replacement'}]),
+              ));
+            }
+            return;
+          } else if (request.uri.path == catalog &&
+              catalogReads == 3 &&
+              replacementTimesOut) {
+            await releaseReplacement.future;
+          }
+          handler.next(request);
+        }));
+
+        Map<String, dynamic>? guide;
+        Object? guideError;
+        api.testGuide([free]).then<void>(
+          (value) => guide = value,
+          onError: (Object error) => guideError = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(gridStarted, isTrue);
+        expect(catalogReads, 1);
+
+        Object? homeError;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('On Now should time out'),
+          onError: (Object error) => homeError = error,
+        );
+        clock.elapse(const Duration(seconds: 3));
+        expect(homeError, isA<TimeoutException>());
+        expect(catalogReads, 2);
+
+        if (replacementTimesOut) {
+          server.fail(catalog, 503);
+          Object? replacementError;
+          api.getRecommendedPrograms().then<void>(
+            (_) => fail('The replacement On Now request should time out'),
+            onError: (Object error) => replacementError = error,
+          );
+          clock.elapse(const Duration(seconds: 3));
+          expect(replacementError, isA<TimeoutException>());
+          expect(catalogReads, 3);
+          if (replacementFailsFirst) {
+            releaseReplacement.complete();
+            clock.elapse(Duration.zero);
+          }
+        } else if (replacementFailsFirst) {
+          server.fail(catalog, 503);
+          Map<String, dynamic>? browse;
+          api.getChannels().then((value) => browse = value);
+          clock.elapse(Duration.zero);
+          expect(catalogReads, 3);
+          expect(browse?['Items'], hasLength(2));
+        }
+        releaseCatalog.complete();
+        clock.elapse(Duration.zero);
+        if (replacementTimesOut && !replacementFailsFirst) {
+          releaseReplacement.complete();
+          clock.elapse(Duration.zero);
+        }
+        releaseGrid.complete();
+        clock.elapse(Duration.zero);
+        expect(guideError, isNull);
+        if (replacementFailsFirst || replacementTimesOut) {
+          expect(guide?['Items'], isEmpty);
+          expect(guide?['FailedChannelIds'], [free]);
+        } else {
+          expect((guide?['Items'] as List).single['ChannelId'], free);
+        }
+
+        if (denied) {
+          server.fail(catalog, 503);
+          Object? retryError;
+          api.testGuide([free]).then<void>(
+            (_) => fail('Guide should require a new lineup after access was denied'),
+            onError: (Object error) => retryError = error,
+          );
+          clock.elapse(Duration.zero);
+          expect(retryError, isA<DioException>().having((error) => error.response?.statusCode, 'status', 503));
+          expect(server.reads('/grid'), 1);
+
+          server.failWhen = null;
+          Map<String, dynamic>? recovered;
+          api.testGuide([free]).then((value) => recovered = value);
+          clock.elapse(Duration.zero);
+          expect((recovered?['Items'] as List).single['ChannelId'], free);
+          expect(server.reads('/grid'), 2);
+        }
+      });
+    });
+  }
+
+  for (final guideForwardsFirst in [false, true]) {
+    test('On Now keeps a replacement catalog used by the guide (forwarded: $guideForwardsFirst)', () {
+      fakeAsync((clock) {
+        final (dio, _) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        const catalog = '/lineups/plex/channels';
+        final releaseGuide = Completer<void>();
+        final releaseReplacement = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog) {
+            switch (++catalogReads) {
+              case 1:
+                await releaseGuide.future;
+              case 2:
+                handler.reject(DioException.badResponse(
+                  statusCode: 503,
+                  requestOptions: request,
+                  response: Response(requestOptions: request, statusCode: 503),
+                ));
+                return;
+              case 3:
+                await releaseReplacement.future;
+            }
+          }
+          handler.next(request);
+        }));
+
+        Map<String, dynamic>? guide;
+        api.testGuide([free]).then((value) => guide = value);
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 1);
+
+        Object? refreshFailure;
+        api.getChannelGroups().then<void>(
+          (_) => fail('The guide refresh should encounter an outage'),
+          onError: (Object error) => refreshFailure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(refreshFailure, isA<DioException>());
+        expect(catalogReads, 2);
+
+        Object? homeFailure;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('On Now should time out'),
+          onError: (Object error) => homeFailure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 3);
+        if (guideForwardsFirst) {
+          releaseGuide.complete();
+          clock.elapse(Duration.zero);
+        }
+        clock.elapse(const Duration(seconds: 3));
+        expect(homeFailure, isA<TimeoutException>());
+        expect(guide, isNull);
+
+        if (!guideForwardsFirst) releaseGuide.complete();
+        releaseReplacement.complete();
+        clock.elapse(Duration.zero);
+        expect((guide?['Items'] as List).map((item) => item['ChannelId']), [free]);
+        expect(guide?['FailedChannelIds'], isNull);
+        expect(catalogReads, 3);
+      });
+    });
+  }
+
+  test('a pending Free TV guide follows another catalog after one publishes', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      server.replies['/grid'] = (request) =>
+          _schedule(request.uri.queryParameters['channelGridKey']!, [_airing]);
+      final releaseGuide = Completer<void>();
+      final releaseReplacement = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog) {
+          switch (++catalogReads) {
+            case 1:
+              await releaseGuide.future;
+            case 3:
+              await releaseReplacement.future;
+              handler.resolve(Response(
+                requestOptions: request,
+                data: _channels([{'id': 'abc-66635fc0', 'gridKey': 'replacement-key'}]),
+              ));
+              return;
+          }
+        }
+        handler.next(request);
+      }));
+
+      Map<String, dynamic>? guide;
+      api.testGuide([free]).then((value) => guide = value);
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 1);
+
+      List<Map<String, dynamic>>? firstChannels;
+      api.getChannelGroups().then((value) => firstChannels = value.channels);
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      expect(firstChannels?.firstWhere((item) => item['Id'] == free)['PlexGridKey'],
+          'provider-42');
+
+      Object? homeFailure;
+      api.getRecommendedPrograms().then<void>(
+        (_) => fail('On Now should time out'),
+        onError: (Object error) => homeFailure = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 3);
+      releaseGuide.complete();
+      clock.elapse(const Duration(seconds: 3));
+      expect(homeFailure, isA<TimeoutException>());
+      expect(guide, isNull);
+      releaseReplacement.complete();
+      clock.elapse(Duration.zero);
+      final program = (guide?['Items'] as List).single;
+      expect(program['Name'], 'replacement-key');
+      expect(program['ChannelId'], free);
+      expect(catalogReads, 3);
+    });
+  });
+
+  test('the Free TV guide bypasses an On Now catalog read that timed out', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies['/hubs/sections/home/whatsOnNow'] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseMetadata = Completer<void>();
+      final releaseCatalog = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/') {
+          await releaseMetadata.future;
+        } else if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 2) {
+          await releaseCatalog.future;
+        }
+        handler.next(request);
+      }));
+
+      List<Map<String, dynamic>>? channels;
+      api.getChannelGroups().then((lineup) => channels = lineup.channels);
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 1);
+      expect(channels, isNull);
+
+      Object? onNowFailure;
+      api.getRecommendedPrograms().then<void>(
+        (_) => fail('On Now should time out'),
+        onError: (Object error) => onNowFailure = error,
+      );
+      clock.elapse(const Duration(seconds: 3));
+      expect(catalogReads, 2);
+      expect(onNowFailure, isA<TimeoutException>());
+      releaseMetadata.complete();
+      clock.elapse(Duration.zero);
+      expect(channels, hasLength(2));
+      expect(catalogReads, 3);
+
+      releaseCatalog.complete();
+      clock.elapse(Duration.zero);
+    });
+  });
+
+  for (final stalled in ['/lineups/plex/channels', '/hubs/sections/home/whatsOnNow']) {
+    test('Free TV On Now makes no new hub call after timing out at $stalled', () {
+      fakeAsync((clock) {
+        final (dio, _) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        final release = Completer<void>();
+        const hub = '/hubs/sections/home/whatsOnNow';
+        var paused = false;
+        var hubReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          final path = request.uri.path;
+          if (path == hub) hubReads++;
+          if (path == stalled && !paused) {
+            paused = true;
+            await release.future;
+          }
+          handler.next(request);
+        }));
+
+        Object? failure;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('On Now should time out'),
+          onError: (Object error) => failure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(paused, isTrue);
+        clock.elapse(const Duration(seconds: 3));
+        expect(failure, isA<TimeoutException>());
+        release.complete();
+        clock.elapse(Duration.zero);
+        expect(hubReads, stalled == hub ? 1 : 0);
+      });
+    });
+  }
+
+  test('Plex On Now uses a cached hub after the DVR lineup', () async {
+    const hubPath = '/hubs/sections/home/whatsOnNow';
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final cloud = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    final free = (await cloud.getRecommendedPrograms(limit: 15))['Items'] as List;
+    expect(free, hasLength(1));
+    expect(free.single['ChannelId'], 'channel-plex-abc-66635fc0');
+    expect(free.single['Name'], 'Free TV show');
+    await cloud.getRecommendedPrograms(limit: 15);
+    expect(server.reads(hubPath), 1);
+    expect(server.requests.any((r) => r.uri.path == '/grid'), isFalse);
+
+    final dvr = PlexLiveTvApi(dio, now: () => _liveDvrTime);
+    expect((await dvr.getRecommendedPrograms(limit: 1))['Items'], hasLength(1));
+    expect(server.reads(hubPath), 1);
+    // Past and future repeats of the DVR show must leave room for Free TV.
+    final combined = (await dvr.getRecommendedPrograms(limit: 2))['Items'] as List;
+    expect(combined.map((item) => item['ChannelId']), [
+      'channel-2-4', 'channel-plex-abc-66635fc0',
+    ]);
+  });
+
+  test('On Now prefers exact channel references and skips ambiguous suffixes', () async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    var refreshedLineup = false;
+    final references = {
+      'Shared grid only': {'channelGridKey': 'shared-grid'},
+      'East news': {'channelGridKey': 'shared-grid'},
+      'Exact ID': {'channelIdentifier': 'east'},
+      'Retired station': {'channelId': {'id': 'retired-west', 'gridKey': 'west-grid'}},
+      'Conflicting short ID': {'channelIdentifier': 'south', 'channelGridKey': 'west-grid'},
+      'West broadcast': {'channelGridKey': 'west-grid'},
+      'Nested grid key': {'channelId': {'id': '', 'gridKey': 'north-grid'}},
+      'Unique suffix': {'channelId': 'south'},
+      'Ambiguous suffix': {'channelId': 'shared'},
+    };
+    final server = _FakeServer((options) => switch (options.uri.path) {
+      '/lineups/plex/channels' => _channels([
+        for (final id in ['city-east', 'east', 'city-south', 'a-shared', 'b-shared'])
+          {'id': id, 'title': id},
+        {'id': 'west-news', 'gridKey': 'shared-grid'},
+        {'id': 'east-news', 'gridKey': refreshedLineup ? 'east-grid' : 'shared-grid'},
+        {'id': 'city-west', 'gridKey': refreshedLineup ? 'north-grid' : 'west-grid'},
+        {'id': 'city-north', 'gridKey': refreshedLineup ? 'west-grid' : 'north-grid'},
+      ]),
+      '/hubs/sections/home/whatsOnNow' => {
+        'MediaContainer': {
+          'Metadata': [
+            for (final entry in references.entries)
+              {
+                'title': entry.key,
+                'type': 'movie',
+                if (entry.key == 'East news') 'channelIdentifier': 'east-news',
+                'Media': [
+                  {...entry.value, 'beginsAt': now - 60, 'endsAt': now + 60},
+                ],
+              },
+          ],
+        },
+      },
+      '/' => {'MediaProvider': {'Feature': []}},
+      '/livetv/dvrs' => {'MediaContainer': {'Dvr': []}},
+      '/media/subscriptions/scheduled' => {'MediaContainer': {'MediaGrabOperation': []}},
+      _ => throw StateError('Unexpected Plex request to ${options.uri.path}'),
+    });
+    final api = PlexLiveTvApi(Dio()..interceptors.add(server), cloudOnly: true);
+    final items = (await api.getRecommendedPrograms(limit: 10))['Items'] as List;
+    expect(items.map((item) => (item['Name'], item['ChannelId'])), unorderedEquals([
+      ('East news', 'channel-plex-east-news'),
+      ('Exact ID', 'channel-plex-east'),
+      ('West broadcast', 'channel-plex-city-west'),
+      ('Nested grid key', 'channel-plex-city-north'),
+      ('Unique suffix', 'channel-plex-city-south'),
+    ]));
+
+    await api.getChannelGroups();
+    await api.getRecommendedPrograms();
+    expect(server.requests.where((r) => r.uri.path.endsWith('/whatsOnNow')), hasLength(1));
+
+    refreshedLineup = true;
+    references['North broadcast'] = references.remove('West broadcast')!;
+    await api.getChannelGroups();
+    final refreshed = (await api.getRecommendedPrograms())['Items'] as List;
+    expect(refreshed.map((item) => (item['Name'], item['ChannelId'])), unorderedEquals([
+      ('Shared grid only', 'channel-plex-west-news'),
+      ('East news', 'channel-plex-east-news'),
+      ('Exact ID', 'channel-plex-east'),
+      ('North broadcast', 'channel-plex-city-north'),
+      ('Nested grid key', 'channel-plex-city-west'),
+      ('Unique suffix', 'channel-plex-city-south'),
+    ]));
+    expect(server.requests.where((r) => r.uri.path.endsWith('/whatsOnNow')), hasLength(2));
+    final pms = PlexLiveTvApi(Dio()..interceptors.add(server));
+    await pms.getChannels();
+    expect((await pms.getChannelGroups()).partial, isFalse);
+    server.fail('/lineups/plex/channels', 503);
+    expect((await pms.getChannelGroups()).partial, isTrue);
+    final duringOutage = (await pms.getRecommendedPrograms())['Items'] as List;
+    expect(duringOutage.map((row) => row['Name']), ['East news', 'Exact ID']);
+  });
+
+  for (final guideChangesOwner in [false, true]) {
+    test('On Now verifies hub aliases after an overlapping catalog refresh (new owner: $guideChangesOwner)', () async {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      var owner = 'west';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies['/lineups/plex/channels'] = (_) => _channels([
+        for (final id in ['west', 'north']) {'id': id, if (id == owner) 'gridKey': 'moving-key'},
+      ]);
+      const hub = '/hubs/sections/home/whatsOnNow';
+      server.replies[hub] = (_) => _schedule('$owner show', [
+        {'channelGridKey': 'moving-key', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == hub && !entered.isCompleted) {
+          final firstReply = server.replies[hub]!(request);
+          server.requests.add(request);
+          entered.complete();
+          await release.future;
+          handler.resolve(Response(requestOptions: request, data: firstReply));
+          return;
+        }
+        handler.next(request);
+      }));
+
+      final pending = api.getRecommendedPrograms();
+      try {
+        await entered.future.timeout(const Duration(seconds: 2));
+        if (guideChangesOwner) owner = 'north';
+        final guide = await api.getChannelGroups();
+        final station = guide.channels!.singleWhere(
+          (channel) => channel['PlexGridKey'] == 'moving-key',
+        );
+        expect(station['Id'], guideChangesOwner ? 'channel-plex-north' : 'channel-plex-west');
+        owner = 'north';
+      } finally {
+        release.complete();
+      }
+      for (final result in [await pending, await api.getRecommendedPrograms()]) {
+        final program = (result['Items'] as List).single;
+        expect(program['ChannelId'], 'channel-plex-north');
+        expect(program['Name'], 'north show');
+      }
+      expect(server.reads(hub), 2);
+    });
+  }
+
+  for (final hasExactStation in [false, true]) {
+    test('Home checks cached aliases during a Guide refresh (exact: $hasExactStation)', () {
+      fakeAsync((clock) {
+        final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        const catalog = '/lineups/plex/channels';
+        const hub = '/hubs/sections/home/whatsOnNow';
+        var owner = 'west';
+        server.replies[catalog] = (_) => _channels([
+          for (final id in ['west', 'north', 'east'])
+            {'id': id, if (id == owner) 'gridKey': 'moving-key'},
+        ]);
+        final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+        server.replies[hub] = (_) => {
+          'MediaContainer': {'Metadata': [
+            for (final (title, reference) in [
+              ('$owner show', {'channelGridKey': 'moving-key'}),
+              if (hasExactStation) ('East show', {'channelIdentifier': 'east'}),
+            ])
+              {'title': title, 'Media': [
+                {...reference, 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+              ]},
+          ]},
+        };
+        final releaseGuide = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog && ++catalogReads == 3) await releaseGuide.future;
+          handler.next(request);
+        }));
+
+        Map<Object?, Object?>? homeListings;
+        void refreshHome() {
+          api.getRecommendedPrograms().then((value) {
+            homeListings = {
+              for (final item in value['Items'] as List) item['ChannelId']: item['Name'],
+            };
+          });
+        }
+        refreshHome();
+        clock.elapse(Duration.zero);
+        expect(homeListings, {
+          'channel-plex-west': 'west show',
+          if (hasExactStation) 'channel-plex-east': 'East show',
+        });
+        expect(catalogReads, 2);
+
+        homeListings = null;
+        refreshHome();
+        owner = 'north';
+        api.getChannelGroups();
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 3);
+        final during = homeListings;
+
+        releaseGuide.complete();
+        clock.elapse(Duration.zero);
+        if (hasExactStation) {
+          expect(during, {'channel-plex-east': 'East show'});
+          refreshHome();
+          clock.elapse(Duration.zero);
+        } else {
+          expect(during, isNull);
+        }
+        expect(homeListings, {
+          'channel-plex-north': 'north show',
+          if (hasExactStation) 'channel-plex-east': 'East show',
+        });
+      });
+    });
+  }
+
+  test('On Now checks an alias against a catalog requested after the hub', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      var owner = 'west';
+      server.replies[catalog] = (_) => _channels([
+        for (final id in ['west', 'north'])
+          {'id': id, if (id == owner) 'gridKey': 'moving-key'},
+      ]);
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('$owner show', [
+        {'channelGridKey': 'moving-key', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseGuide = Completer<void>();
+      final releaseHub = Completer<void>();
+      var catalogReads = 0;
+      var hubReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++catalogReads == 2) {
+          final snapshot = server.replies[catalog]!(request);
+          await releaseGuide.future;
+          handler.resolve(Response(requestOptions: request, data: snapshot));
+          return;
+        }
+        if (request.uri.path == hub && ++hubReads == 1) await releaseHub.future;
+        handler.next(request);
+      }));
+      List<dynamic>? listings;
+      api.getRecommendedPrograms().then((result) => listings = result['Items'] as List);
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 1);
+      expect(hubReads, 1);
+
+      api.getChannelGroups();
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      owner = 'north';
+      releaseHub.complete();
+      clock.elapse(Duration.zero);
+      expect(listings, isNull);
+      releaseGuide.complete();
+      clock.elapse(Duration.zero);
+
+      expect(listings?.single['Name'], 'north show');
+      expect(listings?.single['ChannelId'], 'channel-plex-north');
+    });
+  });
+
+  test('On Now uses a recovered catalog after its hub request began', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseHub = Completer<void>();
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == hub) await releaseHub.future;
+        handler.next(request);
+      }));
+      api.getChannels();
+      clock.elapse(Duration.zero);
+      server.fail(catalog, 503);
+      api.getChannelGroups();
+      clock.elapse(Duration.zero);
+
+      List? items;
+      Object? failure;
+      api.getRecommendedPrograms().then<void>(
+        (result) => items = result['Items'] as List,
+        onError: (Object error) => failure = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(items, isNull);
+      expect(failure, isNull);
+
+      server.failWhen = null;
+      bool? partial;
+      api.getChannelGroups().then((lineup) => partial = lineup.partial);
+      clock.elapse(Duration.zero);
+      expect(partial, isFalse);
+      final catalogReads = server.reads(catalog);
+
+      releaseHub.complete();
+      clock.elapse(Duration.zero);
+      expect(failure, isNull);
+      expect(items?.map((item) => item['ChannelId']), [free]);
+      expect(server.reads(catalog), catalogReads + 1);
+    });
+  });
+
+  test('a catalog outage does not report an alias-only Home hub as empty', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const catalog = '/lineups/plex/channels';
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies[hub] = (_) => _schedule('On Now', [
+      {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+    expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
+    server.fail(catalog, 503);
+    expect((await api.getChannelGroups()).partial, isTrue);
+
+    await expectLater(api.getRecommendedPrograms(), _httpError(503));
+    server.failWhen = null;
+    expect((await api.getRecommendedPrograms())['Items'], hasLength(1));
+  });
+
+  test('On Now shares a catalog refresh already awaited by the Free TV guide', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies['/hubs/sections/home/whatsOnNow'] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseHub = Completer<void>();
+      final releaseGuide = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/hubs/sections/home/whatsOnNow') {
+          await releaseHub.future;
+        } else if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 2) {
+          await releaseGuide.future;
+        }
+        handler.next(request);
+      }));
+
+      Map<String, dynamic>? onNow;
+      api.getRecommendedPrograms().then((result) => onNow = result);
+      clock.elapse(Duration.zero);
+      List<Map<String, dynamic>>? channels;
+      api.getChannelGroups().then((lineup) => channels = lineup.channels);
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      releaseHub.complete();
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      expect(onNow, isNull);
+
+      releaseGuide.complete();
+      clock.elapse(Duration.zero);
+      expect(channels, hasLength(2));
+      expect(onNow?['Items'], hasLength(1));
+    });
+  });
+
+  for (final guideRefresh in [null, 'same lineup', 'station removed', 'access denied']) {
+    test('Home keeps valid exact listings after alias timeout (Guide: $guideRefresh)', () {
+      fakeAsync((clock) {
+        final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        const catalog = '/lineups/plex/channels';
+        const hub = '/hubs/sections/home/whatsOnNow';
+        final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+        server.replies[hub] = (_) => _schedule('On Now', [
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+          {'channelIdentifier': 'news-extra', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        ]);
+        final release = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog && ++catalogReads == 2) await release.future;
+          handler.next(request);
+        }));
+
+        List? programs;
+        Object? failure;
+        api.getRecommendedPrograms().then<void>(
+          (result) => programs = result['Items'] as List,
+          onError: (Object error) => failure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 2);
+        expect(programs, isNull);
+        try {
+          if (guideRefresh != null) {
+            if (guideRefresh == 'station removed') {
+              server.replies[catalog] = (_) => _channels([
+                {'id': 'abc-66635fc0', 'gridKey': 'provider-42'},
+              ]);
+            }
+            if (guideRefresh == 'access denied') server.fail(catalog, 403);
+            List<Object?>? guideChannels;
+            Object? guideError;
+            api.getChannelGroups().then<void>(
+              (lineup) => guideChannels = lineup.channels?.map((channel) => channel['Id']).toList(),
+              onError: (Object error) => guideError = error,
+            );
+            clock.elapse(Duration.zero);
+            expect(catalogReads, guideRefresh == 'station removed' ? 4 : 3);
+            if (guideRefresh == 'access denied') {
+              expect(guideChannels, isNull);
+              expect(guideError, isA<DioException>().having((error) => error.response?.statusCode, 'status', 403));
+            } else {
+              expect(guideError, isNull);
+              expect(guideChannels, unorderedEquals([free, if (guideRefresh == 'same lineup') extra]));
+            }
+          }
+          clock.elapse(const Duration(seconds: 3));
+
+          if (guideRefresh == 'station removed') {
+            expect(failure, isNull);
+            expect(programs?.map((item) => item['ChannelId']), [free]);
+          } else if (guideRefresh == 'access denied') {
+            expect(programs, isNull);
+            expect(failure, isA<DioException>().having((error) => error.response?.statusCode, 'status', 403));
+          } else {
+            expect(failure, isNull);
+          expect(programs?.map((item) => item['ChannelId']), [
+            if (guideRefresh == 'same lineup') free,
+            'channel-plex-news-extra',
+          ]);
+          }
+        } finally {
+          release.complete();
+          clock.elapse(Duration.zero);
+        }
+      });
+    });
+  }
+
+  test('Home ignores a guide key shared by playable and DRM stations', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const catalog = '/lineups/plex/channels';
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    var hasLockedStation = true;
+    server.replies[catalog] = (_) => _channels([
+      {'id': 'news', 'gridKey': 'shared'},
+      {'id': 'film', 'gridKey': 'unique'},
+      if (hasLockedStation) {'id': 'locked', 'gridKey': 'shared', 'drm': true},
+    ]);
+    server.replies[hub] = (_) => _schedule('On Now', [
+      {'channelGridKey': 'shared', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      {'channelGridKey': 'unique', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+
+    Future<Iterable<Object?>> onNowChannels() async =>
+        ((await api.getRecommendedPrograms())['Items'] as List).map((item) => item['ChannelId']);
+    expect(await onNowChannels(), ['channel-plex-film']);
+    final channels = (await api.getChannels())['Items'] as List;
+    expect(channels.map((item) => item['Id']), unorderedEquals(['channel-plex-film', 'channel-plex-news']));
+
+    hasLockedStation = false;
+    await api.getChannelGroups();
+    expect(await onNowChannels(), ['channel-plex-news', 'channel-plex-film']);
+    hasLockedStation = true;
+    await api.getChannelGroups();
+    expect(await onNowChannels(), ['channel-plex-film']);
+  });
 
 
+  for (final replacementFails in [false, true]) {
+    test('a retired catalog denial applies only before a replacement succeeds ($replacementFails)', () {
+      fakeAsync((clock) {
+        final now = _liveDvrTime;
+        final (dio, server) = _server(liveDvrAt: now);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+        const catalog = '/lineups/plex/channels';
+        const hub = '/hubs/sections/home/whatsOnNow';
+        final seconds = now.millisecondsSinceEpoch ~/ 1000;
+        server.replies[hub] = (_) => _schedule('On Now', [
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        ]);
+        final releaseRetired = Completer<void>();
+        final releaseReplacement = Completer<void>();
+        var reads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog) {
+            switch (++reads) {
+              case 2:
+                await releaseRetired.future;
+                handler.reject(DioException.badResponse(
+                  statusCode: 403,
+                  requestOptions: request,
+                  response: Response(requestOptions: request, statusCode: 403),
+                ));
+                return;
+              case 3:
+                await releaseReplacement.future;
+            }
+          }
+          handler.next(request);
+        }));
+        Object? homeError;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('An unverified alias should time out'),
+          onError: (Object error) => homeError = error,
+        );
+        clock.elapse(const Duration(seconds: 3));
+        expect(homeError, isA<TimeoutException>());
+        expect(reads, 2);
 
+        Object? browseError;
+        Map<String, dynamic>? channels;
+        api.getChannels().then<void>(
+          (value) => channels = value,
+          onError: (Object error) => browseError = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(reads, 3);
+        try {
+          releaseRetired.complete();
+          clock.elapse(Duration.zero);
+          if (replacementFails) server.fail(catalog, 503);
+          releaseReplacement.complete();
+          clock.elapse(Duration.zero);
+          if (replacementFails) {
+            expect(channels, isNull);
+            expect(browseError, isA<DioException>().having((error) => error.response?.statusCode, 'status', 503));
+          } else {
+            expect(browseError, isNull);
+            expect(channels?['Items'], hasLength(2));
+          }
+        } finally {
+          if (!releaseReplacement.isCompleted) releaseReplacement.complete();
+          clock.elapse(Duration.zero);
+        }
+      });
+    });
+  }
+
+  test('a listing shown at the Home timeout expires the hub when it ends', () {
+    fakeAsync((clock) {
+      var now = _liveDvrTime;
+      final (dio, server) = _server(liveDvrAt: now);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final seconds = now.millisecondsSinceEpoch ~/ 1000;
+      var firstHub = true;
+      server.replies[hub] = (_) {
+        if (!firstHub) return _schedule('Next show', [
+          {'channelIdentifier': 'news-extra', 'beginsAt': seconds + 10, 'endsAt': seconds + 70},
+        ]);
+        return _schedule('Current show', [
+          {'channelIdentifier': 'news-extra', 'beginsAt': seconds - 60, 'endsAt': seconds + 10},
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 10},
+        ]);
+      };
+      final release = Completer<void>();
+      var reads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++reads == 2) await release.future;
+        handler.next(request);
+      }));
+
+      List? items;
+      api.getRecommendedPrograms().then((value) => items = value['Items'] as List);
+      clock.elapse(const Duration(seconds: 3));
+      expect(items?.single['Name'], 'Current show');
+      expect(server.reads(hub), 1);
+      firstHub = false;
+      now = now.add(const Duration(seconds: 11));
+      items = null;
+      api.getRecommendedPrograms().then((value) => items = value['Items'] as List);
+      clock.elapse(Duration.zero);
+      try {
+        expect(items?.map((item) => item['Name']), ['Next show']);
+        expect(server.reads(hub), 2);
+      } finally {
+        release.complete();
+        clock.elapse(Duration.zero);
+      }
+    });
+  });
+
+  test('Home follows a ready replacement without waiting for the stalled catalog', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final releaseInitial = Completer<void>();
+      var reads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++reads == 1) await releaseInitial.future;
+        handler.next(request);
+      }));
+      List? listings;
+      Object? homeError;
+      api.getRecommendedPrograms().then<void>(
+        (value) => listings = value['Items'] as List,
+        onError: (Object error) => homeError = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(reads, 1);
+      expect(server.reads(hub), 0);
+      bool? partial;
+      api.getChannelGroups().then((value) => partial = value.partial);
+      clock.elapse(Duration.zero);
+      expect(reads, 2);
+      expect(partial, isFalse);
+      clock.elapse(const Duration(seconds: 3));
+      try {
+        expect(homeError, isNull);
+        expect(listings?.map((item) => item['ChannelId']), [free]);
+        expect(server.reads(hub), 1);
+      } finally {
+        releaseInitial.complete();
+        clock.elapse(Duration.zero);
+      }
+    });
+  });
+
+  test('Free TV On Now skips an unrepresentable airing but keeps its sibling', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies[hub] = (_) => _schedule('On Now', [
+      {'channelIdentifier': 'abc-66635fc0', 'beginsAt': seconds - 60, 'endsAt': 9000000000000000},
+      {'channelIdentifier': 'news-extra', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+    final programs = (await api.getRecommendedPrograms())['Items'] as List;
+    expect(programs.map((item) => item['ChannelId']), ['channel-plex-news-extra']);
+  });
+
+  test('Home uses a Guide lineup published while an alias check is stalled', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[hub] = (_) => _schedule('On Now', [
+        {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseAlias = Completer<void>();
+      var reads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++reads == 2) await releaseAlias.future;
+        handler.next(request);
+      }));
+      List? listings;
+      Object? homeError;
+      api.getRecommendedPrograms().then<void>(
+        (value) => listings = value['Items'] as List,
+        onError: (Object error) => homeError = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(reads, 2);
+      expect(listings, isNull);
+      bool? partial;
+      api.getChannelGroups().then((value) => partial = value.partial);
+      clock.elapse(Duration.zero);
+      expect(partial, isFalse);
+      expect(reads, 3);
+      try {
+        expect(homeError, isNull);
+        expect(listings?.map((item) => item['ChannelId']), [free]);
+        expect(server.reads(hub), 1);
+      } finally {
+        releaseAlias.complete();
+        clock.elapse(Duration.zero);
+      }
+    });
+  });
+
+  test('Home replaces stalled alias work when Guide changes the owner', () {
+    fakeAsync((clock) {
+      final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+      const catalog = '/lineups/plex/channels';
+      const hub = '/hubs/sections/home/whatsOnNow';
+      var owner = 'west';
+      final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+      server.replies[catalog] = (_) => _channels([
+        for (final id in ['west', 'east']) {'id': id, if (id == owner) 'gridKey': 'moving-key'},
+      ]);
+      server.replies[hub] = (_) => _schedule('$owner show', [
+        {'channelGridKey': 'moving-key', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+      ]);
+      final releaseAlias = Completer<void>();
+      var reads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == catalog && ++reads == 2) await releaseAlias.future;
+        handler.next(request);
+      }));
+      List? listings;
+      Object? homeError;
+      api.getRecommendedPrograms().then<void>(
+        (value) => listings = value['Items'] as List,
+        onError: (Object error) => homeError = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(reads, 2);
+      expect(listings, isNull);
+      owner = 'east';
+      bool? partial;
+      api.getChannelGroups().then((value) => partial = value.partial);
+      clock.elapse(Duration.zero);
+      try {
+        expect(partial, isFalse);
+        expect(homeError, isNull);
+        expect(listings?.single['ChannelId'], 'channel-plex-east');
+        expect(listings?.single['Name'], 'east show');
+        expect(server.reads(hub), 2);
+      } finally {
+        releaseAlias.complete();
+        clock.elapse(Duration.zero);
+      }
+    });
+  });
+
+  test('Free TV On Now needs agreeing guide aliases without an exact station', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies['/lineups/plex/channels'] = (_) => _channels([
+      {'id': 'west', 'gridKey': 'first-guide'},
+      {'id': 'east', 'gridKey': 'second-guide'},
+    ]);
+    server.replies[hub] = (_) => {
+      'MediaContainer': {
+        'Metadata': [
+          for (final (title, exact) in [('Conflicting', false), ('Exact ID', true)])
+            {
+              'title': title,
+              if (exact) 'channelIdentifier': 'west',
+              'gridKey': 'second-guide',
+              'Media': [
+                {'channelGridKey': 'first-guide', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+              ],
+            },
+        ],
+      },
+    };
+    final programs = (await api.getRecommendedPrograms())['Items'] as List;
+    expect(programs.single['ChannelId'], 'channel-plex-west');
+    expect(programs.single['Name'], 'Exact ID');
+  });
+
+  test('a timed-out Free TV alias check leaves a finite On Now expiry', () {
+    fakeAsync((clock) {
+      var now = _liveDvrTime;
+      final (dio, server) = _server(liveDvrAt: now);
+      final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => now);
+      const hub = '/hubs/sections/home/whatsOnNow';
+      server.replies[hub] = (_) {
+        final seconds = now.millisecondsSinceEpoch ~/ 1000;
+        return _schedule('On Now', [
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        ]);
+      };
+      final release = Completer<void>();
+      var catalogReads = 0;
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/lineups/plex/channels' && ++catalogReads == 2) {
+          await release.future;
+        }
+        handler.next(request);
+      }));
+
+      Object? firstFailure;
+      api.getRecommendedPrograms().then<void>(
+        (_) => fail('On Now should time out'),
+        onError: (Object error) => firstFailure = error,
+      );
+      clock.elapse(Duration.zero);
+      expect(catalogReads, 2);
+      clock.elapse(const Duration(seconds: 3));
+      expect(firstFailure, isA<TimeoutException>());
+      now = now.add(const Duration(minutes: 10));
+      Map<String, dynamic>? result;
+      api.getRecommendedPrograms().then((value) => result = value);
+      clock.elapse(Duration.zero);
+      expect(result?['Items'], hasLength(1));
+      expect(server.reads(hub), 2);
+      release.complete();
+      clock.elapse(Duration.zero);
+    });
+  });
+
+  for (final releaseBeforeRetry in [false, true]) {
+    test('On Now shows aliases verified after a temporary catalog failure (settled: $releaseBeforeRetry)', () {
+      fakeAsync((clock) {
+        final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+        final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+        const catalog = '/lineups/plex/channels';
+        const hub = '/hubs/sections/home/whatsOnNow';
+        final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+        server.replies[hub] = (_) => _schedule('On Now', [
+          {'channelGridKey': 'provider-42', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+        ]);
+        final release = Completer<void>();
+        var catalogReads = 0;
+        dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+          if (request.uri.path == catalog && ++catalogReads == 2) {
+            await release.future;
+          }
+          handler.next(request);
+        }));
+        server.failWhen = (request) => request.uri.path == catalog && catalogReads == 3;
+        server.failureStatus = () => 503;
+
+        Object? firstFailure;
+        api.getRecommendedPrograms().then<void>(
+          (_) => fail('On Now should time out'),
+          onError: (Object error) => firstFailure = error,
+        );
+        clock.elapse(Duration.zero);
+        expect(catalogReads, 2);
+        clock.elapse(const Duration(seconds: 3));
+        expect(firstFailure, isA<TimeoutException>());
+        if (releaseBeforeRetry) {
+          release.complete();
+          clock.elapse(Duration.zero);
+        }
+
+        Map<String, dynamic>? result;
+        api.getRecommendedPrograms().then((value) => result = value);
+        clock.elapse(Duration.zero);
+        try {
+          expect(catalogReads, 4);
+          expect(server.reads(hub), 1);
+          expect(result?['Items'], [
+            isA<Map>().having((item) => item['ChannelId'], 'channel', free),
+          ]);
+        } finally {
+          if (!release.isCompleted) release.complete();
+          clock.elapse(Duration.zero);
+        }
+      });
+    });
+  }
+
+  test('a fresh Home hub rechecks aliases and uses exact station IDs directly', () async {
+    var now = DateTime.utc(2026, 10, 22, 20);
+    var owner = 'west';
+    final reference = <String, dynamic>{'channelIdentifier': 'west'};
+    final server = _FakeServer((r) {
+      final seconds = now.millisecondsSinceEpoch ~/ 1000;
+      if (r.uri.path == '/lineups/plex/channels') {
+        return {'MediaContainer': {'Channel': [for (final id in ['west', 'north'])
+            {'id': id, if (id == owner) 'gridKey': 'moving-key'}]}};
+      }
+      final title = '$owner broadcast';
+      if (reference.containsKey('channelGridKey')) owner = 'north';
+      return {'MediaContainer': {'Metadata': [{'title': title, 'Media': [
+              {...reference, 'beginsAt': seconds - 60, 'endsAt': seconds + 2},
+          ]}]}};
+    });
+    final api = PlexLiveTvApi(Dio()..interceptors.add(server), cloudOnly: true, now: () => now);
+    await api.getChannels();
+    Future<Map> onNow() async =>
+        ((await api.getRecommendedPrograms())['Items'] as List).single as Map;
+    final first = await onNow();
+    expect(first['ChannelId'], 'channel-plex-west');
+    expect(server.reads('/lineups/plex/channels'), 1);
+    reference..clear()..['channelGridKey'] = 'moving-key';
+    now = DateTime.parse(first['EndDate']);
+    final refreshed = await Future.wait([onNow(), onNow()]);
+    expect(refreshed.map((row) => row['ChannelId']), everyElement('channel-plex-north'));
+    expect(refreshed.map((row) => row['Name']), everyElement('north broadcast'));
+    expect(server.requests.where((r) => r.uri.path.endsWith('/whatsOnNow')), hasLength(3));
+  });
 
   test('On Now retains programs from healthy sources and propagates session errors', () async {
     const grid = '/tv.plex.providers.epg.xmltv:2/grid';
@@ -1310,9 +3135,182 @@ void main() {
         ['/media/subscriptions/7', '/media/grabbers/operations/weekly']);
   });
 
+  test('a missing Free TV program list is retryable until Plex confirms zero', () async {
+    final grid = <String, dynamic>{'size': 1};
+    final (dio, server) = _server();
+    server.replies['/grid'] = (_) => {'MediaContainer': grid};
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    Future<Map<String, dynamic>> guide() => api.testGuide([free]);
+    await expectLater(guide(), throwsFormatException);
+    grid.clear();
+    await expectLater(guide(), throwsFormatException);
+    grid['size'] = 0;
+    expect((await guide())['Items'], isEmpty);
+    expect((await guide())['Items'], isEmpty);
+    expect(server.reads('/grid'), 3);
+  });
 
+  test('Free TV guide and program details share the published grid key', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    final result = await api.getGuide(
+      startDate: DateTime.utc(2026, 10, 22, 20).toLocal(),
+      endDate: DateTime.utc(2026, 10, 22, 22).toLocal(),
+      channelIds: ['channel-plex-abc-66635fc0'],
+    );
 
+    final programs = (result['Items'] as List).cast<Map>();
+    expect(programs.map((p) => p['Id']), [
+      'airing-plex-1792699200-abc-66635fc0',
+    ]);
+    expect((await api.getProgram(programs.single['Id']))['Name'], 'Law Abiding Citizen');
+    expect(server.requests.map((r) => r.uri.path), ['/lineups/plex/channels', '/grid']);
+    expect(server.requests.last.queryParameters, {
+      'date': '2026-10-22', 'channelGridKey': 'provider-42',
+    });
 
+    server.fail('/lineups/plex/channels', 503);
+    expect((await api.getChannelGroups()).partial, isTrue);
+    expect((await api.getProgram(programs.single['Id']))['Name'], 'Law Abiding Citizen');
+    expect(server.reads('/grid'), 1);
+    Future<Map<String, dynamic>> sameWindow([List<String>? ids]) => api.getGuide(
+      startDate: DateTime.utc(2026, 10, 22, 20).toLocal(),
+      endDate: DateTime.utc(2026, 10, 22, 22).toLocal(),
+      channelIds: ids,
+    );
+    expect((await sameWindow([free]))['Items'], result['Items']);
+    expect((await sameWindow())['Items'], containsAll(programs));
+
+    // A fresh server-backed client has never verified this station's grid key.
+    final offline = PlexLiveTvApi(dio);
+    final readsBeforeColdLookup = server.reads('/grid');
+    await expectLater(offline.getProgram(programs.single['Id']), _httpError(503));
+    expect(server.reads('/grid'), readsBeforeColdLookup);
+
+    final readsBeforeDenial = server.reads('/grid');
+    server.failureStatus = () => 403;
+    await expectLater(api.getChannelGroups(), _httpError(403));
+    await expectLater(sameWindow(), _httpError(403));
+    await expectLater(api.getProgram(programs.single['Id']), _httpError(403));
+
+    server.failureStatus = () => 503;
+    await expectLater(sameWindow([free]), _httpError(503));
+    await expectLater(sameWindow(), _httpError(503));
+    await expectLater(api.getProgram(programs.single['Id']), _httpError(503));
+    expect(server.reads('/grid'), readsBeforeDenial);
+  });
+
+  test('a later guide batch can expire a cached grid without losing its listings', () async {
+    var now = DateTime.utc(2026, 10, 22, 12);
+    const stations = ['a', 'b', 'c', 'd'];
+    final (dio, server) = _server();
+    server.replies['/lineups/plex/channels'] = (_) => _channels([for (final id in stations) {'id': id}]);
+    server.replies['/grid'] = (r) {
+      final station = r.queryParameters['channelGridKey'];
+      if (station == 'c') now = now.add(const Duration(minutes: 2));
+      return _schedule('Show $station', [_airing]);
+    };
+    final api = PlexLiveTvApi(dio, cloudOnly: true, gridCacheNow: () => now);
+    Future<Map> guide(List<String> ids) => api.testGuide([for (final id in ids) 'channel-plex-$id']);
+    await guide(['a']);
+    now = now.add(const Duration(minutes: 9));
+    final result = await guide(stations);
+    expect((result['Items'] as List).map((item) => item['Name']), unorderedEquals(
+      [for (final id in stations) 'Show $id'],
+    ));
+    expect(result['FailedChannelIds'], isNull);
+    Iterable<Object?> requestedGridKeys() => server.requests
+        .where((request) => request.uri.path == '/grid')
+        .map((request) => request.uri.queryParameters['channelGridKey']);
+    expect(requestedGridKeys(), ['a', 'b', 'c', 'd']);
+    await guide(['a']);
+    expect(requestedGridKeys(), ['a', 'b', 'c', 'd', 'a']);
+  });
+
+  for (final recovered in [false, true]) {
+    test('a pending Free TV grid reflects catalog access (recovered: $recovered)', () async {
+      final (dio, server) = _server();
+      final api = PlexLiveTvApi(dio, cloudOnly: true);
+      await api.getChannels();
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (request, handler) async {
+        if (request.uri.path == '/grid' && !entered.isCompleted) {
+          entered.complete();
+          await release.future;
+        }
+        handler.next(request);
+      }));
+
+      final pending = api.testGuide([free]);
+      try {
+        await entered.future.timeout(const Duration(seconds: 3));
+        const catalog = '/lineups/plex/channels';
+        server.fail(catalog, 403);
+        await expectLater(api.getChannelGroups(), _httpError(403));
+        if (recovered) {
+          server.failWhen = null;
+          expect((await api.getChannelGroups()).channels, hasLength(2));
+        } else {
+          server.fail(catalog, 503);
+          await expectLater(api.getChannelGroups(), _httpError(503));
+        }
+      } finally {
+        release.complete();
+      }
+
+      if (recovered) {
+        final result = await pending;
+        expect(result['Items'], isEmpty);
+        expect(result['FailedChannelIds'], [free]);
+      } else {
+        await expectLater(pending, _httpError(403));
+      }
+    });
+  }
+
+  test('a guide refresh during station reassignment drops the stale grid and caches each new schedule', () async {
+    final started = Completer<void>(), release = Completer<void>();
+    final (dio, server) = _server();
+    var owner = 'west';
+    server.replies['/lineups/plex/channels'] = (_) => _channels([
+      for (final id in ['west', 'north']) {'id': id, 'gridKey': id == owner ? 'shared' : 'other'},
+    ]);
+    server.replies['/grid'] = (r) => _schedule(
+        r.queryParameters['channelGridKey'] == 'shared' ? '$owner show' : 'Other show', [_airing]);
+    dio.interceptors.insert(0, InterceptorsWrapper(onRequest: (r, handler) async {
+      if (r.uri.path == '/grid' && !started.isCompleted) {
+        final schedule = server.replies['/grid']!(r);
+        server.requests.add(r);
+        started.complete();
+        await release.future;
+        handler.resolve(Response(requestOptions: r, data: schedule));
+        return;
+      }
+      handler.next(r);
+    }));
+    final api = PlexLiveTvApi(dio, cloudOnly: true);
+    Future<Map> guide(String station) => api.testGuide(['channel-plex-$station']);
+    final pending = guide('west');
+    await started.future;
+    owner = 'north';
+    await api.getChannelGroups();
+    release.complete();
+    final stale = await pending;
+    expect(stale['Items'], isEmpty);
+    expect(stale['FailedChannelIds'], ['channel-plex-west']);
+    for (final station in ['west', 'north']) {
+      final priorReads = server.reads('/grid');
+      final result = await guide(station);
+      expect(server.reads('/grid'), priorReads + 1);
+      final item = (result['Items'] as List).single;
+      expect(item['ChannelId'], 'channel-plex-$station');
+      expect(item['Name'], station == owner ? 'north show' : 'Other show');
+      final reads = server.reads('/grid');
+      expect((await guide(station))['Items'], result['Items']);
+      expect(server.reads('/grid'), reads);
+    }
+  });
 
   for (final publishFirst in [true, false]) {
     test('an old grid preserves a catalog refresh (publish first: $publishFirst)', () async {
@@ -1396,6 +3394,85 @@ void main() {
     final programs = (await api.getRecommendedPrograms())['Items'] as List;
     expect(programs.single['Name'], free);
     expect(programs.single['ChannelId'], free);
+  });
+
+  test('Free TV On Now checks explicit references to protected stations', () async {
+    final (dio, server) = _server();
+    final api = PlexLiveTvApi(
+      dio, cloudOnly: true, now: () => DateTime.utc(2026, 10, 22, 20, 30),
+    );
+    server.replies['/hubs/sections/home/whatsOnNow'] = (_) => {
+      'MediaContainer': {
+        'Metadata': [
+          for (final (title, station) in [('Wrong station', 'locked-1'), ('Right station', free)])
+            {
+              'title': title,
+              'channelId': station,
+              'Media': [{..._airing, 'channelIdentifier': 'abc-66635fc0'}],
+            },
+        ],
+      },
+    };
+    final programs = (await api.getRecommendedPrograms())['Items'] as List;
+    expect(programs.single['Name'], 'Right station');
+    expect(programs.single['ChannelId'], free);
+  });
+
+  test('Free TV On Now ignores protected stations without refreshing aliases', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const catalog = '/lineups/plex/channels';
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies[hub] = (_) => _schedule('Protected airing', [
+      {'channelIdentifier': 'locked-1', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+    ]);
+    await api.getChannels();
+    var catalogFailures = 0;
+    server.failWhen = (request) => request.uri.path == catalog;
+    server.failureStatus = () {
+      catalogFailures++;
+      return 503;
+    };
+
+    expect((await api.getRecommendedPrograms())['Items'], isEmpty);
+    expect(catalogFailures, 0);
+  });
+
+  test('Free TV On Now checks all known guide keys before matching an alias', () async {
+    final (dio, server) = _server(liveDvrAt: _liveDvrTime);
+    final api = PlexLiveTvApi(dio, cloudOnly: true, now: () => _liveDvrTime);
+    const hub = '/hubs/sections/home/whatsOnNow';
+    final seconds = _liveDvrTime.millisecondsSinceEpoch ~/ 1000;
+    server.replies['/lineups/plex/channels'] = (_) => _channels([
+      {'id': 'west', 'gridKey': 'shared'},
+      {'id': 'east', 'gridKey': 'shared', 'drm': true},
+      {'id': 'north', 'gridKey': 'unique'},
+    ]);
+    server.replies[hub] = (_) => {
+      'MediaContainer': {
+        'Metadata': [
+          for (final (title, shared, station) in [
+            ('Conflicting keys', true, null),
+            ('Unique key', false, null),
+            ('Exact station', true, 'west'),
+          ])
+            {
+              'title': title,
+              if (shared) 'gridKey': 'shared',
+              if (station != null) 'channelId': station,
+              'Media': [
+                {'channelGridKey': 'unique', 'beginsAt': seconds - 60, 'endsAt': seconds + 60},
+              ],
+            },
+        ],
+      },
+    };
+    final programs = (await api.getRecommendedPrograms())['Items'] as List;
+    expect(programs.map((item) => (item['Name'], item['ChannelId'])), unorderedEquals([
+      ('Unique key', 'channel-plex-north'),
+      ('Exact station', 'channel-plex-west'),
+    ]));
   });
 
   test('a free channel plays straight from plex.tv', () async {

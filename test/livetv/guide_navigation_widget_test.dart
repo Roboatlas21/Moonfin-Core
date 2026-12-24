@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,7 @@ import 'package:moonfin/ui/widgets/overlay_sheet.dart' show DialogBackSuppressor
 import 'package:moonfin/util/clock_format.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
+import 'package:server_plex/server_plex.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // MaterialApp hosts the guide in these tests. Forward Android's system Back
@@ -44,7 +46,13 @@ class _DialogBackObserver extends WidgetsBindingObserver {
 
 class _MockMediaServerClient extends Mock implements MediaServerClient {}
 
+class _MockPlexGuideClient extends _MockMediaServerClient
+    implements PlexMediaServerClient {}
+
 class _MockLiveTvApi extends Mock implements LiveTvApi, ChannelGroupApi {}
+
+class _MockDirectLiveTvApi extends _MockLiveTvApi
+    implements DirectChannelGroupApi {}
 
 class _MockImageApi extends Mock implements ImageApi {}
 
@@ -410,6 +418,160 @@ void main() {
     await _sendKeyAndPump(tester, key);
     expect(_focusedLabel(), label);
   }
+
+  group('narrow desktop guide', () {
+    setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop));
+    tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+
+    for (final cloudOnly in [true, false]) {
+      testWidgets('shows Recordings only for Plex Media Server (cloud: $cloudOnly)', (tester) async {
+        final plex = _MockPlexGuideClient();
+        when(() => plex.liveTvApi).thenReturn(liveTvApi);
+        when(() => plex.serverType).thenReturn(ServerType.plex);
+        when(() => plex.baseUrl).thenReturn(cloudOnly ? 'https://plex.tv' : 'http://server');
+        when(() => plex.userId).thenReturn('user');
+        when(() => plex.cloudOnly).thenReturn(cloudOnly);
+        await GetIt.instance.unregister<MediaServerClient>();
+        GetIt.instance.registerSingleton<MediaServerClient>(plex);
+
+        var opened = 0;
+        await pumpGuide(tester, surface: const Size(550, 700), onOpenRecordings: () async {
+          opened++;
+        });
+
+        final button = find.byIcon(Icons.fiber_dvr);
+        expect(button, cloudOnly ? findsNothing : findsOneWidget);
+        if (!cloudOnly) {
+          await tester.tap(button);
+          await _pumpFrames(tester);
+          expect(opened, 1);
+        }
+      });
+    }
+  });
+
+  for (final initial in <GuideFilterChoice>[
+    (GuideFilter.all, 'Sports'),
+    (GuideFilter.all, PromotedChannelGroup.groupId),
+  ]) {
+    testWidgets('Free TV retains the viewing filter after a lineup error ($initial)', (tester) async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvCategoryDisplay,
+        LiveTvCategoryDisplay.groups,
+      );
+      final plex = _MockPlexGuideClient();
+      final directApi = _MockDirectLiveTvApi();
+      when(() => plex.liveTvApi).thenReturn(directApi);
+      when(() => plex.serverType).thenReturn(ServerType.plex);
+      when(() => plex.baseUrl).thenReturn('https://plex.tv');
+      when(() => plex.userId).thenReturn('user');
+      when(() => plex.cloudOnly).thenReturn(true);
+      await GetIt.instance.unregister<MediaServerClient>();
+      GetIt.instance.registerSingleton<MediaServerClient>(plex);
+
+      Object? lineupError;
+      final request = RequestOptions(path: '/lineups/plex/channels');
+      final featured = PromotedChannelGroup('Featured', () async => {'ch0'});
+      when(() => directApi.getChannelGroups(userId: 'user')).thenAnswer((_) async {
+        if (lineupError case final error?) throw error;
+        return ChannelGroupLineup(
+          const {'ch0': {'Sports'}},
+          channels: [_channelRaw(0)],
+          promoted: featured,
+        );
+      });
+      when(() => _guideRequest(directApi)).thenAnswer((_) async => {
+        'Items': _programsFor('ch0'),
+      });
+
+      await pumpGuide(tester, initialFilter: initial);
+      final vm = guideModel(tester);
+      expect(vm.filterChoice, initial);
+      lineupError = DioException(
+        requestOptions: request,
+        type: DioExceptionType.badCertificate,
+      );
+      await vm.load();
+      await _pumpFrames(tester);
+      expect(vm.state, GuideState.error);
+      expect(vm.filteredChannels, isEmpty);
+
+      lineupError = null;
+      await vm.load();
+      await _pumpFrames(tester);
+      expect(vm.filterChoice, initial);
+      expect(vm.filteredChannels.single.id, 'ch0');
+
+      lineupError = DioException.badResponse(
+        statusCode: 403,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 403),
+      );
+      await vm.load();
+      await _pumpFrames(tester);
+      expect(vm.filterChoice, (GuideFilter.all, null));
+    });
+  }
+
+  testWidgets('Free TV keeps the lineup retry after selecting Movies', (tester) async {
+    final plex = _MockPlexGuideClient();
+    final api = _MockDirectLiveTvApi();
+    when(() => plex.liveTvApi).thenReturn(api);
+    when(() => plex.serverType).thenReturn(ServerType.plex);
+    when(() => plex.baseUrl).thenReturn('https://plex.tv');
+    when(() => plex.userId).thenReturn('user');
+    when(() => plex.cloudOnly).thenReturn(true);
+    await GetIt.instance.unregister<MediaServerClient>();
+    GetIt.instance.registerSingleton<MediaServerClient>(plex);
+
+    var failLineup = false;
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async {
+      if (failLineup) {
+        throw DioException(
+          requestOptions: RequestOptions(path: '/lineups/plex/channels'),
+          type: DioExceptionType.badCertificate,
+        );
+      }
+      return ChannelGroupLineup(const {}, channels: [_channelRaw(0)]);
+    });
+    when(() => _guideRequest(api)).thenAnswer((_) async => {
+      'Items': _programsFor('ch0'),
+    });
+    when(() => api.getGuide(
+      startDate: any(named: 'startDate'),
+      endDate: any(named: 'endDate'),
+      channelIds: any(named: 'channelIds'),
+      isMovie: true,
+      fields: any(named: 'fields'),
+      enableTotalRecordCount: false,
+      enableImages: false,
+      enableUserData: false,
+      userId: 'user',
+    )).thenAnswer((_) async => {
+      'Items': [for (final item in _programsFor('ch0')) {...item, 'IsMovie': true}],
+    });
+
+    await pumpGuide(tester);
+    final vm = guideModel(tester);
+    expect(vm.filteredChannels.single.id, 'ch0');
+    failLineup = true;
+    await vm.load();
+    await _pumpFrames(tester);
+    final l10n = AppLocalizations.of(tester.element(find.byType(LiveTvGuideScreen)));
+    final retry = find.text(l10n.retry);
+    expect(retry, findsOneWidget);
+
+    await tester.tap(find.text(l10n.movies));
+    await _pumpFrames(tester);
+    expect(vm.filter, GuideFilter.movies);
+    expect(retry, findsOneWidget);
+
+    failLineup = false;
+    await tester.tap(retry);
+    await _pumpFrames(tester);
+    expect(vm.filteredChannels.single.id, 'ch0');
+    expect(vm.filter, GuideFilter.movies);
+  });
 
   testWidgets('opening the Guide restores the saved station after the first lineup is reordered', (tester) async {
     useTvLayout();

@@ -15,6 +15,7 @@ import 'package:volume_controller/volume_controller.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../../data/services/log_service.dart';
+import '../../../data/services/media_server_client_factory.dart';
 import '../../../data/services/plex_live_tv_favorites.dart';
 import '../../../data/services/user_data_sync.dart';
 import '../../../data/repositories/item_mutation_repository.dart';
@@ -1984,6 +1985,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
       );
 
   Future<void> _openRecordings() async {
+    if (isCloudOnlyPlexClient(_client)) return;
+    if (_isCarouselOpen) _dismissChannelCarousel();
     await _leavePlayerFor(Destinations.liveTvRecordings);
   }
 
@@ -2032,10 +2035,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     }
 
     if (event.logicalKey.isRecordingsKey && !_isGuidePickerOpen) {
-      if (event is KeyDownEvent) {
-        if (_isCarouselOpen) _dismissChannelCarousel();
-        unawaited(_openRecordings());
-      }
+      if (event is KeyDownEvent) unawaited(_openRecordings());
       return KeyEventResult.handled;
     }
 

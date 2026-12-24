@@ -45,7 +45,7 @@ class _FailingPlexPreferences extends UserPreferences {
 PlexMediaServerClient _plex({bool cloudOnly = false, String userId = 'plex-user'}) {
   final client = PlexMediaServerClient(
       baseUrl: cloudOnly ? 'https://plex.tv' : 'https://pms.example',
-      deviceInfo: _device,
+      deviceInfo: _device, cloudOnly: cloudOnly,
     )..userId = userId
      ..accessToken = cloudOnly ? 'cloud-token' : 'pms-token';
   addTearDown(client.dispose);
@@ -71,7 +71,7 @@ class _ChannelSearch extends SearchRepository {
 }
 
 class _LineupClient extends PlexMediaServerClient {
-  _LineupClient(this.liveTvApi) : super(baseUrl: 'https://pms.example', deviceInfo: _device);
+  _LineupClient(this.liveTvApi, {super.cloudOnly}) : super(baseUrl: 'https://pms.example', deviceInfo: _device);
   @override
   final LiveTvApi liveTvApi;
 }
@@ -153,6 +153,56 @@ void main() {
     await GetIt.instance.reset();
   });
 
+  test('Free TV clears an unusable lineup and keeps Favorites on same-viewer retry', () async {
+    final api = _LineupApi();
+    final client = _LineupClient(api, cloudOnly: true)..userId = 'plex-user';
+    addTearDown(client.dispose);
+    final guide = LiveTvGuideViewModel(client);
+    addTearDown(guide.dispose);
+    DioException? failure;
+    when(() => api.getChannelGroups(userId: any(named: 'userId'))).thenAnswer((_) async {
+      if (failure case final error?) throw error;
+      return const ChannelGroupLineup({}, channels: [_channel], partial: true);
+    });
+    await guide.load(initialChannelIds: []);
+    expect(guide.playbackChannels.single.id, _channel['Id']);
+
+    guide.setFilter(GuideFilter.favorites);
+    final certificateError = DioException(
+      requestOptions: RequestOptions(),
+      type: DioExceptionType.badCertificate,
+    );
+    failure = certificateError;
+    await guide.load();
+    expect(guide.error, same(failure));
+    expect(guide.playbackChannels, isEmpty);
+
+    failure = null;
+    await guide.load(initialChannelIds: []);
+    expect(guide.playbackChannels.single.id, _channel['Id']);
+    expect(guide.filter, GuideFilter.favorites);
+
+    final request = RequestOptions();
+    failure = DioException.badResponse(
+      statusCode: 403,
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 403),
+    );
+    await guide.load();
+    expect(guide.playbackChannels, isEmpty);
+    expect(guide.filter, GuideFilter.all);
+
+    failure = null;
+    await guide.load(initialChannelIds: []);
+    guide.setFilter(GuideFilter.favorites);
+    failure = certificateError;
+    await guide.load();
+    client.userId = 'next-viewer';
+    failure = null;
+    await guide.load(initialChannelIds: []);
+    expect(guide.filter, GuideFilter.all);
+  });
+
   for (final legacy in [false, true]) {
     test('Cloud and PMS share account favorites with a saved ${legacy ? 'legacy' : 'account'} token', () async {
       if (legacy) users.setCurrentUser(PrivateUser.fromJson('plex-user', 'pms', {'accessToken': 'legacy-owner-token'}));
@@ -224,7 +274,7 @@ void main() {
 
   test('Search updates a visible favorite in a 2,001-channel Plex lineup', () async {
     final api = _LineupApi();
-    final client = _LineupClient(api)..userId = 'plex-user';
+    final client = _LineupClient(api, cloudOnly: true)..userId = 'plex-user';
     addTearDown(client.dispose);
     when(() => api.getChannels(fields: 'ImageTags', enableTotalRecordCount: false, userId: 'plex-user'))
         .thenAnswer((_) async => {'Items': [

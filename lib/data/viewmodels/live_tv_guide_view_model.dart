@@ -12,6 +12,7 @@ import '../../preference/user_preferences.dart';
 import '../../util/settings_save_retry.dart';
 import '../repositories/item_mutation_repository.dart';
 import '../services/recording_owners_service.dart';
+import '../services/media_server_client_factory.dart';
 import '../services/user_data_sync.dart';
 import '../services/plex_live_tv_favorites.dart';
 import '../models/live_tv_recording_state.dart';
@@ -1450,6 +1451,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   }
 
   Future<void> _loadCategoryPrograms({bool keepListings = false}) async {
+    if (_state == GuideState.error &&
+        _reloadOnEntry &&
+        _channels.isEmpty &&
+        isCloudOnlyPlexClient(_client)) {
+      // Changing the category cannot recover a discarded Free TV lineup.
+      _notifyListeners();
+      return;
+    }
     if (keepListings) {
       // Searching and sorting can reuse listings for channels already checked.
       _categoryRequest++;
@@ -1955,10 +1964,16 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final account = api is ChannelGroupApi
         ? (_client.baseUrl, _client.userId)
         : null;
-    if (account != _groupAccount) {
+    final previousAccount = _groupAccount;
+    if (account != previousAccount) {
       // Keep the launching guide's group on the first load. A later account
       // change must discard it along with that account's group membership.
-      final keepSelection = _groupAccount == null;
+      final keepSelection = previousAccount == null;
+      if (!keepSelection &&
+          isCloudOnlyPlexClient(_client) &&
+          _filter == GuideFilter.favorites) {
+        _filter = GuideFilter.all;
+      }
       _groupAccount = account;
       _clearGroupMetadata(keepSelection: keepSelection);
     }
@@ -1983,10 +1998,15 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         );
       } catch (error) {
         if (api is DirectChannelGroupApi) {
-          // Emby's group request already fetched the channel lineup.
-          // Retrying through getChannels would repeat a failed request.
-          if (error is DioException && _accessDenied(error) && current()) {
-            _discardChannelLineup(error);
+          // Free TV returns its cached lineup during an outage when it is
+          // safe to reuse. If the read fails, discard the guide's copy too.
+          final denied = _accessDenied(error);
+          if (current() && (isCloudOnlyPlexClient(_client) || denied)) {
+            _discardChannelLineup(
+              error: error,
+              keepSelection:
+                  !denied && (previousAccount == null || account == previousAccount),
+            );
           }
           rethrow;
         }
@@ -2045,18 +2065,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
           request == _lineupRequest &&
           session == userDataSync.session &&
           (account == null || account == (_client.baseUrl, _client.userId))) {
-        _discardChannelLineup(error);
+        _discardChannelLineup(error: error);
       }
       return null;
     }
   }
 
-  void _discardChannelLineup([DioException? error]) {
+  void _discardChannelLineup({Object? error, bool keepSelection = false}) {
     _loadGeneration++;
     cancelBoundaryRefresh();
     _channels = const [];
-    _filter = GuideFilter.all;
-    _clearGroupMetadata();
+    if (!keepSelection) _filter = GuideFilter.all;
+    _clearGroupMetadata(keepSelection: keepSelection);
     _resetPrograms();
     _error = error;
     _state = error == null ? GuideState.ready : GuideState.error;
