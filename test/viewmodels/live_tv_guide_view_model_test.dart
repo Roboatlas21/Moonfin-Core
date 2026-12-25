@@ -574,6 +574,24 @@ void main() {
     });
   }
 
+  test('selecting Sports during opening requests its first page only once', () async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    final first = holdListings(GuideFilter.all);
+    final sports = Completer<Map<String, dynamic>>();
+    final pages = stubListings((_, _) => sports.future, category: GuideFilter.sports);
+
+    final (vm, opening) = await startGuide(all);
+    await selectFilter(vm, GuideFilter.sports);
+    first.complete(emptyPage);
+    await pumpEventQueue();
+    sports.complete(_listings(['c1'], sports: true));
+    await opening;
+    await pumpEventQueue();
+
+    expectGuide(vm, sportsFilter, ids: ['c1']);
+    expect(pages, [['c0', 'c1']]);
+  });
+
   test('returning to All Channels during opening replaces its failed page', () async {
     _stubChannels(liveTv, _numberedChannels(60, favorites: {59}));
     final first = Completer<void>();
@@ -1436,7 +1454,8 @@ void main() {
       expectGuide(vm, sportsFilter, state: GuideState.loading);
 
       await searchFor(vm, 'Ch c350');
-      expect(vm.filterChoice, all);
+      expectGuide(vm, all, ids: ['c350']);
+      expectStation(vm, 'c350');
       fails ? page.completeError(TimeoutException('late Sports page')) : page.complete(mixedListings(['c0', 'c1']));
       await load;
       await pumpEventQueue();

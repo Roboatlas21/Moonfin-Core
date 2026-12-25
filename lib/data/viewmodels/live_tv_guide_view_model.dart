@@ -1044,6 +1044,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         );
       }
       if (_filter.isProgrammeCategory) {
+        // The viewer may have started this category while All Channels loaded.
+        if (_categoryLoadedFor == _filter) return;
         openingCategoryActivation = _categoryActivation;
         await _walkCategory();
       }
@@ -1126,6 +1128,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (!queryChanged && !filterChanged && !groupChanged) return;
 
     if (queryChanged) _channelQuery = '';
+    final searchDuringOpening =
+        _loadingCategory && !_categoryFetchInFlight && _channelQuery.isNotEmpty;
     if (filterChanged &&
         _categoryLoadedFor == _filter &&
         (_categoryHighWater == 0 || _state != GuideState.ready) &&
@@ -1155,7 +1159,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     }
     if ((filterChanged || groupChanged) &&
-        _programReloadGeneration == _loadGeneration) {
+        (searchDuringOpening || _programReloadGeneration == _loadGeneration)) {
       unawaited(_reloadPrograms());
       return;
     }
