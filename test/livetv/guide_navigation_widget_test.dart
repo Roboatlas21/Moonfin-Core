@@ -914,10 +914,9 @@ void main() {
     }
   }
 
-  testTvGuide('mini-player keeps programme focus when a category page inserts earlier stations', (tester) async {
+  List<List<String>> stubCategoryInsertion(Completer<void> page) {
     channelCount = 450;
-    final page = Completer<void>();
-    final requests = stubListings((ids, _) async {
+    return stubListings((ids, _) async {
       if (ids.contains('ch200')) await page.future;
       final visible = ids.where((id) {
         final index = int.parse(id.substring(2));
@@ -925,6 +924,11 @@ void main() {
       });
       return _schedule(visible, flag: 'IsSports');
     }, filter: sports);
+  }
+
+  testTvGuide('mini-player keeps programme focus when a category page inserts earlier stations', (tester) async {
+    final page = Completer<void>();
+    final requests = stubCategoryInsertion(page);
     await pumpMiniSports(tester, 449);
     await _pumpFrames(tester);
     expect(requests.expand((ids) => ids), contains('ch200'));
@@ -952,16 +956,9 @@ void main() {
   }
 
   testTvGuide('Back follows a saved station when a category page inserts earlier rows', (tester) async {
-    channelCount = 450;
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch449');
     final page = Completer<void>();
-    final requests = stubListings((ids, _) async {
-      if (ids.contains('ch200')) await page.future;
-      return _schedule(ids.where((id) {
-        final index = int.parse(id.substring(2));
-        return index == 449 || index < 24 || (index >= 200 && index < 224);
-      }), flag: 'IsSports');
-    }, filter: sports);
+    final requests = stubCategoryInsertion(page);
     final back = LiveTvGuideBackController();
     await pumpGuide(tester, miniPlayerMode: true, currentStation: 449,
         initialFilter: sports, backController: back, settle: false);
@@ -975,6 +972,33 @@ void main() {
     await tester.pumpAndSettle();
     expectGuideRowFocus(tester, station: 449);
   });
+
+  for (final moveAgain in [false, true]) {
+    testTvGuide('toolbar Down follows the saved station unless the viewer moves again ($moveAgain)', (tester) async {
+      final page = Completer<void>();
+      final requests = stubCategoryInsertion(page);
+      stubLocalGroup();
+      await pumpGuide(tester, initialFilter: sports, settle: false);
+      await _pumpFrames(tester);
+      final vm = await openPicker(tester, close: true);
+      await vm.ensureCategoryChannel('ch449');
+      await _pumpFrames(tester);
+      await focus(tester, 'GuideChannel:0');
+      await pressDown(tester, 24);
+      expect(_focusedLabel(), 'GuideChannel:24');
+      expect(requests.expand((ids) => ids), contains('ch200'));
+      await focus(tester, 'GuideWindowBar:1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      if (moveAgain) await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      page.complete();
+      await tester.pumpAndSettle();
+      if (moveAgain) {
+        expect(_focusedLabel(), 'GuideWindowBar:2');
+      } else {
+        expectGuideRowFocus(tester, station: 449);
+      }
+    });
+  }
 
   /// Right past the last programme moves the window.
   Future<void> pagePastEdge(WidgetTester tester) async {

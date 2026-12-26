@@ -1151,7 +1151,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _guideErrorRetryFocus.requestFocus();
     } else if (_nowNextScrollController.hasClients) {
       final first = _vm.filteredChannels.firstOrNull;
-      if (first != null) _focusChannelListRow(first.id);
+      if (first != null) _focusToolbarStation(first.id);
     } else if (_channelScrollController.hasClients) {
       _focusLastChannelRow();
     }
@@ -1163,42 +1163,22 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _guideErrorRetryFocus.requestFocus();
       return;
     }
-    final channels = _vm.filteredChannels;
-    if (channels.isEmpty) return;
-
-    var targetIndex = _lastFocusedRowIndex ?? 0;
-    final focusedChannelId = _focusedChannel.value?.id;
-    if (focusedChannelId != null) {
-      final channelIndex = channels.indexWhere(
-        (channel) => channel.id == focusedChannelId,
-      );
-      if (channelIndex >= 0) {
-        targetIndex = channelIndex;
-      }
-    }
-
-    final index = targetIndex.clamp(0, channels.length - 1);
-    if (_nowNextScrollController.hasClients) {
-      _focusChannelListRow(channels[index].id);
-      return;
-    }
-    if (_gridRowOutsideViewport(index)) _lastFocusedRowIndex = null;
-    _focusChannelRow(index);
+    if (_vm.filteredChannels.isEmpty) return;
+    _focusToolbarStation(
+      _focusedChannel.value?.id,
+      fallbackRow: _lastFocusedRowIndex ?? 0,
+    );
   }
 
-  void _focusChannelListRow(String channelId) {
+  void _focusToolbarStation(String? channelId, {int? fallbackRow}) {
     _cancelPendingVerticalMove();
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
-    final previousFocus = FocusManager.instance.primaryFocus;
     unawaited(
       _restoreChannelFocus(
         channelId,
-        () =>
-            _mayTakeFocus &&
-            _navigationRevision == navigation &&
-            _vm.filterChoice == choice &&
-            FocusManager.instance.primaryFocus == previousFocus,
+        () => _canRestoreFocus(navigation, choice),
+        fallbackRow: fallbackRow,
       ),
     );
   }
