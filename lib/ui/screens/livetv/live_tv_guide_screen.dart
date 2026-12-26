@@ -3831,14 +3831,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   bool _isExploringAwayFromEntry() {
     final homeId = _homeChannelId;
     if (homeId != null) {
-      final searchedListRow =
-          _nowNextScrollController.hasClients &&
-              _channelSearch.text.trim().isNotEmpty
-          ? _focusedChannelRow
-          : null;
-      final focusedId = searchedListRow == null
+      final focusedListRow =
+          _nowNextScrollController.hasClients ? _focusedChannelRow : null;
+      final focusedId = focusedListRow == null
           ? _focusedChannel.value?.id
-          : _vm.filteredChannels.elementAtOrNull(searchedListRow)?.id;
+          : _vm.filteredChannels.elementAtOrNull(focusedListRow)?.id;
       return !_vm.atLivePosition || focusedId != homeId;
     }
     if (_vm.filteredChannels.isEmpty) return false;

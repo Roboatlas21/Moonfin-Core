@@ -596,6 +596,22 @@ void main() {
     await releasePage(tester, nextWindow, focus: 'GuideChannel:1');
   });
 
+  testWidgets('narrow desktop Now/Next Back returns to the last station without Search', (tester) async {
+    await useNowNext();
+    _useLayout(InterfaceLayout.desktop);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch0');
+    final back = LiveTvGuideBackController();
+    await pumpGuide(tester, size: const Size(580, 700), backController: back);
+    await focus(tester, 'GuideChannel:0');
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:1');
+      expect(back.consumeBackPress(), isTrue);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:0');
+    }
+    expect(back.consumeBackPress(), isFalse);
+  });
+
   testWidgets('Now/Next Back can leave after restoring the saved Search result', (tester) async {
     await useNowNext();
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch0');
