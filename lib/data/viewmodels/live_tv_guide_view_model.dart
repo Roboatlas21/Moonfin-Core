@@ -1397,6 +1397,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // Retain the failed window's channels for the Guide's Retry action.
       _programsByChannel.clear();
       _programsLoadedWindows.clear();
+      _programsHighWater = 0;
       _failedWindowIds = ids;
       _listingLoadError = error;
       _notifyListeners();

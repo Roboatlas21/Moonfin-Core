@@ -1615,6 +1615,29 @@ void main() {
     }
   }
 
+  test('All Channels resumes paging after a failed window and a visit to Favorites', () async {
+    _stubChannels(liveTv, _numberedChannels(2, favorites: {0}));
+    var offline = false;
+    final requests = stubListings((ids, start) {
+      if (offline) throw TimeoutException('window');
+      return _listings(ids, start: start);
+    });
+    final vm = await loadGuide(windowStart: firstWindow);
+    offline = true;
+    await vm.setWindowStart(nextWindow);
+    expectGuide(vm, all, state: GuideState.error);
+
+    offline = false;
+    await selectFilter(vm, GuideFilter.favorites);
+    expectStation(vm, 'c0');
+    await selectFilter(vm, GuideFilter.all);
+    expect(vm.hasMorePrograms, isTrue);
+    await vm.loadMorePrograms();
+    expect(requests.last, ['c1']);
+    expect(vm.programsForChannel('c1').single.startDate.toUtc(), nextWindow);
+    expectGuide(vm, all);
+  });
+
   test('a failed window batch retries only the missing channels', () async {
     _stubChannels(liveTv, _numberedChannels(51));
     var failures = 0;

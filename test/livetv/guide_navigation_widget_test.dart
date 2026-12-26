@@ -504,6 +504,33 @@ void main() {
     expect(find.descendant(of: empty, matching: label), findsOneWidget);
   });
 
+  testWidgets('Now/Next distinguishes a failed page from an empty schedule', (tester) async {
+    await useNowNext();
+    channelCount = 51;
+    final now = guideTime(15);
+    var offline = true;
+    stubListings((ids, _) {
+      if (offline && ids.contains('ch50')) throw TimeoutException('page');
+      return _schedule([]);
+    });
+    await pumpGuide(tester, now: () => now, size: phone);
+    final list = find.byType(EpgNowNextCard).hitTestable().first;
+    await tester.drag(list, const Offset(0, -10000));
+    await _pumpFrames(tester);
+
+    final card = find.widgetWithText(EpgNowNextCard, 'Channel 50');
+    final empty = find.descendant(of: card, matching: find.text('No program data'));
+    final failed = find.descendant(of: card, matching: find.text('Failed to load'));
+    expect(failed, findsOneWidget);
+    expect(empty, findsNothing);
+
+    offline = false;
+    await tester.drag(list, const Offset(0, -200));
+    await _pumpFrames(tester);
+    expect(failed, findsNothing);
+    expect(empty, findsOneWidget);
+  });
+
   testWidgets('a new drag retries a failed Movies page in Now/Next', (tester) async {
     await useNowNext();
     channelCount = 201;
