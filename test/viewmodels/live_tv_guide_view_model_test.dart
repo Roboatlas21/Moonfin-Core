@@ -803,7 +803,10 @@ void main() {
       if (viaAllChannels) {
         allChannels.complete();
       } else {
-        sports.complete(emptyPage);
+        await pumpEventQueue();
+        expectGuide(vm, favoritesFilter);
+        expect(vm.programsForChannel('c59').single.id, 'p-c59');
+        sports.completeError(TimeoutException('obsolete Sports page'));
       }
       await opening;
 

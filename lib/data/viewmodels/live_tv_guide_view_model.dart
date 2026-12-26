@@ -1161,7 +1161,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
     if (queryChanged) _channelQuery = '';
     final replaceOpeningCategory =
-        _loadingCategory && !_categoryFetchInFlight && value == GuideFilter.all;
+        _loadingCategory && !_categoryFetchInFlight && !value.isProgrammeCategory;
     if (filterChanged &&
         _categoryLoadedFor == _filter &&
         (_categoryHighWater == 0 || _state != GuideState.ready) &&
