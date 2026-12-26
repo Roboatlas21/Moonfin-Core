@@ -541,7 +541,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _visibleChannelIds = channelIds;
     setState(() {});
     unawaited(_initializeMiniPlayerMode());
-    if (_vm.hasFailedWindow && PlatformDetection.isTV) {
+    if (_vm.hasFailedWindow && PlatformDetection.isTV && !_searchOrBrowseFocused) {
       final navigation = _navigationRevision;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_canRestoreFocus(navigation) && _vm.hasFailedWindow) {

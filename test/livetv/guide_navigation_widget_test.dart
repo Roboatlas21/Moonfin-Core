@@ -1157,6 +1157,27 @@ void main() {
     });
   }
 
+  testTvGuide('Search keeps focus when a pending window fails and Retry stays reachable', (tester) async {
+    final now = guideTime(10);
+    final first = _fixtureWindowStart;
+    final page = Completer<void>();
+    stubListings((ids, start) async {
+      if (start != first) {
+        await page.future;
+        throw TimeoutException('window');
+      }
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, now: () => now);
+    await focus(tester, 'GuideProgramRow0:0');
+    await pagePastEdge(tester);
+    await focus(tester, 'GuideSearch');
+    await releasePage(tester, page, focus: 'GuideSearch');
+    expect(find.widgetWithText(OutlinedButton, 'Retry'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideWindowBar:0');
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideErrorRetry');
+  });
+
   testWidgets('Search keeps focus during a pending window change', (tester) async {
     _useLayout(InterfaceLayout.desktop);
     final now = guideTime(10);
