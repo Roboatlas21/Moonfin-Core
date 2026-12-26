@@ -112,6 +112,7 @@ class _Manager extends PlaybackManager {
   bool fallbackOpensNewSession = false;
   bool failedBeforeReady = false;
   bool readyBeforeFailure = false;
+  bool throwAfterFailure = false;
   int _session = 0;
   int _requestRevision = 0;
   PlaybackBringupState _latest = const PlaybackBringupState.idle();
@@ -208,7 +209,10 @@ class _Manager extends PlaybackManager {
       onReadyPublished?.call();
     }
     if (request != _requestRevision || session != _session) return;
-    if (id == failedChannel) publish(PlaybackBringupPhase.failed);
+    if (id == failedChannel) {
+      publish(PlaybackBringupPhase.failed);
+      if (throwAfterFailure) throw StateError('resolver failed');
+    }
     state.setPlaying(id != failedChannel);
   }
 
@@ -1171,24 +1175,27 @@ void main() {
     expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
   });
 
-  testTvPlayer('native quality recovery adopts the failed Guide selection', (tester) async {
-    final controls = await pumpGroupPlayer(tester);
-    await failZdfTune(tester, native: true);
-    expect(controls.lineup, ['ard']);
-    expect(lastChannel(), 'ard');
-    final request = manager.playbackRequestRevision;
-    final session = manager.playbackSessionToken;
+  for (final throws in [false, true]) {
+    testTvPlayer('native quality recovery adopts the failed Guide selection (throws: $throws)', (tester) async {
+      manager.throwAfterFailure = throws;
+      final controls = await pumpGroupPlayer(tester);
+      await failZdfTune(tester, native: true);
+      expect(controls.lineup, ['ard']);
+      expect(lastChannel(), 'ard');
+      final request = manager.playbackRequestRevision;
+      final session = manager.playbackSessionToken;
 
-    await sendNativeAction(tester, 'setBitrate', mbps: 2);
-    expect(manager.bitrates, [2]);
-    manager.publishBringup(zdfState(PlaybackBringupPhase.opening, session + 1));
-    manager.publishBringup(zdfState(PlaybackBringupPhase.ready, session + 1));
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(manager.playbackRequestRevision, request);
-    expect(controls.lineup, ['zdf', 'news24']);
-    expect(controls.selected, 'zdf');
-    expect(lastChannel(), 'zdf');
-  });
+      await sendNativeAction(tester, 'setBitrate', mbps: 2);
+      expect(manager.bitrates, [2]);
+      manager.publishBringup(zdfState(PlaybackBringupPhase.opening, session + 1));
+      manager.publishBringup(zdfState(PlaybackBringupPhase.ready, session + 1));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(manager.playbackRequestRevision, request);
+      expect(controls.lineup, ['zdf', 'news24']);
+      expect(controls.selected, 'zdf');
+      expect(lastChannel(), 'zdf');
+    });
+  }
 
   testTvPlayer('after a failed Guide tune the native carousel uses the old lineup', (tester) async {
     final controls = await pumpGroupPlayer(tester, channels: const [ard, zdf, news24]);

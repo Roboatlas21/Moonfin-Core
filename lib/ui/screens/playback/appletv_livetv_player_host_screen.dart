@@ -419,7 +419,15 @@ class _AppleTvLiveTvPlayerHostScreenState
         requestRevision != previousRequest &&
         requestRevision == _manager.playbackRequestRevision;
     if (!isReady) {
-      final session = minimumSession ?? observedSession;
+      // A resolver can publish failure and throw before the observer returns it.
+      final failedSession = latest.phase == PlaybackBringupPhase.failed &&
+              latest.itemId == channel.id &&
+              readySession == _manager.playbackSessionToken &&
+              readySession != null &&
+              readySession > previousSession
+          ? readySession
+          : null;
+      final session = minimumSession ?? observedSession ?? failedSession;
       final request = requestRevision;
       // Changing quality can reopen a failed tune under the same request.
       if (session != null &&
