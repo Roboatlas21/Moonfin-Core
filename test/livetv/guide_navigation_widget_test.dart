@@ -3031,6 +3031,22 @@ void main() {
     await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:50');
   });
 
+  for (final mini in [false, true]) {
+    testTvGuide('a failed later page keeps the saved station focused (mini: $mini)', (tester) async {
+      channelCount = 51;
+      final now = guideTime(15);
+      await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch49');
+      final requests = stubListings((ids, _) {
+        if (ids.contains('ch50')) throw TimeoutException('page');
+        return _schedule(ids);
+      });
+      await pumpGuide(tester, now: () => now, miniPlayerMode: mini, currentStation: mini ? 49 : null);
+      await _pumpFrames(tester);
+      expect(requests.last, ['ch50']);
+      expect(_focusedLabel(), 'GuideChannel:49');
+    });
+  }
+
   testTvGuide('one Down swipe retries a failed page only once', (tester) async {
     channelCount = 51;
     final requests = stubListings((ids, start) {
