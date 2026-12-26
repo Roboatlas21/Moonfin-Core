@@ -951,6 +951,31 @@ void main() {
     );
   }
 
+  testTvGuide('Back follows a saved station when a category page inserts earlier rows', (tester) async {
+    channelCount = 450;
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch449');
+    final page = Completer<void>();
+    final requests = stubListings((ids, _) async {
+      if (ids.contains('ch200')) await page.future;
+      return _schedule(ids.where((id) {
+        final index = int.parse(id.substring(2));
+        return index == 449 || index < 24 || (index >= 200 && index < 224);
+      }), flag: 'IsSports');
+    }, filter: sports);
+    final back = LiveTvGuideBackController();
+    await pumpGuide(tester, miniPlayerMode: true, currentStation: 449,
+        initialFilter: sports, backController: back, settle: false);
+    await _pumpFrames(tester);
+    expect(requests.expand((ids) => ids), contains('ch200'));
+    expect(_focusedLabel(), 'GuideChannel:24');
+    await focus(tester, 'GuideChannel:23');
+    expect(back.consumeBackPress(), isTrue);
+    await tester.pump();
+    page.complete();
+    await tester.pumpAndSettle();
+    expectGuideRowFocus(tester, station: 449);
+  });
+
   /// Right past the last programme moves the window.
   Future<void> pagePastEdge(WidgetTester tester) async {
     final window = _windowRangeText(tester);
@@ -2345,36 +2370,38 @@ void main() {
     expect(previewRecordingIcon, findsNothing);
   });
 
-  testWidgets('narrow desktop Now keeps focus when a favorite is removed', (tester) async {
-    _useLayout(InterfaceLayout.desktop);
-    addTearDown(userDataSync.reset);
-    await GetIt.instance<UserPreferences>().set(UserPreferences.epgMobileView, EpgMobileView.grid);
-    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
-      (_) async => ChannelGroupLineup(const {}, channels: [
-        for (final i in [0, 1])
-          {..._channelRaw(i), 'UserData': {'IsFavorite': true}},
-      ]),
-    );
-    final now = guideTime(15);
-    stubListings((ids, _) => _schedule(ids));
-    await pumpGuide(
-      tester,
-      size: const Size(580, 500),
-      now: () => now,
-      initialFilter: (GuideFilter.favorites, null),
-    );
-    expect(channelCells, findsNWidgets(2));
-    await focus(tester, 'GuideProgramRow0:0');
-    final nowButton = Focus.of(tester.element(find.text('Now').hitTestable()));
-    nowButton.requestFocus();
-    await tester.pump();
-    expect(nowButton.hasPrimaryFocus, isTrue);
+  for (final (name, control) in [('Now', find.text('Now')), ('Sort', find.byIcon(Icons.sort))]) {
+    testWidgets('narrow desktop $name keeps focus when a favorite is removed', (tester) async {
+      _useLayout(InterfaceLayout.desktop);
+      addTearDown(userDataSync.reset);
+      await GetIt.instance<UserPreferences>().set(UserPreferences.epgMobileView, EpgMobileView.grid);
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => ChannelGroupLineup(const {}, channels: [
+          for (final i in [0, 1])
+            {..._channelRaw(i), 'UserData': {'IsFavorite': true}},
+        ]),
+      );
+      final now = guideTime(15);
+      stubListings((ids, _) => _schedule(ids));
+      await pumpGuide(
+        tester,
+        size: const Size(580, 500),
+        now: () => now,
+        initialFilter: (GuideFilter.favorites, null),
+      );
+      expect(channelCells, findsNWidgets(2));
+      await focus(tester, 'GuideProgramRow0:0');
+      final button = Focus.of(tester.element(control.hitTestable()));
+      button.requestFocus();
+      await tester.pump();
+      expect(button.hasPrimaryFocus, isTrue);
 
-    userDataSync.publish('ch1', {'IsFavorite': false});
-    await _pumpFrames(tester);
-    expect(channelCells, findsOneWidget);
-    expect(nowButton.hasPrimaryFocus, isTrue);
-  });
+      userDataSync.publish('ch1', {'IsFavorite': false});
+      await _pumpFrames(tester);
+      expect(channelCells, findsOneWidget);
+      expect(button.hasPrimaryFocus, isTrue);
+    });
+  }
 
   for (final (filter, query) in [
     (local, ''),

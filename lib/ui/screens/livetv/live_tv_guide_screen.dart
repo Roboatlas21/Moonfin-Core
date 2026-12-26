@@ -679,23 +679,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   bool get _searchOrBrowseFocused =>
       _browseFocus.hasFocus || _channelSearchFocus.hasFocus;
 
-  /// True unless focus is sitting on one of this screen's non-grid controls.
-  /// A genre filter switch changes the lineup and would otherwise yank focus
-  /// back into the grid while the user is still on a filter chip or the
-  /// window bar.
-  bool get _gridHasFocus {
-    final focus = FocusManager.instance.primaryFocus;
-    if (focus == null ||
-        !_mayTakeFocus ||
-        _searchOrBrowseFocused ||
-        _guideErrorRetryFocus.hasFocus) {
-      return false;
-    }
-    return !_shortcutNodes.containsValue(focus) &&
-        !_filterFocusNodes.containsValue(focus) &&
-        !_windowBarFocusNodes.containsValue(focus) &&
-        focus != _miniPlayerFocusNode;
-  }
+  /// Only the channel rail or a programme cell can own grid focus.
+  bool get _gridHasFocus =>
+      _mayTakeFocus &&
+      (_focusedChannelRow != null ||
+          _rowStates.values.any((row) => row.hasPrimaryFocus));
 
   int? get _focusedChannelRow => _channelFocusNodes.entries
       .where((entry) => entry.value.hasFocus)
@@ -3894,39 +3882,19 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       index = 0;
     }
-    if (compactSearch || _channelSearch.text.trim().isNotEmpty) {
-      final restored = await _restoreChannelFocus(
-        channels[index].id,
-        () => canRestore() && _gridHasFocus,
-      );
-      if (restored != null && canRestore()) _trackChannelFocus(restored);
-      _resettingToEntryState = false;
-      return;
-    }
-    // Set the tracked focus target directly instead of waiting on the
-    // channel row's own focus-change callback: the row can be scrolled many
-    // screens away, so its FocusNode isn't attached until the list has
-    // scrolled and rebuilt that far, which the requestFocus() below can't
-    // wait for. Without this, _isExploringAwayFromEntry() kept seeing the old
-    // focused channel after a "reset" that never visually landed, so every
-    // later back press re-triggered the same no-op reset instead of ever
-    // exiting.
-    _trackChannelFocus(channels[index]);
-    // Schedule both frames explicitly. The reload may finish without a frame,
-    // and an off-screen target may need another frame to attach its FocusNode.
-    final binding = WidgetsBinding.instance;
-    binding.addPostFrameCallback((_) {
-      if (!canRestore()) {
-        _resettingToEntryState = false;
-        return;
-      }
-      binding.scheduleFrame();
-      binding.addPostFrameCallback((_) {
-        if (canRestore()) _focusChannelRow(index, animate: false);
-        _resettingToEntryState = false;
-      });
-    });
-    binding.scheduleFrame();
+    final needsGridFocus = compactSearch || _channelSearch.text.trim().isNotEmpty;
+    final target = channels[index];
+    if (!needsGridFocus) _trackChannelFocus(target);
+    // A category page can insert channels while the target row is mounting.
+    final restored = await _restoreChannelFocus(
+      target.id,
+      () => canRestore() &&
+          (!needsGridFocus ||
+              _gridHasFocus ||
+              FocusManager.instance.primaryFocus is FocusScopeNode),
+    );
+    if (restored != null && canRestore()) _trackChannelFocus(restored);
+    _resettingToEntryState = false;
   }
 
   /// A back press resolves here first: if the grid has drifted from where the
