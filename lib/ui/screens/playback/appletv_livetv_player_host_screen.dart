@@ -414,9 +414,8 @@ class _AppleTvLiveTvPlayerHostScreenState
     if (!isReady) {
       final session = minimumSession ?? observedSession;
       final request = requestRevision;
-      // Changing quality can reopen a failed Guide tune under the same request.
-      if ((minimumSession != null || selection != null) &&
-          session != null &&
+      // Changing quality can reopen a failed tune under the same request.
+      if (session != null &&
           request != null &&
           request != previousRequest &&
           request == _manager.playbackRequestRevision) {

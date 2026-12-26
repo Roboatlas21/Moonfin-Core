@@ -1352,6 +1352,29 @@ void main() {
     expectGuide(vm, sportsFilter, ids: ['c0', 'c1']);
   });
 
+  for (final sync in [false, true]) {
+    test('a late failure for a removed favorite leaves the remaining listings usable (sync: $sync)', () async {
+      _stubChannels(liveTv, _numberedChannels(111, favorites: {0, 110}));
+      stubUnfavorite('c110');
+      final pending = Completer<Map<String, dynamic>>();
+      final requests = stubListings((ids, _) => ids.contains('c110') ? pending.future : _listings(ids));
+      final vm = await loadGuide(sortBy: ChannelSortBy.number);
+      await selectFilter(vm, GuideFilter.favorites);
+      expect(requests.last, ['c110']);
+
+      if (sync) {
+        syncFavorite(vm, 'c110', false);
+      } else {
+        await vm.toggleChannelFavorite('c110');
+      }
+      pending.completeError(TimeoutException('removed favorite'));
+      await pumpEventQueue();
+      expectGuide(vm, favoritesFilter, ids: ['c0']);
+      expectStation(vm, 'c0');
+      expect(vm.error, isNull);
+    });
+  }
+
   test('removing a searched favorite restarts a pending listing page', () async {
     _stubChannels(liveTv, _numberedChannels(120, allFavorites: true));
     stubUnfavorite('c0');

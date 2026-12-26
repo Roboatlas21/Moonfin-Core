@@ -1457,6 +1457,28 @@ void main() {
     expect(returned, [(channelId: 'ard', filter: (GuideFilter.all, null))]);
   });
 
+  testTvPlayer('Back reports a native carousel tune recovered by changing quality', (tester) async {
+    final returned = <GuidePlaybackResult?>[];
+    await pumpRoutedPlayer(
+      tester, Destinations.liveTvGuide, native: true, channels: const [ard, zdf],
+      guideFilter: sports, onReturn: returned.add,
+    );
+    await sendNativeAction(tester, 'presented');
+    manager.failedChannel = zdf.id;
+    await sendNativeAction(tester, 'selectChannel', channelId: zdf.id);
+    await tester.pumpAndSettle();
+    expect(manager.bringupState.phase, PlaybackBringupPhase.failed);
+
+    await sendNativeAction(tester, 'setBitrate', mbps: 2);
+    final session = manager.playbackSessionToken + 1;
+    manager.publishBringup(zdfState(PlaybackBringupPhase.opening, session));
+    manager.publishBringup(zdfState(PlaybackBringupPhase.ready, session));
+    await tester.pump(const Duration(milliseconds: 350));
+    await sendNativeAction(tester, 'userExited');
+    await tester.pumpAndSettle();
+    expect(returned, [(channelId: 'zdf', filter: sports)]);
+  });
+
   for (final native in [false, true]) {
     for (final outcome in [
       'ready', 'failed', 'ready then failed', 'late ready', 'recovery starting', 'replaced after ready',

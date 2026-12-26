@@ -571,7 +571,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _filter == GuideFilter.favorites && _channelQuery.isNotEmpty;
 
   bool get _favoriteChangeReordersListings =>
-      _searchingFavorites || (_sortReadsFavorite && _hasListingFilter);
+      _filter == GuideFilter.favorites || (_sortReadsFavorite && _hasListingFilter);
 
   void _clearSelectionError() {
     _failedWindowIds = null;
@@ -838,6 +838,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (at < 0) return;
     channels[at] = updated;
     final resort = _sortReadsFavorite;
+    final restoreFavorites = _hasCurrentFavoritesRestore;
     if (resort) channels.sort(comparatorFor(_sortBy));
     _channels = channels;
     if (_favoriteChangeReordersListings) {
@@ -848,6 +849,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _programsHighWater = 0;
     }
     _notifyListeners();
+    if (restoreFavorites) unawaited(_restoreFavoriteListings());
     if (resort || (_searchingFavorites && _state == GuideState.ready)) {
       unawaited(loadMorePrograms());
     }
