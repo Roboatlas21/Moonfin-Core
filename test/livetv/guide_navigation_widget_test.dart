@@ -2139,7 +2139,7 @@ void main() {
     await releaseRefresh(focus: 'GuideShortcut:category:favorites');
   });
 
-  testTvGuide('changing filters and returning keeps shortcut focus after playback', (tester) async {
+  Future<void> checkShortcutFocus(WidgetTester tester, {required bool change}) async {
     await setDisplay(LiveTvCategoryDisplay.both);
     stubLocalGroup();
     stubListings((ids, _) => _schedule(ids, flag: 'IsMovie'), filter: movies);
@@ -2159,11 +2159,18 @@ void main() {
     await returnToGuide(tester, router, 'ch0');
     expect(waiting, isTrue);
 
-    await press(tester, LogicalKeyboardKey.select, from: 'GuideShortcut:category:favorites');
+    if (change) {
+      await press(tester, LogicalKeyboardKey.select, from: 'GuideShortcut:category:favorites');
+    }
     await press(tester, LogicalKeyboardKey.select, from: 'GuideShortcut:category:movies');
 
     await releasePage(tester, refresh, focus: 'GuideShortcut:category:movies');
-  });
+  }
+
+  testTvGuide('reselecting the active filter keeps shortcut focus after playback',
+      (tester) => checkShortcutFocus(tester, change: false));
+  testTvGuide('changing filters and returning keeps shortcut focus after playback',
+      (tester) => checkShortcutFocus(tester, change: true));
 
   testTvGuide('Search Down wins over a delayed playback focus restore', (tester) async {
     final router = await pumpRoutedGuide(tester);

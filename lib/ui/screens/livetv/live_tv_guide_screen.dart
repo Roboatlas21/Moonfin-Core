@@ -2116,8 +2116,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _selectGuideFilter(GuideFilter filter, {String? group}) {
     _pickedFilter = true;
+    _navigationRevision++;
     if (_vm.filterChoice != (filter, group)) {
-      _navigationRevision++;
       _suppressPickerRestorePrefetch = false;
     }
     _vm.setFilter(filter, group: group, clearSearch: true);
