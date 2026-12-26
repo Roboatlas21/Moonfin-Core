@@ -1494,11 +1494,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (_disposed || loadGeneration != _loadGeneration) return;
       final preview = _previewChannelId;
-      final refreshed = !refreshPreview ||
-          preview == null ||
-          _programsLoadedWindows.containsKey(preview) ||
-          nowNextForChannel(preview).now != null ||
-          await _refreshPreviewListings(preview, _windowStart, _windowEnd);
+      var refreshed = true;
+      if (refreshPreview &&
+          preview != null &&
+          !_programsLoadedWindows.containsKey(preview) &&
+          nowNextForChannel(preview).now == null) {
+        final (from, to) = _refreshBounds(_now());
+        refreshed = await _refreshPreviewListings(preview, from, to);
+      }
       if (_disposed || loadGeneration != _loadGeneration) return;
       _state = GuideState.ready;
       if (refreshed && (!refreshPreview || preview == _previewChannelId)) {
@@ -2104,9 +2107,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         !_programsLoadedWindows.containsKey(additionalChannelId);
     final ids = _prepareRefreshIds();
     final scope = _categoryWindowScope;
-    final from = _windowStart.isBefore(now) ? _windowStart : now;
-    final rolling = now.add(_guideWindow);
-    final to = rolling.isAfter(_windowEnd) ? rolling : _windowEnd;
+    final (from, to) = _refreshBounds(now);
 
     for (var i = 0; i < ids.length; i += _programBatchSize) {
       if (additionalChannelId != null &&
@@ -2124,6 +2125,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (!includesPreview) return true;
     if (_disposed || scope != _categoryWindowScope) return false;
     return _refreshPreviewListings(additionalChannelId, from, to);
+  }
+
+  (DateTime, DateTime) _refreshBounds(DateTime now) {
+    final from = _windowStart.isBefore(now) ? _windowStart : now;
+    final rolling = now.add(_guideWindow);
+    return (from, rolling.isAfter(_windowEnd) ? rolling : _windowEnd);
   }
 
   Future<bool> _refreshPreviewListings(String channelId, DateTime from, DateTime to) async {

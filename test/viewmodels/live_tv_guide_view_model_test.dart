@@ -414,6 +414,26 @@ void main() {
     });
   }
 
+  test('a recovered category refresh includes live preview listings when browsing tomorrow', () async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    final starts = <DateTime>[];
+    stubListings((ids, start) {
+      if (ids.contains('c1')) starts.add(start);
+      return _listings(ids, start: start);
+    });
+    var reads = 0;
+    stubListings((ids, start) {
+      if (++reads == 2) throw TimeoutException('category refresh');
+      return _listings(['c0'], sports: true, start: start);
+    }, category: GuideFilter.sports);
+    final tomorrow = firstWindow.add(const Duration(days: 1));
+    final vm = await loadGuide(filter: sportsFilter, now: () => firstWindow, windowStart: tomorrow);
+    vm.updatePlayback('c1');
+    await vm.recordingChanged();
+    expect(starts, [firstWindow]);
+    expect(vm.windowStart, tomorrow);
+  });
+
   test('a recording refresh can retry when the playing station changes', () async {
     _stubChannels(liveTv, _numberedChannels(3));
     final preview = Completer<void>();

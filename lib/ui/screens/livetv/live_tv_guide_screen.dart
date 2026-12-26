@@ -241,7 +241,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   _pendingPickerRestore;
   Future<void> Function()? _pendingPlaybackFocusRestore;
   bool _checkingPickerRestore = false;
-  ({Object token, String channelId})? _pendingChannelRebind;
+  ({Object token, String channelId, int navigation, GuideFilterChoice choice})? _pendingChannelRebind;
   String? get _pendingChannelRebindId => _pendingChannelRebind?.channelId;
   bool _suppressPickerRestorePrefetch = false;
   bool get _showGroups =>
@@ -698,8 +698,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final index = _focusedChannelRow;
     if (index == null) return;
     final channels = _vm.filteredChannels;
-    final pending = _pendingChannelRebindId;
-    final previousId = pending ?? previousIds.elementAtOrNull(index);
+    final pending = _pendingChannelRebind;
+    final previousId = pending?.channelId ?? previousIds.elementAtOrNull(index);
     if (previousId != null &&
         _pendingPickerRestore == null &&
         !_pickerOpen &&
@@ -719,7 +719,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       if (newIndex >= 0 && newIndex != index) {
         final channel = channels[newIndex];
-        if (pending == channel.id) return;
+        if (pending != null &&
+            pending.channelId == channel.id &&
+            pending.navigation == _navigationRevision &&
+            pending.choice == _vm.filterChoice) {
+          return;
+        }
         _trackChannelFocus(channel);
         unawaited(_rebindChannelFocus(channel.id));
         return;
@@ -736,12 +741,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     String channelId, {
     FocusNode? fromControl,
   }) async {
-    final request = (token: Object(), channelId: channelId);
+    final request = (
+      token: Object(),
+      channelId: channelId,
+      navigation: _navigationRevision,
+      choice: _vm.filterChoice,
+    );
     _pendingChannelRebind = request;
-    final navigation = _navigationRevision;
-    final choice = _vm.filterChoice;
     bool canRestore() =>
-        _canRestoreFocus(navigation, choice) &&
+        _canRestoreFocus(request.navigation, request.choice) &&
         _pendingChannelRebind == request &&
         (fromControl == null || fromControl.hasFocus);
 

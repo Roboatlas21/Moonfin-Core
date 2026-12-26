@@ -1077,6 +1077,21 @@ void main() {
     });
   }
 
+  testTvGuide('a display change keeps focus on the station moved by category paging', (tester) async {
+    final page = Completer<void>();
+    stubCategoryInsertion(page);
+    stubLocalGroup();
+    await setDisplay(LiveTvCategoryDisplay.both);
+    await pumpMiniSports(tester, 449);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:24');
+    page.complete();
+    await tester.pump();
+    await setDisplay(LiveTvCategoryDisplay.groups);
+    await tester.pumpAndSettle();
+    expectGuideRowFocus(tester, station: 449);
+  });
+
   testWidgets('clicking Search wins over a category row moving during paging', (tester) async {
     _useLayout(InterfaceLayout.desktop);
     final page = Completer<void>();
