@@ -1447,6 +1447,23 @@ void main() {
     );
   }
 
+  test('leaving a pending Sports page loads All Channels and reports its first failure', () async {
+    _stubChannels(liveTv, _numberedChannels(201));
+    final sports = Completer<Map<String, dynamic>>();
+    stubListings((ids, _) => ids.contains('c200') ? sports.future : _listings(ids.take(24).toList(), sports: true),
+        category: GuideFilter.sports);
+    final requests = stubListings((ids, _) => throw TimeoutException('All Channels'), category: GuideFilter.all);
+    final vm = await loadGuide(filter: sportsFilter);
+    final paging = vm.loadMorePrograms();
+    await pumpEventQueue();
+    vm.setFilter(GuideFilter.all);
+    sports.complete(emptyPage);
+    await paging;
+    await pumpEventQueue();
+    expect(requests.single, hasLength(50));
+    expectGuide(vm, all, state: GuideState.error);
+  });
+
   test('a pending All Channels error cannot hide a loaded category', () async {
     stubGroups([_channel('c0'), _channel('c1')], groups: {'c0': {'Local'}});
     final allChannels = Completer<Map<String, dynamic>>();

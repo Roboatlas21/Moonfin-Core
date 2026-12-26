@@ -1744,13 +1744,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
     } finally {
       _loadingMore = false;
-      final reportReplacementError =
-          reportListingError || _queuedListingErrorScope == _listingScope;
+      final queued = _queuedListingErrorScope == _listingScope;
+      final reportReplacementError = reportListingError || queued;
       _queuedListingErrorScope = null;
       // A reload owns the first batch until the guide is ready.
       if (!_disposed &&
           _state == GuideState.ready &&
-          revision != _listingScope &&
+          (revision != _listingScope || (queued && categoryRequest != _categoryRequest)) &&
           hasMorePrograms) {
         unawaited(loadMorePrograms(reportListingError: reportReplacementError));
       }

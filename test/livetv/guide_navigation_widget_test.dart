@@ -2996,7 +2996,7 @@ void main() {
     await press(tester, LogicalKeyboardKey.arrowDown);
     await tapAndPump(tester, find.widgetWithText(FilledButton, 'Favorites'));
     await releaseGuideData(tester);
-    expect(_focusedCell(), isNull);
+    expect(_focusedLabel(), 'GuideChannel:0');
   });
 
   testTvGuide('Browse retains focus during saved-channel restore and Down works afterward', (tester) async {
