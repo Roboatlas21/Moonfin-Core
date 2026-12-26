@@ -2737,6 +2737,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_retryPageOnDown(event, row)) return KeyEventResult.handled;
     final key = event.logicalKey;
     if (event.isActionable && (key.isUpKey || key.isDownKey)) {
+      _resumePickerRestorePrefetch();
       if (channelId != null && row >= 0) {
         final next = row + (key.isUpKey ? -1 : 1);
         if (next >= _visibleChannelIds.length) return KeyEventResult.handled;

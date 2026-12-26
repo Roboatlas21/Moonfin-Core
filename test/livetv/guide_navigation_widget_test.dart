@@ -734,6 +734,24 @@ void main() {
     expect(find.text('Movies'), findsWidgets);
   });
 
+  testWidgets('Down resumes category paging in Now/Next after closing Browse', (tester) async {
+    await useNowNext();
+    _useLayout(InterfaceLayout.desktop);
+    channelCount = 201;
+    stubLocalGroup();
+    final requests = stubListings((ids, _) => _schedule(ids.take(50), flag: 'IsMovie'), filter: movies);
+    await pumpGuide(tester, initialFilter: movies);
+    await focus(tester, 'GuideChannel:0');
+    await openPicker(tester, close: true);
+    expect(_focusedLabel(), 'GuideChannel:0');
+    tester.view.physicalSize = const Size(580, 700);
+    await _pumpFrames(tester);
+    expect(find.byType(EpgNowNextCard), findsWidgets);
+    expect(requests, hasLength(1));
+    await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideChannel:0');
+    expect(requests.last, ['ch200']);
+  });
+
   testTvGuide('Down retries a category page that failed after closing Browse', (tester) async {
     channelCount = 251;
     stubLocalGroup();
@@ -1794,21 +1812,26 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:0');
   });
 
-  testTvGuide('All Channels offers Retry after a failed opening category', (tester) async {
-    channelCount = 2;
-    stubLocalGroup();
-    stubListings((ids, _) => throw TimeoutException('sports'), filter: sports);
-    stubListings((ids, _) => throw TimeoutException('all'));
-    await pumpGuide(tester, initialFilter: sports);
-    expect(find.text('Retry'), findsOneWidget);
-    await openPicker(tester);
-    Navigator.of(tester.element(picker)).pop<GuideFilterChoice>((GuideFilter.all, null));
-    await _pumpFrames(tester);
-    expect(find.text('Retry'), findsOneWidget);
-    stubListings((ids, _) => _schedule(ids));
-    await tapAndPump(tester, find.text('Retry'));
-    expect(channelCells, findsNWidgets(2));
-  });
+  for (final failed in [false, true]) {
+    testTvGuide('All Channels offers Retry after opening a category (failed: $failed)', (tester) async {
+      channelCount = 2;
+      stubLocalGroup();
+      stubListings((ids, _) {
+        if (failed) throw TimeoutException('sports');
+        return _schedule(ids, flag: 'IsSports');
+      }, filter: sports);
+      stubListings((ids, _) => throw TimeoutException('all'));
+      await pumpGuide(tester, initialFilter: sports);
+      expect(find.text('Retry'), failed ? findsOneWidget : findsNothing);
+      await openPicker(tester);
+      Navigator.of(tester.element(picker)).pop<GuideFilterChoice>((GuideFilter.all, null));
+      await _pumpFrames(tester);
+      expect(find.text('Retry'), findsOneWidget);
+      stubListings((ids, _) => _schedule(ids));
+      await tapAndPump(tester, find.text('Retry'));
+      expect(channelCells, findsNWidgets(2));
+    });
+  }
 
   testTvGuide('Watch reports a station removed from a named group', (tester) async {
     channelCount = 2;
