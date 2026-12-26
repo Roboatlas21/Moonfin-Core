@@ -719,6 +719,8 @@ void main() {
       expect(requests, 1);
       verifyNever(() => _guide(liveTv, category: GuideFilter.all));
       vm.setFilter(GuideFilter.all);
+      await pumpEventQueue();
+      expectGuide(vm, all, ids: ['c0']);
       first.complete({'Items': [if (!empty) _program('sports', 'c0', isSports: true)]});
       await opening;
       expect(vm.state, GuideState.ready);

@@ -4200,7 +4200,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
       }
       if (!canRestore()) return;
-      await _restoreChannelFocus(isVisible(home) ? home : channelId, canRestore);
+      await _restoreChannelFocus(
+        isVisible(home) ? home : channelId,
+        canRestore,
+        fallbackRow: confirmedChannelId == null ? null : 0,
+      );
     }
 
     if (_vm.state == GuideState.loading) {

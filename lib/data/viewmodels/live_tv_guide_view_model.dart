@@ -1156,8 +1156,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     if (!queryChanged && !filterChanged && !groupChanged) return;
 
     if (queryChanged) _channelQuery = '';
-    final searchDuringOpening =
-        _loadingCategory && !_categoryFetchInFlight && _channelQuery.isNotEmpty;
+    final replaceOpeningCategory =
+        _loadingCategory && !_categoryFetchInFlight && value == GuideFilter.all;
     if (filterChanged &&
         _categoryLoadedFor == _filter &&
         (_categoryHighWater == 0 || _state != GuideState.ready) &&
@@ -1181,13 +1181,19 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
     if (filterChanged) {
       _categoryRequest++;
-      if (_categoryFetchInFlight) {
+      if (replaceOpeningCategory) {
+        // The lineup is already available. Retire the opening walk and let
+        // ordinary paging own the new selection.
+        _loadGeneration++;
+        _reloadOnEntry = false;
+      }
+      if (_categoryFetchInFlight || replaceOpeningCategory) {
         _categoryFetchInFlight = false;
         _state = GuideState.ready;
       }
     }
     if ((filterChanged || groupChanged) &&
-        (searchDuringOpening || _programReloadGeneration == _loadGeneration)) {
+        _programReloadGeneration == _loadGeneration) {
       unawaited(_reloadPrograms());
       return;
     }

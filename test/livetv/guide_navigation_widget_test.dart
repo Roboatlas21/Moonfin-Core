@@ -2232,6 +2232,16 @@ void main() {
     await releasePage(tester, gate, focus: 'GuideSearch');
   });
 
+  testTvGuide('playback return focuses a visible row when both stations are absent', (tester) async {
+    channelCount = 3;
+    stubListings((ids, _) => _schedule(['ch2'], flag: 'IsMovie'), filter: movies);
+    final router = await pumpRoutedGuide(tester);
+    await focus(tester, 'GuideFilter:0');
+    await tapStation(tester, 'ch0');
+    await returnToGuide(tester, router, 'ch1', filter: movies);
+    expectGuideRowFocus(tester, station: 2);
+  });
+
   testTvGuide('playback return checks the confirmed station beyond the first category page', (tester) async {
     stubLocalGroup();
     channelCount = 205;
