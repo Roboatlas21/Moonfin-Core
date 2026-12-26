@@ -966,13 +966,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (widget.miniPlayerMode ||
         _didRestoreInitialChannelFocus ||
         _usedChannelSearch ||
-        _searchOrBrowseFocused ||
         !_hasUsableLineup ||
         _vm.filteredChannels.isEmpty) {
       return;
     }
 
+    // A viewer already on the toolbar owns focus, even after the next page.
     _didRestoreInitialChannelFocus = true;
+    if (_searchOrBrowseFocused) return;
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
     unawaited(

@@ -1497,6 +1497,26 @@ void main() {
     });
   }
 
+  testTvGuide('leaving Search during opening prevents a later page from restoring the old station', (tester) async {
+    channelCount = 51;
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch5');
+    final first = Completer<void>();
+    final next = Completer<void>();
+    final requests = stubListings((ids, _) async {
+      await (ids.contains('ch0') ? first.future : next.future);
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, settle: false);
+    await focus(tester, 'GuideSearch');
+    await releasePage(tester, first, focus: 'GuideSearch');
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await focus(tester, 'GuideChannel:0');
+    await pressDown(tester, 40);
+    expect(requests.last, ['ch50']);
+    expect(_focusedLabel(), 'GuideChannel:40');
+    await releasePage(tester, next, focus: 'GuideChannel:40');
+  });
+
   testTvGuide('Browse scrolls only the focused long group name before selection', (tester) async {
     const prefix = 'International Sports Network Regional Live Coverage';
     const east = '$prefix East', west = '$prefix West';
