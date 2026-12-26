@@ -606,8 +606,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     }
   }
 
-  bool get _hasCurrentFavoritesRestore => _favoritesRestoreScope ==
-      (_programGeneration, _listingRevision, _categoryRequest);
+  // A refresh can retire a batch while its Favorites restore is still pending.
+  bool get _hasCurrentFavoritesRestore =>
+      _favoritesRestoreScope?.$2 == _listingRevision &&
+      _favoritesRestoreScope?.$3 == _categoryRequest;
 
   Future<void> _restoreFavoriteListings({bool reportError = true}) async {
     final load = _loadGeneration;

@@ -833,7 +833,7 @@ void main() {
     });
   }
 
-  for (final change in ['window move', 'sort', 'refresh', 'refresh then leave']) {
+  for (final change in ['window move', 'sort', 'refresh', 'refresh then sort', 'refresh then leave']) {
     test('Favorites Search restoration follows a $change', () async {
       _stubChannels(liveTv, _numberedChannels(120, favorites: {118, 119}));
       final next = firstWindow.add(const Duration(minutes: 30));
@@ -854,6 +854,7 @@ void main() {
         await vm.setWindowStart(next, livePosition: true);
       } else {
         await vm.replacePrograms(channelIds: ['c119'], from: firstWindow, to: next);
+        if (change == 'refresh then sort') vm.setSortBy(ChannelSortBy.number);
         if (change == 'refresh then leave') vm.setFilter(GuideFilter.all);
         failRestore();
       }
