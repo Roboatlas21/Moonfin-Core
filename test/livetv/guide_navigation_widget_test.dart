@@ -848,6 +848,40 @@ void main() {
     expect(_focusedLabel(), 'GuideChannel:2');
   });
 
+  testTvGuide('a late Mini Guide station waits for the new category window', (tester) async {
+    channelCount = 202;
+    var now = guideTime(29, 50);
+    final first = _fixtureWindowStart;
+    final initial = Completer<Map<String, dynamic>>();
+    final next = Completer<void>();
+    final requests = stubListings((ids, start) async {
+      if (ids.singleOrNull == 'ch200' && start == first) return initial.future;
+      if (ids.contains('ch0') && start != first) await next.future;
+      _fixtureWindowStart = start;
+      return _schedule(ids.take(24), flag: 'IsSports');
+    }, filter: sports);
+    Future<void> show(int station) => pumpGuide(
+      tester, miniPlayerMode: true, initialFilter: sports,
+      currentStation: station, now: () => now, settle: false,
+    );
+    await show(200);
+    expect(requests, contains(equals(['ch200'])));
+    now = guideTime(30);
+    await tester.pump(const Duration(seconds: 10));
+    await _pumpFrames(tester);
+    expect(requests.where((ids) => ids.contains('ch0')), hasLength(2));
+    await show(201);
+    expect(requests, isNot(contains(equals(['ch201']))));
+
+    next.complete();
+    initial.complete(_schedule(['ch200'], flag: 'IsSports'));
+    await tester.pumpAndSettle();
+    expect(requests, contains(equals(['ch201'])));
+    expect(find.byWidgetPredicate(
+      (widget) => widget is EpgChannelCell && widget.name == 'Channel 201' && widget.focused,
+    ), findsOneWidget);
+  });
+
   for (final next in [2, 249]) {
     for (final moved in [false, true]) {
       testTvGuide('mini-player focus follows a late station only before navigation ($next, moved: $moved)', (tester) async {

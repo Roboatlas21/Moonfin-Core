@@ -313,6 +313,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
 
   /// The window moved, and the category's rows still show the old one.
   bool _categoryStale = false;
+  Future<void>? _categoryWindowRefresh;
   final Map<String, int> _categoryReadsByChannel = {};
   int _categoryRead = 0;
   GuideFilter? _categoryLoadedFor;
@@ -1215,6 +1216,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     bool current() => !_disposed && scope == _categoryWindowScope;
 
     try {
+      // Keep the old rows together until the new window is ready.
+      if (_categoryStale) {
+        await _categoryWindowRefresh;
+        if (!current() || _categoryStale || _categoryReadsByChannel.containsKey(channelId)) {
+          return;
+        }
+      }
       while (current()) {
         final recordingRevision = liveTvRecordingRevision.value;
         final read = ++_categoryRead;
@@ -1367,10 +1375,14 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _notifyListeners();
     if (_categoryLoadedFor == _filter && _state == GuideState.ready) {
       final scope = _categoryWindowScope;
+      final refresh = _refreshCategoryRows();
+      _categoryWindowRefresh = refresh;
       try {
-        await _refreshCategoryRows();
+        await refresh;
       } catch (_) {
         // Still stale, so the rows load again in full below.
+      } finally {
+        if (_categoryWindowRefresh == refresh) _categoryWindowRefresh = null;
       }
       if (!_disposed &&
           scope == _categoryWindowScope &&
