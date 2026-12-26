@@ -1157,6 +1157,24 @@ void main() {
     });
   }
 
+  testTvGuide('a failed window leaves focus on Sort after the viewer moves from Next', (tester) async {
+    final now = guideTime(10);
+    final first = _fixtureWindowStart;
+    final page = Completer<void>();
+    stubListings((ids, start) async {
+      if (start != first) {
+        await page.future;
+        throw TimeoutException('window');
+      }
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, now: () => now);
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:2');
+    await press(tester, LogicalKeyboardKey.arrowRight, to: 'GuideWindowBar:3');
+    await releasePage(tester, page, focus: 'GuideWindowBar:3');
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideErrorRetry');
+  });
+
   testTvGuide('Search keeps focus when a pending window fails and Retry stays reachable', (tester) async {
     final now = guideTime(10);
     final first = _fixtureWindowStart;

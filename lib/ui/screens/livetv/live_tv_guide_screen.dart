@@ -541,13 +541,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _visibleChannelIds = channelIds;
     setState(() {});
     unawaited(_initializeMiniPlayerMode());
-    if (_vm.hasFailedWindow && PlatformDetection.isTV && !_searchOrBrowseFocused) {
-      final navigation = _navigationRevision;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_canRestoreFocus(navigation) && _vm.hasFailedWindow) {
-          _guideErrorRetryFocus.requestFocus();
-        }
-      });
+    if (_vm.hasFailedWindow && PlatformDetection.isTV && _gridHasFocus) {
+      _focusWindowRetry(_navigationRevision);
     }
     if (lineupChanged) {
       final programSelection = _selection;
@@ -2602,6 +2597,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
+  void _focusWindowRetry(int navigation) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_canRestoreFocus(navigation) && _vm.hasFailedWindow) {
+        _guideErrorRetryFocus.requestFocus();
+      }
+    });
+  }
+
   Future<void> _retryGuideLoad() async {
     final restoreRow = _vm.hasFailedWindow && _guideErrorRetryFocus.hasFocus;
     final navigation = _navigationRevision;
@@ -3705,7 +3708,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     // The viewer may have moved on while the listings loaded.
-    if (!mounted || navigation != _navigationRevision || _vm.hasFailedWindow) return;
+    if (!mounted || navigation != _navigationRevision) return;
+    if (_vm.hasFailedWindow) {
+      if (PlatformDetection.isTV && !focusGrid) _focusWindowRetry(navigation);
+      return;
+    }
     final selection = _selection;
     if (selection == null) return;
     final cells = _cellsForChannel(selection.channelId);
