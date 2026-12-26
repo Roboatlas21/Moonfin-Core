@@ -839,35 +839,6 @@ void main() {
     );
   }
 
-  for (final wheel in [false, true]) {
-    testTvGuide('manual scrolling cancels a pending Mini Guide lookup (wheel: $wheel)', (tester) async {
-      channelCount = 251;
-      final lookup = Completer<Map<String, dynamic>>();
-      final requests = stubListings((ids, _) {
-        if (ids.singleOrNull == 'ch250') return lookup.future;
-        return _schedule(ids.take(24), flag: 'IsSports');
-      }, filter: sports);
-      await pumpMiniSports(tester, 250);
-      await _pumpFrames(tester);
-      expect(requests, contains(equals(['ch250'])));
-      final row = channelCells.first;
-      if (wheel) {
-        await tester.sendEventToBinding(PointerScrollEvent(
-          position: tester.getCenter(row), scrollDelta: const Offset(0, 100),
-        ));
-      } else {
-        await tester.drag(row, const Offset(0, -100));
-      }
-      await _pumpFrames(tester);
-      final scroll = Scrollable.of(tester.element(channelCells.first)).position;
-      final offset = scroll.pixels;
-      expect(offset, greaterThan(0));
-      await releasePage(tester, lookup, value: _schedule(['ch250'], flag: 'IsSports'));
-      expect(scroll.pixels, offset);
-      expect(_focusedLabel(), isNot('GuideChannel:24'));
-    });
-  }
-
   for (final outcome in ['success', 'failure', 'display change', 'resize']) {
     testTvGuide('mini-player restores focus after a tuned station lookup ($outcome)', (tester) async {
       channelCount = 251;
@@ -2300,6 +2271,44 @@ void main() {
     await returnToGuide(tester, router, 'ch1', filter: movies);
     expectGuideRowFocus(tester, station: 2);
   });
+
+  for (final (mini, wheel) in [(true, false), (true, true), (false, true)]) {
+    testTvGuide('manual scrolling cancels a pending station lookup (mini: $mini, wheel: $wheel)', (tester) async {
+      channelCount = 251;
+      final lookup = Completer<Map<String, dynamic>>();
+      var now = guideTime(15);
+      final requests = stubListings((ids, _) {
+        if (ids.singleOrNull == 'ch250') return lookup.future;
+        return _schedule(ids.take(24), flag: 'IsSports');
+      }, filter: sports);
+      if (mini) {
+        await pumpMiniSports(tester, 250);
+        await _pumpFrames(tester);
+      } else {
+        final router = await pumpRoutedGuide(tester, now: () => now, filter: sports);
+        await playRow(tester, 0);
+        now = now.add(const Duration(hours: 1));
+        _fixtureWindowStart = guideLeftEdge(now);
+        await returnToGuide(tester, router, 'ch250');
+      }
+      expect(requests, contains(equals(['ch250'])));
+      final row = channelCells.first;
+      if (wheel) {
+        await tester.sendEventToBinding(PointerScrollEvent(
+          position: tester.getCenter(row), scrollDelta: const Offset(0, 100),
+        ));
+      } else {
+        await tester.drag(row, const Offset(0, -100));
+      }
+      await _pumpFrames(tester);
+      final scroll = Scrollable.of(tester.element(channelCells.first)).position;
+      final offset = scroll.pixels;
+      expect(offset, greaterThan(0));
+      await releasePage(tester, lookup, value: _schedule(['ch250'], flag: 'IsSports'));
+      expect(scroll.pixels, offset);
+      expect(_focusedLabel(), isNot('GuideChannel:24'));
+    });
+  }
 
   testTvGuide('playback return checks the confirmed station beyond the first category page', (tester) async {
     stubLocalGroup();

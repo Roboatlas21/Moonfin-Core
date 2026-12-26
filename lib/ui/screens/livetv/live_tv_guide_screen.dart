@@ -1401,8 +1401,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   // Called from row itemBuilders: as the guide scrolls toward the lazily-loaded
   // edge, request the next batch of programs (the VM guards against re-entry).
   void _resumePickerRestorePrefetch({bool scrolling = false}) {
-    // A drag or wheel movement takes priority over a pending station lookup.
-    if (_pendingMiniPlayerFocus != null) _onNavigationKey();
     if (scrolling && _vm.hasFailedPage) {
       _suppressPickerRestorePrefetch = false;
       unawaited(_vm.retry());
@@ -1468,6 +1466,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       child: NotificationListener<ScrollStartNotification>(
         onNotification: (notification) {
           if (notification.dragDetails != null) {
+            _navigationRevision++;
             _resumePickerRestorePrefetch(scrolling: notification.metrics.axis == Axis.vertical);
           }
           return false;
@@ -1475,6 +1474,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         child: Listener(
           onPointerSignal: (event) {
             if (event is PointerScrollEvent) {
+              _navigationRevision++;
               _resumePickerRestorePrefetch(scrolling: event.scrollDelta.dy > 0);
             }
           },
