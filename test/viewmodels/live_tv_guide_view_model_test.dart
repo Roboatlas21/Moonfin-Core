@@ -2438,6 +2438,39 @@ void main() {
     });
   }
 
+  test('returning to Sports does not mix an old page with the intervening window', () async {
+    _stubChannels(liveTv, _numberedChannels(400));
+    final oldPage = Completer<void>();
+    final returning = Completer<void>();
+    var initial = true;
+    stubListings((ids, start) async {
+      if (start == firstWindow) {
+        if (ids.contains('c200')) {
+          await oldPage.future;
+        } else if (!initial) {
+          await returning.future;
+        }
+      }
+      return _listings(ids.take(24), sports: true, start: start);
+    }, category: GuideFilter.sports);
+    final vm = await loadGuide(filter: sportsFilter, windowStart: firstWindow);
+    initial = false;
+    final paging = vm.loadMorePrograms();
+    await pumpEventQueue();
+    await vm.setWindowStart(nextWindow);
+    final back = vm.setWindowStart(firstWindow);
+    await pumpEventQueue();
+
+    oldPage.complete();
+    await paging;
+    await pumpEventQueue();
+    expect(shownStarts(vm), {nextWindow});
+    returning.complete();
+    await back;
+    await pumpEventQueue();
+    expect(shownStarts(vm), {firstWindow});
+  });
+
   test('changing the sort while Movies moves to a new window shows the new window', () async {
     _stubChannels(liveTv, _numberedChannels(3));
     final late = Completer<void>();

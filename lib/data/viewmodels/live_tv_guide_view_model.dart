@@ -1372,8 +1372,11 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       await _reloadPrograms();
       return;
     }
-    // A category page failure belongs only to the previous window.
-    if (_filter.isProgrammeCategory) _listingLoadError = null;
+    // A return to the same timestamps must not revive an earlier category page.
+    if (_filter.isProgrammeCategory) {
+      _categoryRequest++;
+      _listingLoadError = null;
+    }
     _categoryReadsByChannel.clear();
     _categoryStale = true;
     final ids = _failedWindowIds ?? _programsLoadedWindows.keys.toList();
@@ -1699,6 +1702,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _loadingMore = true;
     try {
       if (_filter.isProgrammeCategory) {
+        if (_categoryStale && _categoryWindowRefresh != null) {
+          await _categoryWindowRefresh;
+          if (_disposed || categoryRequest != _categoryRequest || _categoryStale) return;
+        }
         await _walkCategory();
         if (categoryRequest == _categoryRequest && revision == _listingScope) {
           _listingLoadError = null;
