@@ -3515,11 +3515,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (cells.isEmpty) return;
 
     final rowState = _rowStates[target];
-    if (rowState == null || _cellsAreLoading(cells)) {
+    if (rowState == null ||
+        rowState.widget.channelId != channelId ||
+        _cellsAreLoading(cells)) {
       _pendingVerticalMove = _PendingVerticalMove(
         channelId: channelId,
         anchorTime: selection.anchorTime,
       );
+      _scheduleApplyPendingVerticalMove();
       return;
     }
     rowState.focusCellAt(resolveCellIndexAt(cells, selection.anchorTime));
@@ -3976,22 +3979,37 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Widget _buildProgramRow(String channelId, int rowIndex) {
+    // A category page can move the station before Flutter redraws its row.
+    int currentRow() => _visibleChannelIds.elementAtOrNull(rowIndex) == channelId
+        ? rowIndex
+        : _visibleChannelIds.indexOf(channelId);
+
     return _GuideProgramRow(
+      channelId: channelId,
       now: widget.now,
       timelineDirection: _timelineDirection,
       cells: _cellsForChannel(channelId),
       rowIndex: rowIndex,
       rowStates: _rowStates,
       selection: _selection,
-      onVerticalMove: (row, delta) {
+      onVerticalMove: (delta) {
         _resumePickerRestorePrefetch();
-        _moveSelectionVertically(row, delta);
+        final row = currentRow();
+        if (row == 0 && delta < 0) {
+          _focusAboveGrid();
+        } else if (row >= 0) {
+          _moveSelectionVertically(row, delta);
+        }
       },
-      onPageRows: (row, direction) {
+      onPageRows: (direction) {
         _resumePickerRestorePrefetch();
-        _pageChannelRows(row, direction);
+        final row = currentRow();
+        if (row >= 0) _pageChannelRows(row, direction);
       },
-      pageDirectionFor: (event) => _pageDirectionFor(event, rowIndex),
+      pageDirectionFor: (event) {
+        final row = currentRow();
+        return row < 0 ? null : _pageDirectionFor(event, row);
+      },
       onNavigationKey: _onNavigationKey,
       onRowMounted: _scheduleApplyPendingVerticalMove,
       windowStart: _vm.windowStart,
@@ -4000,7 +4018,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       rowHeight: _layoutProfile.rowHeight,
       horizontalController: _guideHorizontalScrollController,
       apple: _apple,
-      onLeftEdge: () => _onProgramLeftEdge(rowIndex),
+      onLeftEdge: () {
+        final row = currentRow();
+        if (row >= 0) _onProgramLeftEdge(row);
+      },
       onRightEdge: () =>
           unawaited(_shiftGuideWindow(const Duration(minutes: 30))),
       noProgramDataLabel:
@@ -4023,7 +4044,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             unawaited(_retryGuideLoad());
         }
       },
-      onTopEdge: rowIndex == 0 ? _focusAboveGrid : null,
       onProgramFocused: (cell, _, _) {
         _channelRailFocused.value = false;
         _focusedProgram.value = cell.program;
@@ -4887,6 +4907,7 @@ class _GuideFocusableSurfaceState extends State<_GuideFocusableSurface> {
 }
 
 class _GuideProgramRow extends StatefulWidget {
+  final String channelId;
   final TextDirection timelineDirection;
   final DateTime Function() now;
   final List<GuideCell> cells;
@@ -4897,10 +4918,10 @@ class _GuideProgramRow extends StatefulWidget {
 
   /// Null until the first cell takes focus.
   final GuideSelection? selection;
-  final void Function(int fromRowIndex, int delta) onVerticalMove;
+  final ValueChanged<int> onVerticalMove;
 
   /// Pages whole channel rows. Like any vertical move it preserves the anchor.
-  final void Function(int fromRowIndex, int direction) onPageRows;
+  final ValueChanged<int> onPageRows;
 
   /// Asked of the screen, since a held key carries across rows as focus moves.
   final int? Function(KeyEvent event) pageDirectionFor;
@@ -4920,7 +4941,6 @@ class _GuideProgramRow extends StatefulWidget {
   final bool apple;
   final VoidCallback? onLeftEdge;
   final VoidCallback? onRightEdge;
-  final VoidCallback? onTopEdge;
   final ValueChanged<GuideCell> onProgramSelected;
   final void Function(GuideCell cell, double left, double width)
   onProgramFocused;
@@ -4931,6 +4951,7 @@ class _GuideProgramRow extends StatefulWidget {
   final String? noProgramDataLabel;
 
   const _GuideProgramRow({
+    required this.channelId,
     required this.now,
     required this.timelineDirection,
     required this.cells,
@@ -4950,7 +4971,6 @@ class _GuideProgramRow extends StatefulWidget {
     required this.apple,
     this.onLeftEdge,
     this.onRightEdge,
-    this.onTopEdge,
     required this.onProgramSelected,
     required this.onProgramFocused,
     this.onHorizontalMove,
@@ -5069,7 +5089,7 @@ class _GuideProgramRowState extends State<_GuideProgramRow> {
     final key = event.logicalKey;
     if (pageDirection != 0) {
       widget.onNavigationKey();
-      widget.onPageRows(widget.rowIndex, pageDirection);
+      widget.onPageRows(pageDirection);
       return KeyEventResult.handled;
     }
     if (key.isLeftKey || key.isRightKey || key.isUpKey || key.isDownKey) {
@@ -5100,18 +5120,13 @@ class _GuideProgramRowState extends State<_GuideProgramRow> {
       return KeyEventResult.ignored;
     }
     if (key.isUpKey) {
-      // The row-0 exit takes precedence over the vertical move.
-      if (widget.onTopEdge != null) {
-        widget.onTopEdge!();
-        return KeyEventResult.handled;
-      }
-      widget.onVerticalMove(widget.rowIndex, -1);
+      widget.onVerticalMove(-1);
       return KeyEventResult.handled;
     }
     if (key.isDownKey) {
       // Consumed even when refused, so directional traversal can't pick a
       // cell by geometry and drift the selection in time.
-      widget.onVerticalMove(widget.rowIndex, 1);
+      widget.onVerticalMove(1);
       return KeyEventResult.handled;
     }
 

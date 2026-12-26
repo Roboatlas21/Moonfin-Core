@@ -1033,6 +1033,19 @@ void main() {
     );
   }
 
+  testTvGuide('Up follows the programme station before a category page redraw', (tester) async {
+    final page = Completer<void>();
+    stubCategoryInsertion(page);
+    await pumpMiniSports(tester, 449);
+    await _pumpFrames(tester);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:24');
+    page.complete();
+    await tester.idle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await _pumpFrames(tester);
+    expectGuideRowFocus(tester, station: 223);
+  });
+
   testTvGuide('Back follows a saved station when a category page inserts earlier rows', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch449');
     final page = Completer<void>();
