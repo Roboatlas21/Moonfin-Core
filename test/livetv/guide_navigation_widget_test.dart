@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -836,6 +837,35 @@ void main() {
         expect(_focusedLabel(), 'GuideChannel:1');
       },
     );
+  }
+
+  for (final wheel in [false, true]) {
+    testTvGuide('manual scrolling cancels a pending Mini Guide lookup (wheel: $wheel)', (tester) async {
+      channelCount = 251;
+      final lookup = Completer<Map<String, dynamic>>();
+      final requests = stubListings((ids, _) {
+        if (ids.singleOrNull == 'ch250') return lookup.future;
+        return _schedule(ids.take(24), flag: 'IsSports');
+      }, filter: sports);
+      await pumpMiniSports(tester, 250);
+      await _pumpFrames(tester);
+      expect(requests, contains(equals(['ch250'])));
+      final row = channelCells.first;
+      if (wheel) {
+        await tester.sendEventToBinding(PointerScrollEvent(
+          position: tester.getCenter(row), scrollDelta: const Offset(0, 100),
+        ));
+      } else {
+        await tester.drag(row, const Offset(0, -100));
+      }
+      await _pumpFrames(tester);
+      final scroll = Scrollable.of(tester.element(channelCells.first)).position;
+      final offset = scroll.pixels;
+      expect(offset, greaterThan(0));
+      await releasePage(tester, lookup, value: _schedule(['ch250'], flag: 'IsSports'));
+      expect(scroll.pixels, offset);
+      expect(_focusedLabel(), isNot('GuideChannel:24'));
+    });
   }
 
   for (final outcome in ['success', 'failure', 'display change', 'resize']) {

@@ -1044,8 +1044,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _atLivePosition = livePosition;
     _lineupSession = null;
     _state = GuideState.loading;
-    // A cold carousel can fetch newly visible listings during lineup discovery.
-    if (initialChannelIds != null) _resetPrograms();
+    // A retained category must not claim the new lineup's opening request.
+    if (initialChannelIds != null) {
+      _resetPrograms();
+    } else if (_categoryLoadedFor != null) {
+      _resetCategory();
+    }
     _notifyListeners();
 
     try {

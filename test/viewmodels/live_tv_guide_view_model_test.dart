@@ -705,6 +705,27 @@ void main() {
     expect(vm.programsForChannel('c0').single.id, 'p-c0');
   });
 
+  test('a full reload fetches the new lineup when Sports disappears', () async {
+    when(() => client.serverType).thenReturn(ServerType.jellyfin);
+    final api = stubGroups([_channel('c0')]);
+    stubListings((ids, _) => _listings(ids), category: GuideFilter.all);
+    stubListings((ids, _) => _listings(ids, sports: true), category: GuideFilter.sports);
+    final vm = await loadGuide();
+    await selectFilter(vm, GuideFilter.sports);
+    expectStation(vm, 'c0');
+
+    when(() => api.getChannelGroups(userId: 'user')).thenAnswer((_) async =>
+        ChannelGroupLineup(const {}, channels: [_channel('c1')], programmeCategories: const {}));
+    vm.addListener(() {
+      if (vm.filter == GuideFilter.sports && !vm.availableProgrammeCategories.contains(vm.filter)) {
+        vm.setFilter(GuideFilter.all);
+      }
+    });
+    await vm.load();
+    expectGuide(vm, all);
+    expectStation(vm, 'c1');
+  });
+
   for (final empty in [false, true]) {
     test(empty
         ? 'reopening Sports restarts its canceled opening page'

@@ -1401,6 +1401,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   // Called from row itemBuilders: as the guide scrolls toward the lazily-loaded
   // edge, request the next batch of programs (the VM guards against re-entry).
   void _resumePickerRestorePrefetch({bool scrolling = false}) {
+    // A drag or wheel movement takes priority over a pending station lookup.
+    if (_pendingMiniPlayerFocus != null) _onNavigationKey();
     if (scrolling && _vm.hasFailedPage) {
       _suppressPickerRestorePrefetch = false;
       unawaited(_vm.retry());
