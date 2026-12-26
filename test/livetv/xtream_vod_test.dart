@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +15,7 @@ import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/screens/livetv/guide/vod_browser.dart';
+import 'package:moonfin/ui/widgets/media_card.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:server_emby/server_emby.dart';
@@ -26,6 +29,59 @@ const _series = (
 );
 
 class _Guide extends Mock implements LiveTvGuideViewModel {}
+
+class _SavedTitle extends VodTitle {
+  _SavedTitle(int index)
+    : super.fromJson({
+        'Kind': 'movie',
+        'Id': '$index',
+        'ItemId': '$index',
+        'Name': 'Movie $index',
+      });
+
+  @override
+  bool favorite = true;
+  @override
+  bool played = false;
+  @override
+  int get ticks => played ? 0 : 100;
+}
+
+class _SavedApi extends Mock implements XtreamVod {
+  final saved = List.generate(61, _SavedTitle.new, growable: true);
+  final starts = <int>[];
+  Completer<void>? pending;
+
+  @override
+  bool get active => true;
+
+  @override
+  Future<({List<VodTitle> titles, int next, int total})> page(
+    VodGroup group, {
+    required int start,
+    VodTitle? series,
+    VodTitle? season,
+  }) async {
+    starts.add(start);
+    if (start > 0 && pending != null) await pending!.future;
+    final titles = saved.skip(start).take(60).toList();
+    return (titles: titles, next: start + titles.length, total: saved.length);
+  }
+
+  @override
+  Future<void> toggle(
+    VodGroup group,
+    VodTitle title, {
+    required bool favorite,
+  }) async {
+    final removed = saved.removeAt(saved.indexOf(title as _SavedTitle));
+    if (favorite) {
+      removed.favorite = false;
+    } else {
+      removed.played = true;
+    }
+  }
+}
 
 class _Provider extends Interceptor {
   final requests = <RequestOptions>[];
@@ -235,6 +291,129 @@ void main() {
     },
   );
 
+  for (final shelf in [VodShelf.favorites, VodShelf.resume]) {
+    testWidgets('removing a ${shelf.name} item preserves the next page', (
+      tester,
+    ) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
+      final saved = _SavedApi();
+      await tester.pumpWidget(
+        _app(
+          VodBrowser(
+            group: (kind: VodKind.movie, shelf: shelf, id: '', name: 'Saved'),
+            api: saved,
+            onBrowse: () {},
+            onClose: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(saved.starts, [0]);
+      await tester.tap(find.text('Movie 0'));
+      await tester.pumpAndSettle();
+      final labels = AppLocalizations.of(
+        tester.element(find.byType(VodBrowser)),
+      );
+      await tester.tap(
+        find.text(
+          shelf == VodShelf.favorites
+              ? labels.contextMenuRemoveFromFavorites
+              : labels.contextMenuMarkWatched,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Movie 0'), findsNothing);
+      final scroll = tester.widget<GridView>(find.byType(GridView)).controller!;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(saved.starts, [0, 59]);
+      expect(find.text('Movie 60'), findsOneWidget);
+    });
+  }
+
+  testWidgets('an in-flight favourites page is retried at its new offset', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
+    final saved = _SavedApi()..pending = Completer<void>();
+    await tester.pumpWidget(
+      _app(
+        VodBrowser(
+          group: (
+            kind: VodKind.movie,
+            shelf: VodShelf.favorites,
+            id: '',
+            name: 'Saved',
+          ),
+          api: saved,
+          onBrowse: () {},
+          onClose: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester.widget<GridView>(find.byType(GridView)).controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
+    expect(saved.starts, [0, 60]);
+    await tester.tap(find.text('Movie 59'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    final labels = AppLocalizations.of(tester.element(find.byType(VodBrowser)));
+    await tester.tap(find.text(labels.contextMenuRemoveFromFavorites));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(saved.saved, hasLength(60));
+    saved.pending!.complete();
+    await tester.pumpAndSettle();
+    expect(saved.starts, [0, 60, 59]);
+    expect(find.text('Movie 59'), findsNothing);
+    expect(find.text('Movie 60'), findsOneWidget);
+  });
+
+  testWidgets('remote can open the saved movie menu and remove a favourite', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    final saved = _SavedApi();
+    await tester.pumpWidget(
+      _app(
+        VodBrowser(
+          group: (
+            kind: VodKind.movie,
+            shelf: VodShelf.favorites,
+            id: '',
+            name: 'Saved',
+          ),
+          api: saved,
+          onBrowse: () {},
+          onClose: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    await press(LogicalKeyboardKey.select);
+    final labels = AppLocalizations.of(tester.element(find.byType(VodBrowser)));
+    expect(find.text(labels.resume), findsOneWidget);
+    expect(find.text(labels.startOver), findsOneWidget);
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.select);
+    expect(find.text('Movie 0'), findsNothing);
+    expect(
+      tester
+          .widget<MediaCard>(find.byType(MediaCard).first)
+          .focusNode!
+          .hasPrimaryFocus,
+      isTrue,
+    );
+  });
+
   for (final layout in [InterfaceLayout.phone, InterfaceLayout.tv]) {
     testWidgets(
       'series levels load on demand and Back restores selection on ${layout.name}',
@@ -282,13 +461,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('New series'), findsOneWidget);
         if (layout == InterfaceLayout.tv) {
-          final tile = tester.widget<InkWell>(
-            find
-                .ancestor(
-                  of: find.text('New series'),
-                  matching: find.byType(InkWell),
-                )
-                .first,
+          final tile = tester.widget<MediaCard>(
+            find.ancestor(
+              of: find.text('New series'),
+              matching: find.byType(MediaCard),
+            ),
           );
           expect(tile.focusNode?.hasPrimaryFocus, isTrue);
         }

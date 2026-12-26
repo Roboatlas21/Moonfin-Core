@@ -15,7 +15,9 @@ import '../../../../util/platform_detection.dart';
 import '../../../navigation/destinations.dart';
 import '../../../navigation/playback_launcher.dart';
 import '../../../widgets/bounded_network_image.dart';
-import '../../../widgets/overlay_sheet.dart';
+import '../../../widgets/focus/menu_action_row.dart';
+import '../../../widgets/media_card.dart';
+import '../../../widgets/track_selector_dialog.dart';
 
 /// The guide stays mounted below this view. Each level keeps its own scroll
 /// position and last selected tile, including across a player route.
@@ -109,17 +111,17 @@ class VodBrowserState extends State<VodBrowser> {
 
   void _push(_Level level) {
     _levels.add(level);
-    level.scroll.addListener(() {
-      if (mounted &&
-          !level.disposed &&
-          level == _current &&
-          level.scroll.hasClients &&
-          level.scroll.position.extentAfter < 450 &&
-          !level.failed) {
-        unawaited(_load(level));
-      }
-    });
+    level.scroll.addListener(() => _loadNearEnd(level));
     unawaited(_load(level));
+  }
+
+  void _loadNearEnd(_Level level) {
+    if (!mounted || level.disposed || level != _current) return;
+    if (level.failed || _busy) return;
+    if (level.tiles.isEmpty ||
+        (level.scroll.hasClients && level.scroll.position.extentAfter < 450)) {
+      unawaited(_load(level));
+    }
   }
 
   Future<void> _load(_Level level) async {
@@ -129,13 +131,17 @@ class VodBrowserState extends State<VodBrowser> {
     level.failed = false;
     try {
       do {
+        final start = level.next;
         final page = await widget.api.page(
           widget.group,
-          start: level.next,
+          start: start,
           series: level.series,
           season: level.season,
         );
         if (!mounted || level.disposed) return;
+        // A saved item may have been removed while this page was in flight.
+        if (_busy && !first && widget.group.shelf != VodShelf.group) return;
+        if (start != level.next) continue;
         level.next = page.next;
         level.more = page.next < page.total;
         level.tiles.addAll(page.titles);
@@ -147,26 +153,21 @@ class VodBrowserState extends State<VodBrowser> {
     } finally {
       if (mounted && !level.disposed) {
         setState(() => level.loading = false);
-        if (first && level == _current) _restore(level);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted ||
-              level.disposed ||
-              level != _current ||
-              level.failed ||
-              !level.scroll.hasClients) {
-            return;
-          }
-          if (level.scroll.position.maxScrollExtent == 0) {
-            unawaited(_load(level));
-          }
-        });
+        if (first && level == _current) {
+          _restore(level);
+        } else if (level.more) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _loadNearEnd(level),
+          );
+        }
       }
     }
   }
 
   void _restore(_Level level) {
-    if (!PlatformDetection.isTV && !PlatformDetection.useDesktopUi) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadNearEnd(level);
+      if (!PlatformDetection.isTV && !PlatformDetection.useDesktopUi) return;
       if (!mounted ||
           level.disposed ||
           level != _current ||
@@ -222,70 +223,56 @@ class VodBrowserState extends State<VodBrowser> {
 
   Future<void> _actions(_Level level, VodTitle title) async {
     final labels = _labels;
-    final action = await showFocusRestoringDialog<_Action>(
-      context: context,
+    final resume = title.ticks > 0;
+    final action = await showStyledPlayerDialog<_Action>(
+      context,
+      title: _name(title),
       builder: (dialog) {
-        Widget option(
-          _Action action,
-          IconData icon,
-          String text, {
-          bool focus = false,
-        }) => ListTile(
-          leading: Icon(icon),
-          autofocus: focus,
-          title: Text(text),
-          onTap: () => Navigator.of(dialog).pop(action),
-        );
-        return AlertDialog(
-          backgroundColor: AppColorScheme.surface,
-          title: Text(
-            _name(title),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          content: SizedBox(
-            width: 400,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (title.overview case final description?)
-                    Text(
-                      description,
-                      maxLines: 5,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  if (title.ticks > 0)
-                    option(
-                      _Action.resume,
-                      Icons.play_arrow,
-                      labels.resume,
-                      focus: true,
-                    ),
-                  option(
-                    _Action.play,
-                    title.ticks > 0 ? Icons.replay : Icons.play_arrow,
-                    title.ticks > 0 ? labels.startOver : labels.play,
-                    focus: title.ticks == 0,
+        Widget option(_Action action, IconData icon, String text) =>
+            MenuActionRow(
+              icon: icon,
+              label: text,
+              autofocus: action == (resume ? _Action.resume : _Action.play),
+              onPressed: () => Navigator.of(dialog).pop(action),
+            );
+        return SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (title.overview case final description?)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
                   ),
-                  option(
-                    _Action.favorite,
-                    title.favorite ? Icons.favorite : Icons.favorite_border,
-                    title.favorite
-                        ? labels.contextMenuRemoveFromFavorites
-                        : labels.contextMenuAddToFavorites,
+                  child: Text(
+                    description,
+                    maxLines: 5,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  option(
-                    _Action.watched,
-                    Icons.check_circle_outline,
-                    title.played
-                        ? labels.contextMenuMarkUnwatched
-                        : labels.contextMenuMarkWatched,
-                  ),
-                ],
+                ),
+              if (resume)
+                option(_Action.resume, Icons.play_arrow, labels.resume),
+              option(
+                _Action.play,
+                resume ? Icons.replay : Icons.play_arrow,
+                resume ? labels.startOver : labels.play,
               ),
-            ),
+              option(
+                _Action.favorite,
+                title.favorite ? Icons.favorite : Icons.favorite_border,
+                title.favorite
+                    ? labels.contextMenuRemoveFromFavorites
+                    : labels.contextMenuAddToFavorites,
+              ),
+              option(
+                _Action.watched,
+                Icons.check_circle_outline,
+                title.played
+                    ? labels.contextMenuMarkUnwatched
+                    : labels.contextMenuMarkWatched,
+              ),
+            ],
           ),
         );
       },
@@ -332,17 +319,15 @@ class VodBrowserState extends State<VodBrowser> {
         if (mounted && api.active) await api.refresh([title]);
       }
       if (!mounted || level.disposed || !api.active) return;
-      if (group.shelf != VodShelf.group) {
+      if (!title.belongsTo(group.shelf)) {
+        // Saved shelves use offsets. Removing an entry moves the next unseen row up.
         final first = _levels.first;
-        if ((group.shelf == VodShelf.favorites && !title.favorite) ||
-            (group.shelf == VodShelf.resume &&
-                (title.played || title.ticks <= 0))) {
-          first.tiles.remove(title);
-          first.selected = first.selected.clamp(
-            0,
-            math.max(0, first.tiles.length - 1),
-          );
-          if (first.tiles.isEmpty && first.more) unawaited(_load(first));
+        final index = first.tiles.indexWhere((t) => t.itemId == title.itemId);
+        if (index < 0) return;
+        first.tiles.removeAt(index);
+        first.next--;
+        if (index < first.selected || first.selected == first.tiles.length) {
+          first.selected = math.max(0, first.selected - 1);
         }
       }
     } catch (_) {
@@ -426,106 +411,34 @@ class VodBrowserState extends State<VodBrowser> {
         ),
       ),
     );
-    final image = art == null
-        ? placeholder
-        : BoundedNetworkImage(
-            imageUrl: art,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => placeholder,
-          );
-    return Focus(
-      canRequestFocus: false,
-      onKeyEvent: (_, e) => _move(level, index, columns, stride, e),
-      child: ListenableBuilder(
-        listenable: node,
-        builder: (context, child) => Material(
-          color: node.hasFocus
-              ? AppColorScheme.accent.withValues(alpha: 0.18)
-              : Colors.transparent,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              width: 3,
-              color: node.hasFocus ? AppColorScheme.accent : Colors.transparent,
+    return Padding(
+      padding: const EdgeInsets.all(6),
+      child: MediaCard(
+        focusNode: node,
+        cardFocusExpansion: false,
+        onFocus: () => level.selected = index,
+        onKeyEvent: (_, event) => _move(level, index, columns, stride, event),
+        onTap: () => _select(level, index),
+        aspectRatio: 0.7,
+        isFavorite: title.favorite,
+        isPlayed: title.played,
+        playedPercentage: title.played ? null : title.progress * 100,
+        art: art == null
+            ? placeholder
+            : BoundedNetworkImage(
+                imageUrl: art,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => placeholder,
+              ),
+        subtitleWidget: ListenableBuilder(
+          listenable: node,
+          builder: (_, _) => Text(
+            name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontWeight: node.hasFocus ? FontWeight.bold : FontWeight.w500,
             ),
-          ),
-          child: InkWell(
-            focusNode: node,
-            onFocusChange: (focused) {
-              if (focused) level.selected = index;
-            },
-            onTap: () => _select(level, index),
-            child: child,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(5),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      image,
-                      if (title.favorite || title.played)
-                        PositionedDirectional(
-                          top: 5,
-                          end: 5,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.black87,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(4),
-                              child: Row(
-                                children: [
-                                  if (title.favorite)
-                                    const Icon(
-                                      Icons.favorite,
-                                      size: 18,
-                                      color: Colors.redAccent,
-                                    ),
-                                  if (title.played)
-                                    Icon(
-                                      Icons.check_circle,
-                                      size: 18,
-                                      color: AppColorScheme.accent,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (title.progress > 0 && !title.played)
-                        Positioned(
-                          bottom: 0,
-                          left: 0,
-                          right: 0,
-                          child: LinearProgressIndicator(
-                            value: title.progress,
-                            color: AppColorScheme.accent,
-                            backgroundColor: Colors.black54,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: node.hasFocus ? FontWeight.bold : FontWeight.w500,
-                ),
-              ),
-            ],
           ),
         ),
       ),

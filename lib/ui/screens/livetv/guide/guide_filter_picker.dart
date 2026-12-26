@@ -164,9 +164,11 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
 
   List<_Row> _rows(AppLocalizations l10n) {
     final rows = <_Row>[];
+    _vodRows.clear();
     void addSection(Iterable<GuideFilterChoice> choices, {String? heading}) {
       for (final choice in choices) {
-        final label = guideFilterChoiceLabel(choice, l10n);
+        final label =
+            _vodRows[choice]?.name ?? guideFilterChoiceLabel(choice, l10n);
         if (_query.isNotEmpty && !foldForSearch(label).contains(_query)) {
           continue;
         }
@@ -191,9 +193,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         heading: l10n.liveTvProgrammeCategories,
       );
     }
-    _vodRows.clear();
     void vodSection(VodKind kind, String heading) {
-      var first = true;
       final groups = _groups[kind];
       final choices = <VodGroup>[
         (
@@ -214,16 +214,9 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
                 : l10n.guideLoadingListings,
           ),
       ];
-      for (final group in choices) {
-        if (_query.isNotEmpty && !foldForSearch(group.name).contains(_query)) {
-          continue;
-        }
-        if (first) rows.add((label: heading, id: null));
-        first = false;
-        final id = _vodKey(group);
-        _vodRows[id] = group;
-        rows.add((label: group.name, id: id));
-      }
+      final items = {for (final group in choices) _vodKey(group): group};
+      _vodRows.addAll(items);
+      addSection(items.keys, heading: heading);
     }
 
     if (widget.capabilities.movies) {

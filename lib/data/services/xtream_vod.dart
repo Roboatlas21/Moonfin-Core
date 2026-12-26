@@ -42,6 +42,12 @@ class VodTitle {
   bool get favorite => item?.isFavorite ?? false;
   bool get played => item?.isPlayed ?? false;
   int get ticks => item?.playbackPositionTicks ?? 0;
+  bool belongsTo(VodShelf shelf) => switch (shelf) {
+    VodShelf.group => true,
+    VodShelf.favorites => favorite,
+    VodShelf.resume => ticks > 0 && !played,
+  };
+
   double get progress {
     final runtime = item?.rawData['RunTimeTicks'];
     return runtime is num && runtime > 0
@@ -144,13 +150,7 @@ class XtreamVod {
     final rows = (result['Items'] as List).cast<Map<String, dynamic>>();
     final titles = rows.map(VodTitle.fromJson).toList();
     await refresh(titles);
-    if (saved) {
-      titles.removeWhere(
-        (i) => group.shelf == VodShelf.favorites
-            ? !i.favorite
-            : i.ticks <= 0 || i.played,
-      );
-    }
+    if (saved) titles.removeWhere((title) => !title.belongsTo(group.shelf));
     final next = start + rows.length;
     return (
       titles: titles,
