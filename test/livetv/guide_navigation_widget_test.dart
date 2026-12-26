@@ -2528,6 +2528,22 @@ void main() {
     expect(previewRecordingIcon, findsNothing);
   });
 
+  testTvGuide('removing a favorite keeps the programme time on the next station', (tester) async {
+    addTearDown(userDataSync.reset);
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(const {}, channels: [
+        for (final i in [0, 1])
+          {..._channelRaw(i), 'UserData': {'IsFavorite': true}},
+      ]),
+    );
+    final now = guideTime(15);
+    await pumpGuide(tester, now: () => now, initialFilter: (GuideFilter.favorites, null));
+    final minutes = await establishAnchor(tester);
+    userDataSync.publish('ch0', {'IsFavorite': false});
+    await _pumpFrames(tester);
+    expect(_focusedCell(), (row: 0, index: _cellIndexForRow(1, minutes)));
+  });
+
   for (final (name, control) in [('Now', find.text('Now')), ('Sort', find.byIcon(Icons.sort))]) {
     testWidgets('narrow desktop $name keeps focus when a favorite is removed', (tester) async {
       _useLayout(InterfaceLayout.desktop);

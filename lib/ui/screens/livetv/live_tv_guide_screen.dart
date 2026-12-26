@@ -798,11 +798,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           _rowStates[index] != null) {
         final cells = _cellsForChannel(channel.id);
         if (cells.isNotEmpty && !_cellsAreLoading(cells)) {
-          final restored = reanchorSelection(
-            current: programSelection.copyWith(channelId: channel.id),
-            cells: cells,
-            now: widget.now(),
-          );
+          final anchor = programSelection.anchorTime;
+          final restored = channel.id == programSelection.channelId
+              ? reanchorSelection(
+                  current: programSelection,
+                  cells: cells,
+                  now: widget.now(),
+                )
+              : GuideSelection.inCell(
+                  channel.id,
+                  cells[resolveCellIndexAt(cells, anchor)],
+                  anchor,
+                );
           _selection = restored;
           _focusSelectedCell(restored, cells);
           return channel;
