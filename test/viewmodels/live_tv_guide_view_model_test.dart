@@ -390,6 +390,34 @@ void main() {
     });
   }
 
+  test('a recording refresh can retry when the playing station changes', () async {
+    _stubChannels(liveTv, _numberedChannels(3));
+    final preview = Completer<void>();
+    stubListings((ids, start) async {
+      if (ids.contains('c1')) await preview.future;
+      return _listings(ids, start: start);
+    });
+    stubListings((ids, start) => _listings(['c0'], sports: true, start: start),
+        category: GuideFilter.sports);
+    final vm = LiveTvGuideViewModel(
+      client,
+      initialFilter: sportsFilter,
+      now: () => firstWindow,
+      previewChannelId: 'c1',
+    );
+    addTearDown(vm.dispose);
+    await vm.load(windowStart: firstWindow);
+
+    final refresh = vm.recordingChanged();
+    await pumpEventQueue();
+    vm.updatePlayback('c2');
+    preview.complete();
+    await refresh;
+    await vm.reloadIfRecordingsChanged();
+
+    expect(vm.unfilteredProgramsForChannel('c2').single.id, 'p-c2');
+  });
+
   test('a retired recording refresh skips the uncached mini-player preview', () async {
     const previewId = 'c50';
     _stubChannels(liveTv, _numberedChannels(51));

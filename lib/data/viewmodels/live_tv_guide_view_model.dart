@@ -915,7 +915,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _now(),
         additionalChannelId: refreshPreview ? previewChannelId : null,
       );
-      if (refreshed && !_disposed && scope == _categoryWindowScope) {
+      if (refreshed &&
+          !_disposed &&
+          scope == _categoryWindowScope &&
+          (!_filter.isProgrammeCategory || previewChannelId == _previewChannelId)) {
         _loadedRecordingRevision = recordingRevision;
       }
     } catch (_) {
