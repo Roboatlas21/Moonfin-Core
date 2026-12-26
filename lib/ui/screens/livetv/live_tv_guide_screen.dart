@@ -135,6 +135,9 @@ class LiveTvGuideScreen extends StatefulWidget {
   /// Leaves the hosting player before opening recordings.
   final Future<void> Function()? onOpenRecordings;
 
+  /// The in-player Guide shares one playback manager with VOD.
+  final Future<void> Function()? onVodReturn;
+
   /// Lets an [embedded] host, which owns the only [PopScope] in its route,
   /// give this screen first refusal on a back press so it can reset to its
   /// entry state instead of always closing. Unused on the standalone route,
@@ -155,6 +158,7 @@ class LiveTvGuideScreen extends StatefulWidget {
     this.onFilterPanelChanged,
     this.onClose,
     this.onOpenRecordings,
+    this.onVodReturn,
     this.backController,
   });
 
@@ -257,8 +261,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _vodKey = GlobalKey<VodBrowserState>();
   PluginSyncService? _plugin;
   XtreamVod? _vod;
+  ModalRoute<dynamic>? _vodPickerRoute;
   VodGroup? _vodGroup;
-  VodCapabilities _vodSupport = (movies: false, series: false);
+  VodCapabilities _vodSupport = (movies: false, series: false, account: '');
 
   bool get _usesPicker =>
       widget.miniPlayerMode ||
@@ -268,8 +273,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   void _updateVod() {
     if (!mounted) return;
-    final next = _plugin?.vodFor(_client) ?? (movies: false, series: false);
+    final next = _plugin?.vodFor(_client) ?? (movies: false, series: false, account: '');
     if (next == _vodSupport && (_vod?.active ?? true)) return;
+    // The dialog holds its own copy of the previous account's groups.
+    final picker = _vodPickerRoute;
+    if (picker != null && picker.isActive) picker.navigator?.removeRoute(picker);
     setState(() {
       _vodSupport = next;
       _vodGroup = null;
@@ -285,6 +293,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return _vod = XtreamVod(
       _client,
       GetIt.instance<MediaServerClientFactory>().serverIdOf(_client),
+      account: _vodSupport.account,
+      onUnavailable: () => unawaited(_plugin?.refreshAvailability(_client)),
     );
   }
 
@@ -1653,6 +1663,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                 api: _vod!,
                 onBrowse: _openFilterPicker,
                 onClose: _closeVod,
+                onPlaybackReturn: widget.onVodReturn,
               ),
           ],
         ),
@@ -2090,6 +2101,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.black26,
       pageBuilder: (context, _, _) {
+        if (vod != null) _vodPickerRoute = ModalRoute.of(context);
         if (panel &&
             widget.miniPlayerMode &&
             !LiveTvGuideScreen._miniPlayerFitsSidePanel(context)) {
@@ -2127,6 +2139,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             : picker;
       },
     );
+    _vodPickerRoute = null;
     if (!mounted) return;
     setState(() => _pickerSidePanel = null);
     if (panel) widget.onFilterPanelChanged?.call(false);

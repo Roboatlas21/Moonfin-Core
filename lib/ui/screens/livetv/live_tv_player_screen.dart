@@ -2485,6 +2485,10 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         onFilterPanelChanged: (open) => setState(() => _filterPanelOpen = open),
         onClose: _closeGuideOverlay,
         onOpenRecordings: _openRecordings,
+        onVodReturn: () async {
+          if (!mounted || _isStopping || _isSwitching || !_isGuidePickerOpen) return;
+          await _playCurrentChannel();
+        },
         backController: _guideBackController,
       ),
     );

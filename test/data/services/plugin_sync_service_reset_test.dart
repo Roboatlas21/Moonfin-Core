@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -35,6 +36,9 @@ class _RecordingAdapter implements HttpClientAdapter {
   /// What the ping says about incomplete recordings.
   bool incompleteRecordingsSupported = false;
   bool vodEnabled = false;
+  bool missing = false;
+  Completer<void>? delayPing;
+  final pingStarted = Completer<void>();
 
   /// The notification choices the server keeps for the user.
   Map<String, dynamic> notificationPrefs = {};
@@ -62,7 +66,13 @@ class _RecordingAdapter implements HttpClientAdapter {
       }
       body = notificationPrefs;
     } else if (path.endsWith('/Moonfin/Ping')) {
+      if (delayPing != null) {
+        if (!pingStarted.isCompleted) pingStarted.complete();
+        await delayPing!.future;
+      }
+      if (missing) return ResponseBody.fromString('', 404);
       body = {
+        if (vodEnabled) 'vodAccount': 'A',
         'installed': true,
         'settingsSyncEnabled': !vodEnabled,
         'vodMovies': vodEnabled,
@@ -153,13 +163,36 @@ void main() {
     GetIt.instance.registerSingleton<PluginSyncService>(service);
     adapter.vodEnabled = true;
     await service.refreshAvailability(client);
-    expect(service.vodFor(client), (movies: true, series: true));
+    expect(service.vodFor(client), (movies: true, series: true, account: 'A'));
     expect(PluginSyncService.activeServerHasVod, isTrue);
     when(() => client.userId).thenReturn('two');
     expect(PluginSyncService.activeServerHasVod, isFalse);
     adapter.vodEnabled = false;
     await service.refreshAvailability(client);
-    expect(service.vodFor(client), (movies: false, series: false));
+    expect(service.vodFor(client), (movies: false, series: false, account: ''));
+  });
+
+  test('a late ping cannot repopulate VOD after a session reset', () async {
+    adapter.vodEnabled = true;
+    adapter.delayPing = Completer<void>();
+    final pending = service.refreshAvailability(client);
+    await adapter.pingStarted.future;
+    service.resetState();
+    adapter.delayPing!.complete();
+    await pending;
+    expect(service.vodFor(client).account, isEmpty);
+  });
+
+  test('removing Moonbase clears VOD and notifies the open Guide', () async {
+    adapter.vodEnabled = true;
+    await service.refreshAvailability(client);
+    expect(service.vodFor(client).movies, isTrue);
+    var cleared = false;
+    service.addListener(() => cleared = !service.vodFor(client).movies);
+    adapter.missing = true;
+    await service.refreshAvailability(client);
+    expect(cleared, isTrue);
+    expect(service.vodFor(client).account, isEmpty);
   });
 
   test('a device profile reset deletes it and reloads what is left', () async {

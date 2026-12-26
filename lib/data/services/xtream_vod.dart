@@ -12,7 +12,7 @@ enum VodKind { movie, series, season, episode }
 enum VodShelf { group, favorites, resume }
 
 typedef VodGroup = ({VodKind kind, VodShelf shelf, String id, String name});
-typedef VodCapabilities = ({bool movies, bool series});
+typedef VodCapabilities = ({bool movies, bool series, String account});
 
 class VodTitle {
   VodTitle.fromJson(Map<String, dynamic> json)
@@ -53,16 +53,23 @@ class VodTitle {
 }
 
 class XtreamVod {
-  XtreamVod(this.client, this.serverId, {Dio? http})
-    : _dio = http ?? Dio(pluginRequestOptions()),
-      _session = userDataSync.session,
-      _account = (client.baseUrl, client.userId),
-      _mutations = ItemMutationRepository(client) {
+  XtreamVod(
+    this.client,
+    this.serverId, {
+    required this.account,
+    this.onUnavailable,
+    Dio? http,
+  }) : _dio = http ?? Dio(pluginRequestOptions()),
+       _session = userDataSync.session,
+       _account = (client.baseUrl, client.userId),
+       _mutations = ItemMutationRepository(client) {
     if (http == null) configureServerDio(_dio);
   }
 
   final MediaServerClient client;
   final String serverId;
+  final String account;
+  final void Function()? onUnavailable;
   final (String, String?) _account;
   final int _session;
   final ItemMutationRepository _mutations;
@@ -90,19 +97,30 @@ class XtreamVod {
     _check();
     final endpoint = await moonbaseEndpoint(client, _dio);
     _check();
-    if (endpoint == null) throw StateError('Moonbase unavailable');
-    final response = await _dio.request<dynamic>(
-      '${endpoint.base}/Moonfin/Vod/$action',
-      queryParameters: post ? null : params,
-      data: post ? params : null,
-      options: Options(
-        method: post ? 'POST' : 'GET',
-        headers: endpoint.headers,
-      ),
-      cancelToken: _cancel,
-    );
-    _check();
-    return response.data;
+    if (endpoint == null) {
+      onUnavailable?.call();
+      throw StateError('Moonbase unavailable');
+    }
+    try {
+      final response = await _dio.request<dynamic>(
+        '${endpoint.base}/Moonfin/Vod/$action',
+        queryParameters: post ? null : {...params, 'account': account},
+        data: post ? {...params, 'Account': account} : null,
+        options: Options(
+          method: post ? 'POST' : 'GET',
+          headers: endpoint.headers,
+        ),
+        cancelToken: _cancel,
+      );
+      _check();
+      return response.data;
+    } on DioException catch (error) {
+      if (active &&
+          const [401, 403, 404].contains(error.response?.statusCode)) {
+        onUnavailable?.call();
+      }
+      rethrow;
+    }
   }
 
   final _groups = <VodKind, List<VodGroup>>{};

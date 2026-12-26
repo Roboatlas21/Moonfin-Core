@@ -92,13 +92,12 @@ class PluginSyncService extends ChangeNotifier {
   // VOD is independent of Moonbase preference sync. Never borrow flags
   // discovered for another server or an earlier login.
   (String, String?)? _vodAccount;
-  bool _vodMovies = false;
-  bool _vodSeries = false;
+  int _availabilityRevision = 0;
+  static const _noVod = (movies: false, series: false, account: '');
+  var _vod = _noVod;
 
-  ({bool movies, bool series}) vodFor(MediaServerClient client) =>
-      _vodAccount == (client.baseUrl, client.userId)
-          ? (movies: _vodMovies, series: _vodSeries)
-          : (movies: false, series: false);
+  ({bool movies, bool series, String account}) vodFor(MediaServerClient client) =>
+      _vodAccount == (client.baseUrl, client.userId) ? _vod : _noVod;
 
   // VOD-only setups have no native Live TV library to supply a Guide button.
   static bool get activeServerHasVod {
@@ -384,7 +383,8 @@ class PluginSyncService extends ChangeNotifier {
     _lastSyncedProfileJson.clear();
     _pluginAvailable = false;
     _vodAccount = null;
-    _vodMovies = _vodSeries = false;
+    _availabilityRevision++;
+    _vod = _noVod;
     _pluginVersion = null;
     _seerrUrl = null;
     _seerrEnabled = false;
@@ -450,6 +450,7 @@ class PluginSyncService extends ChangeNotifier {
       keepIncompleteRecordings: true,
     );
 
+    final revision = _availabilityRevision;
     // A server that can't have the plugin has nothing to ping. Every caller
     // then takes the path it takes for a server without the plugin: default
     // home rows, no Seerr proxy, no plugin push enrollment. The messages flag
@@ -465,7 +466,15 @@ class PluginSyncService extends ChangeNotifier {
     }
 
     try {
+      final accountAtStart = (client.baseUrl, client.userId);
       final pingResult = await _ping(client);
+      if (revision != _availabilityRevision) {
+        return _PluginAvailabilityStatus.unknown;
+      }
+      if (accountAtStart != (client.baseUrl, client.userId)) {
+        notifyListeners();
+        return _PluginAvailabilityStatus.unknown;
+      }
       if (pingResult == null && moonbaseKnownMissing(client)) {
         _incompleteRecordings?.setSupported(false);
         _recordingOwners?.setSupported(false);
@@ -495,10 +504,14 @@ class PluginSyncService extends ChangeNotifier {
 
       if (client.serverType == ServerType.jellyfin ||
           client.serverType == ServerType.emby) {
-        _vodMovies = _readBool(pingResult, 'vodMovies') ?? false;
-        _vodSeries = _readBool(pingResult, 'vodSeries') ?? false;
-        if (_vodMovies || _vodSeries) {
-          _vodAccount = (client.baseUrl, client.userId);
+        final account = _readString(pingResult, 'vodAccount');
+        if (account != null && account.isNotEmpty) {
+          _vodAccount = accountAtStart;
+          _vod = (
+            movies: _readBool(pingResult, 'vodMovies') ?? false,
+            series: _readBool(pingResult, 'vodSeries') ?? false,
+            account: account,
+          );
         }
       }
       final syncEnabled = _readBool(pingResult, 'settingsSyncEnabled');
@@ -588,7 +601,10 @@ class PluginSyncService extends ChangeNotifier {
       notifyListeners();
       return _PluginAvailabilityStatus.available;
     } catch (_) {
-      resetState(notify: false);
+      if (revision == _availabilityRevision) {
+        resetState(notify: false);
+        notifyListeners();
+      }
       return _PluginAvailabilityStatus.unknown;
     }
   }

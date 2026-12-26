@@ -52,8 +52,8 @@ class _FakePluginSyncService extends ChangeNotifier
   bool get calendarAvailable => false;
 
   @override
-  ({bool movies, bool series}) vodFor(MediaServerClient client) =>
-      (movies: false, series: false);
+  ({bool movies, bool series, String account}) vodFor(MediaServerClient client) =>
+      (movies: false, series: false, account: '');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

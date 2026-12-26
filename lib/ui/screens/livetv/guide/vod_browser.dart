@@ -29,11 +29,13 @@ class VodBrowser extends StatefulWidget {
     required this.api,
     required this.onBrowse,
     required this.onClose,
+    this.onPlaybackReturn,
   });
   final VodGroup group;
   final XtreamVod api;
   final VoidCallback onBrowse;
   final VoidCallback onClose;
+  final Future<void> Function()? onPlaybackReturn;
   @override
   State<VodBrowser> createState() => VodBrowserState();
 }
@@ -302,29 +304,59 @@ class VodBrowserState extends State<VodBrowser> {
         final position = action == _Action.resume
             ? Duration(microseconds: title.ticks ~/ 10)
             : Duration.zero;
-        await launchPlayerWhilePreparing(
-          context,
-          manager: player,
-          destination: Destinations.videoPlayer,
-          startPlayback: (session) async {
-            if (!api.active) return false;
-            await runPlaybackStart(
-              session,
-              () => player.playItems(
-                [item],
-                startPosition: position,
-                enableDirectPlay: false,
-              ),
-            );
-            return true;
-          },
-        );
+        int? request;
+        try {
+          await launchPlayerWhilePreparing(
+            context,
+            manager: player,
+            destination: Destinations.videoPlayer,
+            startPlayback: (session) async {
+              if (!api.active) return false;
+              await runPlaybackStart(session, () {
+                final before = player.playbackRequestRevision;
+                final start = player.playItems(
+                  [item],
+                  startPosition: position,
+                  enableDirectPlay: false,
+                );
+                if (player.playbackRequestRevision != before) {
+                  request = player.playbackRequestRevision;
+                }
+                return start;
+              });
+              return true;
+            },
+          );
+        } finally {
+          // Don't take over a newer tune, a different login or a dismissed Guide.
+          if (request != null &&
+              player.playbackRequestRevision == request &&
+              mounted &&
+              api.active &&
+              ModalRoute.of(context)?.isCurrent != false) {
+            await widget.onPlaybackReturn?.call();
+          }
+        }
         if (mounted && api.active) await api.refresh([title]);
       }
       if (!mounted || level.disposed || !api.active) return;
-      if (!title.belongsTo(group.shelf)) {
-        // Saved shelves use offsets. Removing an entry moves the next unseen row up.
-        final first = _levels.first;
+      final first = _levels.first;
+      if (group.shelf == VodShelf.favorites &&
+          action == _Action.favorite &&
+          title.favorite &&
+          level != first) {
+        // A newly saved episode may sort before the next unread page. Match
+        // Moonbase's ordinal item ID order and keep the selected series anchored.
+        final id = title.itemId!;
+        final index = first.tiles.indexWhere(
+          (t) => t.itemId!.compareTo(id) >= 0,
+        );
+        if (index < 0 && first.more) return;
+        if (index >= 0 && first.tiles[index].itemId == id) return;
+        if (index >= 0 && index <= first.selected) first.selected++;
+        first.tiles.insert(index < 0 ? first.tiles.length : index, title);
+        first.next++;
+      } else if (!title.belongsTo(group.shelf)) {
         final index = first.tiles.indexWhere((t) => t.itemId == title.itemId);
         if (index < 0) return;
         first.tiles.removeAt(index);

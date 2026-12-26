@@ -27,7 +27,7 @@ class GuideFilterPicker extends StatefulWidget {
     required this.sidePanel,
     this.onDirectionalClose,
     this.vod,
-    this.capabilities = const (movies: false, series: false),
+    this.capabilities = const (movies: false, series: false, account: ''),
     this.activeGroup,
     this.onVod,
   });

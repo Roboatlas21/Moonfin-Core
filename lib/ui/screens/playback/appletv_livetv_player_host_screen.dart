@@ -609,6 +609,13 @@ class _AppleTvLiveTvPlayerHostScreenState
               currentProgram: _currentProgram,
               initialFilter: _guideFilter,
               appleTvTextureId: _guideTexture,
+              onVodReturn: () async {
+                if (!mounted || _exiting || _switching || !_inGuide) return;
+                await _playCurrentChannel();
+                if (!mounted || _exiting || !_inGuide) return;
+                final texture = await backend.suspendPlayer();
+                if (mounted && _inGuide) _guideTexture.value = texture;
+              },
             ),
           ),
         ),

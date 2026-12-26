@@ -5,6 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
+import 'package:moonfin/ui/navigation/destinations.dart';
+import 'package:playback_core/playback_core.dart'
+    show PlaybackManager, PlaybackBringupState;
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moonfin/preference/user_preferences.dart';
@@ -30,10 +34,12 @@ const _series = (
 
 class _Guide extends Mock implements LiveTvGuideViewModel {}
 
+class _Player extends Mock implements PlaybackManager {}
+
 class _SavedTitle extends VodTitle {
-  _SavedTitle(int index)
+  _SavedTitle(int index, {String kind = 'movie'})
     : super.fromJson({
-        'Kind': 'movie',
+        'Kind': kind,
         'Id': '$index',
         'ItemId': '$index',
         'Name': 'Movie $index',
@@ -49,6 +55,7 @@ class _SavedTitle extends VodTitle {
 
 class _SavedApi extends Mock implements XtreamVod {
   final saved = List.generate(61, _SavedTitle.new, growable: true);
+  final episode = _SavedTitle(1, kind: 'episode')..favorite = false;
   final starts = <int>[];
   Completer<void>? pending;
 
@@ -62,6 +69,10 @@ class _SavedApi extends Mock implements XtreamVod {
     VodTitle? series,
     VodTitle? season,
   }) async {
+    if (series != null) {
+      final title = season == null ? _SavedTitle(3, kind: 'season') : episode;
+      return (titles: [title], next: 1, total: 1);
+    }
     starts.add(start);
     if (start > 0 && pending != null) await pending!.future;
     final titles = saved.skip(start).take(60).toList();
@@ -74,6 +85,11 @@ class _SavedApi extends Mock implements XtreamVod {
     VodTitle title, {
     required bool favorite,
   }) async {
+    if (favorite && title == episode && !episode.favorite) {
+      episode.favorite = true;
+      saved.insert(0, episode);
+      return;
+    }
     final removed = saved.removeAt(saved.indexOf(title as _SavedTitle));
     if (favorite) {
       removed.favorite = false;
@@ -171,7 +187,12 @@ void main() {
           )
           ..accessToken = 'token'
           ..userId = 'one';
-    api = XtreamVod(client, 'home', http: Dio()..interceptors.add(server));
+    api = XtreamVod(
+      client,
+      'home',
+      account: 'A',
+      http: Dio()..interceptors.add(server),
+    );
   });
   tearDown(() {
     api.dispose();
@@ -194,6 +215,7 @@ void main() {
       final vod = XtreamVod(
         emby,
         'emby',
+        account: 'A',
         http: Dio()..interceptors.add(server),
       );
       addTearDown(vod.dispose);
@@ -215,8 +237,10 @@ void main() {
       expect(await api.groups(VodKind.series), [_series]);
       await api.groups(VodKind.series);
       expect(server.requests, hasLength(1));
+      expect(server.requests.single.queryParameters['account'], 'A');
       final page = await api.page(_series, start: 0);
       expect(server.requests.last.queryParameters, {
+        'account': 'A',
         'kind': 'series',
         'groupId': '7',
         'start': 0,
@@ -226,6 +250,10 @@ void main() {
       expect(title.itemId, isNull);
       expect(server.resolved, isFalse);
       await api.resolve(_series, title);
+      expect(
+        server.requests.singleWhere((r) => r.method == 'POST').data['Account'],
+        'A',
+      );
       expect(title.favorite, isTrue);
       expect(server.requests.last.uri.path, '/Items');
       expect(server.requests.last.queryParameters['Ids'], 'saved');
@@ -270,7 +298,7 @@ void main() {
             includeCategories: () => true,
             sidePanel: false,
             vod: api,
-            capabilities: (movies: true, series: true),
+            capabilities: (movies: true, series: true, account: 'A'),
           ),
         ),
       );
@@ -290,6 +318,80 @@ void main() {
       expect(server.pages, isEmpty);
     },
   );
+
+  for (final replaced in [false, true]) {
+    testWidgets(
+      'in-player VOD returns to live only while it owns the tune (replaced: $replaced)',
+      (tester) async {
+        PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
+        final player = _Player();
+        GetIt.instance.registerSingleton<PlaybackManager>(player);
+        addTearDown(() => GetIt.instance.reset());
+        var revision = 1;
+        var retunes = 0;
+        when(() => player.playbackRequestRevision).thenAnswer((_) => revision);
+        when(() => player.bringupState)
+            .thenReturn(const PlaybackBringupState.idle());
+        when(() => player.playbackDeferredToExternalPlayer).thenReturn(false);
+        when(
+          () => player.playItems(
+            any(),
+            startPosition: Duration.zero,
+            enableDirectPlay: false,
+          ),
+        ).thenAnswer((_) async {
+          revision++;
+        });
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => Scaffold(
+                body: VodBrowser(
+                  group: (
+                    kind: VodKind.movie,
+                    shelf: VodShelf.group,
+                    id: '7',
+                    name: 'Films',
+                  ),
+                  api: api,
+                  onPlaybackReturn: () async {
+                    retunes++;
+                  },
+                  onBrowse: () {},
+                  onClose: () {},
+                ),
+              ),
+            ),
+            GoRoute(
+              path: Destinations.videoPlayer,
+              builder: (_, _) => const Scaffold(body: Text('Playing')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          MaterialApp.router(
+            routerConfig: router,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('New series'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Play'));
+        await tester.pumpAndSettle();
+        expect(find.text('Playing'), findsOneWidget);
+        expect(revision, 2);
+        if (replaced) revision++;
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(retunes, replaced ? 0 : 1);
+        expect(find.text('New series'), findsOneWidget);
+      },
+    );
+  }
 
   for (final shelf in [VodShelf.favorites, VodShelf.resume]) {
     testWidgets('removing a ${shelf.name} item preserves the next page', (
@@ -330,6 +432,75 @@ void main() {
       expect(find.text('Movie 60'), findsOneWidget);
     });
   }
+
+  testWidgets(
+    'favouriting an episode before the saved series advances the next offset',
+    (tester) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
+      final saved = _SavedApi();
+      saved.saved
+        ..clear()
+        ..addAll(
+          List.generate(61, (i) => _SavedTitle(i + 100, kind: 'series')),
+        );
+      final key = GlobalKey<VodBrowserState>();
+      await tester.pumpWidget(
+        _app(
+          VodBrowser(
+            key: key,
+            group: (
+              kind: VodKind.series,
+              shelf: VodShelf.favorites,
+              id: '',
+              name: 'Saved',
+            ),
+            api: saved,
+            onBrowse: () {},
+            onClose: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final labels = AppLocalizations.of(
+        tester.element(find.byType(VodBrowser)),
+      );
+      for (final label in [
+        'Movie 100',
+        'Season 1',
+        'Movie 1',
+        labels.contextMenuAddToFavorites,
+      ]) {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+      for (var i = 0; i < 2; i++) {
+        key.currentState!.back();
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Movie 1'), findsOneWidget);
+      final scroll = tester.widget<GridView>(find.byType(GridView)).controller!;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(saved.starts, [0, 61]);
+      expect(
+        tester
+            .widget<GridView>(find.byType(GridView))
+            .childrenDelegate
+            .estimatedChildCount,
+        62,
+      );
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Movie 160'),
+        findsOneWidget,
+        reason: tester
+            .widgetList<MediaCard>(find.byType(MediaCard))
+            .map((e) => e.title)
+            .join(', '),
+      );
+    },
+  );
 
   testWidgets('an in-flight favourites page is retried at its new offset', (
     tester,
