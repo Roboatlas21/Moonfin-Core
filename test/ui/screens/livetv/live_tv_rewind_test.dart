@@ -441,12 +441,13 @@ void main() {
   const nativeControl = MethodChannel('moonfin/native_apple_player_control');
   const nativeEvents = MethodChannel('moonfin/native_apple_player_events');
 
-  Future<void> sendNativeAction(WidgetTester tester, String event, {String? channelId}) async {
+  Future<void> sendNativeAction(WidgetTester tester, String event, {String? channelId, int? mbps}) async {
     await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
       nativeEvents.name,
       const StandardMethodCodec().encodeSuccessEnvelope({
         'event': event,
         'channelId': ?channelId,
+        'mbps': ?mbps,
       }),
       (_) {},
     );
@@ -1168,6 +1169,25 @@ void main() {
     await pressAndSettle(tester, LogicalKeyboardKey.channelUp);
 
     expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
+  });
+
+  testTvPlayer('native quality recovery adopts the failed Guide selection', (tester) async {
+    final controls = await pumpGroupPlayer(tester);
+    await failZdfTune(tester, native: true);
+    expect(controls.lineup, ['ard']);
+    expect(lastChannel(), 'ard');
+    final request = manager.playbackRequestRevision;
+    final session = manager.playbackSessionToken;
+
+    await sendNativeAction(tester, 'setBitrate', mbps: 2);
+    expect(manager.bitrates, [2]);
+    manager.publishBringup(zdfState(PlaybackBringupPhase.opening, session + 1));
+    manager.publishBringup(zdfState(PlaybackBringupPhase.ready, session + 1));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(manager.playbackRequestRevision, request);
+    expect(controls.lineup, ['zdf', 'news24']);
+    expect(controls.selected, 'zdf');
+    expect(lastChannel(), 'zdf');
   });
 
   testTvPlayer('after a failed Guide tune the native carousel uses the old lineup', (tester) async {

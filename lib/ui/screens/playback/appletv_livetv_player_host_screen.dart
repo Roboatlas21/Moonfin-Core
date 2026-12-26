@@ -120,7 +120,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   late List<GuideChannel> _syncedChannels;
   late GuideFilterChoice _guideFilter;
   GuidePlaybackSelection? _pendingGuideSelection;
-  ({int requestRevision, int minimumSessionToken})? _timedOutTune;
+  ({int requestRevision, int minimumSessionToken})? _recoverableTune;
   String? _flutterTuneFailure;
 
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
@@ -132,7 +132,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     _currentIndex = selection.index;
     _guideFilter = selection.filter;
     _pendingGuideSelection = null;
-    _clearTuneTimeout();
+    _clearTuneRecovery();
   }
 
   @override
@@ -169,7 +169,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       if (!mounted || _exiting) return;
       final recovered =
           state.phase == PlaybackBringupPhase.ready &&
-          _finishTimedOutTune();
+          _finishRecoveredTune();
       if (!recovered) _pushMetadata();
       if (state.phase == PlaybackBringupPhase.ready) {
         _pushSubtitleStyle(force: true);
@@ -352,7 +352,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   }
 
   Future<void> _playCurrentChannel() async {
-    _clearTuneTimeout();
+    _clearTuneRecovery();
     _captions.onNewStream();
     // Until the new channel is up, a failure belongs to the tune below.
     _channelIsUp = false;
@@ -412,28 +412,29 @@ class _AppleTvLiveTvPlayerHostScreenState
         requestRevision != previousRequest &&
         requestRevision == _manager.playbackRequestRevision;
     if (!isReady) {
-      final session = minimumSession;
+      final session = minimumSession ?? observedSession;
       final request = requestRevision;
-      // Startup can report a failure before a fallback in the same request.
-      if (session != null &&
+      // Changing quality can reopen a failed Guide tune under the same request.
+      if ((minimumSession != null || selection != null) &&
+          session != null &&
           request != null &&
           request != previousRequest &&
           request == _manager.playbackRequestRevision) {
-        _timedOutTune = (
+        _recoverableTune = (
           requestRevision: request,
           minimumSessionToken: session,
         );
-        if (_finishTimedOutTune()) return;
+        if (_finishRecoveredTune()) return;
       }
       if (selection != null) _pushMetadata();
-      _showChannelFailed(channel.name, timedOut: _timedOutTune != null);
+      _showChannelFailed(channel.name, timedOut: minimumSession != null && _recoverableTune != null);
       return;
     }
     _finishChannelTune(selection);
   }
 
-  bool _matchesTimedOutTune(PlaybackBringupState state) {
-    final tune = _timedOutTune;
+  bool _matchesRecoverableTune(PlaybackBringupState state) {
+    final tune = _recoverableTune;
     final channelId = (_pendingGuideSelection?.channel ?? _currentChannel).id;
     final session = state.sessionToken;
     return tune != null &&
@@ -444,10 +445,10 @@ class _AppleTvLiveTvPlayerHostScreenState
         tune.requestRevision == _manager.playbackRequestRevision;
   }
 
-  bool _finishTimedOutTune() {
+  bool _finishRecoveredTune() {
     final latest = _manager.bringupState;
     if (latest.phase != PlaybackBringupPhase.ready ||
-        !_matchesTimedOutTune(latest)) {
+        !_matchesRecoverableTune(latest)) {
       return false;
     }
     _finishChannelTune(_pendingGuideSelection);
@@ -463,15 +464,15 @@ class _AppleTvLiveTvPlayerHostScreenState
       );
       _readSchedule();
     } else {
-      _clearTuneTimeout();
+      _clearTuneRecovery();
     }
     _confirmedTuneRequest.value = _manager.playbackRequestRevision;
     _pushMetadata();
     _warmSchedule();
   }
 
-  void _clearTuneTimeout() {
-    _timedOutTune = null;
+  void _clearTuneRecovery() {
+    _recoverableTune = null;
     if (_flutterTuneFailure != null) {
       setState(() => _flutterTuneFailure = null);
     }
