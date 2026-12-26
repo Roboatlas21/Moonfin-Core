@@ -950,6 +950,25 @@ void main() {
     }, filter: sports);
   }
 
+  testTvGuide('held Left keeps station focus while a category page inserts earlier stations', (tester) async {
+    final page = Completer<void>();
+    stubCategoryInsertion(page);
+    await pumpMiniSports(tester, 449);
+    await _pumpFrames(tester);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:24');
+    const left = LogicalKeyboardKey.arrowLeft;
+    await tester.sendKeyDownEvent(left);
+    await tester.pump();
+    expect(_focusedLabel(), 'GuideChannel:24');
+    page.complete();
+    await tester.pump();
+    await tester.sendKeyRepeatEvent(left);
+    await tester.sendKeyUpEvent(left);
+    await tester.pumpAndSettle();
+    expect(picker, findsNothing);
+    expect(_focusedLabel(), 'GuideChannel:48');
+  });
+
   testTvGuide('mini-player keeps programme focus when a category page inserts earlier stations', (tester) async {
     final page = Completer<void>();
     final requests = stubCategoryInsertion(page);

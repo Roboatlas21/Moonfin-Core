@@ -1975,6 +1975,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (event is KeyRepeatEvent || SiriRemoteGlide.instance.isContinuingSwipe) {
       return;
     }
+    _onNavigationKey(keepChannelRebind: true);
     unawaited(_openFilterPicker());
   }
 
@@ -2925,7 +2926,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final key = event.logicalKey;
         if (key.isTowardStart(_timelineDirection) &&
             _browseFocus.context?.mounted == true) {
-          _onNavigationKey();
           _openFilterPickerOnPress(event);
           return KeyEventResult.handled;
         }
@@ -3094,12 +3094,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (!event.isActionable) return KeyEventResult.ignored;
         final key = event.logicalKey;
         if (key.isTowardStart(_timelineDirection)) {
-          _onNavigationKey();
           if (index == _kWindowBarPrevious &&
               _usesPicker &&
               PlatformDetection.isTV) {
             _openFilterPickerOnPress(event);
           } else {
+            _onNavigationKey();
             _focusWindowBar(index - 1);
           }
           return KeyEventResult.handled;
@@ -3393,10 +3393,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (key.isTowardStart(_timelineDirection)) {
-          _onNavigationKey(keepChannelRebind: _usesPicker);
           if (_usesPicker) {
             _openFilterPickerOnPress(event);
           } else {
+            _onNavigationKey();
             _focusFilterRail();
           }
           return KeyEventResult.handled;
