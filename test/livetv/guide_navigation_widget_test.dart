@@ -1497,6 +1497,19 @@ void main() {
     });
   }
 
+  testTvGuide('Favorites keeps focus when the first Guide page finishes', (tester) async {
+    stubLocalGroup();
+    final first = Completer<void>();
+    stubListings((ids, _) async {
+      await first.future;
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, settle: false);
+    const shortcut = 'GuideShortcut:category:favorites';
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideBrowse', to: shortcut);
+    await releasePage(tester, first, focus: shortcut);
+  });
+
   testTvGuide('leaving Search during opening prevents a later page from restoring the old station', (tester) async {
     channelCount = 51;
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch5');

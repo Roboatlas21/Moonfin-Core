@@ -973,7 +973,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
     // A viewer already on the toolbar owns focus, even after the next page.
     _didRestoreInitialChannelFocus = true;
-    if (_searchOrBrowseFocused) return;
+    if (_searchOrBrowseFocused || _shortcutNodes.containsValue(FocusManager.instance.primaryFocus)) {
+      return;
+    }
     final navigation = _navigationRevision;
     final choice = _vm.filterChoice;
     unawaited(
