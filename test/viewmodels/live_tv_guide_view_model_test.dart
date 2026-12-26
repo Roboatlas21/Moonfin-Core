@@ -390,6 +390,30 @@ void main() {
     });
   }
 
+  for (final filter in [sportsFilter, local, favoritesFilter]) {
+    test('recording refresh fetches the playing station outside $filter', () async {
+      stubGroups(_numberedChannels(2, favorites: {0}), groups: {'c0': {'Local'}});
+      var previewCalls = 0;
+      stubListings((ids, start) {
+        if (ids.contains('c1') && ++previewCalls == 1) throw TimeoutException('preview');
+        return _listings(ids, start: start);
+      });
+      var reads = 0;
+      stubListings((ids, start) {
+        if (++reads == 2) throw TimeoutException('category refresh');
+        return _listings(['c0'], sports: true, start: start);
+      }, category: GuideFilter.sports);
+      final vm = await loadGuide(filter: filter, now: () => firstWindow, windowStart: firstWindow);
+      vm.updatePlayback('c1');
+      await vm.recordingChanged();
+      expectGuide(vm, filter, ids: ['c0']);
+      expect(previewCalls, 1);
+      await vm.reloadIfRecordingsChanged();
+      expect(vm.unfilteredProgramsForChannel('c1').single.id, 'p-c1');
+      expect(previewCalls, 2);
+    });
+  }
+
   test('a recording refresh can retry when the playing station changes', () async {
     _stubChannels(liveTv, _numberedChannels(3));
     final preview = Completer<void>();
