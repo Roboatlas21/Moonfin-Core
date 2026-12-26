@@ -478,7 +478,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
   List<String>? _failedWindowIds;
 
   bool get _canRetryPage =>
-      _filter != GuideFilter.favorites && programsHighWater > 0;
+      (_filter != GuideFilter.favorites || _searchingFavorites) && programsHighWater > 0;
 
   bool get hasFailedWindow =>
       _state == GuideState.ready && _failedWindowIds != null;

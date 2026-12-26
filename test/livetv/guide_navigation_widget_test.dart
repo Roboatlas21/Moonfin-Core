@@ -2732,6 +2732,39 @@ void main() {
     }
   }
 
+  testTvGuide('Favorites Search keeps loaded rows and retries the missing page on Down', (tester) async {
+    channelCount = 51;
+    when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+      (_) async => ChannelGroupLineup(const {'ch0': {'Local'}}, channels: [
+        for (var i = 0; i < channelCount; i++)
+          {..._channelRaw(i), 'UserData': {'IsFavorite': true}},
+      ]),
+    );
+    final now = guideTime(15);
+    var failed = false;
+    final requests = stubListings((ids, start) {
+      _fixtureWindowStart = start;
+      if (ids.contains('ch50') && !failed) {
+        failed = true;
+        throw TimeoutException('page');
+      }
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, now: () => now);
+    final vm = await openPicker(tester, close: true);
+    await searchFor(tester, 'Channel');
+    vm.setFilter(GuideFilter.favorites);
+    await _pumpFrames(tester);
+    await focus(tester, 'GuideChannel:0');
+    await pressDown(tester, 49);
+    expect(requests, hasLength(2));
+    expect(find.text('Retry'), findsNothing);
+    expect(_focusedLabel(), 'GuideChannel:49');
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(requests.skip(1), [['ch50'], ['ch50']]);
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:50');
+  });
+
   testTvGuide('one Down swipe retries a failed page only once', (tester) async {
     channelCount = 51;
     final requests = stubListings((ids, start) {
