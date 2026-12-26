@@ -1494,12 +1494,13 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       }
       if (_disposed || loadGeneration != _loadGeneration) return;
       final preview = _previewChannelId;
+      final now = refreshPreview ? _now() : null;
       var refreshed = true;
-      if (refreshPreview &&
+      if (now != null &&
           preview != null &&
-          !_programsLoadedWindows.containsKey(preview) &&
+          !_hasLoadedPrograms(preview, now) &&
           nowNextForChannel(preview).now == null) {
-        final (from, to) = _refreshBounds(_now());
+        final (from, to) = _refreshBounds(now);
         refreshed = await _refreshPreviewListings(preview, from, to);
       }
       if (_disposed || loadGeneration != _loadGeneration) return;
