@@ -249,13 +249,15 @@ class _Manager extends PlaybackManager {
 // Native callbacks can publish a replacement lineup after a late tune.
 class _NativeControls {
   List<Map> cards = [];
+  Map metadata = {};
   final messages = <Object?>[];
   Completer<void>? pendingResume;
   bool resuming = false;
 
   Future<void> record(MethodCall call) async {
     if (call.method == 'setUiMetadata') {
-      cards = ((call.arguments as Map)['channelList'] as List).cast<Map>();
+      metadata = call.arguments as Map;
+      cards = (metadata['channelList'] as List).cast<Map>();
     } else if (call.method == 'showMessage') {
       messages.add((call.arguments as Map)['actionLabel']);
     } else if (call.method == 'resume' && pendingResume != null) {
@@ -1221,11 +1223,24 @@ void main() {
   ]) {
     testWidgets('native Guide adopts only its own late tune ($outcome)', (tester) async {
       useTvLayout();
-      final controls = await pumpGroupPlayer(tester);
+      final controls = await pumpGroupPlayer(tester, carouselChannels: const [ardRow]);
+      final api = GetIt.instance<MediaServerClient>().liveTvApi;
+      guideRequest(api).thenAnswer((_) async =>
+          airingProgramme('local-news', 'ard', 'Local News', DateTime.now(), minutesAgo: 10, minutesLeft: 20));
+      await tester.pump(ChannelCarouselPrewarm.settleDelay);
+      await tester.pump(const Duration(seconds: 1));
+      expect(controls.metadata['topSubtitle'], 'Local News');
       final ready = holdNextTune();
       await tuneZdf(tester);
       expect(manager.playedChannelIds, ['ard', 'zdf']);
       expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+      expect(controls.metadata['topTitle'], zdf.name);
+      expect(controls.metadata['liveChannelNumber'], zdfRow['ChannelNumber']);
+      expect(controls.metadata['isFavorite'], zdf.isFavorite);
+      expect(controls.metadata['topSubtitle'], isEmpty);
+      expect(controls.metadata['liveProgram'], isNull);
+      expect(controls.metadata['liveRecord'], isNull);
+      expect(controls.lineup, ['ard']);
       final token = manager.bringupState.sessionToken!;
       final queuedMessage = outcome == 'queued Flutter message';
       final messenger = ScaffoldMessenger.of(tester.element(find.byType(AppleTvLiveTvPlayerHostScreen)));

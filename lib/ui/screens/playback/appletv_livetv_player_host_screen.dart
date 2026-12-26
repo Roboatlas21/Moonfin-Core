@@ -125,6 +125,12 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   GuideChannel get _currentChannel => _syncedChannels[_currentIndex];
 
+  // Present the requested station without committing its lineup before Ready.
+  GuideChannel get _displayChannel =>
+      _pendingGuideSelection?.channel.withSyncedUserData() ?? _currentChannel;
+  GuideProgram? get _displayProgram =>
+      _currentProgram?.channelId == _displayChannel.id ? _currentProgram : null;
+
   void _adoptGuideSelection(GuidePlaybackSelection selection) {
     _syncedChannels = [
       for (final channel in selection.channels) channel.withSyncedUserData(),
@@ -843,7 +849,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   }
 
   Map<String, dynamic>? _liveProgramPayload() {
-    final program = _currentProgram;
+    final program = _displayProgram;
     if (program == null) return null;
     return {
       'name': program.name,
@@ -858,7 +864,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   /// What the record button shows, present while the airing on now can be
   /// recorded. Since it's on now, a timer of its own means it's recording.
   Map<String, dynamic>? _liveRecordPayload() {
-    final program = _currentProgram;
+    final program = _displayProgram;
     if (program == null || !canRecordAiring(program)) return null;
     return {'series': program.hasSeriesTimer, 'timer': program.hasTimer};
   }
@@ -930,7 +936,7 @@ class _AppleTvLiveTvPlayerHostScreenState
 
   List<Map<String, dynamic>> _liveStreamInfoSections() {
     final resolution = _manager.currentResolution;
-    final channel = _currentChannel;
+    final channel = _displayChannel;
     return buildPlaybackInfoSections(
       l10n: AppLocalizations.of(context),
       resolution: resolution,
@@ -948,7 +954,7 @@ class _AppleTvLiveTvPlayerHostScreenState
       channel: channel.number == null
           ? channel.name
           : '${channel.number} ${channel.name}',
-      program: _currentProgram?.name,
+      program: _displayProgram?.name,
       player: 'AetherEngine',
       device: _deviceLabel,
       audioRoute: playbackAudioRoute(resolution?.mediaSourceId),
@@ -958,7 +964,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   void _pushMetadata() {
     final backend = _backend;
     if (backend == null || !mounted) return;
-    final channel = _currentChannel;
+    final channel = _displayChannel;
 
     final audioStreams =
         (_manager.currentResolution?.mediaStreams ??
@@ -973,7 +979,7 @@ class _AppleTvLiveTvPlayerHostScreenState
 
     backend.setUiMetadata(
       topTitle: channel.name,
-      topSubtitle: _currentProgram?.name ?? '',
+      topSubtitle: _displayProgram?.name ?? '',
       chapters: const [],
       hasPrevious: false,
       hasNext: false,
@@ -1135,7 +1141,10 @@ class _AppleTvLiveTvPlayerHostScreenState
   void _onChannelUserDataChanged() {
     if (!mounted) return;
     final updated = GuideChannel.withSyncedUserDataAll(_syncedChannels);
-    if (updated == null) return;
+    if (updated == null) {
+      if (_pendingGuideSelection != null) _pushMetadata();
+      return;
+    }
     if (_guideFilter.$2 == null &&
         _carouselPrewarm?.viewModel.sortBy == ChannelSortBy.favoritesFirst) {
       final currentId = _currentChannel.id;
@@ -1151,7 +1160,7 @@ class _AppleTvLiveTvPlayerHostScreenState
   /// setFavorite flips the synced flag at once, and the user data listener
   /// pushes the new heart. A failed request flips it back the same way.
   Future<void> _toggleChannelFavorite() async {
-    final channel = _currentChannel;
+    final channel = _displayChannel;
     try {
       await ItemMutationRepository(
         _client,

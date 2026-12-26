@@ -628,7 +628,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final restorePlaybackFocus = _pendingPlaybackFocusRestore;
     if (restorePlaybackFocus != null && _vm.state != GuideState.loading) {
       _pendingPlaybackFocusRestore = null;
-      if (_vm.state == GuideState.ready) unawaited(restorePlaybackFocus());
+      if (_hasUsableLineup) unawaited(restorePlaybackFocus());
     }
     _scheduleApplyPendingVerticalMove();
   }
@@ -947,10 +947,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_gridHasFocus) _focusSelectedCell(rebound, cells);
   }
 
+  bool get _hasUsableLineup => _vm.state == GuideState.ready || _vm.hasFailedPage;
+
   Future<void> _initializeMiniPlayerMode() async {
     if (!widget.miniPlayerMode ||
         _didInitializeMiniPlayerMode ||
-        _vm.state != GuideState.ready) {
+        !_hasUsableLineup) {
       return;
     }
 
@@ -982,7 +984,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           _pendingGuideWindow != null) {
         _didInitializeMiniPlayerMode = false;
       }
-      return ownsFocus && _vm.state == GuideState.ready;
+      return ownsFocus && _hasUsableLineup;
     }
 
     if (currentChannelId != null &&
@@ -1012,7 +1014,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _didRestoreInitialChannelFocus ||
         _usedChannelSearch ||
         _searchOrBrowseFocused ||
-        _vm.state != GuideState.ready ||
+        !_hasUsableLineup ||
         _vm.filteredChannels.isEmpty) {
       return;
     }
@@ -1033,7 +1035,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
               _pendingGuideWindow != null) {
             _didRestoreInitialChannelFocus = false;
           }
-          return canRestore && _vm.state == GuideState.ready;
+          return canRestore && _hasUsableLineup;
         },
         fallbackRow: 0,
       ),
@@ -1457,8 +1459,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _suppressPickerRestorePrefetch = false;
     // A real scroll can ask for the next page even if the restored channel
     // is currently the final visible row.
-    if ((_vm.state == GuideState.ready || _vm.hasFailedPage) &&
-        _vm.hasMorePrograms) {
+    if (_hasUsableLineup && _vm.hasMorePrograms) {
       unawaited(_loadMoreAfterPickerRestore());
     }
   }
@@ -1514,6 +1515,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       child: NotificationListener<ScrollStartNotification>(
         onNotification: (notification) {
           if (notification.dragDetails != null) {
+            _navigationRevision++;
             _resumePickerRestorePrefetch(scrolling: notification.metrics.axis == Axis.vertical);
           }
           return false;
@@ -1521,6 +1523,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         child: Listener(
           onPointerSignal: (event) {
             if (event is PointerScrollEvent) {
+              _navigationRevision++;
               _resumePickerRestorePrefetch(scrolling: event.scrollDelta.dy > 0);
             }
           },

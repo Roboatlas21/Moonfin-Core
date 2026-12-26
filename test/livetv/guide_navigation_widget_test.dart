@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2271,6 +2272,44 @@ void main() {
     expectGuideRowFocus(tester, station: 2);
   });
 
+  for (final (mini, wheel) in [(true, false), (true, true), (false, true)]) {
+    testTvGuide('manual scrolling cancels a pending station lookup (mini: $mini, wheel: $wheel)', (tester) async {
+      channelCount = 251;
+      final lookup = Completer<Map<String, dynamic>>();
+      var now = guideTime(15);
+      final requests = stubListings((ids, _) {
+        if (ids.singleOrNull == 'ch250') return lookup.future;
+        return _schedule(ids.take(24), flag: 'IsSports');
+      }, filter: sports);
+      if (mini) {
+        await pumpMiniSports(tester, 250);
+        await _pumpFrames(tester);
+      } else {
+        final router = await pumpRoutedGuide(tester, now: () => now, filter: sports);
+        await playRow(tester, 0);
+        now = now.add(const Duration(hours: 1));
+        _fixtureWindowStart = guideLeftEdge(now);
+        await returnToGuide(tester, router, 'ch250');
+      }
+      expect(requests, contains(equals(['ch250'])));
+      final row = channelCells.first;
+      if (wheel) {
+        await tester.sendEventToBinding(PointerScrollEvent(
+          position: tester.getCenter(row), scrollDelta: const Offset(0, 100),
+        ));
+      } else {
+        await tester.drag(row, const Offset(0, -100));
+      }
+      await _pumpFrames(tester);
+      final scroll = Scrollable.of(tester.element(channelCells.first)).position;
+      final offset = scroll.pixels;
+      expect(offset, greaterThan(0));
+      await releasePage(tester, lookup, value: _schedule(['ch250'], flag: 'IsSports'));
+      expect(scroll.pixels, offset);
+      expect(_focusedLabel(), isNot('GuideChannel:24'));
+    });
+  }
+
   testTvGuide('playback return checks the confirmed station beyond the first category page', (tester) async {
     stubLocalGroup();
     channelCount = 205;
@@ -3030,6 +3069,22 @@ void main() {
     expect(requests.skip(1), [['ch50'], ['ch50']]);
     await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:50');
   });
+
+  for (final mini in [false, true]) {
+    testTvGuide('a failed later page keeps the saved station focused (mini: $mini)', (tester) async {
+      channelCount = 51;
+      final now = guideTime(15);
+      await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch49');
+      final requests = stubListings((ids, _) {
+        if (ids.contains('ch50')) throw TimeoutException('page');
+        return _schedule(ids);
+      });
+      await pumpGuide(tester, now: () => now, miniPlayerMode: mini, currentStation: mini ? 49 : null);
+      await _pumpFrames(tester);
+      expect(requests.last, ['ch50']);
+      expect(_focusedLabel(), 'GuideChannel:49');
+    });
+  }
 
   testTvGuide('one Down swipe retries a failed page only once', (tester) async {
     channelCount = 51;
