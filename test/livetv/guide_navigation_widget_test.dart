@@ -2634,8 +2634,9 @@ void main() {
   for (final (filter, query) in [
     (local, ''),
     ((GuideFilter.all, null), 'Channel 0'),
+    ((GuideFilter.all, null), ''),
   ]) {
-    testTvGuide('newer date keeps focus after a grouped or searched Now reply ($filter, $query)', (tester) async {
+    testTvGuide('newer date keeps focus after an older Now reply ($filter, $query)', (tester) async {
       channelCount = 2;
       stubGroups(const {'ch0': {'Local'}, 'ch1': {'Other'}});
       await setDisplay(LiveTvCategoryDisplay.both);
@@ -2666,7 +2667,9 @@ void main() {
       expect(DateUtils.isSameDay(_fixtureWindowStart, earlier), isTrue);
       expect(_focusedLabel(), 'GuideWindowBar:4');
 
-      await releasePage(tester, first, focus: 'GuideWindowBar:4');
+      final browse = filter.$2 == null && query.isEmpty;
+      if (browse) await press(tester, LogicalKeyboardKey.arrowUp, to: 'GuideBrowse');
+      await releasePage(tester, first, focus: browse ? 'GuideBrowse' : 'GuideWindowBar:4');
       expect(_windowRangeText(tester), header);
     });
   }

@@ -3815,9 +3815,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _onNavigationKey();
     final navigation = _navigationRevision;
     final filter = _vm.filterChoice;
-    final hasGroupOrSearch = filter.$2 != null || _channelSearch.text.trim().isNotEmpty;
     await _vm.goToNow(windowStart: guideLeftEdge(widget.now()));
-    if (!mounted || (hasGroupOrSearch && !_canRestoreFocus(navigation, filter))) return;
+    if (!_canRestoreFocus(navigation, filter)) return;
     _anchorInWindow(focusGrid: !_channelSearchFocus.hasFocus);
   }
 
