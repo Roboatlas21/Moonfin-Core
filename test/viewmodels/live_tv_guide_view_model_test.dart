@@ -1638,6 +1638,56 @@ void main() {
     expectGuide(vm, all);
   });
 
+  for (final search in [false, true]) {
+    test('a failed window and a concurrent page respect the active selection (search: $search)', () async {
+      _stubChannels(liveTv, _numberedChannels(51));
+      final window = Completer<void>();
+      var attempts = 0;
+      final page = Completer<void>();
+      stubListings((ids, start) async {
+        if (start == nextWindow) {
+          if (ids.contains('c0') && ++attempts <= 2) {
+            await window.future;
+            throw TimeoutException('window');
+          }
+          await page.future;
+        }
+        return _listings(ids, start: start);
+      });
+      final vm = await loadGuide(windowStart: firstWindow);
+      final moving = vm.setWindowStart(nextWindow);
+      await pumpEventQueue();
+      if (search) {
+        vm.setChannelQuery('Ch c50');
+        page.complete();
+        await pumpEventQueue();
+        expectStation(vm, 'c50');
+      } else {
+        unawaited(vm.loadMorePrograms());
+        await pumpEventQueue();
+      }
+      window.complete();
+      await moving;
+      if (search) {
+        expectGuide(vm, all, ids: ['c50']);
+        expectStation(vm, 'c50');
+        expect(shownStarts(vm), {nextWindow});
+        await searchFor(vm, '');
+        expect(shownStarts(vm), {nextWindow});
+        expect(vm.programsForChannel('c0').single.startDate.toUtc(), nextWindow);
+      } else {
+        page.complete();
+        await pumpEventQueue();
+        expectGuide(vm, all, state: GuideState.error);
+        expect(vm.hasFailedWindow, isTrue);
+        expect(vm.programsHighWater, 0);
+        await vm.retry();
+        expectGuide(vm, all);
+        expect(shownStarts(vm), {nextWindow});
+      }
+    });
+  }
+
   test('a failed window batch retries only the missing channels', () async {
     _stubChannels(liveTv, _numberedChannels(51));
     var failures = 0;

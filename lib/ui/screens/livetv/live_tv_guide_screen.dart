@@ -401,7 +401,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedChannel.addListener(_scheduleArtworkLookup);
     _channelRailFocused.addListener(_scheduleArtworkLookup);
     _channelSearchFocus.addListener(() {
-      if (_channelSearchFocus.hasFocus) _cancelPendingVerticalMove();
+      if (!_channelSearchFocus.hasFocus) return;
+      // Removing a row can briefly send focus to Search during a rebind.
+      if (_pendingChannelRebind == null) {
+        _onNavigationKey();
+      } else {
+        _cancelPendingVerticalMove();
+      }
     });
 
     _channelScrollController.addListener(_syncVerticalScroll);

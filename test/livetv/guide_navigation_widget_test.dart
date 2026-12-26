@@ -1086,6 +1086,26 @@ void main() {
     });
   }
 
+  testWidgets('Search keeps focus during a pending window change', (tester) async {
+    _useLayout(InterfaceLayout.desktop);
+    final now = guideTime(10);
+    final first = _fixtureWindowStart;
+    final page = Completer<void>();
+    stubListings((ids, start) async {
+      if (start != first) await page.future;
+      _fixtureWindowStart = start;
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, now: () => now);
+    await focus(tester, 'GuideProgramRow0:0');
+    await pagePastEdge(tester);
+    await tapAndPump(tester, searchFields);
+    expect(searchField(tester).focusNode.hasFocus, isTrue);
+    page.complete();
+    await _pumpFrames(tester);
+    expect(searchField(tester).focusNode.hasFocus, isTrue);
+  });
+
   testTvGuide('Back before a later window has loaded still focuses the tuned channel', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch6');
     final now = guideTime(10);

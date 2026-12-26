@@ -1368,6 +1368,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     _categoryReadsByChannel.clear();
     _categoryStale = true;
     final ids = _failedWindowIds ?? _programsLoadedWindows.keys.toList();
+    final selection = (_listingRevision, _categoryRequest);
     final end = _windowEnd;
     final restoreFavorites = _hasCurrentFavoritesRestore;
     final generation = ++_programGeneration;
@@ -1405,8 +1406,24 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       );
     } catch (error) {
       if (_disposed || generation != _programGeneration) return;
+      if (selection != (_listingRevision, _categoryRequest)) {
+        // Only discard old rows. A new search may already have loaded others.
+        for (final id in ids) {
+          _programsByChannel.remove(id);
+          _programsLoadedWindows.remove(id);
+        }
+        if (_state != GuideState.ready || _filter.isProgrammeCategory) return;
+        _resetListingCursor();
+        if (_filter == GuideFilter.favorites && !_searchingFavorites) {
+          await _restoreFavoriteListings();
+        } else {
+          await loadMorePrograms(reportListingError: true);
+        }
+        return;
+      }
       if (_filter != GuideFilter.all) rethrow;
-      // Retain the failed window's channels for the Guide's Retry action.
+      // Retire any page still in flight before exposing Retry for this window.
+      _programGeneration++;
       _programsByChannel.clear();
       _programsLoadedWindows.clear();
       _programsHighWater = 0;
