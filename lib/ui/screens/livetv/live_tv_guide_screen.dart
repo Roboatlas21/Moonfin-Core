@@ -2405,9 +2405,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  Widget _buildChannelSearchField({bool compact = false}) => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: _kMaxChannelSearchWidth),
-    child: LocalSearchField(
+  Widget _buildChannelSearchField({bool compact = false}) {
+    final field = LocalSearchField(
       key: _channelSearchKey,
       controller: _channelSearch,
       focusNode: _channelSearchFocus,
@@ -2434,8 +2433,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
         return KeyEventResult.ignored;
       },
-    ),
-  );
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _kMaxChannelSearchWidth),
+      child: Listener(
+        onPointerDown: (_) {
+          if (_pendingChannelRebind != null) _onNavigationKey();
+        },
+        child: field,
+      ),
+    );
+  }
 
   Widget _buildFilterRail({
     EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(16, 6, 16, 6),
@@ -3536,8 +3544,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         row < _vm.programsHighWater - 1) {
       return false;
     }
-    // A held Down must not repeatedly retry an offline server.
-    if (event is KeyDownEvent) {
+    // A held Down or a continuous swipe should retry only once.
+    if (event is KeyDownEvent && !SiriRemoteGlide.instance.isContinuingSwipe) {
       _onNavigationKey();
       _suppressPickerRestorePrefetch = false;
       unawaited(_vm.retry());

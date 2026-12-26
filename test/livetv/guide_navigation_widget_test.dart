@@ -1000,6 +1000,28 @@ void main() {
     });
   }
 
+  testWidgets('clicking Search wins over a category row moving during paging', (tester) async {
+    _useLayout(InterfaceLayout.desktop);
+    final page = Completer<void>();
+    final requests = stubCategoryInsertion(page);
+    stubLocalGroup();
+    await pumpGuide(tester, initialFilter: sports, settle: false);
+    await _pumpFrames(tester);
+    final vm = await openPicker(tester, close: true);
+    await vm.ensureCategoryChannel('ch449');
+    await _pumpFrames(tester);
+    await focus(tester, 'GuideChannel:0');
+    await pressDown(tester, 24);
+    expect(_focusedLabel(), 'GuideChannel:24');
+    expect(requests.expand((ids) => ids), contains('ch200'));
+
+    page.complete();
+    await tester.pump();
+    await tester.tap(searchFields);
+    await tester.pumpAndSettle();
+    expect(searchField(tester).focusNode.hasFocus, isTrue);
+  });
+
   /// Right past the last programme moves the window.
   Future<void> pagePastEdge(WidgetTester tester) async {
     final window = _windowRangeText(tester);
@@ -2709,6 +2731,32 @@ void main() {
       });
     }
   }
+
+  testTvGuide('one Down swipe retries a failed page only once', (tester) async {
+    channelCount = 51;
+    final requests = stubListings((ids, start) {
+      _fixtureWindowStart = start;
+      if (ids.contains('ch50')) throw TimeoutException('page');
+      return _schedule(ids);
+    });
+    final now = guideTime(15);
+    await pumpGuide(tester, now: () => now);
+    await focus(tester, 'GuideChannel:0');
+    await pressDown(tester, 49);
+    expect(requests, hasLength(2));
+    final glide = SiriRemoteGlide.instance;
+    addTearDown(glide.debugReset);
+    void touch(TvRemoteTouchPhase phase, double y) =>
+        glide.debugHandleTouch(TvRemoteTouchEvent(phase: phase, x: 0, y: y));
+    touch(TvRemoteTouchPhase.started, -0.9);
+    for (var i = 1; i <= 18; i++) {
+      touch(TvRemoteTouchPhase.move, -0.9 + i * 0.1);
+      await _pumpFrames(tester);
+    }
+    touch(TvRemoteTouchPhase.ended, 0.9);
+    expect(requests.skip(1), [['ch50'], ['ch50']]);
+    expect(_focusedLabel(), 'GuideChannel:49');
+  });
 
   testTvGuide('Down retries a failed All Channels page once per press', (tester) async {
     channelCount = 51;
