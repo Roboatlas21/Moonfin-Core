@@ -100,6 +100,17 @@ class PluginSyncService extends ChangeNotifier {
           ? (movies: _vodMovies, series: _vodSeries)
           : (movies: false, series: false);
 
+  // VOD-only setups have no native Live TV library to supply a Guide button.
+  static bool get activeServerHasVod {
+    final get = GetIt.instance;
+    if (!get.isRegistered<MediaServerClient>() ||
+        !get.isRegistered<PluginSyncService>()) {
+      return false;
+    }
+    final vod = get<PluginSyncService>().vodFor(get<MediaServerClient>());
+    return vod.movies || vod.series;
+  }
+
   String? _pluginVersion;
   String? get pluginVersion => _pluginVersion;
 
@@ -482,10 +493,13 @@ class PluginSyncService extends ChangeNotifier {
         return _PluginAvailabilityStatus.unavailable;
       }
 
-      if (client.serverType == ServerType.jellyfin) {
+      if (client.serverType == ServerType.jellyfin ||
+          client.serverType == ServerType.emby) {
         _vodMovies = _readBool(pingResult, 'vodMovies') ?? false;
         _vodSeries = _readBool(pingResult, 'vodSeries') ?? false;
-        if (_vodMovies || _vodSeries) _vodAccount = (client.baseUrl, client.userId);
+        if (_vodMovies || _vodSeries) {
+          _vodAccount = (client.baseUrl, client.userId);
+        }
       }
       final syncEnabled = _readBool(pingResult, 'settingsSyncEnabled');
       if (syncEnabled != null && !syncEnabled) {

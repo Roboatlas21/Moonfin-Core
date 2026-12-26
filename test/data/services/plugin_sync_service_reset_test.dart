@@ -34,6 +34,7 @@ class _RecordingAdapter implements HttpClientAdapter {
 
   /// What the ping says about incomplete recordings.
   bool incompleteRecordingsSupported = false;
+  bool vodEnabled = false;
 
   /// The notification choices the server keeps for the user.
   Map<String, dynamic> notificationPrefs = {};
@@ -63,7 +64,9 @@ class _RecordingAdapter implements HttpClientAdapter {
     } else if (path.endsWith('/Moonfin/Ping')) {
       body = {
         'installed': true,
-        'settingsSyncEnabled': true,
+        'settingsSyncEnabled': !vodEnabled,
+        'vodMovies': vodEnabled,
+        'vodSeries': vodEnabled,
         'incompleteRecordingsSupported': incompleteRecordingsSupported,
       };
     } else if (path.contains('/Moonfin/Settings/Resolved/')) {
@@ -142,6 +145,21 @@ void main() {
 
   tearDown(() async {
     await GetIt.instance.reset();
+  });
+
+  test('Emby VOD works without preference sync and stays scoped to the account', () async {
+    when(() => client.serverType).thenReturn(ServerType.emby);
+    when(() => client.userId).thenReturn('one');
+    GetIt.instance.registerSingleton<PluginSyncService>(service);
+    adapter.vodEnabled = true;
+    await service.refreshAvailability(client);
+    expect(service.vodFor(client), (movies: true, series: true));
+    expect(PluginSyncService.activeServerHasVod, isTrue);
+    when(() => client.userId).thenReturn('two');
+    expect(PluginSyncService.activeServerHasVod, isFalse);
+    adapter.vodEnabled = false;
+    await service.refreshAvailability(client);
+    expect(service.vodFor(client), (movies: false, series: false));
   });
 
   test('a device profile reset deletes it and reloads what is left', () async {

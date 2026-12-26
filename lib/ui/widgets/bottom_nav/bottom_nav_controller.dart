@@ -113,7 +113,8 @@ class BottomNavController extends ChangeNotifier {
         calendarAvailable: _pluginSync?.calendarAvailable ?? false,
       );
 
-  bool get _hasLiveTvLibrary => _libraries.any(isLiveTvLibrary);
+  bool get _hasLiveTvLibrary =>
+      _libraries.any(isLiveTvLibrary) || PluginSyncService.activeServerHasVod;
 
   /// The libraries behind the Libraries tab. Live TV drops out of the list
   /// once it has a tab or tile of its own.
@@ -203,6 +204,7 @@ class BottomNavController extends ChangeNotifier {
         _prefs.get(UserPreferences.navbarOpacity),
         _pluginSync?.seerrEntryAvailable ?? false,
         _pluginSync?.calendarAvailable ?? false,
+        PluginSyncService.activeServerHasVod,
       ].join('|');
 
   void _onPrefsChanged() {

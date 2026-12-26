@@ -15,6 +15,7 @@ import 'package:moonfin/ui/screens/livetv/guide/guide_filter_picker.dart';
 import 'package:moonfin/ui/screens/livetv/guide/vod_browser.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
+import 'package:server_emby/server_emby.dart';
 import 'package:server_jellyfin/server_jellyfin.dart';
 
 const _series = (
@@ -67,6 +68,7 @@ class _Provider extends Interceptor {
       case '/Moonfin/Vod/Resolve':
         resolved = true;
         reply = {'ItemId': 'saved'};
+      case '/Users/viewer/Items':
       case '/Items':
         reply = {
           'Items': [
@@ -120,6 +122,36 @@ void main() {
     userDataSync.reset();
     PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic);
   });
+
+  test(
+    'Emby reads the signed-in viewer’s saved series with the shared VOD routes',
+    () async {
+      server.resolved = true;
+      final emby =
+          EmbyMediaServerClient(
+              baseUrl: 'https://emby.invalid',
+              deviceInfo: client.deviceInfo,
+              interceptors: [server],
+            )
+            ..accessToken = 'token'
+            ..userId = 'viewer';
+      final vod = XtreamVod(
+        emby,
+        'emby',
+        http: Dio()..interceptors.add(server),
+      );
+      addTearDown(vod.dispose);
+      final page = await vod.page((
+        kind: VodKind.series,
+        shelf: VodShelf.favorites,
+        id: '',
+        name: 'Saved',
+      ), start: 0);
+      expect(server.requests.first.queryParameters['saved'], true);
+      expect(server.requests.last.uri.path, '/Users/viewer/Items');
+      expect(page.titles.single.favorite, isTrue);
+    },
+  );
 
   test(
     'browsing is lazy and resolving uses the batch series favourite state',

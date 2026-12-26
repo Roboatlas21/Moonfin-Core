@@ -402,7 +402,7 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
   bool get _showLiveTvButton =>
       !_kidsMode &&
       _prefs.get(UserPreferences.showLiveTvButton) &&
-      _libraries.any(isLiveTvLibrary);
+      (_libraries.any(isLiveTvLibrary) || PluginSyncService.activeServerHasVod);
 
   List<AggregatedLibrary> get _navLibraries =>
       librariesForNav(_libraries, _showLiveTvButton, hideLiveTv: _kidsMode);

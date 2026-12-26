@@ -181,7 +181,7 @@ class XtreamVod {
       final title = existing[id];
       if (title == null) continue;
       title._item = AggregatedItem(id: id, serverId: serverId, rawData: row);
-      // Saved shelves can use the image on the Jellyfin item without fetching
+      // Saved shelves can use the image on the server item without fetching
       // the original provider category just for its poster.
       if ((row['ImageTags'] as Map?)?['Primary'] case final String tag) {
         title.image ??= client.imageApi.getPrimaryImageUrl(
@@ -210,7 +210,7 @@ class XtreamVod {
     }
     await refresh([title]);
     _check();
-    return title.item ?? (throw StateError('Jellyfin item unavailable'));
+    return title.item ?? (throw StateError('VOD item unavailable'));
   }
 
   Future<void> toggle(

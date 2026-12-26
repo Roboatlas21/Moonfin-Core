@@ -20,6 +20,7 @@ import 'package:moonfin/util/game_library.dart';
 import 'package:moonfin/util/platform_detection.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 import 'package:playback_core/playback_core.dart';
+import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeUserRepository extends Fake implements UserRepository {
@@ -49,6 +50,10 @@ class _FakePluginSyncService extends ChangeNotifier
 
   @override
   bool get calendarAvailable => false;
+
+  @override
+  ({bool movies, bool series}) vodFor(MediaServerClient client) =>
+      (movies: false, series: false);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
