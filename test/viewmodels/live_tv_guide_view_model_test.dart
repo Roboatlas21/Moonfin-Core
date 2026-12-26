@@ -1172,6 +1172,21 @@ void main() {
     }
   });
 
+  test('All Channels retries only the failed page without dropping earlier listings', () async {
+    _stubChannels(liveTv, _numberedChannels(51));
+    final requests = failSecondPage();
+    final vm = await loadGuide();
+    await vm.loadMorePrograms();
+    expect(vm.error, isA<TimeoutException>());
+    expect(vm.programsForChannel('c0').single.id, 'p-c0');
+    expect(vm.programsHighWater, 50);
+
+    await vm.retry();
+    expect(requests.skip(1), [['c50'], ['c50']]);
+    expectGuide(vm, all);
+    expect(vm.programsForChannel('c50').single.id, 'p-c50');
+  });
+
   test('group Retry refreshes the lineup after a viewer session change', () async {
     final api = stubGroups(_numberedChannels(51));
     when(() => api.getChannelGroups(userId: 'next')).thenAnswer((_) async =>
@@ -1599,6 +1614,27 @@ void main() {
       });
     }
   }
+
+  test('a failed window batch retries only the missing channels', () async {
+    _stubChannels(liveTv, _numberedChannels(51));
+    var failures = 0;
+    final requests = stubListings((ids, start) {
+      if (start == nextWindow && ids.contains('c50') && failures++ == 0) {
+        throw TimeoutException('second page');
+      }
+      return _listings(ids, start: start);
+    });
+    final vm = await loadGuide(windowStart: firstWindow);
+    await vm.loadMorePrograms();
+    requests.clear();
+
+    await vm.setWindowStart(nextWindow);
+    expectGuide(vm, all);
+    expect(requests, hasLength(3));
+    expect(requests.first, hasLength(50));
+    expect(requests.skip(1), [['c50'], ['c50']]);
+    expect(shownStarts(vm), {nextWindow});
+  });
 
   test('changing groups keeps a pending schedule page', () async {
     stubGroups([_channel('c1'), _channel('c2')], groups: {'c1': {'Local'}});

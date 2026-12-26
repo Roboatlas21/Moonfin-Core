@@ -504,6 +504,25 @@ void main() {
     expect(find.descendant(of: empty, matching: label), findsOneWidget);
   });
 
+  testWidgets('a new drag retries a failed Movies page in Now/Next', (tester) async {
+    await useNowNext();
+    channelCount = 201;
+    final now = guideTime(15);
+    final requests = stubListings((ids, _) {
+      if (ids.contains('ch200')) throw TimeoutException('page');
+      return _schedule(ids.take(24), flag: 'IsMovie');
+    }, filter: movies);
+    await pumpGuide(tester, now: () => now, size: phone, initialFilter: movies);
+    final list = find.byType(EpgNowNextCard).hitTestable().first;
+    await tester.drag(list, const Offset(0, -5000));
+    await _pumpFrames(tester);
+    expect(requests, hasLength(2));
+    expect(find.text('Retry'), findsNothing);
+    await tester.drag(list, const Offset(0, -200));
+    await _pumpFrames(tester);
+    expect(requests.skip(1), [['ch200'], ['ch200']]);
+  });
+
   testWidgets('Now/Next keeps station focus when a searched window rolls forward', (tester) async {
     await useNowNext();
     var now = guideTime(29, 50);
@@ -637,6 +656,31 @@ void main() {
     await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideMiniPlayer', to: 'GuideBrowse');
     await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideErrorRetry');
     await press(tester, LogicalKeyboardKey.arrowUp, to: 'GuideBrowse');
+  });
+
+  testTvGuide('a failed category page keeps rows visible and retries only that page', (tester) async {
+    channelCount = 201;
+    final failed = Completer<Map<String, dynamic>>();
+    final requests = stubListings((ids, _) {
+      if (ids.contains('ch200') && !failed.isCompleted) return failed.future;
+      return _schedule(ids.take(50), flag: 'IsMovie');
+    }, filter: movies);
+    await pumpGuide(tester, initialFilter: movies);
+    await focus(tester, 'GuideChannel:0');
+    await pressDown(tester, 49);
+    expect(requests.last, ['ch200']);
+    failed.completeError(TimeoutException('category page'));
+    await _pumpFrames(tester);
+
+    expect(find.text('Retry'), findsNothing);
+    expect(find.widgetWithText(EpgChannelCell, 'Channel 49').hitTestable(), findsWidgets);
+    await press(tester, LogicalKeyboardKey.arrowUp, to: 'GuideChannel:48');
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:49');
+    expect(requests, hasLength(2));
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:49');
+    expect(requests.skip(1), [['ch200'], ['ch200']]);
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:50');
+    expect(find.text('Movies'), findsWidgets);
   });
 
   testTvGuide('Down retries a category page that failed after closing Browse', (tester) async {
@@ -2471,7 +2515,70 @@ void main() {
     await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideWindowBar:0');
   });
 
-  testTvGuide('the Guide Retry restores the selected named group', (tester) async {
+  for (final group in [false, true]) {
+    for (final failures in [1, 2]) {
+      testTvGuide('Retry updates the failed time window (group: $group, failures: $failures)', (tester) async {
+        channelCount = 2;
+        if (group) stubGroups(const {'ch0': {'Local'}});
+        final now = guideTime(15);
+        final windows = <DateTime>[];
+        final requests = stubListings((ids, start) {
+          windows.add(start);
+          if (windows.length > 1 && windows.length <= failures + 1) {
+            throw TimeoutException('new window');
+          }
+          _fixtureWindowStart = start;
+          return _schedule(ids);
+        });
+        await pumpGuide(tester, now: () => now, initialFilter: group ? local : (GuideFilter.all, null));
+        await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:2');
+
+        expect(windows, hasLength(3));
+        final failedWindow = windows.last;
+        expect(failedWindow, isNot(windows.first));
+        final retry = find.widgetWithText(OutlinedButton, 'Retry');
+        if (failures == 2) {
+          expect(retry, findsOneWidget);
+          expect(channelCells, findsNothing);
+          expect(_focusedLabel(), 'GuideErrorRetry');
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(_focusedLabel(), startsWith('GuideChannel:'));
+        }
+        expect(windows.skip(1), List.filled(failures + 1, failedWindow));
+        expect(requests, everyElement(requests.first));
+        expect(retry, findsNothing);
+        expect(channelCells, findsNWidgets(group ? 1 : 2));
+        final cells = tester.widgetList<EpgProgramCell>(find.byType(EpgProgramCell));
+        expect(cells.any((cell) => cell.title == 'ch0 show 0'), isTrue);
+        verify(() => liveTvApi.getChannelGroups(userId: 'user')).called(1);
+      });
+    }
+  }
+
+  testTvGuide('Down retries a failed All Channels page once per press', (tester) async {
+    channelCount = 51;
+    final requests = stubListings((ids, start) {
+      _fixtureWindowStart = start;
+      if (ids.contains('ch50')) throw TimeoutException('page');
+      return _schedule(ids);
+    });
+    final now = guideTime(15);
+    await pumpGuide(tester, now: () => now);
+    await focus(tester, 'GuideChannel:0');
+    await pressDown(tester, 49);
+    expect(requests, hasLength(2));
+    expect(find.text('Retry'), findsNothing);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await _pumpFrames(tester);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    await _pumpFrames(tester);
+    expect(requests.skip(1), [['ch50'], ['ch50']]);
+    expect(_focusedLabel(), 'GuideChannel:49');
+  });
+
+  testTvGuide('Down retries a failed named group page from the programme row', (tester) async {
     channelCount = _deferredChannelCount + 1;
     stubGroups({for (var i = 0; i < _deferredChannelCount; i++) 'ch$i': {'Local'}});
     final secondPage = Completer<Map<String, dynamic>>();
@@ -2490,20 +2597,15 @@ void main() {
     secondPage.completeError(TimeoutException('later group listings'));
     await _pumpFrames(tester);
 
-    final retry = find.widgetWithText(OutlinedButton, 'Retry');
-    expect(retry, findsOneWidget);
-    expect(find.widgetWithText(EpgChannelCell, 'Channel 49'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.widgetWithText(EpgChannelCell, 'Channel 49'), findsOneWidget);
     expect(requests, hasLength(2));
-    await press(tester, LogicalKeyboardKey.arrowDown, from: 'GuideWindowBar:0', to: 'GuideErrorRetry');
-    await press(tester, LogicalKeyboardKey.enter);
+    await press(tester, LogicalKeyboardKey.arrowDown);
     expect(requests.skip(2), [failedPage]);
-    expect(retry, findsNothing);
-    expect(find.byType(EpgChannelCell), findsWidgets);
+    expect(_focusedCell()?.row, 49);
     expect(find.widgetWithText(FilledButton, 'Local'), findsOneWidget);
-    final currentFocus = FocusManager.instance.primaryFocus;
-    expect(currentFocus, isNot(isA<FocusScopeNode>()));
-    expect(currentFocus?.context?.mounted, isTrue);
-    await press(tester, LogicalKeyboardKey.arrowDown, to: startsWith('GuideChannel:'));
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focusedCell()?.row, 50);
     verify(() => liveTvApi.getChannelGroups(userId: 'user')).called(1);
   });
 
