@@ -181,6 +181,13 @@ class _AppleTvLiveTvPlayerHostScreenState
           identical(state, _manager.bringupState) &&
           _channelIsUp &&
           !_exiting) {
+        final session = state.sessionToken;
+        if (session != null && _ownsConfirmedTuneRequest(state)) {
+          _recoverableTune = (
+            requestRevision: _manager.playbackRequestRevision,
+            minimumSessionToken: session,
+          );
+        }
         _channelIsUp = false;
         _showChannelFailed(_currentChannel.name);
       }
