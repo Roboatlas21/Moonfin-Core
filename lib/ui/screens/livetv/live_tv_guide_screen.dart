@@ -2721,14 +2721,26 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   KeyEventResult _selectPendingChannel(FocusNode _, KeyEvent event) {
-    if (_retryPageOnDown(event, _focusedChannelRow ?? -1)) {
-      return KeyEventResult.handled;
-    }
+    final channelId = _pendingChannelRebindId;
+    final row = channelId == null
+        ? _focusedChannelRow ?? -1
+        : _visibleChannelIds.indexOf(channelId);
+    if (_retryPageOnDown(event, row)) return KeyEventResult.handled;
     final key = event.logicalKey;
     if (event.isActionable && (key.isUpKey || key.isDownKey)) {
+      if (channelId != null && row >= 0) {
+        final next = row + (key.isUpKey ? -1 : 1);
+        if (next >= _visibleChannelIds.length) return KeyEventResult.handled;
+        _onNavigationKey();
+        if (next < 0) {
+          _focusAboveGrid();
+        } else {
+          unawaited(_rebindChannelFocus(_visibleChannelIds[next]));
+        }
+        return KeyEventResult.handled;
+      }
       _onNavigationKey();
     }
-    final channelId = _pendingChannelRebindId;
     if (channelId == null || !key.isSelectKey) {
       return KeyEventResult.ignored;
     }

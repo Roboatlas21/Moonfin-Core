@@ -550,6 +550,30 @@ void main() {
     expect(requests.skip(1), [['ch200'], ['ch200']]);
   });
 
+  for (final (key, destination) in [(LogicalKeyboardKey.arrowDown, 3), (LogicalKeyboardKey.arrowUp, 1)]) {
+    testWidgets('Now/Next moves from the focused station on $key when Favorites reorder', (tester) async {
+      await useNowNext();
+      addTearDown(userDataSync.reset);
+      when(() => liveTvApi.getChannelGroups(userId: 'user')).thenAnswer(
+        (_) async => ChannelGroupLineup(const {}, channels: [
+          for (var i = 0; i < 4; i++)
+            {..._channelRaw(i), 'UserData': {'IsFavorite': i != 1}},
+        ]),
+      );
+      final now = guideTime(15);
+      stubListings((ids, _) => _schedule(ids));
+      await pumpGuide(tester, size: phone, now: () => now, initialFilter: (GuideFilter.favorites, null));
+      await focus(tester, 'GuideChannel:1');
+      expect(tester.widget<EpgNowNextCard>(find.byKey(const ValueKey('ch2'))).focusNode!.hasFocus, isTrue);
+
+      userDataSync.publish('ch1', {'IsFavorite': true});
+      await tester.pump();
+      await tester.sendKeyEvent(key);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:$destination');
+    });
+  }
+
   testWidgets('Now/Next keeps station focus when a searched window rolls forward', (tester) async {
     await useNowNext();
     var now = guideTime(29, 50);
