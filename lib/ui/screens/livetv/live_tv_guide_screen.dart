@@ -2064,6 +2064,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   void _applyPickerChoice(GuideFilterChoice choice, {bool restoreFocus = true}) {
+    _cancelPendingVerticalMove();
     _pendingPickerRestore = null;
     final previous = _vm.filterChoice;
     final (filter, group) = choice;
@@ -4139,7 +4140,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
     // Clear before the refreshed lineup can move focus to an empty Search.
     if (confirmedChannelId != null) _clearChannelSearch();
-    var returnFilter = filter;
     if (result != null && result.filter != filter) {
       final (value, group) = result.filter;
       final visible = group != null
@@ -4149,13 +4149,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         null,
         filter: visible ? result.filter : (GuideFilter.all, null),
       );
-      returnFilter = _vm.filterChoice;
     }
     final search = _channelSearch.text;
     final searchRevision = _channelSearchRevision;
     await refresh;
     if (!mounted) return;
     _vm.scheduleBoundaryRefresh();
+    // A refreshed lineup can fall back to All Channels when a group disappears.
+    final returnFilter = _vm.filterChoice;
 
     bool canRestore() =>
         mounted &&

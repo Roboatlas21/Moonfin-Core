@@ -1761,6 +1761,36 @@ void main() {
     await tapAndPump(tester, watch);
   }
 
+  testTvGuide('playback return follows the confirmed channel when groups disappear', (tester) async {
+    channelCount = 2;
+    var now = guideTime(15);
+    stubGroups(const {'ch0': {'Local'}, 'ch1': {'Local'}});
+    final router = await pumpRoutedGuide(tester, now: () => now, filter: local);
+    await playRow(tester, 1);
+    now = now.add(const Duration(hours: 1));
+    _fixtureWindowStart = guideLeftEdge(now);
+    when(() => liveTvApi.getChannelGroups(userId: 'user'))
+        .thenAnswer((_) async => ChannelGroupLineup.unavailable);
+    await returnToGuide(tester, router, 'ch0');
+    expect(_focusedLabel(), 'GuideChannel:0');
+  });
+
+  testTvGuide('All Channels offers Retry after a failed opening category', (tester) async {
+    channelCount = 2;
+    stubLocalGroup();
+    stubListings((ids, _) => throw TimeoutException('sports'), filter: sports);
+    stubListings((ids, _) => throw TimeoutException('all'));
+    await pumpGuide(tester, initialFilter: sports);
+    expect(find.text('Retry'), findsOneWidget);
+    await openPicker(tester);
+    Navigator.of(tester.element(picker)).pop<GuideFilterChoice>((GuideFilter.all, null));
+    await _pumpFrames(tester);
+    expect(find.text('Retry'), findsOneWidget);
+    stubListings((ids, _) => _schedule(ids));
+    await tapAndPump(tester, find.text('Retry'));
+    expect(channelCells, findsNWidgets(2));
+  });
+
   testTvGuide('Watch reports a station removed from a named group', (tester) async {
     channelCount = 2;
     var now = guideTime(15);
@@ -2736,6 +2766,22 @@ void main() {
     releaseDeferredGuide.clear();
     await _pumpFrames(tester);
   }
+
+  testTvGuide('Favorites shortcut cancels a deferred Down move', (tester) async {
+    stubGroups(const {'ch0': {'Local'}});
+    when(() => liveTvApi.getChannels(
+      sortBy: 'SortName', sortOrder: 'Ascending', fields: 'ImageTags,UserData',
+      enableTotalRecordCount: false, userId: 'user', addCurrentProgram: false,
+    )).thenAnswer((_) async => {'Items': [
+      for (var i = 0; i < channelCount; i++)
+        {..._channelRaw(i), 'UserData': {'IsFavorite': i == 50}},
+    ]});
+    await reachLoadedEdge(tester);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await tapAndPump(tester, find.widgetWithText(FilledButton, 'Favorites'));
+    await releaseGuideData(tester);
+    expect(_focusedCell(), isNull);
+  });
 
   testTvGuide('Browse retains focus during saved-channel restore and Down works afterward', (tester) async {
     final prefs = GetIt.instance<UserPreferences>();

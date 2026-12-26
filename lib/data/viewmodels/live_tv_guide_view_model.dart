@@ -1163,9 +1163,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       // The category was left before its first rows finished loading.
       _categoryLoadedFor = null;
     }
-    if (filterChanged &&
+    final recoveringListings = filterChanged &&
         _state == GuideState.error &&
-        _lineupSession == userDataSync.session) {
+        _lineupSession == userDataSync.session;
+    if (recoveringListings) {
       // The channels loaded, only their listings failed.
       _state = GuideState.ready;
     }
@@ -1202,7 +1203,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _channelQuery.isEmpty) {
       unawaited(_restoreFavoriteListings());
     } else if (!value.isProgrammeCategory &&
-        (groupChanged || queryChanged || _channelQuery.isNotEmpty)) {
+        (groupChanged || queryChanged || _channelQuery.isNotEmpty ||
+            (recoveringListings && _programsHighWater == 0))) {
       unawaited(loadMorePrograms(reportListingError: true));
     }
   }
