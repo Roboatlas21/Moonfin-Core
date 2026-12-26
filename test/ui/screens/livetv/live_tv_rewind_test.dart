@@ -1479,6 +1479,17 @@ void main() {
     expect(returned, [(channelId: 'ard', filter: (GuideFilter.all, null))]);
   });
 
+  testTvPlayer('a replacement during Stop invalidates the saved Guide result', (tester) async {
+    final returned = <GuidePlaybackResult?>[];
+    await pumpRoutedPlayer(tester, Destinations.liveTvGuide, onReturn: returned.add);
+    final teardown = holdStop();
+    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+    expect(manager.stops, 1);
+    await playReplacement('new');
+    await releaseAndSettle(tester, teardown);
+    expect(returned, [null]);
+  });
+
   for (final afterReady in [false, true]) {
     testTvPlayer('Back reports a native tune recovered by changing quality (after ready: $afterReady)', (tester) async {
       final returned = <GuidePlaybackResult?>[];
