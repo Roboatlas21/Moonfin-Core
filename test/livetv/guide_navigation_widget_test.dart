@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moonfin_design/moonfin_design.dart';
 import 'package:flutter_tvos/flutter_tvos.dart'
     show TvRemoteTouchEvent, TvRemoteTouchPhase;
 import 'package:get_it/get_it.dart';
@@ -2035,6 +2036,31 @@ void main() {
     expect(find.text('Recording list'), findsOneWidget);
     await releaseRefresh();
     expect(search.controller.text, isEmpty);
+  });
+
+  for (final (key, target) in [
+    (LogicalKeyboardKey.arrowRight, 'GuideFilter:1'),
+    (LogicalKeyboardKey.arrowDown, 'GuideWindowBar:0'),
+  ]) {
+    testTvGuide('category rail navigation to $target wins over a delayed playback return', (tester) async {
+      final router = await pumpRoutedGuide(tester);
+      await focus(tester, 'GuideFilter:0');
+      await tapStation(tester, 'ch0');
+      final releaseRefresh = holdNextRefresh(tester);
+      await returnToGuide(tester, router, 'ch1');
+      await press(tester, key, from: 'GuideFilter:0', to: target);
+      await releaseRefresh(focus: target);
+    });
+  }
+
+  testTvGuide('focused Browse uses the theme foreground on the accent', (tester) async {
+    ThemeRegistry.setActiveById(ThemeRegistry.eightbitHeroId);
+    addTearDown(() => ThemeRegistry.setActiveById(ThemeRegistry.moonfinId));
+    stubLocalGroup();
+    await pumpGuide(tester);
+    await focus(tester, 'GuideBrowse');
+    final button = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'All channels'));
+    expect(button.style!.foregroundColor!.resolve({WidgetState.focused}), AppColorScheme.onAccent);
   });
 
   testTvGuide('a delayed playback return keeps the chosen toolbar focus', (tester) async {

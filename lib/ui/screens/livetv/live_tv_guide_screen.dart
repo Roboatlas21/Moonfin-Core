@@ -2484,6 +2484,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         apple: _apple,
         tallerChips: tallerChips,
         focusNodeFor: (i) => _filterFocusNodeFor(filters[i]),
+        onNavigate: _onNavigationKey,
         onNavigateDown: onNavigateDown ?? _focusLastChannelRow,
         onNavigateEnd: onNavigateEnd,
       ),
@@ -4736,7 +4737,7 @@ Color _guidePillFill(bool focused) =>
     focused ? AppColorScheme.accent : Colors.white.withValues(alpha: 0.10);
 
 Color _guidePillInk(bool focused) =>
-    Colors.white.withValues(alpha: focused ? 1.0 : 0.8);
+    focused ? AppColorScheme.onAccent : Colors.white.withValues(alpha: 0.8);
 
 class _GuidePillButton extends StatefulWidget {
   final String? label;
