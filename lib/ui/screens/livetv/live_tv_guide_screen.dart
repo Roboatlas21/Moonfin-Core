@@ -1638,13 +1638,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         offset: shiftGuide
             ? LiveTvGuideScreen.filterPanelOffset(context)
             : Offset.zero,
-        child: Stack(
-          fit: StackFit.expand,
+        child: IndexedStack(
+          index: _vodGroup == null ? 0 : 1,
+          sizing: StackFit.expand,
           children: [
-            ExcludeFocus(
-              excluding: _vodGroup != null,
-              child: Offstage(offstage: _vodGroup != null, child: body),
-            ),
+            body,
             if (_vodGroup case final group?)
               VodBrowser(
                 key: _vodKey,

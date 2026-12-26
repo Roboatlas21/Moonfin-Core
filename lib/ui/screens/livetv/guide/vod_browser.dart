@@ -11,10 +11,11 @@ import '../../../../data/services/user_data_sync.dart';
 import '../../../../data/services/xtream_vod.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../util/focus/dpad_keys.dart';
+import '../../../../util/focus/indexed_focus_nodes.dart';
+import '../../../../util/focus/key_event_utils.dart';
 import '../../../../util/platform_detection.dart';
 import '../../../navigation/destinations.dart';
 import '../../../navigation/playback_launcher.dart';
-import '../../../widgets/bounded_network_image.dart';
 import '../../../widgets/focus/menu_action_row.dart';
 import '../../../widgets/media_card.dart';
 import '../../../widgets/track_selector_dialog.dart';
@@ -43,8 +44,9 @@ class _Level {
   final VodTitle? season;
   final scroll = ScrollController();
   final tiles = <VodTitle>[];
-  final nodes = <int, FocusNode>{};
+  final nodes = IndexedFocusNodes('vod');
   int selected = 0;
+  FocusNode get selectedNode => nodes[selected];
   int next = 0;
   bool more = true;
   bool loading = false;
@@ -54,9 +56,7 @@ class _Level {
   void dispose() {
     disposed = true;
     scroll.dispose();
-    for (final n in nodes.values) {
-      n.dispose();
-    }
+    nodes.dispose();
   }
 }
 
@@ -87,14 +87,18 @@ class VodBrowserState extends State<VodBrowser> {
     }
   }
 
+  void _clearLevels() {
+    for (final level in _levels) {
+      level.dispose();
+    }
+    _levels.clear();
+  }
+
   @override
   void didUpdateWidget(VodBrowser oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.group != widget.group || oldWidget.api != widget.api) {
-      for (final l in _levels) {
-        l.dispose();
-      }
-      _levels.clear();
+      _clearLevels();
       _push(_Level());
     }
   }
@@ -103,9 +107,7 @@ class VodBrowserState extends State<VodBrowser> {
   void dispose() {
     userDataSync.removeListener(_userChanged);
     _browse.dispose();
-    for (final l in _levels) {
-      l.dispose();
-    }
+    _clearLevels();
     super.dispose();
   }
 
@@ -174,9 +176,9 @@ class VodBrowserState extends State<VodBrowser> {
           ModalRoute.isCurrentOf(context) == false) {
         return;
       }
-      final node = level.nodes[level.selected];
-      if (node?.context != null) {
-        node!.requestFocus();
+      final node = level.selectedNode;
+      if (node.context != null) {
+        node.requestFocus();
         Scrollable.ensureVisible(
           node.context!,
           alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -221,6 +223,12 @@ class VodBrowserState extends State<VodBrowser> {
     }
   }
 
+  IconData _favoriteIcon(VodTitle t) =>
+      t.favorite ? Icons.favorite : Icons.favorite_border;
+  String _favoriteLabel(VodTitle t) => t.favorite
+      ? _labels.contextMenuRemoveFromFavorites
+      : _labels.contextMenuAddToFavorites;
+
   Future<void> _actions(_Level level, VodTitle title) async {
     final labels = _labels;
     final resume = title.ticks > 0;
@@ -241,10 +249,7 @@ class VodBrowserState extends State<VodBrowser> {
             children: [
               if (title.overview case final description?)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 8,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                   child: Text(
                     description,
                     maxLines: 5,
@@ -260,10 +265,8 @@ class VodBrowserState extends State<VodBrowser> {
               ),
               option(
                 _Action.favorite,
-                title.favorite ? Icons.favorite : Icons.favorite_border,
-                title.favorite
-                    ? labels.contextMenuRemoveFromFavorites
-                    : labels.contextMenuAddToFavorites,
+                _favoriteIcon(title),
+                _favoriteLabel(title),
               ),
               option(
                 _Action.watched,
@@ -392,29 +395,16 @@ class VodBrowserState extends State<VodBrowser> {
         level.scroll.jumpTo(want.clamp(0.0, pos.maxScrollExtent));
       }
     }
-    level.nodes.putIfAbsent(target, FocusNode.new).requestFocus();
+    level.nodes[target].requestFocus();
     return KeyEventResult.handled;
   }
 
   Widget _tile(_Level level, int index, int columns, double stride) {
     final title = level.tiles[index];
-    final node = level.nodes.putIfAbsent(index, FocusNode.new);
-    final name = _name(title);
-    final art = title.image ?? level.series?.image;
-    final placeholder = ColoredBox(
-      color: AppColorScheme.surfaceVariant,
-      child: Center(
-        child: Icon(
-          title.kind == VodKind.movie ? Icons.movie_outlined : Icons.tv,
-          size: 38,
-          color: Colors.white54,
-        ),
-      ),
-    );
     return Padding(
       padding: const EdgeInsets.all(6),
       child: MediaCard(
-        focusNode: node,
+        focusNode: level.nodes[index],
         cardFocusExpansion: false,
         onFocus: () => level.selected = index,
         onKeyEvent: (_, event) => _move(level, index, columns, stride, event),
@@ -423,24 +413,12 @@ class VodBrowserState extends State<VodBrowser> {
         isFavorite: title.favorite,
         isPlayed: title.played,
         playedPercentage: title.played ? null : title.progress * 100,
-        art: art == null
-            ? placeholder
-            : BoundedNetworkImage(
-                imageUrl: art,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => placeholder,
-              ),
-        subtitleWidget: ListenableBuilder(
-          listenable: node,
-          builder: (_, _) => Text(
-            name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontWeight: node.hasFocus ? FontWeight.bold : FontWeight.w500,
-            ),
-          ),
-        ),
+        imageUrl: title.image ?? level.series?.image,
+        placeholderIcon: title.kind == VodKind.movie
+            ? Icons.movie_outlined
+            : Icons.tv,
+        title: _name(title),
+        titleLines: 2,
       ),
     );
   }
@@ -521,15 +499,11 @@ class VodBrowserState extends State<VodBrowser> {
                   BackButton(onPressed: back),
                   Focus(
                     canRequestFocus: false,
-                    onKeyEvent: (_, event) {
-                      if (event.isActionable &&
-                          event.logicalKey.isDownKey &&
-                          level.tiles.isNotEmpty) {
-                        _restore(level);
-                        return KeyEventResult.handled;
-                      }
-                      return KeyEventResult.ignored;
-                    },
+                    onKeyEvent: dpadKeyHandler(
+                      onDown: level.tiles.isEmpty
+                          ? null
+                          : () => level.selectedNode.requestFocus(),
+                    ),
                     child: TextButton.icon(
                       focusNode: _browse,
                       onPressed: widget.onBrowse,
@@ -547,14 +521,8 @@ class VodBrowserState extends State<VodBrowser> {
                   ),
                   if (series != null)
                     IconButton(
-                      tooltip: series.favorite
-                          ? labels.contextMenuRemoveFromFavorites
-                          : labels.contextMenuAddToFavorites,
-                      icon: Icon(
-                        series.favorite
-                            ? Icons.favorite
-                            : Icons.favorite_border,
-                      ),
+                      tooltip: _favoriteLabel(series),
+                      icon: Icon(_favoriteIcon(series)),
                       onPressed: () => _act(level, series, _Action.favorite),
                     ),
                 ],
@@ -567,19 +535,10 @@ class VodBrowserState extends State<VodBrowser> {
               ),
               const SizedBox(height: 6),
               Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    for (final page in _levels)
-                      Offstage(
-                        key: ObjectKey(page),
-                        offstage: page != level,
-                        child: ExcludeFocus(
-                          excluding: page != level,
-                          child: _grid(page),
-                        ),
-                      ),
-                  ],
+                child: IndexedStack(
+                  index: _levels.length - 1,
+                  sizing: StackFit.expand,
+                  children: _levels.map(_grid).toList(),
                 ),
               ),
             ],

@@ -110,6 +110,8 @@ class MediaCard extends StatefulWidget {
       _lineHeight(MediaQuery.textScalerOf(context), _labelBaseStyle(context));
 
   final String? title;
+  final int titleLines;
+  final IconData? placeholderIcon;
   final String? subtitle;
   final Widget? subtitleWidget;
 
@@ -201,6 +203,8 @@ class MediaCard extends StatefulWidget {
   const MediaCard({
     super.key,
     this.title,
+    this.titleLines = 1,
+    this.placeholderIcon,
     this.subtitle,
     this.subtitleWidget,
     this.description,
@@ -460,6 +464,7 @@ class _MediaCardState extends State<MediaCard> with FocusStateMixin {
         ? (widget.externalIsFocused! || hovered)
         : (focused || hasNodeFocus);
     final showMarquee = hovered || effectiveFocused;
+    final multilineWeight = effectiveFocused ? FontWeight.bold : FontWeight.w500;
     final cardActive =
         widget.cardFocusExpansion &&
         (externallyDriven ? effectiveFocused : showFocusBorder);
@@ -503,6 +508,7 @@ class _MediaCardState extends State<MediaCard> with FocusStateMixin {
                       imageUrl: widget.imageUrl,
                       art: widget.art,
                       title: widget.title,
+                      placeholderIcon: widget.placeholderIcon,
                       aspectRatio: widget.aspectRatio,
                       isFavorite: widget.isFavorite,
                       isPlayed: widget.isPlayed,
@@ -550,18 +556,20 @@ class _MediaCardState extends State<MediaCard> with FocusStateMixin {
                   if (widget.title != null) ...[
                     SizedBox(height: labelGap),
                     SizedBox(
-                      height: titleLineHeight,
+                      height: widget.titleLines == 1 ? titleLineHeight : null,
                       width: cardWidth,
-                      child: showMarquee
+                      child: showMarquee && widget.titleLines == 1
                           ? MarqueeText(
                               text: widget.title!,
                               style: titleStyle,
                             )
                           : Text(
                               widget.title!,
-                              maxLines: 1,
+                              maxLines: widget.titleLines,
                               overflow: TextOverflow.ellipsis,
-                              style: titleStyle,
+                              style: widget.titleLines == 1
+                                  ? titleStyle
+                                  : TextStyle(fontWeight: multilineWeight),
                             ),
                     ),
                   ],
@@ -786,6 +794,7 @@ class _CardImage extends StatelessWidget {
   final String? imageUrl;
   final Widget? art;
   final String? title;
+  final IconData? placeholderIcon;
   final double aspectRatio;
   final bool isFavorite;
   final bool isPlayed;
@@ -814,6 +823,7 @@ class _CardImage extends StatelessWidget {
     this.imageUrl,
     this.art,
     this.title,
+    this.placeholderIcon,
     required this.aspectRatio,
     required this.isFavorite,
     required this.isPlayed,
@@ -847,6 +857,14 @@ class _CardImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final placeholder = placeholderIcon == null
+        ? _PlaceholderIcon(itemType: itemType, title: title)
+        : ColoredBox(
+            color: AppColorScheme.surfaceVariant,
+            child: Center(
+              child: Icon(placeholderIcon, size: 38, color: Colors.white54),
+            ),
+          );
     final radius = isCircular ? 999.0 : 8.0;
     final showBorder = !suppressFocusBorder && (focused || hovered);
     final borderColor =
@@ -924,10 +942,7 @@ class _CardImage extends StatelessWidget {
                                 imageSourceAspectRatio ?? aspectRatio,
                               ),
                               sourceAspectRatio: imageSourceAspectRatio,
-                              errorBuilder: (_, _, _) => _PlaceholderIcon(
-                                itemType: itemType,
-                                title: title,
-                              ),
+                              errorBuilder: (_, _, _) => placeholder,
                             ),
                             ...imageUnderlays,
                             if (isGenreFallback) ...[
@@ -970,7 +985,7 @@ class _CardImage extends StatelessWidget {
                             ],
                           ],
                         )
-                      : _PlaceholderIcon(itemType: itemType, title: title)),
+                      : placeholder),
                 ),
                 if (isFavorite ||
                     _showSeerrMediaTypeBadge ||

@@ -397,6 +397,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    expect(find.byIcon(Icons.movie_outlined), findsWidgets);
+    expect(tester.widget<Text>(find.text('Movie 0')).maxLines, 2);
+    final second = tester
+        .widget<MediaCard>(find.byType(MediaCard).at(1))
+        .focusNode!;
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(second.hasPrimaryFocus, isTrue);
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(second.hasFocus, isFalse);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(second.hasPrimaryFocus, isTrue);
+    await press(LogicalKeyboardKey.arrowLeft);
     await press(LogicalKeyboardKey.select);
     final labels = AppLocalizations.of(tester.element(find.byType(VodBrowser)));
     expect(find.text(labels.resume), findsOneWidget);
@@ -449,7 +461,15 @@ void main() {
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
           await tester.pumpAndSettle();
         }
+        expect(find.byIcon(Icons.tv), findsNWidgets(2));
+        final seriesCard = tester.widget<MediaCard>(
+          find.ancestor(
+            of: find.text('New series'),
+            matching: find.byType(MediaCard),
+          ),
+        );
         await choose('New series');
+        expect(seriesCard.focusNode!.canRequestFocus, isFalse);
         expect(find.text('New series'), findsOneWidget);
         expect(server.pages, ['series', 'season']);
         await choose('Season 1');
@@ -467,6 +487,7 @@ void main() {
               matching: find.byType(MediaCard),
             ),
           );
+          expect(tile.focusNode, same(seriesCard.focusNode));
           expect(tile.focusNode?.hasPrimaryFocus, isTrue);
         }
         expect(server.pages, ['series', 'season', 'episode']);

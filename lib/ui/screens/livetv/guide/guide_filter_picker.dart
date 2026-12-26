@@ -195,23 +195,16 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     }
     void vodSection(VodKind kind, String heading) {
       final groups = _groups[kind];
-      final choices = <VodGroup>[
-        (
-          kind: kind,
-          shelf: VodShelf.resume,
-          id: '',
-          name: l10n.continueWatching,
-        ),
-        (kind: kind, shelf: VodShelf.favorites, id: '', name: l10n.favorites),
+      VodGroup row(VodShelf shelf, String label) =>
+          (kind: kind, shelf: shelf, id: '', name: label);
+      final choices = [
+        row(VodShelf.resume, l10n.continueWatching),
+        row(VodShelf.favorites, l10n.favorites),
         ...?groups,
         if (groups == null)
-          (
-            kind: kind,
-            shelf: VodShelf.group,
-            id: '',
-            name: _failed.contains(kind)
-                ? l10n.retry
-                : l10n.guideLoadingListings,
+          row(
+            VodShelf.group,
+            _failed.contains(kind) ? l10n.retry : l10n.guideLoadingListings,
           ),
       ];
       final items = {for (final group in choices) _vodKey(group): group};

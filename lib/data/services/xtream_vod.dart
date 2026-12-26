@@ -24,7 +24,6 @@ class VodTitle {
       seriesId = json['SeriesId'] as String?,
       image = json['Image'] as String?,
       overview = json['Summary'] as String?,
-      year = json['Year'] as int?,
       itemId = json['ItemId'] as String?;
 
   final VodKind kind;
@@ -35,7 +34,6 @@ class VodTitle {
   final String? seriesId;
   String? image;
   final String? overview;
-  final int? year;
   String? itemId;
   AggregatedItem? _item;
   AggregatedItem? get item => userDataSync.applyOrNull(_item);
@@ -49,10 +47,8 @@ class VodTitle {
   };
 
   double get progress {
-    final runtime = item?.rawData['RunTimeTicks'];
-    return runtime is num && runtime > 0
-        ? (ticks / runtime).clamp(0.0, 1.0)
-        : 0;
+    final runtime = item?.runTimeTicks ?? 0;
+    return runtime > 0 ? (ticks / runtime).clamp(0.0, 1.0) : 0;
   }
 }
 
