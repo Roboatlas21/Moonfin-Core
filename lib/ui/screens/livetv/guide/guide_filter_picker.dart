@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 
+import '../../../../data/services/xtream_vod.dart';
 import '../../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../util/accent_folding.dart';
@@ -25,6 +26,10 @@ class GuideFilterPicker extends StatefulWidget {
     required this.includeCategories,
     required this.sidePanel,
     this.onDirectionalClose,
+    this.vod,
+    this.capabilities = const (movies: false, series: false),
+    this.activeGroup,
+    this.onVod,
   });
 
   final LiveTvGuideViewModel vm;
@@ -32,6 +37,10 @@ class GuideFilterPicker extends StatefulWidget {
   final bool Function() includeCategories;
   final bool sidePanel;
   final VoidCallback? onDirectionalClose;
+  final XtreamVod? vod;
+  final VodCapabilities capabilities;
+  final VodGroup? activeGroup;
+  final ValueChanged<VodGroup>? onVod;
 
   @override
   State<GuideFilterPicker> createState() => _GuideFilterPickerState();
@@ -51,13 +60,69 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   String _query = '';
   Map<GuideFilterChoice, int> _visibleIndices = const {};
 
+  // A real channel group always uses GuideFilter.all. These local keys
+  // never leave the picker or enter the saved live filter.
+  final _vodRows = <GuideFilterChoice, VodGroup>{};
+  final _groups = <VodKind, List<VodGroup>>{};
+  final _failed = <VodKind>{};
+
+  GuideFilterChoice _vodKey(VodGroup group) => (
+    group.kind == VodKind.movie ? GuideFilter.movies : GuideFilter.series,
+    '${group.shelf.name}/${group.id}',
+  );
+  GuideFilterChoice get _active => widget.activeGroup == null
+      ? widget.vm.filterChoice
+      : _vodKey(widget.activeGroup!);
+
+  Future<void> _loadGroups(VodKind kind) async {
+    final api = widget.vod;
+    if (api == null) return;
+    try {
+      final list = await api.groups(kind);
+      if (!mounted || !api.active) return;
+      setState(() => _groups[kind] = list);
+      final current = widget.activeGroup;
+      if (current?.kind == kind &&
+          _query.isEmpty &&
+          PlatformDetection.isTV &&
+          !_searchFocus.hasFocus &&
+          _focusedRow == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _focusedRow == null) _focusRow(_active);
+        });
+      }
+    } catch (_) {
+      if (mounted && api.active) setState(() => _failed.add(kind));
+    }
+  }
+
+  void _choose(GuideFilterChoice id) {
+    final group = _vodRows[id];
+    if (group == null) {
+      Navigator.of(context).pop(id);
+    } else if (group.id == '' && group.shelf == VodShelf.group) {
+      if (_failed.remove(group.kind)) {
+        setState(() {});
+        _loadGroups(group.kind);
+      }
+    } else if (widget.vod?.active == true) {
+      widget.onVod?.call(group);
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    if (widget.capabilities.movies) _loadGroups(VodKind.movie);
+    if (widget.capabilities.series) _loadGroups(VodKind.series);
     if (!PlatformDetection.isTV) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
-      _focusRow(widget.sidePanel ? widget.vm.filterChoice : null);
+      if (widget.activeGroup != null && !_visibleIndices.containsKey(_active)) {
+        return;
+      }
+      _focusRow(widget.sidePanel ? _active : null);
     });
   }
 
@@ -65,7 +130,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
   void didUpdateWidget(GuideFilterPicker oldWidget) {
     super.didUpdateWidget(oldWidget);
     final focused = _focusedRow;
-    if (focused == null) return;
+    if (focused == null || _vodRows.containsKey(focused)) return;
     final (filter, group) = focused;
     if ((group != null && !widget.includeGroups) ||
         (filter.isProgrammeCategory && !widget.includeCategories())) {
@@ -126,6 +191,47 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         heading: l10n.liveTvProgrammeCategories,
       );
     }
+    _vodRows.clear();
+    void vodSection(VodKind kind, String heading) {
+      var first = true;
+      final groups = _groups[kind];
+      final choices = <VodGroup>[
+        (
+          kind: kind,
+          shelf: VodShelf.resume,
+          id: '',
+          name: l10n.continueWatching,
+        ),
+        (kind: kind, shelf: VodShelf.favorites, id: '', name: l10n.favorites),
+        ...?groups,
+        if (groups == null)
+          (
+            kind: kind,
+            shelf: VodShelf.group,
+            id: '',
+            name: _failed.contains(kind)
+                ? l10n.retry
+                : l10n.guideLoadingListings,
+          ),
+      ];
+      for (final group in choices) {
+        if (_query.isNotEmpty && !foldForSearch(group.name).contains(_query)) {
+          continue;
+        }
+        if (first) rows.add((label: heading, id: null));
+        first = false;
+        final id = _vodKey(group);
+        _vodRows[id] = group;
+        rows.add((label: group.name, id: id));
+      }
+    }
+
+    if (widget.capabilities.movies) {
+      vodSection(VodKind.movie, l10n.liveTvVodMovies);
+    }
+    if (widget.capabilities.series) {
+      vodSection(VodKind.series, l10n.liveTvVodSeries);
+    }
     return rows;
   }
 
@@ -172,10 +278,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
     final key = event.logicalKey;
     final id = _focusedRow;
     if (PlatformDetection.isTV && id != null && _nodes[id]?.hasFocus == true) {
-      final selected = handleOneShotSelect(
-        event,
-        () => Navigator.of(context).pop(id),
-      );
+      final selected = handleOneShotSelect(event, () => _choose(id));
       if (selected != KeyEventResult.ignored) return selected;
       if (event is KeyRepeatEvent && key.isSelectKey) {
         return KeyEventResult.handled;
@@ -234,7 +337,8 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         child: Text(row.label, style: Theme.of(context).textTheme.labelLarge),
       );
     }
-    final active = id == widget.vm.filterChoice;
+    final active = id == _active;
+    final vod = _vodRows[id];
     final (filter, group) = id;
     final rowFocus = _nodes.putIfAbsent(id, FocusNode.new);
     final outlineOnFocus =
@@ -264,18 +368,29 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
           : AppColorScheme.onAccent,
       selectedTileColor: widget.sidePanel ? null : AppColorScheme.accent,
       leading: Icon(
-        _iconFor(id),
+        switch (vod?.shelf) {
+          VodShelf.favorites => Icons.favorite_border,
+          VodShelf.resume => Icons.history,
+          VodShelf.group =>
+            vod?.kind == VodKind.movie ? Icons.movie_outlined : Icons.tv,
+          null => _iconFor(id),
+        },
         color: filter == GuideFilter.favorites
             ? AppColorScheme.onSurface
             : null,
       ),
       title: Builder(
         builder: (context) {
-          if (group != null && PlatformDetection.isTV && Focus.of(context).hasFocus) {
+          if (group != null &&
+              PlatformDetection.isTV &&
+              Focus.of(context).hasFocus) {
             return Semantics(
               label: row.label,
               excludeSemantics: true,
-              child: MarqueeText(text: row.label, style: DefaultTextStyle.of(context).style),
+              child: MarqueeText(
+                text: row.label,
+                style: DefaultTextStyle.of(context).style,
+              ),
             );
           }
           return Text(row.label, maxLines: 1, overflow: TextOverflow.ellipsis);
@@ -284,11 +399,12 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (group != null) Text('${widget.vm.channelCountForGroup(group)}'),
+          if (vod == null && group != null)
+            Text('${widget.vm.channelCountForGroup(group)}'),
           if (active) const Icon(Icons.check),
         ],
       ),
-      onTap: () => Navigator.of(context).pop(id),
+      onTap: () => _choose(id),
     );
   }
 
@@ -315,7 +431,7 @@ class _GuideFilterPickerState extends State<GuideFilterPicker> {
         }
       });
     }
-    final selected = indices[widget.vm.filterChoice] ?? -1;
+    final selected = indices[_active] ?? -1;
     _scroll ??= ScrollController(
       initialScrollOffset: selected > 2 ? (selected - 2) * rowHeight : 0,
       onAttach: (position) {

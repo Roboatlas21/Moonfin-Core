@@ -89,6 +89,17 @@ class PluginSyncService extends ChangeNotifier {
   bool _pluginAvailable = false;
   bool get pluginAvailable => _pluginAvailable;
 
+  // VOD is independent of Moonbase preference sync. Never borrow flags
+  // discovered for another server or an earlier login.
+  (String, String?)? _vodAccount;
+  bool _vodMovies = false;
+  bool _vodSeries = false;
+
+  ({bool movies, bool series}) vodFor(MediaServerClient client) =>
+      _vodAccount == (client.baseUrl, client.userId)
+          ? (movies: _vodMovies, series: _vodSeries)
+          : (movies: false, series: false);
+
   String? _pluginVersion;
   String? get pluginVersion => _pluginVersion;
 
@@ -361,6 +372,8 @@ class PluginSyncService extends ChangeNotifier {
     // keeping it could wrongly suppress the next user's first push.
     _lastSyncedProfileJson.clear();
     _pluginAvailable = false;
+    _vodAccount = null;
+    _vodMovies = _vodSeries = false;
     _pluginVersion = null;
     _seerrUrl = null;
     _seerrEnabled = false;
@@ -469,6 +482,11 @@ class PluginSyncService extends ChangeNotifier {
         return _PluginAvailabilityStatus.unavailable;
       }
 
+      if (client.serverType == ServerType.jellyfin) {
+        _vodMovies = _readBool(pingResult, 'vodMovies') ?? false;
+        _vodSeries = _readBool(pingResult, 'vodSeries') ?? false;
+        if (_vodMovies || _vodSeries) _vodAccount = (client.baseUrl, client.userId);
+      }
       final syncEnabled = _readBool(pingResult, 'settingsSyncEnabled');
       if (syncEnabled != null && !syncEnabled) {
         _incompleteRecordings?.setSupported(false);

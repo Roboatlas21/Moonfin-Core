@@ -13,6 +13,9 @@ import 'package:server_core/server_core.dart';
 
 import '../../../data/models/series_recording_episodes.dart';
 import '../../../data/services/recording_owners_service.dart';
+import '../../../data/services/media_server_client_factory.dart';
+import '../../../data/services/plugin_sync_service.dart';
+import '../../../data/services/xtream_vod.dart';
 import '../../../data/viewmodels/live_tv_guide_view_model.dart';
 import '../../../data/services/user_data_sync.dart';
 import '../../../l10n/app_localizations.dart';
@@ -50,6 +53,7 @@ import 'epg/widgets/epg_program_cell.dart';
 import 'guide/guide_cell.dart';
 import 'guide/guide_filter_picker.dart';
 import 'guide/guide_filter_labels.dart';
+import 'guide/vod_browser.dart';
 import 'guide/guide_layout_profile.dart';
 import 'guide/guide_selection.dart';
 import 'guide/guide_window.dart';
@@ -250,7 +254,46 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _categoryDisplay != LiveTvCategoryDisplay.programmes;
   bool get _showProgrammeCategories =>
       !_showGroups || _categoryDisplay == LiveTvCategoryDisplay.both;
-  bool get _usesPicker => widget.miniPlayerMode || _showGroups;
+  final _vodKey = GlobalKey<VodBrowserState>();
+  PluginSyncService? _plugin;
+  XtreamVod? _vod;
+  VodGroup? _vodGroup;
+  VodCapabilities _vodSupport = (movies: false, series: false);
+
+  bool get _usesPicker =>
+      widget.miniPlayerMode ||
+      _showGroups ||
+      _vodSupport.movies ||
+      _vodSupport.series;
+
+  void _updateVod() {
+    if (!mounted) return;
+    final next = _plugin?.vodFor(_client) ?? (movies: false, series: false);
+    if (next == _vodSupport && (_vod?.active ?? true)) return;
+    setState(() {
+      _vodSupport = next;
+      _vodGroup = null;
+      _vod?.dispose();
+      _vod = null;
+    });
+  }
+
+  XtreamVod? _vodForPicker() {
+    if (!_vodSupport.movies && !_vodSupport.series) return null;
+    if (_vod?.active == true) return _vod;
+    _vod?.dispose();
+    return _vod = XtreamVod(
+      _client,
+      GetIt.instance<MediaServerClientFactory>().serverIdOf(_client),
+    );
+  }
+
+  void _closeVod() {
+    setState(() => _vodGroup = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_mayTakeFocus) _focusFilterRail();
+    });
+  }
   TextDirection get _timelineDirection => Directionality.of(context);
   bool get _sidePanel {
     final pickerSidePanel = _pickerSidePanel;
@@ -380,6 +423,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   @override
   void initState() {
     super.initState();
+    if (GetIt.instance.isRegistered<PluginSyncService>()) {
+      _plugin = GetIt.instance<PluginSyncService>()..addListener(_updateVod);
+      _vodSupport = _plugin!.vodFor(_client);
+    }
     _categoryDisplay = _prefs.get(UserPreferences.liveTvCategoryDisplay);
     _vm = LiveTvGuideViewModel(
       _client,
@@ -1057,7 +1104,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// A null route means the guide is embedded rather than pushed, and then
   /// nothing is on top of it to protect.
   bool get _mayTakeFocus {
-    if (!mounted) return false;
+    if (!mounted || _vodGroup != null) return false;
     final route = ModalRoute.of(context);
     return route == null || route.isCurrent;
   }
@@ -1304,6 +1351,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   @override
   void dispose() {
+    _plugin?.removeListener(_updateVod);
+    _vod?.dispose();
     userDataSync.removeListener(_vm.syncChannelUserData);
     _prefs.removeListener(_onCategoryDisplayChanged);
     widget.backController?._onBackPressed = null;
@@ -1589,7 +1638,23 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         offset: shiftGuide
             ? LiveTvGuideScreen.filterPanelOffset(context)
             : Offset.zero,
-        child: body,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ExcludeFocus(
+              excluding: _vodGroup != null,
+              child: Offstage(offstage: _vodGroup != null, child: body),
+            ),
+            if (_vodGroup case final group?)
+              VodBrowser(
+                key: _vodKey,
+                group: group,
+                api: _vod!,
+                onBrowse: _openFilterPicker,
+                onClose: _closeVod,
+              ),
+          ],
+        ),
       ),
     );
     if (widget.embedded) {
@@ -1995,7 +2060,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   Future<void> _openFilterPicker() async {
-    if (_pickerOpen || !_mayTakeFocus || widget.canOpenFilterPicker?.call() == false) {
+    if (_pickerOpen ||
+        (!_mayTakeFocus && _vodGroup == null) ||
+        widget.canOpenFilterPicker?.call() == false) {
       return;
     }
     _cancelPendingVerticalMove();
@@ -2014,6 +2081,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     setState(() => _pickerSidePanel = panel);
     _clearChannelSearch();
     if (panel) widget.onFilterPanelChanged?.call(true);
+    final vod = _vodForPicker();
+    VodGroup? picked;
     final choice = await showGeneralDialog<GuideFilterChoice>(
       context: context,
       barrierDismissible: true,
@@ -2035,6 +2104,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           listenable: _prefs,
           builder: (context, _) => GuideFilterPicker(
             vm: _vm,
+            vod: vod,
+            capabilities: _vodSupport,
+            activeGroup: _vodGroup,
+            onVod: (group) => picked = group,
             includeGroups: _categoryDisplay != LiveTvCategoryDisplay.programmes,
             includeCategories: () => _showProgrammeCategories,
             sidePanel: panel,
@@ -2056,7 +2129,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted) return;
     setState(() => _pickerSidePanel = null);
     if (panel) widget.onFilterPanelChanged?.call(false);
+    if (picked != null && vod?.active == true) {
+      setState(() => _vodGroup = picked);
+      return;
+    }
+    if (_vodGroup != null && choice == null) {
+      if (previousFocus?.context?.mounted == true) previousFocus!.requestFocus();
+      return;
+    }
     if (choice != null) {
+      if (_vodGroup != null) _closeVod();
       _applyPickerChoice(choice);
       if (!_usesPicker) _focusFilterRail();
       return;
@@ -3937,6 +4019,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// falls through to the normal close/exit path. With no channel ever tuned,
   /// the target is row 0 as long as the lineup is non-empty.
   bool _consumeBackIfExploring() {
+    if (_vodGroup != null) {
+      _vodKey.currentState?.back();
+      return true;
+    }
     // A reset already running owns this press. Consuming it keeps the guide
     // from closing out from under a reset that is about to land.
     if (_resettingToEntryState) return true;

@@ -3746,6 +3746,14 @@
     "@liveTvChannelGroups": {
         "description": "Heading for channel groups supplied by the Live TV tuner or M3U playlist, not program categories."
     },
+    "liveTvVodMovies": "VOD movies",
+    "@liveTvVodMovies": {
+        "description": "Heading for on-demand movie groups in the Live TV browse picker."
+    },
+    "liveTvVodSeries": "VOD series",
+    "@liveTvVodSeries": {
+        "description": "Heading for on-demand series groups in the Live TV browse picker."
+    },
     "guideAllChannels": "All channels",
     "@guideAllChannels": {
         "description": "Browse option that shows all accessible Live TV channels, without a category or channel-group filter."
