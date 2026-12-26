@@ -985,6 +985,22 @@ void main() {
     }, filter: sports);
   }
 
+  testTvGuide('Up and Select use the new station order before the channel rows redraw', (tester) async {
+    final page = Completer<void>();
+    stubCategoryInsertion(page);
+    final selected = <String>[];
+    await pumpGuide(tester, miniPlayerMode: true, currentStation: 449, initialFilter: sports,
+        settle: false, onChannelSelected: (choice) => selected.add(choice.channel.id));
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:24');
+    page.complete();
+    await tester.idle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await _pumpFrames(tester);
+    expect(selected, ['ch223']);
+  });
+
   testTvGuide('held Left keeps station focus while a category page inserts earlier stations', (tester) async {
     final page = Completer<void>();
     stubCategoryInsertion(page);

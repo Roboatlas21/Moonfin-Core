@@ -3371,13 +3371,21 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             ? -1
             : channels.indexWhere((channel) => channel.id == pendingChannelId);
         final focusedIndex = reboundIndex >= 0 ? reboundIndex : index;
+        void moveTo(int target) {
+          if (pendingChannelId != null) {
+            unawaited(_rebindChannelFocus(channels[target].id));
+          } else {
+            _focusChannelRow(target);
+          }
+        }
+
         final pageDirection = _pageDirectionFor(event, focusedIndex);
         if (pageDirection == null) return KeyEventResult.handled;
         if (pageDirection != 0) {
           _onNavigationKey();
           if (channels.isEmpty) return KeyEventResult.handled;
           _resumePickerRestorePrefetch();
-          _focusChannelRow(
+          moveTo(
             (focusedIndex + pageDirection * _rowsPerViewport()).clamp(
               0,
               channels.length - 1,
@@ -3392,7 +3400,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           if (focusedIndex == 0) {
             _focusAboveGrid();
           } else {
-            _focusChannelRow(focusedIndex - 1);
+            moveTo(focusedIndex - 1);
           }
           return KeyEventResult.handled;
         }
@@ -3401,7 +3409,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           if (canMoveDown || reboundIndex < 0) _onNavigationKey();
           _resumePickerRestorePrefetch();
           if (canMoveDown) {
-            _focusChannelRow(focusedIndex + 1);
+            moveTo(focusedIndex + 1);
           }
           return KeyEventResult.handled;
         }
