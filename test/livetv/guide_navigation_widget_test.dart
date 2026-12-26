@@ -825,6 +825,29 @@ void main() {
     });
   }
 
+  testTvGuide('mini-player follows a new playing station before initial focus lands', (tester) async {
+    channelCount = 3;
+    stubGroups(const {'ch0': {'Local'}, 'ch1': {'Local'}, 'ch2': {'Local'}});
+    final page = Completer<Map<String, dynamic>>();
+    final now = guideTime(10);
+    stubListings((ids, _) => page.future);
+    Future<void> show(int station) => pumpGuide(
+      tester, miniPlayerMode: true, initialFilter: local,
+      currentStation: station, now: () => now, settle: false,
+    );
+    await show(0);
+    final vm = await openPicker(tester, close: true);
+    await focus(tester, 'GuideMiniPlayer');
+    final ready = Completer<void>();
+    vm.addListener(() {
+      if (vm.state == GuideState.ready && !ready.isCompleted) ready.complete();
+    });
+    page.complete(_schedule(['ch0', 'ch1', 'ch2']));
+    await ready.future;
+    await show(2);
+    expect(_focusedLabel(), 'GuideChannel:2');
+  });
+
   for (final next in [2, 249]) {
     for (final moved in [false, true]) {
       testTvGuide('mini-player focus follows a late station only before navigation ($next, moved: $moved)', (tester) async {

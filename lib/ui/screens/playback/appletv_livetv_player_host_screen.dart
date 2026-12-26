@@ -393,6 +393,7 @@ class _AppleTvLiveTvPlayerHostScreenState
     );
     if (!mounted ||
         _exiting ||
+        (requestRevision != null && requestRevision != _manager.playbackRequestRevision) ||
         selection != _pendingGuideSelection ||
         (selection == null && _currentChannel.id != channel.id)) {
       return;

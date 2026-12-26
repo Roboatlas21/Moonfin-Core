@@ -964,6 +964,23 @@ void main() {
     );
   }
 
+  testTvPlayer('a superseded initial Apple TV tune cannot fail a newer tune to the same station', (tester) async {
+    final original = holdNextTune();
+    final controls = await pumpGroupPlayer(tester, channels: const [ard, zdf]);
+    for (final channel in [zdf, ard]) {
+      await sendNativeAction(tester, 'selectChannel', channelId: channel.id);
+      await tester.pumpAndSettle();
+    }
+    expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
+    expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
+    expect(controls.messages, isEmpty);
+
+    await releaseAndSettle(tester, original);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controls.messages, isEmpty);
+    expect(controls.selected, 'ard');
+  });
+
   for (final present in [false, true]) {
     testWidgets(present
         ? 'Apple TV presentation leaves the existing timeout prompt in Flutter'
