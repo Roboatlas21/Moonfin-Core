@@ -945,7 +945,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         choice.$1.isProgrammeCategory &&
         canRestore()) {
       final display = _categoryDisplay;
-      await _vm.ensureCategoryChannel(currentChannelId);
+      await _ensureCategoryChannel(currentChannelId, canRestore);
       if (_pendingMiniPlayerFocus != restore) return;
       if (_vm.filterChoice != choice &&
           (_categoryDisplay == display ||
@@ -960,6 +960,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       fallbackRow: 0,
     );
     if (_pendingMiniPlayerFocus == restore) _pendingMiniPlayerFocus = null;
+  }
+
+  // A clock tick can discard a pending lookup without changing the filter.
+  Future<void> _ensureCategoryChannel(String channelId, bool Function() canRestore) async {
+    final choice = _vm.filterChoice;
+    while (canRestore() && _vm.filterChoice == choice) {
+      final window = (_vm.windowStart, _vm.windowEnd);
+      await _vm.ensureCategoryChannel(channelId);
+      if (!mounted || window == (_vm.windowStart, _vm.windowEnd)) return;
+    }
   }
 
   void _scheduleInitialChannelFocus() {
@@ -1962,7 +1972,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       // may be farther down. Check only that channel, not the entire lineup.
       _checkingPickerRestore = true;
       try {
-        await _vm.ensureCategoryChannel(channelId);
+        await _ensureCategoryChannel(channelId, canRestore);
       } catch (_) {
         // A failed lookup can still fall back to a visible channel.
       } finally {
@@ -4228,7 +4238,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           canRestore() &&
           !isVisible(confirmedChannelId)) {
         try {
-          await _vm.ensureCategoryChannel(confirmedChannelId);
+          await _ensureCategoryChannel(confirmedChannelId, canRestore);
         } catch (_) {
           // The launch channel remains the fallback if the lookup fails.
         }

@@ -426,8 +426,8 @@ void main() {
   Future<void> setDisplay(LiveTvCategoryDisplay mode) =>
       GetIt.instance<UserPreferences>().set(UserPreferences.liveTvCategoryDisplay, mode);
 
-  Future<void> pumpMiniSports(WidgetTester tester, int station) => pumpGuide(
-    tester, miniPlayerMode: true, currentStation: station, initialFilter: sports, settle: false,
+  Future<void> pumpMiniSports(WidgetTester tester, int station, {DateTime Function() now = DateTime.now}) => pumpGuide(
+    tester, miniPlayerMode: true, currentStation: station, initialFilter: sports, settle: false, now: now,
   );
 
   Future<void> releasePage<T>(WidgetTester tester, Completer<T> page, {T? value, String? focus}) async {
@@ -839,11 +839,12 @@ void main() {
     );
   }
 
-  for (final outcome in ['success', 'failure', 'display change', 'resize']) {
+  for (final outcome in ['success', 'failure', 'display change', 'resize', 'reanchor']) {
     testTvGuide('mini-player restores focus after a tuned station lookup ($outcome)', (tester) async {
       channelCount = 251;
       stubLocalGroup();
-      final deferred = outcome == 'display change' || outcome == 'resize';
+      final deferred = outcome != 'success' && outcome != 'failure';
+      var now = guideTime(29, 50);
       final lookup = Completer<Map<String, dynamic>>();
       var lookups = 0;
       final requests = stubListings((ids, _) {
@@ -855,10 +856,18 @@ void main() {
         return _schedule(ids.take(24), flag: 'IsSports');
       }, filter: sports);
 
-      await pumpMiniSports(tester, 250);
+      await pumpMiniSports(tester, 250, now: () => now);
       await _pumpFrames(tester);
 
       expect(requests, contains(equals(['ch250'])));
+      if (outcome == 'reanchor') {
+        now = guideTime(30);
+        await tester.pump(const Duration(seconds: 10));
+        await _pumpFrames(tester);
+        expect(requests.where((ids) => ids.contains('ch0')), hasLength(2));
+        await releasePage(tester, lookup, value: _schedule(['ch250'], flag: 'IsSports'));
+        expect(lookups, 2);
+      }
       if (outcome == 'display change') {
         await setDisplay(LiveTvCategoryDisplay.groups);
         await _pumpFrames(tester);
@@ -878,7 +887,7 @@ void main() {
       ));
       void expectRowFocus() => expect(tester.widget<Focus>(rowFocus).focusNode!.hasPrimaryFocus, isTrue);
       expectRowFocus();
-      if (deferred) {
+      if (deferred && !lookup.isCompleted) {
         await releasePage(tester, lookup, value: _schedule(['ch250'], flag: 'IsSports'));
         expectRowFocus();
       }
