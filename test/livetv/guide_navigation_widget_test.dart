@@ -2833,6 +2833,32 @@ void main() {
     await _pumpFrames(tester);
   }
 
+  for (final move in [false, true]) {
+    testTvGuide('debounced category Search restores programme focus after listings arrive (moved: $move)', (tester) async {
+      channelCount = 4;
+      final now = guideTime(7);
+      final listings = Completer<void>();
+      stubListings((ids, _) => _schedule(ids, flag: 'IsSports'), filter: sports);
+      final requests = stubListings((ids, _) async {
+        await listings.future;
+        return _schedule(ids);
+      });
+      await pumpGuide(tester, now: () => now, initialFilter: sports);
+      await focus(tester, 'GuideSearch');
+      searchField(tester).controller.text = 'Channel 2';
+      await focus(tester, 'GuideProgramRow2:1');
+      await _pumpFrames(tester);
+      expect(requests, [['ch2']]);
+      if (move) await press(tester, LogicalKeyboardKey.arrowUp);
+      await releasePage(tester, listings);
+      if (move) {
+        expect(_focusedLabel(), startsWith('GuideWindowBar:'));
+      } else {
+        expect(_focusedCell(), (row: 0, index: 1));
+      }
+    });
+  }
+
   testTvGuide('debounced Search moves focus off a reused channel row', (tester) async {
     await checkDebouncedSearch(tester, 'Channel 1', 'GuideChannel:2', count: 12);
     expect(_focusedLabel(), 'GuideChannel:0');

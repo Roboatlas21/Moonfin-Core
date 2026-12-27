@@ -822,6 +822,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           _focusSelectedCell(restored, cells);
           return channel;
         }
+        if (_cellsAreLoading(cells) && _channelSearch.text.trim().isNotEmpty) {
+          _focusChannelRow(index, animate: false);
+          _pendingVerticalMove = _PendingVerticalMove(
+            channelId: channel.id,
+            anchorTime: programSelection.anchorTime,
+            fromChannelRail: true,
+          );
+          return channel;
+        }
       }
       _focusChannelRow(index, animate: false);
       return channel;
