@@ -1721,7 +1721,8 @@ class LiveTvGuideViewModel extends ChangeNotifier {
     final revision = _listingScope;
     final categoryRequest = _categoryRequest;
     final reportError = reportListingError ||
-        (!_filter.isProgrammeCategory && _hasListingFilter) ||
+        _filter == GuideFilter.all ||
+        _searchingFavorites ||
         _canRetryPage;
     _loadingMore = true;
     try {

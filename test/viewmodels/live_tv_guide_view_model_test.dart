@@ -1481,6 +1481,23 @@ void main() {
     );
   }
 
+  test('switching from Favorites to All Channels reports a failed first page', () async {
+    _stubChannels(liveTv, _numberedChannels(60, favorites: {59}));
+    final requests = stubPages((ids, page) {
+      if (page == 2) throw TimeoutException('All Channels');
+    });
+    final vm = await loadGuide(filter: favoritesFilter, sortBy: ChannelSortBy.number);
+    expect(requests.single, ['c59']);
+    await selectFilter(vm, GuideFilter.all);
+    await vm.loadMorePrograms();
+    expect(requests.last, hasLength(50));
+    expectGuide(vm, all, state: GuideState.error);
+
+    await vm.retry();
+    expectGuide(vm, all);
+    expect(vm.hasProgramsFor('c0'), isTrue);
+  });
+
   test('leaving a pending Sports page loads All Channels and reports its first failure', () async {
     _stubChannels(liveTv, _numberedChannels(201));
     final sports = Completer<Map<String, dynamic>>();
