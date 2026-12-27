@@ -1893,6 +1893,23 @@ void main() {
     });
   }
 
+  test('returning to a cached window applies updated listings', () async {
+    _stubChannels(liveTv, _numberedChannels(1));
+    final pending = Completer<void>();
+    var reads = 0;
+    stubListings((ids, start) async {
+      if (start == nextWindow) await pending.future;
+      return {'Items': [_program('p${++reads}', 'c0', start: start)]};
+    });
+    final vm = await loadGuide(windowStart: firstWindow);
+    final moving = vm.setWindowStart(nextWindow);
+    await pumpEventQueue();
+    await vm.setWindowStart(firstWindow);
+    pending.complete();
+    await moving;
+    expectStation(vm, 'c0', programId: 'p2');
+  });
+
   for (final succeeds in [false, true]) {
     test('window Retry keeps newer Search listings (succeeds: $succeeds)', () async {
       _stubChannels(liveTv, _numberedChannels(2));

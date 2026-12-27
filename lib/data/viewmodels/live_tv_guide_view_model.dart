@@ -1462,7 +1462,12 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _listingLoadError = null;
     }
     for (final entry in replacements.entries) {
-      if (_programsLoadedWindows[entry.key] == (start, end)) continue;
+      // A failed window cleared the cache. Only a newer load can have filled
+      // these rows during Retry. A normal return to a window must refresh it.
+      if (retryingFailedWindow &&
+          _programsLoadedWindows[entry.key] == (start, end)) {
+        continue;
+      }
       _programsByChannel[entry.key] = entry.value;
       _programsLoadedWindows[entry.key] = (start, end);
     }
