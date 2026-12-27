@@ -2006,7 +2006,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (event is KeyRepeatEvent || SiriRemoteGlide.instance.isContinuingSwipe) {
       return;
     }
-    _onNavigationKey(keepChannelRebind: true);
     unawaited(_openFilterPicker());
   }
 
@@ -2014,8 +2013,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_pickerOpen || !_mayTakeFocus || widget.canOpenFilterPicker?.call() == false) {
       return;
     }
-    _cancelPendingVerticalMove();
-    _pendingPickerRestore = null;
+    _onNavigationKey(keepChannelRebind: true);
     _suppressPickerRestorePrefetch = false;
     final panel = _sidePanel;
     final playbackFilter = widget.initialFilter;

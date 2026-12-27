@@ -2117,18 +2117,26 @@ void main() {
     expect(search.controller.text, isEmpty);
   });
 
-  testTvGuide('a delayed playback return keeps the chosen toolbar focus', (tester) async {
-    await setDisplay(LiveTvCategoryDisplay.both);
-    stubLocalGroup();
-    final router = await pumpRoutedGuide(tester, filter: local);
-    await playRow(tester, 0);
+  for (final browse in [false, true]) {
+    testTvGuide('a delayed playback return keeps toolbar focus (Browse: $browse)', (tester) async {
+      await setDisplay(LiveTvCategoryDisplay.both);
+      stubLocalGroup();
+      final router = await pumpRoutedGuide(tester, filter: local);
+      await playRow(tester, 0);
 
-    final releaseRefresh = holdNextRefresh(tester);
-    await returnToGuide(tester, router, 'ch0');
-    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideBrowse', to: 'GuideShortcut:category:favorites');
-
-    await releaseRefresh(focus: 'GuideShortcut:category:favorites');
-  });
+      final releaseRefresh = holdNextRefresh(tester);
+      await returnToGuide(tester, router, 'ch0');
+      const shortcut = 'GuideShortcut:category:favorites';
+      if (browse) {
+        await focus(tester, 'GuideBrowse');
+        await openPicker(tester, close: true);
+        expect(_focusedLabel(), 'GuideBrowse');
+      } else {
+        await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideBrowse', to: shortcut);
+      }
+      await releaseRefresh(focus: browse ? 'GuideBrowse' : shortcut);
+    });
+  }
 
   Future<void> checkShortcutFocus(WidgetTester tester, {required bool change}) async {
     await setDisplay(LiveTvCategoryDisplay.both);
