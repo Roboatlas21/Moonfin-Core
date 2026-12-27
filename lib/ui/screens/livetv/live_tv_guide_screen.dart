@@ -2601,6 +2601,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       canRequestFocus: false,
       onKeyEvent: (_, event) {
         if (event.isActionable && event.logicalKey.isUpKey) {
+          _onNavigationKey();
           _focusAboveGrid();
           return KeyEventResult.handled;
         }

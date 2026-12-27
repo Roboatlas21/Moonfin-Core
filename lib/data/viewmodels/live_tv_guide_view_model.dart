@@ -1461,9 +1461,10 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _failedWindowIds = null;
       _listingLoadError = null;
     }
-    _programsByChannel.addAll(replacements);
-    for (final id in replacements.keys) {
-      _programsLoadedWindows[id] = (start, end);
+    for (final entry in replacements.entries) {
+      if (_programsLoadedWindows[entry.key] == (start, end)) continue;
+      _programsByChannel[entry.key] = entry.value;
+      _programsLoadedWindows[entry.key] = (start, end);
     }
     _processedBoundaries.clear();
     _notifyListeners();

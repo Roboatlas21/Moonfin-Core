@@ -3016,6 +3016,30 @@ void main() {
     }
   }
 
+  testTvGuide('Up during a pending Retry keeps focus above the grid', (tester) async {
+    channelCount = 2;
+    final now = guideTime(15);
+    final retry = Completer<void>();
+    var requests = 0;
+    stubListings((ids, start) async {
+      requests++;
+      if (requests == 2 || requests == 3) throw TimeoutException('window');
+      if (requests == 4) await retry.future;
+      _fixtureWindowStart = start;
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, now: () => now);
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:2');
+    expect(_focusedLabel(), 'GuideErrorRetry');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _pumpFrames(tester);
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    final target = _focusedLabel();
+    expect(target, startsWith('GuideWindowBar:'));
+    await releasePage(tester, retry, focus: target);
+    expect(channelCells, findsNWidgets(2));
+  });
+
   testTvGuide('Favorites Search keeps loaded rows and retries the missing page on Down', (tester) async {
     channelCount = 51;
     stubFavoriteLineup(channelCount, groups: const {'ch0': {'Local'}});
