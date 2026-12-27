@@ -787,6 +787,30 @@ void main() {
     expect(requests.last, ['ch200']);
   });
 
+  testTvGuide('holding Down after Browse retries a category page only once', (tester) async {
+    channelCount = 251;
+    stubLocalGroup();
+    var attempts = 0;
+    stubListings((ids, _) {
+      if (ids.contains('ch250')) {
+        attempts++;
+        throw TimeoutException('category page');
+      }
+      return _schedule(ids.take(50), flag: 'IsMovie');
+    }, filter: movies);
+    await pumpGuide(tester, initialFilter: movies);
+    await press(tester, LogicalKeyboardKey.arrowLeft, from: 'GuideChannel:0');
+    await press(tester, LogicalKeyboardKey.escape, to: 'GuideChannel:0');
+    const down = LogicalKeyboardKey.arrowDown;
+    await tester.sendKeyDownEvent(down);
+    await _pumpFrames(tester);
+    expect(attempts, 1);
+    await tester.sendKeyRepeatEvent(down);
+    await _pumpFrames(tester);
+    await tester.sendKeyUpEvent(down);
+    expect(attempts, 1);
+  });
+
   testTvGuide('Down retries a category page that failed after closing Browse', (tester) async {
     channelCount = 251;
     stubLocalGroup();

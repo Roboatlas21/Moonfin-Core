@@ -2769,7 +2769,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_retryPageOnDown(event, row)) return KeyEventResult.handled;
     final key = event.logicalKey;
     if (event.isActionable && (key.isUpKey || key.isDownKey)) {
-      _resumePickerRestorePrefetch();
+      _resumePrefetchOnKey(event);
       if (channelId != null && row >= 0) {
         final next = row + (key.isUpKey ? -1 : 1);
         if (next >= _visibleChannelIds.length) return KeyEventResult.handled;
@@ -3403,7 +3403,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (pageDirection != 0) {
           _onNavigationKey();
           if (channels.isEmpty) return KeyEventResult.handled;
-          _resumePickerRestorePrefetch();
           moveTo(
             (focusedIndex + pageDirection * _rowsPerViewport()).clamp(
               0,
@@ -3415,7 +3414,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final key = event.logicalKey;
         if (key.isUpKey) {
           _onNavigationKey();
-          _resumePickerRestorePrefetch();
           if (focusedIndex == 0) {
             _focusAboveGrid();
           } else {
@@ -3426,7 +3424,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         if (key.isDownKey) {
           final canMoveDown = focusedIndex < channels.length - 1;
           if (canMoveDown || reboundIndex < 0) _onNavigationKey();
-          _resumePickerRestorePrefetch();
           if (canMoveDown) {
             moveTo(focusedIndex + 1);
           }
@@ -3601,6 +3598,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     });
   }
 
+  bool _isFreshPress(KeyEvent event) =>
+      event is KeyDownEvent && !SiriRemoteGlide.instance.isContinuingSwipe;
+
+  void _resumePrefetchOnKey(KeyEvent event) {
+    if (_vm.hasFailedPage && !_isFreshPress(event)) return;
+    _resumePickerRestorePrefetch();
+  }
+
   bool _retryPageOnDown(KeyEvent event, int row) {
     if (!event.logicalKey.isDownKey ||
         !_vm.hasFailedPage ||
@@ -3608,7 +3613,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return false;
     }
     // A held Down or a continuous swipe should retry only once.
-    if (event is KeyDownEvent && !SiriRemoteGlide.instance.isContinuingSwipe) {
+    if (_isFreshPress(event)) {
       final channelId = _pendingChannelRebindId;
       _onNavigationKey();
       // Retry stays on the same station, even if its row just moved.
@@ -3625,6 +3630,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   int? _pageDirectionFor(KeyEvent event, int row) {
     final key = event.logicalKey;
     if (_retryPageOnDown(event, row)) return null;
+    if (key.pageDirection != 0 || key.isUpKey || key.isDownKey) {
+      _resumePrefetchOnKey(event);
+    }
     if (key.pageDirection != 0) return key.pageDirection;
     if (!key.isUpKey && !key.isDownKey) return 0;
     if (event is! KeyRepeatEvent) {
@@ -4023,7 +4031,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       rowStates: _rowStates,
       selection: _selection,
       onVerticalMove: (delta) {
-        _resumePickerRestorePrefetch();
         final row = currentRow();
         if (row == 0 && delta < 0) {
           _focusAboveGrid();
@@ -4032,7 +4039,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
       },
       onPageRows: (direction) {
-        _resumePickerRestorePrefetch();
         final row = currentRow();
         if (row >= 0) _pageChannelRows(row, direction);
       },
