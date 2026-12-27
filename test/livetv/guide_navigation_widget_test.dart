@@ -1035,19 +1035,22 @@ void main() {
     expect(selected, ['ch449']);
   });
 
-  testTvGuide('Up and Select use the new station order before the channel rows redraw', (tester) async {
-    final page = Completer<void>();
-    stubCategoryInsertion(page);
-    final selected = <String>[];
-    await pumpMiniSports(tester, 449, onChannelSelected: (choice) => selected.add(choice.channel.id));
-    expect(_focusedLabel(), 'GuideChannel:24');
-    page.complete();
-    await tester.idle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    await _pumpFrames(tester);
-    expect(selected, ['ch223']);
-  });
+  for (final enterTimeline in [false, true]) {
+    testTvGuide('Up and Select use the new station order before redraw (Right first: $enterTimeline)', (tester) async {
+      final page = Completer<void>();
+      stubCategoryInsertion(page);
+      final selected = <String>[];
+      await pumpMiniSports(tester, 449, onChannelSelected: (choice) => selected.add(choice.channel.id));
+      expect(_focusedLabel(), 'GuideChannel:24');
+      page.complete();
+      await tester.idle();
+      if (enterTimeline) await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await _pumpFrames(tester);
+      expect(selected, ['ch223']);
+    });
+  }
 
   testTvGuide('held Left keeps station focus while a category page inserts earlier stations', (tester) async {
     final page = Completer<void>();
