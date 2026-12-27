@@ -3606,7 +3606,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     // A held Down or a continuous swipe should retry only once.
     if (event is KeyDownEvent && !SiriRemoteGlide.instance.isContinuingSwipe) {
+      final channelId = _pendingChannelRebindId;
       _onNavigationKey();
+      // Retry stays on the same station, even if its row just moved.
+      if (channelId != null) unawaited(_rebindChannelFocus(channelId));
       _suppressPickerRestorePrefetch = false;
       unawaited(_vm.retry());
     }

@@ -1003,6 +1003,38 @@ void main() {
     }, filter: sports);
   }
 
+  testTvGuide('Down retries a category page while the focused station moves', (tester) async {
+    channelCount = 450;
+    final page = Completer<void>();
+    final retry = Completer<void>();
+    var attempts = 0;
+    stubListings((ids, _) async {
+      if (ids.contains('ch200')) await page.future;
+      if (ids.contains('ch400')) {
+        if (++attempts == 1) throw TimeoutException('category page');
+        await retry.future;
+      }
+      return _schedule(ids.where((id) {
+        final index = int.parse(id.substring(2));
+        return index == 449 || index < 24 || (index >= 200 && index < 203);
+      }), flag: 'IsSports');
+    }, filter: sports);
+    final selected = <String>[];
+    await pumpMiniSports(tester, 449, onChannelSelected: (choice) => selected.add(choice.channel.id));
+    expect(_focusedLabel(), 'GuideChannel:24');
+    page.complete();
+    await tester.idle();
+    expect(attempts, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideChannel:27');
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    retry.complete();
+    await _pumpFrames(tester);
+    expect(attempts, 2);
+    expect(selected, ['ch449']);
+  });
+
   testTvGuide('Up and Select use the new station order before the channel rows redraw', (tester) async {
     final page = Completer<void>();
     stubCategoryInsertion(page);
