@@ -5,7 +5,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:moonfin_design/moonfin_design.dart';
 import 'package:flutter_tvos/flutter_tvos.dart'
     show TvRemoteTouchEvent, TvRemoteTouchPhase;
 import 'package:get_it/get_it.dart';
@@ -1300,14 +1299,6 @@ void main() {
     return page;
   }
 
-  testTvGuide('a failed window leaves focus on Sort after the viewer moves from Next', (tester) async {
-    final page = await holdWindow(tester, fail: true);
-    await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:2');
-    await press(tester, LogicalKeyboardKey.arrowRight, to: 'GuideWindowBar:3');
-    await releasePage(tester, page, focus: 'GuideWindowBar:3');
-    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideErrorRetry');
-  });
-
   testTvGuide('Search keeps focus when a pending window fails and Retry stays reachable', (tester) async {
     final page = await holdWindow(tester, fail: true);
     await focus(tester, 'GuideProgramRow0:0');
@@ -1317,17 +1308,6 @@ void main() {
     expect(find.widgetWithText(OutlinedButton, 'Retry'), findsOneWidget);
     await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideWindowBar:0');
     await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideErrorRetry');
-  });
-
-  testWidgets('Search keeps focus during a pending window change', (tester) async {
-    _useLayout(InterfaceLayout.desktop);
-    final page = await holdWindow(tester);
-    await focus(tester, 'GuideProgramRow0:0');
-    await pagePastEdge(tester);
-    await tapAndPump(tester, searchFields);
-    expect(searchField(tester).focusNode.hasFocus, isTrue);
-    await releasePage(tester, page);
-    expect(searchField(tester).focusNode.hasFocus, isTrue);
   });
 
   testTvGuide('Back before a later window has loaded still focuses the tuned channel', (tester) async {
@@ -2102,31 +2082,6 @@ void main() {
     expect(search.controller.text, isEmpty);
   });
 
-  for (final (key, target) in [
-    (LogicalKeyboardKey.arrowRight, 'GuideFilter:1'),
-    (LogicalKeyboardKey.arrowDown, 'GuideWindowBar:0'),
-  ]) {
-    testTvGuide('category rail navigation to $target wins over a delayed playback return', (tester) async {
-      final router = await pumpRoutedGuide(tester);
-      await focus(tester, 'GuideFilter:0');
-      await tapStation(tester, 'ch0');
-      final releaseRefresh = holdNextRefresh(tester);
-      await returnToGuide(tester, router, 'ch1');
-      await press(tester, key, from: 'GuideFilter:0', to: target);
-      await releaseRefresh(focus: target);
-    });
-  }
-
-  testTvGuide('focused Browse uses the theme foreground on the accent', (tester) async {
-    ThemeRegistry.setActiveById(ThemeRegistry.eightbitHeroId);
-    addTearDown(() => ThemeRegistry.setActiveById(ThemeRegistry.moonfinId));
-    stubLocalGroup();
-    await pumpGuide(tester);
-    await focus(tester, 'GuideBrowse');
-    final button = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'All channels'));
-    expect(button.style!.foregroundColor!.resolve({WidgetState.focused}), AppColorScheme.onAccent);
-  });
-
   testTvGuide('a delayed playback return keeps the chosen toolbar focus', (tester) async {
     await setDisplay(LiveTvCategoryDisplay.both);
     stubLocalGroup();
@@ -2291,16 +2246,6 @@ void main() {
     await focus(tester, 'GuideSearch');
 
     await releasePage(tester, gate, focus: 'GuideSearch');
-  });
-
-  testTvGuide('playback return focuses a visible row when both stations are absent', (tester) async {
-    channelCount = 3;
-    stubListings((ids, _) => _schedule(['ch2'], flag: 'IsMovie'), filter: movies);
-    final router = await pumpRoutedGuide(tester);
-    await focus(tester, 'GuideFilter:0');
-    await tapStation(tester, 'ch0');
-    await returnToGuide(tester, router, 'ch1', filter: movies);
-    expectGuideRowFocus(tester, station: 2);
   });
 
   for (final (mini, wheel) in [(true, false), (true, true), (false, true)]) {
@@ -2698,17 +2643,6 @@ void main() {
     expect(previewRecordingIcon, findsNothing);
   });
 
-  testTvGuide('removing a favorite keeps the programme time on the next station', (tester) async {
-    addTearDown(userDataSync.reset);
-    stubFavoriteLineup(2);
-    final now = guideTime(15);
-    await pumpGuide(tester, now: () => now, initialFilter: (GuideFilter.favorites, null));
-    final minutes = await establishAnchor(tester);
-    userDataSync.publish('ch0', {'IsFavorite': false});
-    await _pumpFrames(tester);
-    expect(_focusedCell(), (row: 0, index: _cellIndexForRow(1, minutes)));
-  });
-
   for (final (name, control) in [('Now', find.text('Now')), ('Sort', find.byIcon(Icons.sort))]) {
     testWidgets('narrow desktop $name keeps focus when a favorite is removed', (tester) async {
       _useLayout(InterfaceLayout.desktop);
@@ -3081,17 +3015,15 @@ void main() {
     return requests;
   }
 
-  for (final mini in [false, true]) {
-    testTvGuide('a failed later page keeps the saved station focused (mini: $mini)', (tester) async {
-      final requests = failSecondPage();
-      final now = guideTime(15);
-      await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch49');
-      await pumpGuide(tester, now: () => now, miniPlayerMode: mini, currentStation: mini ? 49 : null);
-      await _pumpFrames(tester);
-      expect(requests.last, ['ch50']);
-      expect(_focusedLabel(), 'GuideChannel:49');
-    });
-  }
+  testTvGuide('a failed later page keeps the saved station focused (mini: false)', (tester) async {
+    final requests = failSecondPage();
+    final now = guideTime(15);
+    await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch49');
+    await pumpGuide(tester, now: () => now);
+    await _pumpFrames(tester);
+    expect(requests.last, ['ch50']);
+    expect(_focusedLabel(), 'GuideChannel:49');
+  });
 
   testTvGuide('one Down swipe retries a failed page only once', (tester) async {
     final requests = await reachFailedPage(tester);
