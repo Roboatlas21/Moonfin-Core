@@ -2457,6 +2457,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           if (_filterFocusNodes[_vm.filter]?.context?.mounted != true) {
             return KeyEventResult.ignored;
           }
+          _onNavigationKey();
           _focusFilterRail();
           return KeyEventResult.handled;
         }

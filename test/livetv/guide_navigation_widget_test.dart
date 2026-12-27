@@ -2507,6 +2507,30 @@ void main() {
     expect(scroll.offset, 0);
   });
 
+  testTvGuide('Left from Search keeps the filter rail focused during a row move', (tester) async {
+    channelCount = 4;
+    final now = guideTime(15);
+    final refresh = Completer<void>();
+    final first = _fixtureWindowStart;
+    stubListings((ids, start) async {
+      if (start != first) await refresh.future;
+      return _schedule(start == first ? ids : ids.skip(1), flag: 'IsSports');
+    }, filter: sports);
+    await pumpGuide(tester, initialFilter: sports, now: () => now);
+    await focus(tester, 'GuideChannel:2');
+    await press(tester, LogicalKeyboardKey.select, from: 'GuideWindowBar:2');
+    await focus(tester, 'GuideChannel:2');
+    await tester.idle();
+    refresh.complete();
+    await tester.idle();
+    searchField(tester).focusNode.requestFocus();
+    await tester.idle();
+    expect(_focusedLabel(), 'GuideSearch');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideFilter:${GuideFilter.sports.index}');
+  });
+
   testTvGuide('TV Search points only to mounted controls with the keyboard inset', (tester) async {
     await pumpGuide(tester);
     await showKeyboard(tester, height: 180);
