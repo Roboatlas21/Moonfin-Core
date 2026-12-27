@@ -1830,13 +1830,18 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       final chunk = fromPlaybackLineup
           ? ids
           : ids.where((id) => channelForId(id) != null).toList();
-      if (!await _loadProgramsBatch(
+      final generation = _programGeneration;
+      Future<bool> fetch() => _loadProgramsBatch(
         chunk,
         window: window,
         canCommit: fromPlaybackLineup ? isCurrent : null,
-      )) {
-        return;
-      }
+      );
+      if (!await fetch()) return;
+      // Favorites First can share a pending page from an expired window.
+      if (now != null &&
+          generation == _programGeneration &&
+          chunk.any((id) => !_hasLoadedPrograms(id, now)) &&
+          !await fetch()) return;
     }
     _notifyListeners();
   }

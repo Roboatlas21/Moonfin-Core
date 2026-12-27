@@ -1016,6 +1016,29 @@ void main() {
     });
   }
 
+  test('carousel checks coverage after sharing a Favorites First page', () async {
+    var now = firstWindow;
+    _stubChannels(liveTv, _numberedChannels(2));
+    final pending = Completer<void>();
+    final windows = <DateTime>[];
+    final requests = stubListings((ids, start) async {
+      if (ids.contains('c1') && start == firstWindow) await pending.future;
+      return _listings(ids, start: start);
+    }, windows: windows);
+    final vm = makeGuide(now: () => now, sortBy: ChannelSortBy.favoritesFirst);
+    await vm.load(windowStart: firstWindow, initialChannelIds: ['c0']);
+    now = vm.windowEnd.add(const Duration(minutes: 1));
+    syncFavorite(vm, 'c1', true);
+    await pumpEventQueue();
+    final visible = vm.ensureProgramsForChannels(['c1'], fromPlaybackLineup: true);
+    await pumpEventQueue();
+    expect(requests, [['c0'], ['c1']]);
+    pending.complete();
+    await visible;
+    expect(vm.hasUnfilteredListingsFor('c1', at: now), isTrue);
+    expect(windows.last, now.subtract(LiveTvGuideViewModel.rollingRefreshLookback));
+  });
+
   test('a refresh retires a carousel batch until the next visible load', () async {
     var now = firstWindow;
     _stubChannels(liveTv, [_channel('c0')]);
