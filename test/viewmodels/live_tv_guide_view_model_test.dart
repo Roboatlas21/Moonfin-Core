@@ -1893,6 +1893,31 @@ void main() {
     });
   }
 
+  test('a failed window retry keeps fresh Search listings for the same station', () async {
+    _stubChannels(liveTv, _numberedChannels(2));
+    final retry = Completer<void>();
+    var attempts = 0;
+    final requests = stubListings((ids, start) async {
+      if (start == nextWindow && ids.length > 1) {
+        if (++attempts == 3) await retry.future;
+        throw TimeoutException('window');
+      }
+      return _listings(ids, start: start);
+    });
+    final vm = await loadGuide(windowStart: firstWindow);
+    await vm.setWindowStart(nextWindow);
+    expect(vm.hasFailedWindow, isTrue);
+    final pending = vm.retry();
+    await pumpEventQueue();
+    await searchFor(vm, 'Ch c0');
+    expectStation(vm, 'c0');
+    retry.complete();
+    await pending;
+    expectGuide(vm, all, ids: ['c0']);
+    expect(shownStarts(vm), {nextWindow});
+    expect(requests.where((ids) => ids.length == 1), [['c0']]);
+  });
+
   test('a failed window batch retries only the missing channels', () async {
     _stubChannels(liveTv, _numberedChannels(51));
     var failures = 0;

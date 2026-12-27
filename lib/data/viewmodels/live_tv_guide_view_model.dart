@@ -1432,6 +1432,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       if (selection != (_listingRevision, _categoryRequest)) {
         // Only discard old rows. A new search may already have loaded others.
         for (final id in ids) {
+          if (_programsLoadedWindows[id] == (start, end)) continue;
           _programsByChannel.remove(id);
           _programsLoadedWindows.remove(id);
         }
