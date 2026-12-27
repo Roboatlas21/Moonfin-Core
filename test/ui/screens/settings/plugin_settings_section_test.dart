@@ -7,9 +7,12 @@ import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/screens/settings/plugin_settings_screen.dart';
+import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _MockSyncService extends Mock implements PluginSyncService {}
+
+class _MockClient extends Mock implements MediaServerClient {}
 
 void main() {
   late _MockSyncService sync;
@@ -87,5 +90,21 @@ void main() {
     expect(find.text('Sync off'), findsOneWidget);
     expect(find.text('Global'), findsNothing);
     expect(find.text('Reset TV Profile'), findsNothing);
+  });
+
+  testWidgets('turning sync back on reads the selected profile first', (tester) async {
+    final client = _MockClient();
+    GetIt.instance.registerSingleton<MediaServerClient>(client);
+    when(() => sync.refreshAvailability(client)).thenAnswer((_) async => true);
+    when(() => sync.pullSettingsForProfile(client, profile: 'tv'))
+        .thenAnswer((_) async => true);
+    await prefs.set(UserPreferences.pluginSyncEnabled, false);
+    await pump(tester);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
+    verify(() => sync.pullSettingsForProfile(client, profile: 'tv')).called(1);
+    verifyNever(() => sync.pushSettings(client, force: true));
   });
 }

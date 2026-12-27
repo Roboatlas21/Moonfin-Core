@@ -109,6 +109,8 @@ void main() {
   });
 
   test('settings never push from the preview', () async {
+    PlatformDetection.setTvMode(false);
+    addTearDown(() => PlatformDetection.setTvMode(null));
     SharedPreferences.setMockInitialValues({'pref_last_server_id': 'srv1'});
     final store = PreferenceStore();
     await store.init();
@@ -134,6 +136,7 @@ void main() {
     );
     await prefs.set(UserPreferences.pluginSyncEnabled, true);
     expect(await sync.refreshAvailability(client), isTrue);
+    await sync.pullLatestSettings(client);
 
     PreviewMode.activate({'themePreview': '1'});
     await prefs.set(UserPreferences.posterSize, PosterSize.small);

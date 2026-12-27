@@ -11,6 +11,7 @@ import 'package:moonfin/auth/repositories/session_repository.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -67,6 +68,8 @@ class _ServerAdapter implements HttpClientAdapter {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => PlatformDetection.setTvMode(false));
+  tearDownAll(() => PlatformDetection.setTvMode(null));
 
   late UserPreferences prefs;
   late _MockClient client;

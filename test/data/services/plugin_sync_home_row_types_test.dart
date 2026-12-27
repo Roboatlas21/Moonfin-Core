@@ -13,6 +13,7 @@ import 'package:moonfin/preference/home_section_config.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart' hide ImageType;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -63,6 +64,8 @@ HomeSectionConfig _row(HomeSectionType type) => HomeSectionConfig(type: type);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => PlatformDetection.setTvMode(false));
+  tearDownAll(() => PlatformDetection.setTvMode(null));
 
   late _Adapter adapter;
   late UserPreferences prefs;
@@ -87,6 +90,7 @@ void main() {
 
     client = _MockClient();
     when(() => client.baseUrl).thenReturn('http://plugin.test');
+    when(() => client.userId).thenReturn('user1');
     when(() => client.accessToken).thenReturn('token');
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.deviceInfo).thenReturn(
@@ -104,6 +108,7 @@ void main() {
     await prefs.set(UserPreferences.pluginSyncEnabled, true);
     expect(await service.refreshAvailability(client), isTrue);
     GetIt.instance.registerSingleton<MediaServerClient>(client);
+    await service.pullLatestSettings(client);
   }
 
   tearDown(() async {

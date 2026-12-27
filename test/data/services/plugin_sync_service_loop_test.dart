@@ -10,6 +10,7 @@ import 'package:moonfin/auth/repositories/session_repository.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -61,6 +62,8 @@ class _RecordingAdapter implements HttpClientAdapter {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => PlatformDetection.setTvMode(false));
+  tearDownAll(() => PlatformDetection.setTvMode(null));
 
   late _RecordingAdapter adapter;
   late UserPreferences prefs;
@@ -91,6 +94,7 @@ void main() {
 
     client = _MockClient();
     when(() => client.baseUrl).thenReturn('http://plugin.test');
+    when(() => client.userId).thenReturn('user1');
     when(() => client.accessToken).thenReturn('token');
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.deviceInfo).thenReturn(
@@ -128,7 +132,8 @@ void main() {
   });
 
   test('an unchanged payload is pushed once, a changed one again', () async {
-    await service.pushSettingsForProfile(client, profile: 'desktop');
+    await service.pullSettingsForProfile(client, profile: 'desktop');
+    await service.pushSettingsForProfile(client, profile: 'desktop', force: true);
     await service.pushSettingsForProfile(client, profile: 'desktop');
     expect(postCount(), 1);
 
@@ -156,13 +161,15 @@ void main() {
   });
 
   test('a real local change still pushes after the debounce', () async {
+    await service.pullLatestSettings(client);
     await prefs.set(UserPreferences.use24HourClock, true);
     await settle();
     expect(postCount(), 1);
   });
 
   test('force pushes even when the payload matches the snapshot', () async {
-    await service.pushSettingsForProfile(client, profile: 'desktop');
+    await service.pullSettingsForProfile(client, profile: 'desktop');
+    await service.pushSettingsForProfile(client, profile: 'desktop', force: true);
     await service.pushSettingsForProfile(
       client,
       profile: 'desktop',
@@ -171,13 +178,17 @@ void main() {
     expect(postCount(), 2);
   });
 
-  test('resetState clears the snapshots', () async {
-    await service.pushSettingsForProfile(client, profile: 'desktop');
-    expect(postCount(), 1);
+  test('resetState requires a fresh read even for the same user', () async {
+    await service.pullLatestSettings(client);
 
     service.resetState();
     await service.refreshAvailability(client);
-    await service.pushSettingsForProfile(client, profile: 'desktop');
-    expect(postCount(), 2);
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+    expect(postCount(), 0);
+    await service.pullLatestSettings(client);
+    await prefs.set(UserPreferences.use24HourClock, false);
+    await service.pushSettings(client);
+    expect(postCount(), 1);
   });
 }

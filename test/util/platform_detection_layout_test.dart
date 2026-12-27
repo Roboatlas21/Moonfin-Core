@@ -17,6 +17,27 @@ void main() {
     expect(PlatformDetection.isTV, isTrue);
   });
 
+  test('a missing Android TV signal is different from a phone result', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    PlatformDetection.setTvMode(null);
+    expect(PlatformDetection.hasKnownFormFactor, isFalse);
+    expect(PlatformDetection.formFactor, 'mobile');
+    PlatformDetection.setTvMode(false);
+    expect(PlatformDetection.hasKnownFormFactor, isTrue);
+    expect(PlatformDetection.formFactor, 'mobile');
+    PlatformDetection.setTvMode(true);
+    expect(PlatformDetection.hasKnownFormFactor, isTrue);
+    expect(PlatformDetection.formFactor, 'tv');
+  });
+
+  test('other platforms do not need the Android TV channel', () {
+    PlatformDetection.setTvMode(null);
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.windows]) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(PlatformDetection.hasKnownFormFactor, isTrue);
+    }
+  });
+
   test('phone pulls a misdetected Android device out of the TV UI', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     PlatformDetection.setTvMode(true);

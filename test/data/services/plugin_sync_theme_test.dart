@@ -82,6 +82,8 @@ class _Adapter implements HttpClientAdapter {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => PlatformDetection.setTvMode(false));
+  tearDownAll(() => PlatformDetection.setTvMode(null));
 
   late _Adapter adapter;
   late UserPreferences prefs;
@@ -102,6 +104,7 @@ void main() {
 
     client = _MockClient();
     when(() => client.baseUrl).thenReturn('http://plugin.test');
+    when(() => client.userId).thenReturn('user1');
     when(() => client.accessToken).thenReturn('token');
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.deviceInfo).thenReturn(
@@ -158,6 +161,7 @@ void main() {
     });
 
     test('goes out in camelCase with the snake id beside it', () async {
+      await pull({});
       await prefs.set(UserPreferences.visualTheme, VisualThemeId.neonPulse);
       await prefs.set(UserPreferences.customThemeId, 'neon_pulse');
 
@@ -495,6 +499,7 @@ void main() {
     });
 
     test('Use its layout pushes once, like a change made in settings', () async {
+      await service.pullLatestSettings(client);
       await service.applyThemeLayout(
         service.themeLayoutChanges({
           'global': {'detailScreenStyle': 'premiere', 'posterSize': 'small'},

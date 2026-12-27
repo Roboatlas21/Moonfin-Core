@@ -11,6 +11,7 @@ import 'package:moonfin/auth/repositories/session_repository.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -69,6 +70,8 @@ class _ProfileServer implements HttpClientAdapter {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => PlatformDetection.setTvMode(false));
+  tearDownAll(() => PlatformDetection.setTvMode(null));
 
   final synced = UserPreferences.pluginSyncEnabled;
   final overview = UserPreferences.showDescriptionOnPause;
@@ -95,6 +98,7 @@ void main() {
 
     client = _MockClient();
     when(() => client.baseUrl).thenReturn('http://plugin.test');
+    when(() => client.userId).thenReturn('user1');
     when(() => client.accessToken).thenReturn('token');
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.deviceInfo).thenReturn(
@@ -114,7 +118,8 @@ void main() {
     );
     await prefs.set(synced, true);
     expect(await service.refreshAvailability(client), isTrue);
-    await service.pushSettings(client);
+    await service.pullLatestSettings(client);
+    await service.pushSettings(client, force: true);
   });
 
   tearDown(() async {

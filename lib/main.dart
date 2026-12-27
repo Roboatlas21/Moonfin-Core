@@ -351,8 +351,9 @@ Future<void> _detectAndSetTvMode() async {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
   }
+  PlatformDetection.setTvMode(null);
   debugPrint(
-    'TV detection failed after $attempts attempts, continuing as a non-TV device',
+    'TV detection failed after $attempts attempts, keeping profile sync paused',
   );
 }
 

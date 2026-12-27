@@ -10,6 +10,7 @@ import 'package:moonfin/auth/repositories/session_repository.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -61,6 +62,8 @@ class _RecordingAdapter implements HttpClientAdapter {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => PlatformDetection.setTvMode(false));
+  tearDownAll(() => PlatformDetection.setTvMode(null));
 
   late _RecordingAdapter adapter;
   late UserPreferences prefs;
@@ -82,6 +85,7 @@ void main() {
     client = _MockClient();
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.baseUrl).thenReturn('http://plugin.test');
+    when(() => client.userId).thenReturn('user1');
     when(() => client.accessToken).thenReturn('token');
     when(() => client.deviceInfo).thenReturn(
       const DeviceInfo(
@@ -156,7 +160,7 @@ void main() {
     await prefs.set(UserPreferences.homeRowsShowRatingLabels, true);
     await prefs.set(UserPreferences.mediaBarEnableAdditionalRatings, true);
 
-    await service.pushSettingsForProfile(client, profile: 'desktop');
+    await service.pushSettingsForProfile(client, profile: 'desktop', force: true);
 
     final pushed = adapter.pushedProfile!;
     expect(pushed['mdblistRatingSources'], ['imdb']);

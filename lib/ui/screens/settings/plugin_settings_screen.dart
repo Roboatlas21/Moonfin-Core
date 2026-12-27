@@ -58,11 +58,9 @@ class _PluginSettingsSectionState extends State<PluginSettingsSection> {
     );
     if (!mounted) return;
     setState(() {});
-    if (_syncService.pluginAvailable) {
-      _syncService.pushSettings(
-        GetIt.instance<MediaServerClient>(),
-        force: true,
-      );
+    if (_syncService.pluginAvailable &&
+        _prefs.get(UserPreferences.pluginSyncEnabled)) {
+      await _pullSelectedProfile();
     }
   }
 

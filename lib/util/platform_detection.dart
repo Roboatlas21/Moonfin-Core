@@ -85,8 +85,13 @@ class PlatformDetection {
     };
   }
 
-  static bool _isTv = false;
-  static void setTvMode(bool value) => _isTv = value;
+  // A headless Android engine may have no Activity to answer isTvDevice.
+  // The phone UI is a usable fallback, but it cannot identify a sync profile.
+  static bool? _detectedTv;
+  static bool get _isTv => _detectedTv ?? false;
+  static bool get hasKnownFormFactor =>
+      !isAndroid || isForcedTv || _detectedTv != null;
+  static void setTvMode(bool? value) => _detectedTv = value;
 
   static bool _supportsTouchLayout = true;
   static void setSupportsTouchLayout(bool value) =>

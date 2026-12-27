@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
@@ -11,6 +11,7 @@ import 'package:moonfin/auth/repositories/session_repository.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,6 +25,9 @@ class _RecordingAdapter implements HttpClientAdapter {
 
   /// Holds the profile read, standing in for the calls sign-in waits on.
   Duration resolveDelay = Duration.zero;
+  bool failRead = false;
+  bool? seerrEnabled;
+  void Function()? onRead;
 
   @override
   Future<ResponseBody> fetch(
@@ -42,6 +46,12 @@ class _RecordingAdapter implements HttpClientAdapter {
     Map<String, dynamic>? body;
     if (path.endsWith('/Moonfin/Ping')) {
       body = {'installed': true, 'settingsSyncEnabled': true};
+    } else if (path.endsWith('/Moonfin/Seerr/Config')) {
+      body = {'enabled': true, 'userEnabled': seerrEnabled};
+    } else if (path.contains('/Settings/Resolved/')) {
+      onRead?.call();
+      if (failRead) return ResponseBody.fromString('', 503);
+      body = {};
     } else if (path.contains('/Moonfin/Settings/')) {
       body = {};
     }
@@ -79,6 +89,8 @@ void main() {
       Future<void>.delayed(const Duration(milliseconds: 1400));
 
   setUp(() async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    PlatformDetection.setTvMode(false);
     SharedPreferences.setMockInitialValues({'pref_last_server_id': 'srv1'});
     final store = PreferenceStore();
     await store.init();
@@ -91,6 +103,7 @@ void main() {
     );
 
     client = _MockClient();
+    when(() => client.userId).thenReturn('user1');
     when(() => client.baseUrl).thenReturn('http://plugin.test');
     when(() => client.accessToken).thenReturn('token');
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
@@ -115,6 +128,9 @@ void main() {
   });
 
   tearDown(() async {
+    service.dispose();
+    PlatformDetection.setTvMode(null);
+    debugDefaultTargetPlatformOverride = null;
     await GetIt.instance.reset();
   });
 
@@ -136,11 +152,109 @@ void main() {
     );
   });
 
-  test('an ordinary change outside sign in still pushes', () async {
+  test('an edit after a read and a routine ping still pushes', () async {
+    await service.pullLatestSettings(client);
+    await service.refreshAvailability(client);
     await prefs.set(UserPreferences.use24HourClock, true);
     await settle();
 
-    expect(profilePosts(), isNotEmpty);
+    expect(profilePosts(), ['POST /Moonfin/Settings/Profile/mobile']);
+  });
+
+  test('a service refresh cannot upload an unread profile', () async {
+    adapter.seerrEnabled = true;
+    await service.refreshAvailability(client);
+    expect(prefs.get(UserPreferences.seerrEnabled), isTrue);
+    await settle();
+    expect(profilePosts(), isEmpty);
+  });
+
+  test('a failed read cannot authorize a timer or a direct push', () async {
+    adapter.failRead = true;
+    await service.syncOnLogin(client, serverId: 'srv1');
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+    await service.pushSettings(client, force: true);
+    await settle();
+    expect(profilePosts(), isEmpty);
+
+    adapter.failRead = false;
+    await service.pullLatestSettings(client);
+    await prefs.set(UserPreferences.use24HourClock, false);
+    await service.pushSettings(client);
+    expect(profilePosts(), ['POST /Moonfin/Settings/Profile/mobile']);
+  });
+
+  test('a queued edit cannot follow a different account or server', () async {
+    await service.pullLatestSettings(client);
+    await prefs.set(UserPreferences.use24HourClock, true);
+    when(() => client.userId).thenReturn('user2');
+    await service.pushSettings(client);
+    await settle();
+    expect(profilePosts(), isEmpty);
+
+    await service.pullLatestSettings(client);
+    await prefs.set(UserPreferences.use24HourClock, false);
+    when(() => client.baseUrl).thenReturn('http://another.test');
+    await service.pushSettings(client);
+    expect(profilePosts(), isEmpty);
+  });
+
+  test('a read for the previous user cannot arm a new session', () async {
+    adapter.onRead = () => when(() => client.userId).thenReturn('user2');
+    await service.pullLatestSettings(client);
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+    expect(profilePosts(), isEmpty);
+  });
+
+  test('signing back in cannot reuse a read from before logout', () async {
+    adapter.onRead = () {
+      service.resetState();
+      adapter.onRead = null;
+    };
+    final read = await service.pullSettingsForProfile(client, profile: 'mobile');
+    expect(read, isFalse);
+    await service.refreshAvailability(client);
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+    expect(profilePosts(), isEmpty);
+  });
+
+  test('losing the device signal blocks a pending mobile upload', () async {
+    await service.pullLatestSettings(client);
+    await prefs.set(UserPreferences.use24HourClock, true);
+    PlatformDetection.setTvMode(null);
+    await service.pushSettings(client);
+    await settle();
+    expect(profilePosts(), isEmpty);
+  });
+
+  test('an explicit profile copy does not authorize automatic uploads', () async {
+    await service.pushSettingsForProfile(client, profile: 'mobile', force: true);
+    expect(profilePosts(), ['POST /Moonfin/Settings/Profile/mobile']);
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+    expect(profilePosts(), hasLength(1));
+  });
+
+  test('an Android engine with no TV signal cannot sync a guessed layout', () async {
+    PlatformDetection.setTvMode(null);
+    expect(service.syncProfile, 'mobile');
+    await service.pullLatestSettings(client);
+    await service.pushSettingsForProfile(client, profile: 'mobile', force: true);
+    expect(adapter.requests.where((s) => s.contains('/Settings/')), isEmpty);
+
+    PlatformDetection.setTvMode(true);
+    await service.pullLatestSettings(client);
+    adapter.requests.clear();
+    await prefs.set(UserPreferences.use24HourClock, true);
+    await service.pushSettings(client);
+    expect(profilePosts(), ['POST /Moonfin/Settings/Profile/tv']);
+
+    PlatformDetection.setTvMode(false);
+    await service.pushSettings(client);
+    expect(profilePosts(), ['POST /Moonfin/Settings/Profile/tv']);
   });
 
   group('sync profile', () {
@@ -163,13 +277,18 @@ void main() {
       expect(profilePosts(), isEmpty);
     });
 
-    test('a picked profile is stored and takes the next push', () async {
+    test('a picked profile takes edits only after its own read', () async {
+      await service.pullLatestSettings(client);
       await service.setSyncProfile('global');
 
       expect(prefs.get(UserPreferences.pluginSyncProfile), 'global');
       expect(service.syncProfile, 'global');
 
       await prefs.set(UserPreferences.use24HourClock, true);
+      await service.pushSettings(client);
+      expect(profilePosts(), isEmpty);
+      await service.pullLatestSettings(client);
+      await prefs.set(UserPreferences.use24HourClock, false);
       await settle();
 
       expect(profilePosts(), ['POST /Moonfin/Settings/Profile/global']);

@@ -39,6 +39,8 @@ import '../../util/signed_in_server_features.dart';
 
 enum _PluginAvailabilityStatus { available, unavailable, unknown }
 
+typedef _ProfileKey = ({String server, String? user, String profile, int session});
+
 /// Bounds for the plugin's own requests.
 ///
 /// Without them the socket falls back to whatever the system allows, which is
@@ -258,10 +260,11 @@ class PluginSyncService extends ChangeNotifier {
   Timer? _pushDebounceTimer;
   static const _pushDebounce = Duration(milliseconds: 1000);
 
-  /// Profile JSON as last pushed to, or applied from, each server and profile.
-  /// A push whose payload matches its entry is skipped, which is what stops an
-  /// applied profile from echoing back up to the server.
-  final Map<String, String> _lastSyncedProfileJson = {};
+  // Preferences on disk are shared by a user's device profiles. Only the
+  // profile we actually applied can be the baseline for automatic uploads.
+  _ProfileKey? _loadedProfile;
+  String? _lastSyncedProfileJson;
+  int _session = 0;
 
   /// Set while sign-in is still working out what the server holds.
   bool _readingProfileOnSignIn = false;
@@ -314,8 +317,20 @@ class PluginSyncService extends ChangeNotifier {
     return normalized.replaceAll(RegExp(r'[^a-z0-9]+'), '_');
   }
 
-  String _snapshotKey(MediaServerClient client, String profile) =>
-      '${_serverSyncKey(client)}/$profile';
+  _ProfileKey _profileKey(MediaServerClient client, String profile) => (
+    server: client.baseUrl.trim(),
+    user: client.userId,
+    profile: profile,
+    session: _session,
+  );
+
+  void _forgetProfile() {
+    _session++;
+    _readingProfileOnSignIn = false;
+    _pushDebounceTimer?.cancel();
+    _loadedProfile = null;
+    _lastSyncedProfileJson = null;
+  }
 
   dynamic _readValue(Map<String, dynamic> data, String key) {
     if (data.containsKey(key)) {
@@ -353,13 +368,12 @@ class PluginSyncService extends ChangeNotifier {
     bool keepIncompleteRecordings = false,
   }) {
     _syncRetryTimer?.cancel();
-    _signInSettingsRead.clear();
     if (stopStream) {
+      // A routine availability ping keeps the session and its baseline.
+      _signInSettingsRead.clear();
+      _forgetProfile();
       _stopSettingsStream();
     }
-    // A snapshot describes the server state of the session being torn down, so
-    // keeping it could wrongly suppress the next user's first push.
-    _lastSyncedProfileJson.clear();
     _pluginAvailable = false;
     _pluginVersion = null;
     _seerrUrl = null;
@@ -556,7 +570,7 @@ class PluginSyncService extends ChangeNotifier {
       notifyListeners();
       return _PluginAvailabilityStatus.available;
     } catch (_) {
-      resetState(notify: false);
+      resetState(notify: false, stopStream: false);
       return _PluginAvailabilityStatus.unknown;
     }
   }
@@ -634,15 +648,8 @@ class PluginSyncService extends ChangeNotifier {
   Future<void> setSyncProfile(String profile) async {
     if (!supportedProfiles.contains(profile)) return;
     if (profile == syncProfile) return;
-    // Picking only changes where sync points. Without a snapshot the next
-    // preference write of any kind would push this device's settings over the
-    // picked profile, so only a real settings edit sends anything.
-    if (GetIt.instance.isRegistered<MediaServerClient>()) {
-      final client = GetIt.instance<MediaServerClient>();
-      _lastSyncedProfileJson[_snapshotKey(client, profile)] = jsonEncode(
-        _buildProfileFromLocal(),
-      );
-    }
+    // Pointing at a different profile does not mean we have loaded it.
+    _forgetProfile();
     if (profile == _profileName) {
       await _prefs.removePreference(UserPreferences.pluginSyncProfile);
     } else {
@@ -665,6 +672,9 @@ class PluginSyncService extends ChangeNotifier {
   }
 
   Future<void> syncOnLogin(MediaServerClient client, {String? serverId}) async {
+    _forgetProfile();
+    final target = _profileKey(client, syncProfile);
+    bool current() => target == _profileKey(client, syncProfile);
     _readingProfileOnSignIn = true;
     final userKey = _userSyncKey(client, serverId: serverId);
     _signInSettingsRead.remove(userKey);
@@ -672,8 +682,10 @@ class PluginSyncService extends ChangeNotifier {
     try {
       _activeThemeCacheServerId = serverId;
       await _hydrateCachedThemes(client, serverId: serverId);
+      if (!current()) return;
 
       final availability = await _refreshAvailabilityStatus(client);
+      if (!current()) return;
       if (availability == _PluginAvailabilityStatus.available) {
         _syncRetryCount = 0;
       }
@@ -681,6 +693,7 @@ class PluginSyncService extends ChangeNotifier {
 
       // Reads the cache first, so messages are there even with no connection.
       await _messages?.refresh(client, serverId: serverId);
+      if (!current()) return;
 
       final syncInitializedPref =
           UserPreferences.pluginSyncInitializedForServer(
@@ -692,16 +705,18 @@ class PluginSyncService extends ChangeNotifier {
           // Themes and the stream run with sync off too. Only the settings
           // wait on the sync switch.
           await _refreshCustomThemes(client, serverId: serverId);
+          if (!current()) return;
 
           if (syncEnabled) {
-            final profile = syncProfile;
-            final resolved = await _fetchResolvedProfile(client, profile);
-            if (resolved != null) {
-              await _applyServerSettings(client, profile, resolved);
+            final resolved = await _fetchResolvedProfile(client, target.profile);
+            if (!current()) return;
+            if (resolved != null &&
+                _prefs.get(UserPreferences.pluginSyncEnabled)) {
+              await _applyServerSettings(client, target, resolved);
             }
           }
 
-          unawaited(_startSettingsStream(client));
+          if (current()) unawaited(_startSettingsStream(client));
         }
         if (!syncEnabled ||
             availability == _PluginAvailabilityStatus.unavailable) {
@@ -728,23 +743,23 @@ class PluginSyncService extends ChangeNotifier {
 
       await _refreshCustomThemes(client, serverId: serverId);
 
-      final profile = syncProfile;
-      final resolved = await _fetchResolvedProfile(client, profile);
-      if (resolved == null) {
-        return;
-      }
+      if (!current()) return;
+      final resolved = await _fetchResolvedProfile(client, target.profile);
+      if (resolved == null || !current()) return;
 
       await _prefs.set(UserPreferences.pluginSyncEnabled, true);
 
-      await _applyServerSettings(client, profile, resolved);
+      if (!await _applyServerSettings(client, target, resolved)) return;
       await _prefs.set(syncInitializedPref, true);
-      unawaited(_startSettingsStream(client));
+      if (current()) unawaited(_startSettingsStream(client));
     } catch (_) {
-      resetState();
+      if (current()) resetState();
     } finally {
-      _readingProfileOnSignIn = false;
-      // A retry reads them later, so the wait isn't over yet.
-      if (!retrying) _signInSettingsRead.add(userKey);
+      if (target.session == _session) {
+        _readingProfileOnSignIn = false;
+        // A retry reads them later, so the wait isn't over yet.
+        if (!retrying && current()) _signInSettingsRead.add(userKey);
+      }
     }
   }
 
@@ -1063,39 +1078,42 @@ class PluginSyncService extends ChangeNotifier {
     MediaServerClient client, {
     bool force = false,
   }) async {
-    await pushSettingsForProfile(
-      client,
-      profile: syncProfile,
-      force: force,
-    );
+    final profile = syncProfile;
+    if (_loadedProfile != _profileKey(client, profile)) return;
+    await pushSettingsForProfile(client, profile: profile, force: force);
   }
 
-  /// [force] skips the identity check, since an explicit push means overwrite
-  /// whatever the server holds. The snapshot only proves what this device sent
-  /// last, not what another device has written since.
+  /// Only an explicit upload from the profile picker can seed an unread
+  /// profile. Background work (including migrations) must have a baseline.
   Future<void> pushSettingsForProfile(
     MediaServerClient client, {
     required String profile,
     bool force = false,
   }) async {
-    if (PreviewMode.active) return;
-    if (!_pluginAvailable) return;
-    if (!_prefs.get(UserPreferences.pluginSyncEnabled)) return;
-
     if (!supportedProfiles.contains(profile)) return;
+    final target = _profileKey(client, profile);
+    bool canSend() =>
+        !PreviewMode.active &&
+        PlatformDetection.hasKnownFormFactor &&
+        target.user?.isNotEmpty == true &&
+        _pluginAvailable &&
+        _prefs.get(UserPreferences.pluginSyncEnabled) &&
+        !_isSyncingFromServer &&
+        target == _profileKey(client, profile) &&
+        (force || _loadedProfile == target);
+    if (!canSend()) return;
 
     try {
       final payloadProfile = _buildProfileFromLocal();
       final ep = await moonbaseEndpoint(client, _dio);
-      if (ep == null) return;
+      if (ep == null || !canSend()) return;
       final headers = ep.headers;
 
       // Pushing a payload the server already has makes the plugin broadcast a
       // settingsUpdated event straight back at this device, and the resulting
       // apply and push echo never converges on its own.
-      final snapshotKey = _snapshotKey(client, profile);
       final payloadJson = jsonEncode(payloadProfile);
-      if (!force && _lastSyncedProfileJson[snapshotKey] == payloadJson) {
+      if (!force && _lastSyncedProfileJson == payloadJson) {
         return;
       }
 
@@ -1107,7 +1125,9 @@ class PluginSyncService extends ChangeNotifier {
         ),
       );
       // Only after the POST lands, so a failed push retries on the next change.
-      _lastSyncedProfileJson[snapshotKey] = payloadJson;
+      if (_loadedProfile == target && canSend()) {
+        _lastSyncedProfileJson = payloadJson;
+      }
     } catch (_) {}
   }
 
@@ -1469,22 +1489,27 @@ class PluginSyncService extends ChangeNotifier {
     }
     if (!_prefs.get(UserPreferences.pluginSyncEnabled)) return;
 
-    final profile = syncProfile;
-    if (_hasUnsentSettings(client, profile)) {
+    final target = _profileKey(client, syncProfile);
+    if (_hasUnsentSettings(target)) {
       _pushDebounceTimer?.cancel();
       await pushSettings(client);
     }
-    final resolved = await _fetchResolvedProfile(client, profile);
+    if (target != _profileKey(client, syncProfile)) return;
+    final resolved = await _fetchResolvedProfile(client, target.profile);
     // Checked after the read, so a change made while it ran is kept too.
-    if (resolved == null || _hasUnsentSettings(client, profile)) return;
-    await _applyServerSettings(client, profile, resolved);
+    if (resolved == null ||
+        target != _profileKey(client, syncProfile) ||
+        !_prefs.get(UserPreferences.pluginSyncEnabled) ||
+        _hasUnsentSettings(target)) {
+      return;
+    }
+    if (!await _applyServerSettings(client, target, resolved)) return;
     notifyListeners();
   }
 
-  bool _hasUnsentSettings(MediaServerClient client, String profile) {
-    final synced = _lastSyncedProfileJson[_snapshotKey(client, profile)];
-    return synced != null && synced != jsonEncode(_buildProfileFromLocal());
-  }
+  bool _hasUnsentSettings(_ProfileKey target) =>
+      _loadedProfile == target &&
+      _lastSyncedProfileJson != jsonEncode(_buildProfileFromLocal());
 
   Future<bool> pullSettingsForProfile(
     MediaServerClient client, {
@@ -1494,15 +1519,13 @@ class PluginSyncService extends ChangeNotifier {
       if (!supportedProfiles.contains(profile)) return false;
       if (!_pluginAvailable) return false;
 
+      final target = _profileKey(client, profile);
       await _refreshCustomThemes(client);
 
+      if (target != _profileKey(client, profile)) return false;
       final resolved = await _fetchResolvedProfile(client, profile);
-      if (resolved == null) {
-        return false;
-      }
-      await _applyServerSettings(client, profile, resolved);
-
-      return true;
+      if (resolved == null) return false;
+      return await _applyServerSettings(client, target, resolved);
     } catch (_) {
       return false;
     }
@@ -1520,9 +1543,11 @@ class PluginSyncService extends ChangeNotifier {
     if (!_pluginAvailable) return false;
     if (!_prefs.get(UserPreferences.pluginSyncEnabled)) return false;
     if (!supportedProfiles.contains(profile)) return false;
+    if (!PlatformDetection.hasKnownFormFactor) return false;
 
+    final target = _profileKey(client, profile);
     final ep = await moonbaseEndpoint(client, _dio);
-    if (ep == null) return false;
+    if (ep == null || target != _profileKey(client, profile)) return false;
     final headers = ep.headers;
 
     // A push queued by an earlier edit would put the old settings back moments
@@ -1540,13 +1565,8 @@ class PluginSyncService extends ChangeNotifier {
       return false;
     }
 
-    // Nothing this device sent still stands, so a later push must not be
-    // skipped for matching a snapshot the server no longer holds.
-    if (profile == 'global') {
-      _lastSyncedProfileJson.clear();
-    } else {
-      _lastSyncedProfileJson.remove(_snapshotKey(client, profile));
-    }
+    if (target != _profileKey(client, profile)) return false;
+    _forgetProfile();
 
     await _restoreLocalDefaults();
 
@@ -1658,6 +1678,9 @@ class PluginSyncService extends ChangeNotifier {
     MediaServerClient client,
     String profile,
   ) async {
+    // Reading a guessed mobile profile on a headless TV would also change
+    // the device's cached TV preferences.
+    if (!PlatformDetection.hasKnownFormFactor) return null;
     final ep = await moonbaseEndpoint(client, _dio);
     if (ep == null) return null;
     final headers = ep.headers;
@@ -2020,11 +2043,18 @@ class PluginSyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _applyServerSettings(
+  Future<bool> _applyServerSettings(
     MediaServerClient client,
-    String profile,
+    _ProfileKey target,
     Map<String, dynamic> resolved,
   ) async {
+    bool current() =>
+        PlatformDetection.hasKnownFormFactor &&
+        target == _profileKey(client, target.profile);
+    if (!current() || _isSyncingFromServer) return false;
+    _pushDebounceTimer?.cancel();
+    _loadedProfile = null;
+    _lastSyncedProfileJson = null;
     // Batched so the dozens of pref writes below collapse into one listener
     // notification instead of one per key. Every notification makes the nav
     // chrome reload its libraries from the server.
@@ -2041,16 +2071,19 @@ class PluginSyncService extends ChangeNotifier {
     } finally {
       _isSyncingFromServer = false;
     }
+    if (!current()) return false;
     _findMissingCustomTheme();
 
     // Local now matches the server for every synced field, so a later push of
     // this same payload is the echo of this apply and gets skipped.
     try {
-      _lastSyncedProfileJson[_snapshotKey(client, profile)] = jsonEncode(
-        _buildProfileFromLocal(),
-      );
-    } catch (_) {}
+      _lastSyncedProfileJson = jsonEncode(_buildProfileFromLocal());
+      _loadedProfile = target;
+    } catch (_) {
+      return false;
+    }
     await _carryTvDownloadOptIn(client);
+    return current();
   }
 
   /// Runs [UserPreferences.carryTvDownloadOptIn] for the active account once
@@ -3079,32 +3112,27 @@ class PluginSyncService extends ChangeNotifier {
   }
 
   void _onPrefsChanged() {
-    if (_isSyncingFromServer) return;
-    if (!_pluginAvailable || !_prefs.get(UserPreferences.pluginSyncEnabled)) {
-      return;
-    }
     _pushDebounceTimer?.cancel();
-    _pushDebounceTimer = Timer(_pushDebounce, _pushWhenProfileRead);
-  }
-
-  /// Sends the pending change once sign-in knows what the server holds.
-  ///
-  /// Sign-in reads the server profile behind the calls ahead of it, so a change
-  /// made in that window would write local state over the stored profile and
-  /// take the rows it defines with it. Waiting keeps the change.
-  void _pushWhenProfileRead() {
-    if (_readingProfileOnSignIn) {
-      _pushDebounceTimer = Timer(_pushDebounce, _pushWhenProfileRead);
+    if (_isSyncingFromServer || _loadedProfile == null) return;
+    if (!_prefs.get(UserPreferences.pluginSyncEnabled)) {
+      _forgetProfile();
       return;
     }
+    if (!_pluginAvailable || !PlatformDetection.hasKnownFormFactor) return;
     final client = GetIt.instance.isRegistered<MediaServerClient>()
         ? GetIt.instance<MediaServerClient>()
         : null;
-    if (client != null &&
-        client.accessToken != null &&
-        client.accessToken!.isNotEmpty) {
-      pushSettings(client);
-    }
+    if (client == null) return;
+    final target = _profileKey(client, syncProfile);
+    if (target != _loadedProfile) return;
+    _pushDebounceTimer = Timer(_pushDebounce, () {
+      if (target == _loadedProfile &&
+          GetIt.instance.isRegistered<MediaServerClient>() &&
+          identical(client, GetIt.instance<MediaServerClient>()) &&
+          client.accessToken?.isNotEmpty == true) {
+        unawaited(pushSettings(client));
+      }
+    });
   }
 
 
@@ -3154,7 +3182,7 @@ class PluginSyncService extends ChangeNotifier {
   @override
   void dispose() {
     _prefs.removeListener(_onPrefsChanged);
-    _pushDebounceTimer?.cancel();
+    _forgetProfile();
     _syncRetryTimer?.cancel();
     _stopSettingsStream();
     unawaited(_seerrNotifications.close());

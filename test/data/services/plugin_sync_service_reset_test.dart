@@ -11,6 +11,7 @@ import 'package:moonfin/data/services/incomplete_recordings_service.dart';
 import 'package:moonfin/data/services/plugin_sync_service.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -90,6 +91,8 @@ class _RecordingAdapter implements HttpClientAdapter {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => PlatformDetection.setTvMode(false));
+  tearDownAll(() => PlatformDetection.setTvMode(null));
 
   late _RecordingAdapter adapter;
   late UserPreferences prefs;
@@ -118,6 +121,7 @@ void main() {
 
     client = _MockClient();
     when(() => client.baseUrl).thenReturn('http://plugin.test');
+    when(() => client.userId).thenReturn('user1');
     when(() => client.accessToken).thenReturn('token');
     when(() => client.serverType).thenReturn(ServerType.jellyfin);
     when(() => client.deviceInfo).thenReturn(
@@ -190,7 +194,7 @@ void main() {
   });
 
   test('an edit after a reset still reaches the server', () async {
-    await service.resetProfileToDefaults(client, profile: 'desktop');
+    await service.resetProfileToDefaults(client, profile: service.syncProfile);
 
     await prefs.set(UserPreferences.use24HourClock, true);
     await settle();
@@ -198,18 +202,14 @@ void main() {
     expect(postCount(), 1);
   });
 
-  test('the snapshot of the deleted profile stops suppressing', () async {
-    // Pushed while everything is still at its default, so the payload the
-    // reset leaves behind is the one already recorded. Only clearing the
-    // snapshot lets the push below through.
-    await service.pushSettingsForProfile(client, profile: 'desktop');
-    expect(postCount(), 1);
+  test('a failed read after a reset cannot upload local defaults', () async {
+    await service.pullSettingsForProfile(client, profile: 'desktop');
 
     adapter.failResolved = true;
     await service.resetProfileToDefaults(client, profile: 'desktop');
     await service.pushSettingsForProfile(client, profile: 'desktop');
 
-    expect(postCount(), 2);
+    expect(postCount(), 0);
   });
 
   test('a refused delete leaves the settings alone', () async {
