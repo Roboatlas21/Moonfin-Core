@@ -611,6 +611,23 @@ class LiveTvGuideViewModel extends ChangeNotifier {
       _favoritesRestoreScope?.$2 == _listingRevision &&
       _favoritesRestoreScope?.$3 == _categoryRequest;
 
+  Future<void> _ensureFavoriteListings(bool Function() isCurrent) async {
+    List<String> missingFavorites() => [
+      for (final channel in filteredChannels)
+        if (!_programsLoadedWindows.containsKey(channel.id)) channel.id,
+    ];
+    // A shared request can finish without loading its channels.
+    var missing = missingFavorites();
+    for (var i = 0; i < 2 && missing.isNotEmpty; i++) {
+      await ensureProgramsForChannels(missing, isCurrent: isCurrent);
+      if (!isCurrent()) return;
+      missing = missingFavorites();
+    }
+    if (missing.isNotEmpty) {
+      throw StateError('Favorite listings did not finish loading');
+    }
+  }
+
   Future<void> _restoreFavoriteListings({bool reportError = true}) async {
     final load = _loadGeneration;
     final scope = (_programGeneration, _listingRevision, _categoryRequest);
@@ -621,21 +638,9 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         scope.$2 == _listingRevision &&
         scope.$3 == _categoryRequest;
     bool ownsRestore() => sameSelection() && scope.$1 == _programGeneration;
-    List<String> missingFavorites() => [
-      for (final channel in filteredChannels)
-        if (!_programsLoadedWindows.containsKey(channel.id)) channel.id,
-    ];
     try {
-      // The previous search can finish a shared request without loading it.
-      var missing = missingFavorites();
-      for (var i = 0; i < 2 && missing.isNotEmpty; i++) {
-        await ensureProgramsForChannels(missing, isCurrent: ownsRestore);
-        if (!ownsRestore()) return;
-        missing = missingFavorites();
-      }
-      if (missing.isNotEmpty) {
-        throw StateError('Favorite listings did not finish loading');
-      }
+      await _ensureFavoriteListings(ownsRestore);
+      if (!ownsRestore()) return;
       if (_listingLoadError != null) {
         _listingLoadError = null;
         _notifyListeners();
@@ -663,10 +668,7 @@ class LiveTvGuideViewModel extends ChangeNotifier {
         _filter == GuideFilter.favorites;
     while (current()) {
       final scope = _listingScope;
-      await ensureProgramsForChannels(
-        filteredChannels.map((c) => c.id).toList(),
-        isCurrent: () => current() && scope == _listingScope,
-      );
+      await _ensureFavoriteListings(() => current() && scope == _listingScope);
       if (scope == _listingScope) return;
     }
   }

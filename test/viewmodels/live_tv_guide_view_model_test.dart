@@ -1318,6 +1318,40 @@ void main() {
     expect(requests.skip(1), [['c50'], ['new']]);
   });
 
+  for (final reload in [false, true]) {
+    test('Favorites retries a failed shared request during opening or reload (reload: $reload)', () async {
+      _stubChannels(liveTv, _numberedChannels(60, favorites: {59}));
+      final vm = reload
+          ? await loadGuide(filter: favoritesFilter, sortBy: ChannelSortBy.number)
+          : makeGuide(sortBy: ChannelSortBy.number);
+      await pumpEventQueue();
+      final firstPage = Completer<void>();
+      final favorites = Completer<void>();
+      final requests = stubPages((ids, page) async {
+        if (page == 1) await firstPage.future;
+        if (page == 2) {
+          await favorites.future;
+          throw TimeoutException('shared favorites');
+        }
+      });
+      final loading = reload ? vm.shiftWindow(const Duration(hours: 1)) : vm.load();
+      await pumpEventQueue();
+      if (!reload) vm.setFilter(GuideFilter.favorites);
+      syncFavorite(vm, 'c58', true);
+      await pumpEventQueue();
+      expect(requests.last, ['c58', 'c59']);
+      firstPage.complete();
+      await pumpEventQueue();
+      favorites.complete();
+      await loading;
+
+      expectGuide(vm, favoritesFilter, ids: ['c58', 'c59']);
+      expect(requests.skip(1), [['c58', 'c59'], ['c58', 'c59']]);
+      expect(vm.hasProgramsFor('c58'), isTrue);
+      expect(vm.hasProgramsFor('c59'), isTrue);
+    });
+  }
+
   test('a synced favorite clears Retry only after all Favorites have listings', () async {
     stubGroups(_numberedChannels(3, favorites: {1}), groups: {'c0': {'Local'}});
     var attempts = 0;
