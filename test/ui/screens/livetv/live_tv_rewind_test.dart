@@ -1863,6 +1863,21 @@ void main() {
     });
   }
 
+  testTvPlayer('Stop leaves playback from the schedule Back button', (tester) async {
+    stubChannels();
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    final router = await pumpRoutedPlayer(tester, Destinations.home);
+    await pressUnmapped(tester, LogicalKeyboardKey.guide);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideScheduleBack');
+    await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+    await tester.pumpAndSettle();
+    expect(manager.stops, 1);
+    expect(topLocation(router), Destinations.home);
+  });
+
   testWidgets('Stop leaves even with the channel list open', (tester) async {
     stubChannels();
     final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);

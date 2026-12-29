@@ -438,6 +438,43 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('the selected listing stays visible when an earlier show ends', (
+      tester,
+    ) async {
+      final start = DateTime(2026, 1, 10, 10);
+      var now = start;
+      programs = [
+        for (var i = 0; i < 20; i++)
+          {
+            ..._programRaw(
+              channelId: 'A',
+              start: start.add(Duration(minutes: 10 * i)),
+              end: start.add(Duration(minutes: 10 * (i + 1))),
+            ),
+            'Id': 'show-$i',
+            'Name': 'Listing $i',
+          },
+      ];
+      await pumpGuide(tester, now: () => now);
+      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      for (var i = 0; i < 19; i++) {
+        await press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      for (var i = 0; i < 12; i++) {
+        await press(tester, LogicalKeyboardKey.arrowUp);
+      }
+      final list = find.byType(ListView);
+      final title = find.descendant(of: list, matching: find.text('Listing 7'));
+      expect(title.hitTestable(), findsOneWidget);
+      now = start.add(const Duration(minutes: 11));
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+      expect(title.hitTestable(), findsOneWidget);
+      expect(_nodeLabelled(tester, 'GuideSchedule').hasPrimaryFocus, isTrue);
+    });
+
     testWidgets('phones still use the existing Now and Next cards', (
       tester,
     ) async {

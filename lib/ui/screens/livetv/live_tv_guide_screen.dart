@@ -432,6 +432,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _scheduleReanchor();
     _displayClockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (!mounted) return;
+      if (_scheduleChannelId case final id?) _refreshScheduleSelection(id);
       setState(() {});
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -546,11 +547,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           !_vm.filteredChannels.any((channel) => channel.id == id)) {
         _closeSchedule();
       } else {
-        final programs = _schedulePrograms(id);
-        final selected = _focusedProgram.value?.id;
-        _focusedProgram.value =
-            programs.where((p) => p.id == selected).firstOrNull ??
-            programs.firstOrNull;
+        _refreshScheduleSelection(id);
         if (_scheduleFocus.hasFocus && !_scheduleBackFocus.hasFocus) {
           _focusSchedule(id);
         }
@@ -3334,6 +3331,37 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         .toList();
   }
 
+  void _refreshScheduleSelection(String id) {
+    final programs = _schedulePrograms(id);
+    final selected = _focusedProgram.value?.id;
+    final index = max(0, programs.indexWhere((p) => p.id == selected));
+    _focusedProgram.value = programs.elementAtOrNull(index);
+    if (programs.isEmpty || !_scheduleScroll.hasClients) return;
+    final program = programs[index];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _scheduleChannelId != id || _focusedProgram.value != program) {
+        return;
+      }
+      _revealScheduleRow(index);
+    });
+  }
+
+  double get _scheduleRowHeight => _layoutProfile.rowHeight + 8;
+
+  void _revealScheduleRow(int index) {
+    if (!_scheduleScroll.hasClients) return;
+    final position = _scheduleScroll.position;
+    if (!position.hasContentDimensions) return;
+    final height = _scheduleRowHeight;
+    final top = index * height;
+    final bottom = top + height - position.viewportDimension;
+    final offset = position.viewportDimension < height
+        ? top
+        : position.pixels.clamp(bottom, top);
+    final target = offset.clamp(0.0, position.maxScrollExtent);
+    if (target != position.pixels) _scheduleScroll.jumpTo(target);
+  }
+
   void _openSchedule(GuideChannel channel) {
     _onNavigationKey();
     _scheduleChannelId = channel.id;
@@ -3378,7 +3406,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final selected = programs
         .indexWhere((p) => p.id == _focusedProgram.value?.id)
         .clamp(0, programs.length);
-    final height = _layoutProfile.rowHeight + 8;
     final channel = _vm.channelForId(id);
     final now = widget.now();
     final state = _vm.loadStateFor(id);
@@ -3403,9 +3430,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
         if (_scheduleBackFocus.hasFocus) {
           if (key.isUpKey) _focusSchedule(id);
-          return KeyEventResult.handled;
+          return key.isUpKey || key.isDownKey
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored;
         }
-        if (key.isDownKey && (programs.isEmpty || selected == programs.length - 1)) {
+        if (key.isDownKey &&
+            (programs.isEmpty || selected == programs.length - 1)) {
           _scheduleBackFocus.requestFocus();
           return KeyEventResult.handled;
         }
@@ -3417,15 +3447,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           );
           if (index == selected) return KeyEventResult.handled;
           setState(() => _focusedProgram.value = programs[index]);
-          if (_scheduleScroll.hasClients) {
-            final position = _scheduleScroll.position;
-            final top = index * height;
-            final bottom = top + height - position.viewportDimension;
-            final offset = position.viewportDimension < height
-                ? top
-                : position.pixels.clamp(bottom, top);
-            _scheduleScroll.jumpTo(offset.clamp(0.0, position.maxScrollExtent));
-          }
+          _revealScheduleRow(index);
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -3487,7 +3509,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                   )
                 : ListView.builder(
                     controller: _scheduleScroll,
-                    itemExtent: height,
+                    itemExtent: _scheduleRowHeight,
                     itemCount: programs.length,
                     itemBuilder: (context, index) {
                       final program = programs[index];
