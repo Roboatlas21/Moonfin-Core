@@ -3490,78 +3490,83 @@ void main() {
     expect(_focusedLabel(), 'GuideFilter:0');
   });
 
-  testWidgets('without recording permission the controls end at the calendar', (
-    tester,
-  ) async {
-    await pumpGuide(tester, canManageLiveTv: false);
-    expect(find.byIcon(Icons.fiber_dvr), findsNothing);
+  group('TV guide controls', () {
+    setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.tv));
+    tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
 
-    _nodeLabelled(tester, 'GuideWindowBar:4').requestFocus();
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    expect(_focusedLabel(), 'GuideWindowBar:4');
+    testWidgets('without recording permission the controls end at the calendar', (
+      tester,
+    ) async {
+      await pumpGuide(tester, canManageLiveTv: false);
+      expect(find.byIcon(Icons.fiber_dvr), findsNothing);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
-    expect(_focusedLabel(), 'GuideChannel:0');
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pumpAndSettle();
-    expect(_focusedLabel(), 'GuideWindowBar:4');
-  });
-
-  testWidgets('the controls row is one horizontal run and descends to the '
-      'channel column', (tester) async {
-    await pumpGuide(tester, canManageLiveTv: true);
-    expect(find.byIcon(Icons.fiber_dvr), findsOneWidget);
-
-    _nodeLabelled(tester, 'GuideWindowBar:0').requestFocus();
-    await tester.pumpAndSettle();
-
-    // Every button from the window chevrons through to Recordings.
-    for (var index = 1; index <= 5; index++) {
+      _nodeLabelled(tester, 'GuideWindowBar:4').requestFocus();
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
-      expect(_focusedLabel(), 'GuideWindowBar:$index');
-    }
-    // The right-hand end refuses rather than escaping the row.
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    expect(_focusedLabel(), 'GuideWindowBar:5');
+      expect(_focusedLabel(), 'GuideWindowBar:4');
 
-    for (var index = 4; index >= 0; index--) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
-      expect(_focusedLabel(), 'GuideWindowBar:$index');
-    }
+      expect(_focusedLabel(), 'GuideChannel:0');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(_focusedLabel(), 'GuideWindowBar:4');
+    });
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
-    expect(_focusedLabel(), 'GuideChannel:0');
+    testWidgets('the controls row is one horizontal run and descends to the '
+        'channel column', (tester) async {
+      await pumpGuide(tester, canManageLiveTv: true);
+      expect(find.byIcon(Icons.fiber_dvr), findsOneWidget);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.mediaFastForward);
-    await _pumpFrames(tester);
-    expect(_focusedLabel(), startsWith('GuideChannel:'));
-    final pagedRow = int.parse(_focusedLabel()!.split(':').last);
-    expect(pagedRow, greaterThan(0));
+      _nodeLabelled(tester, 'GuideWindowBar:0').requestFocus();
+      await tester.pumpAndSettle();
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.mediaRewind);
-    await _pumpFrames(tester);
-    expect(_focusedLabel(), 'GuideChannel:0');
+      // Every button from the window chevrons through to Recordings.
+      for (var index = 1; index <= 5; index++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(_focusedLabel(), 'GuideWindowBar:$index');
+      }
+      // The right-hand end refuses rather than escaping the row.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(_focusedLabel(), 'GuideWindowBar:5');
 
-    final anchorMinutes = await establishAnchor(tester);
-    final offsets = _horizontalOffsets(tester);
-    await tester.sendKeyEvent(LogicalKeyboardKey.mediaFastForward);
-    await _pumpFrames(tester);
-    expect(_focusedCell()!.row, pagedRow);
-    expect(_focusedCell()!.index, _cellIndexForRow(pagedRow, anchorMinutes));
-    expect(_horizontalOffsets(tester), offsets);
+      for (var index = 4; index >= 0; index--) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(_focusedLabel(), 'GuideWindowBar:$index');
+      }
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.mediaRewind);
-    await _pumpFrames(tester);
-    expect(_focusedCell()!.row, 0);
-    expect(_focusedCell()!.index, _cellIndexForRow(0, anchorMinutes));
-    expect(_horizontalOffsets(tester), offsets);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(_focusedLabel(), 'GuideChannel:0');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaFastForward);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), startsWith('GuideChannel:'));
+      final pagedRow = int.parse(_focusedLabel()!.split(':').last);
+      expect(pagedRow, greaterThan(0));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaRewind);
+      await _pumpFrames(tester);
+      expect(_focusedLabel(), 'GuideChannel:0');
+
+      final anchorMinutes = await establishAnchor(tester);
+      final offsets = _horizontalOffsets(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaFastForward);
+      await _pumpFrames(tester);
+      expect(_focusedCell()!.row, pagedRow);
+      expect(_focusedCell()!.index, _cellIndexForRow(pagedRow, anchorMinutes));
+      expect(_horizontalOffsets(tester), offsets);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaRewind);
+      await _pumpFrames(tester);
+      expect(_focusedCell()!.row, 0);
+      expect(_focusedCell()!.index, _cellIndexForRow(0, anchorMinutes));
+      expect(_horizontalOffsets(tester), offsets);
+    });
   });
 
   testWidgets(
