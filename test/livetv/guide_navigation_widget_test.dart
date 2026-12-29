@@ -645,6 +645,8 @@ void main() {
     await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:50', to: 'GuideScheduleRetry');
     expect(find.text('Failed to load'), findsOneWidget);
     expect(find.text('No program data'), findsNothing);
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideScheduleBack');
+    await press(tester, LogicalKeyboardKey.arrowUp, to: 'GuideScheduleRetry');
     await press(tester, LogicalKeyboardKey.arrowLeft, to: 'GuideChannel:50');
     await press(tester, LogicalKeyboardKey.arrowRight, to: 'GuideScheduleRetry');
     offline = false;

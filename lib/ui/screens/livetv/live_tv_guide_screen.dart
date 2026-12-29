@@ -218,6 +218,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _guideHorizontalScrollController = ScrollController();
   final _scheduleFocus = FocusNode(debugLabel: 'GuideSchedule');
   final _scheduleRetryFocus = FocusNode(debugLabel: 'GuideScheduleRetry');
+  final _scheduleBackFocus = FocusNode(debugLabel: 'GuideScheduleBack');
   final _scheduleScroll = ScrollController(keepScrollOffset: false);
   String? _scheduleChannelId;
   final _miniPlayerFocusNode = FocusNode(debugLabel: 'GuideMiniPlayer');
@@ -550,7 +551,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _focusedProgram.value =
             programs.where((p) => p.id == selected).firstOrNull ??
             programs.firstOrNull;
-        if (_scheduleFocus.hasFocus) _focusSchedule(id);
+        if (_scheduleFocus.hasFocus && !_scheduleBackFocus.hasFocus) {
+          _focusSchedule(id);
+        }
       }
     }
     if (_vm.state == GuideState.ready) _vm.scheduleBoundaryRefresh();
@@ -1388,6 +1391,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _guideHorizontalScrollController.dispose();
     _scheduleFocus.dispose();
     _scheduleRetryFocus.dispose();
+    _scheduleBackFocus.dispose();
     _scheduleScroll.dispose();
     _miniPlayerFocusNode.dispose();
     for (final node in _shortcutNodes.values) {
@@ -3383,7 +3387,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return Focus(
       focusNode: _scheduleFocus,
       onKeyEvent: (_, event) {
-        if (programs.isNotEmpty && event.logicalKey.isSelectKey) {
+        if (_scheduleFocus.hasPrimaryFocus &&
+            programs.isNotEmpty &&
+            event.logicalKey.isSelectKey) {
           return handleOneShotSelect(
             event,
             () => _showProgramDetails(programs[selected]),
@@ -3393,6 +3399,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         final key = event.logicalKey;
         if (key.isTowardStart(_timelineDirection)) {
           _closeSchedule();
+          return KeyEventResult.handled;
+        }
+        if (_scheduleBackFocus.hasFocus) {
+          if (key.isUpKey) _focusSchedule(id);
+          return KeyEventResult.handled;
+        }
+        if (key.isDownKey && (programs.isEmpty || selected == programs.length - 1)) {
+          _scheduleBackFocus.requestFocus();
           return KeyEventResult.handled;
         }
         if (programs.isEmpty) return KeyEventResult.ignored;
@@ -3516,12 +3530,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           ),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: ExcludeFocus(
-              child: _GuidePillButton(
-                icon: Icons.arrow_back,
-                label: l10n.back,
-                onPressed: _closeSchedule,
-              ),
+            child: _GuidePillButton(
+              focusNode: _scheduleBackFocus,
+              icon: Icons.arrow_back,
+              label: l10n.back,
+              onPressed: _closeSchedule,
             ),
           ),
         ],

@@ -239,7 +239,7 @@ void main() {
 
       expect(_alertDialog, findsOneWidget);
       final l10n = AppLocalizations.of(tester.element(_alertDialog));
-      expect(_primaryFocusHasText(l10n.watch), isTrue);
+      expect(Focus.of(tester.element(find.text(l10n.watch))).hasPrimaryFocus, isTrue);
       expect(_primaryFocusHasText(l10n.record), isFalse);
     },
   );
@@ -361,7 +361,7 @@ void main() {
         await press(tester, LogicalKeyboardKey.select);
         final l10n = AppLocalizations.of(tester.element(_alertDialog));
         expect(find.text(l10n.record), findsOneWidget);
-        expect(_primaryFocusHasText(l10n.watch), isTrue);
+        expect(Focus.of(tester.element(find.text(l10n.watch))).hasPrimaryFocus, isTrue);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await tester.binding.handlePopRoute();
@@ -423,6 +423,15 @@ void main() {
         await press(tester, LogicalKeyboardKey.arrowDown);
       }
       expect(find.text('Later 11'), findsNWidgets(2));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_nodeLabelled(tester, 'GuideScheduleBack').hasPrimaryFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(_nodeLabelled(tester, 'GuideSchedule').hasPrimaryFocus, isTrue);
+      expect(find.text('Later 11'), findsNWidgets(2));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.select);
+      expect(_nodeLabelled(tester, 'GuideChannel:0').hasPrimaryFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowRight);
       await press(tester, LogicalKeyboardKey.arrowLeft);
       await press(tester, LogicalKeyboardKey.arrowRight);
       expect(find.text('A show'), findsNWidgets(2));
@@ -639,8 +648,8 @@ void main() {
 
     expect(_alertDialog, findsOneWidget);
     final l10n = AppLocalizations.of(tester.element(_alertDialog));
-    expect(_primaryFocusHasText(l10n.cancelRecordingAction), isTrue);
-    expect(_primaryFocusHasText(l10n.watch), isFalse);
+    expect(Focus.of(tester.element(find.text(l10n.cancelRecordingAction))).hasPrimaryFocus, isTrue);
+    expect(Focus.of(tester.element(find.text(l10n.watch))).hasPrimaryFocus, isFalse);
   });
 
   testWidgets('a user who may not manage recordings gets no record, series or '
