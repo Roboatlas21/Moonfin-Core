@@ -459,6 +459,10 @@ void main() {
 
   group('immediate playback', () {
     setUp(() async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      addTearDown(
+        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+      );
       await GetIt.instance<UserPreferences>().set(
         UserPreferences.liveTvPlayImmediately,
         true,

@@ -642,9 +642,11 @@ void main() {
     await pumpGuide(tester, now: () => now);
     await tester.drag(channelCells.hitTestable().first, const Offset(0, -10000));
     await _pumpFrames(tester);
-    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:50', to: 'GuideSchedule');
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:50', to: 'GuideScheduleRetry');
     expect(find.text('Failed to load'), findsOneWidget);
     expect(find.text('No program data'), findsNothing);
+    await press(tester, LogicalKeyboardKey.arrowLeft, to: 'GuideChannel:50');
+    await press(tester, LogicalKeyboardKey.arrowRight, to: 'GuideScheduleRetry');
     offline = false;
     await press(tester, LogicalKeyboardKey.select, to: 'GuideSchedule');
     expect(requests.last, ['ch50']);

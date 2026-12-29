@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_hero_preview.dart';
+import 'package:moonfin/util/platform_detection.dart';
 
 void main() {
+  setUp(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.tv));
+  tearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+
   testWidgets('large text leaves the synopsis inside the TV preview', (
     tester,
   ) async {

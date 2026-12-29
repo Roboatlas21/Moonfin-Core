@@ -217,6 +217,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _timeHeaderHorizontalScrollController = ScrollController();
   final _guideHorizontalScrollController = ScrollController();
   final _scheduleFocus = FocusNode(debugLabel: 'GuideSchedule');
+  final _scheduleRetryFocus = FocusNode(debugLabel: 'GuideScheduleRetry');
   final _scheduleScroll = ScrollController(keepScrollOffset: false);
   String? _scheduleChannelId;
   final _miniPlayerFocusNode = FocusNode(debugLabel: 'GuideMiniPlayer');
@@ -549,6 +550,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _focusedProgram.value =
             programs.where((p) => p.id == selected).firstOrNull ??
             programs.firstOrNull;
+        if (_scheduleFocus.hasFocus) _focusSchedule(id);
       }
     }
     if (_vm.state == GuideState.ready) _vm.scheduleBoundaryRefresh();
@@ -1385,6 +1387,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _timeHeaderHorizontalScrollController.dispose();
     _guideHorizontalScrollController.dispose();
     _scheduleFocus.dispose();
+    _scheduleRetryFocus.dispose();
     _scheduleScroll.dispose();
     _miniPlayerFocusNode.dispose();
     for (final node in _shortcutNodes.values) {
@@ -3335,7 +3338,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _channelRailFocused.value = false;
     _focusedProgram.value = _schedulePrograms(channel.id).firstOrNull;
     setState(() {});
-    _scheduleFocus.requestFocus();
+    _focusSchedule(channel.id);
+  }
+
+  void _focusSchedule(String id) {
+    final retry = _focusedProgram.value == null &&
+        _vm.loadStateFor(id) == GuideChannelLoadState.failed;
+    final target = retry ? _scheduleRetryFocus : _scheduleFocus;
+    if (!target.hasPrimaryFocus) target.requestFocus();
   }
 
   void _closeSchedule() {
@@ -3368,17 +3378,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final channel = _vm.channelForId(id);
     final now = widget.now();
     final state = _vm.loadStateFor(id);
-    final failed = programs.isEmpty && state == GuideChannelLoadState.failed;
-    void retryPage() => unawaited(_vm.loadMorePrograms(reportListingError: true));
-
     final live = _vm.nowNextForChannel(id).now;
     final nextIndex = live == null ? 0 : 1;
     return Focus(
       focusNode: _scheduleFocus,
       onKeyEvent: (_, event) {
-        if (failed && event.logicalKey.isSelectKey) {
-          return handleOneShotSelect(event, retryPage);
-        }
         if (programs.isNotEmpty && event.logicalKey.isSelectKey) {
           return handleOneShotSelect(
             event,
@@ -3455,11 +3459,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                         children: [
                           Text(l10n.failedToLoad),
                           const SizedBox(height: 16),
-                          ExcludeFocus(
-                            child: FilledButton.icon(
-                              onPressed: retryPage,
-                              icon: const Icon(Icons.refresh),
-                              label: Text(l10n.retry),
+                          _GuidePillButton(
+                            focusNode: _scheduleRetryFocus,
+                            icon: Icons.refresh,
+                            label: l10n.retry,
+                            onPressed: () => unawaited(
+                              _vm.loadMorePrograms(reportListingError: true),
                             ),
                           ),
                         ],
