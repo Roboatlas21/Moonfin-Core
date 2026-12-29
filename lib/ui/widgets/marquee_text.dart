@@ -261,9 +261,10 @@ class _MarqueeTextState extends State<MarqueeText>
           )..layout();
           final lineHeight = linePainter.height;
           linePainter.dispose();
-          final parentHeight = constraints.maxHeight.isFinite
-              ? constraints.maxHeight
-              : lineHeight * widget.maxLines;
+          final parentHeight = math.min(
+            constraints.maxHeight,
+            lineHeight * widget.maxLines,
+          );
           final textPainter =
               TextPainter(
                 text: span,
