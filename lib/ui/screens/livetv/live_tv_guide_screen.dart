@@ -221,6 +221,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _scheduleBackFocus = FocusNode(debugLabel: 'GuideScheduleBack');
   final _scheduleScroll = ScrollController(keepScrollOffset: false);
   String? _scheduleChannelId;
+  int? _schedulePageCursor;
   final _miniPlayerFocusNode = FocusNode(debugLabel: 'GuideMiniPlayer');
   final Map<int, FocusNode> _channelFocusNodes = {};
   final Map<GuideFilter, FocusNode> _filterFocusNodes = {};
@@ -548,6 +549,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _closeSchedule();
       } else {
         _refreshScheduleSelection(id);
+        _loadSchedulePage(id);
         if (_scheduleFocus.hasFocus && !_scheduleBackFocus.hasFocus) {
           _focusSchedule(id);
         }
@@ -3371,6 +3373,19 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedProgram.value = _schedulePrograms(channel.id).firstOrNull;
     setState(() {});
     _focusSchedule(channel.id);
+    _loadSchedulePage(channel.id);
+  }
+
+  // The channel list stops requesting pages while the schedule is open.
+  // Continue only when the previous page advanced the cursor.
+  void _loadSchedulePage(String id) {
+    if (!_vm.hasMorePrograms ||
+        _vm.loadStateFor(id) != GuideChannelLoadState.loading ||
+        _schedulePageCursor == _vm.programsHighWater) {
+      return;
+    }
+    _schedulePageCursor = _vm.programsHighWater;
+    unawaited(_vm.loadMorePrograms(reportListingError: true));
   }
 
   void _focusSchedule(String id) {
@@ -3384,6 +3399,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final id = _scheduleChannelId;
     if (id == null) return;
     _scheduleChannelId = null;
+    _schedulePageCursor = null;
     _focusedProgram.value = null;
     _channelRailFocused.value = true;
     setState(() {});

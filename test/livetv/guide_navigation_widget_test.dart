@@ -630,6 +630,28 @@ void main() {
     await press(tester, LogicalKeyboardKey.pageUp, to: 'GuideChannel:0');
   });
 
+  testTvGuide('TV Now and Next loads a distant schedule while a page is pending', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    channelCount = 151;
+    final now = guideTime(15);
+    final pending = Completer<void>();
+    final requests = stubListings((ids, _) async {
+      if (ids.contains('ch50')) await pending.future;
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, now: () => now);
+    await tester.drag(channelCells.hitTestable().first, const Offset(0, -30000));
+    await _pumpFrames(tester);
+    expect(requests.last, contains('ch50'));
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:150', to: 'GuideSchedule');
+    expect(find.text('Channel 150 schedule'), findsOneWidget);
+    pending.complete();
+    await _pumpFrames(tester);
+    expect(requests.any((ids) => ids.contains('ch150')), isTrue);
+    expect(find.text('ch150 show 0'), findsWidgets);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
   testTvGuide('TV Now and Next retries a failed schedule with OK', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
     channelCount = 51;
