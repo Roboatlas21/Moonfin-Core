@@ -382,7 +382,7 @@ void main() {
         _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
         await tester.pumpAndSettle();
         await press(tester, LogicalKeyboardKey.arrowRight);
-        expect(_nodeLabelled(tester, 'GuideMiniPlayer').context, isNotNull);
+        expect(_nodeLabelled(tester, 'GuideMiniPlayer').context?.mounted, isTrue);
         await press(tester, LogicalKeyboardKey.arrowDown);
         await press(tester, LogicalKeyboardKey.select);
         final l10n = AppLocalizations.of(tester.element(_alertDialog));
@@ -473,6 +473,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(title.hitTestable(), findsOneWidget);
       expect(_nodeLabelled(tester, 'GuideSchedule').hasPrimaryFocus, isTrue);
+
+      await tester.drag(list, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      final later = find.descendant(of: list, matching: find.text('Listing 19'));
+      expect(later.hitTestable(), findsOneWidget);
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+      expect(later.hitTestable(), findsOneWidget);
     });
 
     testWidgets('phones still use the existing Now and Next cards', (

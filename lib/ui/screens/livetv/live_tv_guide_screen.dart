@@ -222,6 +222,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _scheduleScroll = ScrollController(keepScrollOffset: false);
   String? _scheduleChannelId;
   int? _schedulePageCursor;
+  int _scheduleIndex = 0;
   final _miniPlayerFocusNode = FocusNode(debugLabel: 'GuideMiniPlayer');
   final Map<int, FocusNode> _channelFocusNodes = {};
   final Map<GuideFilter, FocusNode> _filterFocusNodes = {};
@@ -3337,11 +3338,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final programs = _schedulePrograms(id);
     final selected = _focusedProgram.value?.id;
     final index = max(0, programs.indexWhere((p) => p.id == selected));
-    _focusedProgram.value = programs.elementAtOrNull(index);
-    if (programs.isEmpty || !_scheduleScroll.hasClients) return;
-    final program = programs[index];
+    final program = programs.elementAtOrNull(index);
+    final moved = index != _scheduleIndex || program?.id != selected;
+    _scheduleIndex = index;
+    _focusedProgram.value = program;
+    if (!moved || program == null || !_scheduleScroll.hasClients) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _scheduleChannelId != id || _focusedProgram.value != program) {
+      if (!mounted ||
+          _scheduleChannelId != id ||
+          _focusedProgram.value != program) {
         return;
       }
       _revealScheduleRow(index);
@@ -3367,6 +3372,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _openSchedule(GuideChannel channel) {
     _onNavigationKey();
     _scheduleChannelId = channel.id;
+    _scheduleIndex = 0;
     _selection = null;
     _focusedChannel.value = channel;
     _channelRailFocused.value = false;
@@ -3419,9 +3425,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildSchedule(String id) {
     final l10n = AppLocalizations.of(context);
     final programs = _schedulePrograms(id);
-    final selected = programs
-        .indexWhere((p) => p.id == _focusedProgram.value?.id)
-        .clamp(0, programs.length);
+    final selected = min(_scheduleIndex, max(0, programs.length - 1));
     final channel = _vm.channelForId(id);
     final now = widget.now();
     final state = _vm.loadStateFor(id);
@@ -3462,7 +3466,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             programs.length - 1,
           );
           if (index == selected) return KeyEventResult.handled;
-          setState(() => _focusedProgram.value = programs[index]);
+          setState(() {
+            _scheduleIndex = index;
+            _focusedProgram.value = programs[index];
+          });
           _revealScheduleRow(index);
           return KeyEventResult.handled;
         }
@@ -3537,7 +3544,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                           : null;
                       return GestureDetector(
                         onTap: () {
-                          setState(() => _focusedProgram.value = program);
+                          setState(() {
+                            _scheduleIndex = index;
+                            _focusedProgram.value = program;
+                          });
                           _showProgramDetails(program);
                         },
                         child: Container(
