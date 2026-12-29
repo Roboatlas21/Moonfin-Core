@@ -172,6 +172,7 @@ void main() {
   Future<void> pumpGuide(
     WidgetTester tester, {
     Size size = const Size(900, 700),
+    DateTime Function() now = DateTime.now,
     bool miniPlayerMode = false,
     ValueChanged<String>? onChannelSelected,
   }) async {
@@ -180,6 +181,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final guide = LiveTvGuideScreen(
+      now: now,
       miniPlayerMode: miniPlayerMode,
       embedded: miniPlayerMode,
       onChannelSelected: miniPlayerMode
@@ -484,6 +486,29 @@ void main() {
       ];
       final tuned = <String>[];
       await pumpGuide(tester, miniPlayerMode: true, onChannelSelected: tuned.add);
+      await pressOk(tester);
+      expect(tuned, ['cA']);
+      expect(_alertDialog, findsNothing);
+    });
+
+    testWidgets('one-click playback uses the guide clock at the start of a show', (
+      tester,
+    ) async {
+      final start = DateTime(2026, 1, 10, 10);
+      programs = [
+        _programRaw(
+          channelId: 'cA',
+          start: start,
+          end: start.add(const Duration(hours: 1)),
+        ),
+      ];
+      final tuned = <String>[];
+      await pumpGuide(
+        tester,
+        now: () => start,
+        miniPlayerMode: true,
+        onChannelSelected: tuned.add,
+      );
       await pressOk(tester);
       expect(tuned, ['cA']);
       expect(_alertDialog, findsNothing);

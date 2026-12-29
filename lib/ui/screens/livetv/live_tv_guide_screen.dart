@@ -3839,8 +3839,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   Widget _buildNowNextRow(String channelId, Widget channel, bool focused) {
     final pair = _vm.nowNextForChannel(channelId);
-    final loading =
-        _vm.loadStateFor(channelId) == GuideChannelLoadState.loading;
+    final state = _vm.loadStateFor(channelId);
     final accent = AppColorScheme.accent;
     return DecoratedBox(
       position: DecorationPosition.foreground,
@@ -3878,8 +3877,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                   hasSeriesTimer: program?.hasSeriesTimer ?? false,
                   focused: false,
                   apple: _apple,
-                  loading: loading,
-                  placeholderLabel: program == null && !loading
+                  loading: state == GuideChannelLoadState.loading,
+                  failed: state == GuideChannelLoadState.failed,
+                  placeholderLabel:
+                      program == null && state == GuideChannelLoadState.loaded
                       ? AppLocalizations.of(context).noProgramData
                       : null,
                 ),
@@ -4495,7 +4496,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           case GuideCellKind.program:
             final program = cell.program;
             if (program == null) return;
-            if (program.isLive &&
+            final now = widget.now();
+            if (!now.isBefore(program.startDate) &&
+                now.isBefore(program.endDate) &&
                 _prefs.get(UserPreferences.liveTvPlayImmediately)) {
               _watchChannel(channelId, offerFromStart: false);
             } else {

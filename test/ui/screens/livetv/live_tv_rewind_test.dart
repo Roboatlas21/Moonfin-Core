@@ -1771,7 +1771,7 @@ void main() {
       );
     });
 
-    testWidgets('follows guide order, wraps and ignores key repeats', (
+    testTvPlayer('follows guide order, wraps and ignores key repeats', (
       tester,
     ) async {
       await pumpPlayer(tester, thirdChannel: true);
@@ -1790,7 +1790,7 @@ void main() {
       expect(find.byType(ChannelCarousel), findsNothing);
     });
 
-    testWidgets('Down after rewinding still reaches the playback controls', (
+    testTvPlayer('Down after rewinding still reaches the playback controls', (
       tester,
     ) async {
       backend.window = const LiveSeekWindow(start: Duration.zero, edge: twoHours);
@@ -1804,7 +1804,7 @@ void main() {
       expect(manager.playedChannelIds, ['ard']);
     });
 
-    testWidgets('the guide and player controls keep their arrow keys', (
+    testTvPlayer('the guide and player controls keep their arrow keys', (
       tester,
     ) async {
       stubChannels();
@@ -1830,7 +1830,7 @@ void main() {
     (Destinations.home, false),
     (Destinations.liveTvGuide, true),
   ]) {
-    testWidgets('Guide toggles the mini-player during playback from $from', (
+    testTvPlayer('Guide toggles the mini-player during playback from $from', (
       tester,
     ) async {
       stubChannels();

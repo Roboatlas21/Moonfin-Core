@@ -593,6 +593,31 @@ void main() {
     expect(empty, findsOneWidget);
   });
 
+  testTvGuide('TV Now and Next shows failed listings until the page recovers', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    channelCount = 51;
+    final now = guideTime(15);
+    var offline = true;
+    stubListings((ids, _) {
+      if (offline && ids.contains('ch50')) throw TimeoutException('page');
+      return _schedule([]);
+    });
+    await pumpGuide(tester, now: () => now);
+    final rows = find.byType(EpgChannelCell).hitTestable();
+    await tester.drag(rows.first, const Offset(0, -10000));
+    await _pumpFrames(tester);
+    expect(find.text('Channel 50'), findsOneWidget);
+    final failed = find.byWidgetPredicate((w) => w is EpgProgramCell && w.failed);
+    expect(failed, findsNWidgets(2));
+    expect(find.descendant(of: failed, matching: find.byIcon(Icons.refresh)), findsNWidgets(2));
+
+    offline = false;
+    await tester.drag(rows.first, const Offset(0, -200));
+    await _pumpFrames(tester);
+    expect(failed, findsNothing);
+    expect(find.text('No program data'), findsWidgets);
+  });
+
   testWidgets('a new drag retries a failed Movies page in Now/Next', (tester) async {
     await useNowNext();
     channelCount = 201;
