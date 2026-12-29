@@ -656,24 +656,28 @@ void main() {
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
     channelCount = 51;
     final now = guideTime(15);
-    var offline = true;
-    final requests = stubListings((ids, _) {
-      if (offline && ids.contains('ch50')) throw TimeoutException('page');
+    final pending = Completer<void>();
+    final requests = stubListings((ids, _) async {
+      if (ids.contains('ch50') && !pending.isCompleted) await pending.future;
       return _schedule(ids);
     });
     await pumpGuide(tester, now: () => now);
     await tester.drag(channelCells.hitTestable().first, const Offset(0, -10000));
     await _pumpFrames(tester);
-    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:50', to: 'GuideScheduleRetry');
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:50', to: 'GuideSchedule');
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    pending.completeError(TimeoutException('page'));
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideScheduleRetry');
+    expect(find.text('Channel 50 schedule'), findsOneWidget);
     expect(find.text('Failed to load'), findsOneWidget);
     expect(find.text('No program data'), findsNothing);
     await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideScheduleBack');
     await press(tester, LogicalKeyboardKey.arrowUp, to: 'GuideScheduleRetry');
     await press(tester, LogicalKeyboardKey.arrowLeft, to: 'GuideChannel:50');
     await press(tester, LogicalKeyboardKey.arrowRight, to: 'GuideScheduleRetry');
-    offline = false;
     await press(tester, LogicalKeyboardKey.select, to: 'GuideSchedule');
-    expect(requests.last, ['ch50']);
+    expect(requests.skip(1), [['ch50'], ['ch50']]);
     expect(find.text('Failed to load'), findsNothing);
     expect(find.text('Now'), findsOneWidget);
   });

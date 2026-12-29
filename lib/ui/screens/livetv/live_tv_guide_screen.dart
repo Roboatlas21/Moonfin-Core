@@ -545,7 +545,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     if (_scheduleChannelId case final id?) {
-      if (_vm.state != GuideState.ready ||
+      if (!_hasUsableLineup ||
           !_vm.filteredChannels.any((channel) => channel.id == id)) {
         _closeSchedule();
       } else {
