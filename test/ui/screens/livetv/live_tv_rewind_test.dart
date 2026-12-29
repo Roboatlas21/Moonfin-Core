@@ -296,6 +296,10 @@ void main() {
         channelIds: any(named: 'channelIds'),
         startDate: any(named: 'startDate'),
         endDate: any(named: 'endDate'),
+        fields: any(named: 'fields'),
+        enableTotalRecordCount: any(named: 'enableTotalRecordCount'),
+        enableImages: any(named: 'enableImages'),
+        enableUserData: any(named: 'enableUserData'),
         userId: any(named: 'userId'),
       ),
     ).thenAnswer((_) async => const <String, dynamic>{'Items': []});
@@ -1402,30 +1406,6 @@ void main() {
   String topLocation(GoRouter router) =>
       router.routerDelegate.currentConfiguration.matches.last.matchedLocation;
 
-  testWidgets("Guide opens the full guide in the player's place", (
-    tester,
-  ) async {
-    final router = await pumpRoutedPlayer(tester, Destinations.home);
-    await pressUnmapped(tester, LogicalKeyboardKey.guide);
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(topLocation(router), Destinations.liveTvGuide);
-    router.pop();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(topLocation(router), Destinations.home);
-  });
-
-  testWidgets('Guide from a player the guide opened goes back to it', (
-    tester,
-  ) async {
-    final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
-    await pressUnmapped(tester, LogicalKeyboardKey.guide);
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(topLocation(router), Destinations.liveTvGuide);
-    expect(router.canPop(), isFalse);
-  });
-
   testWidgets('Close leaves the Apple TV player after a timeout before presentation', (tester) async {
     final firstTune = holdNextTune();
     final returned = <GuidePlaybackResult?>[];
@@ -1440,7 +1420,6 @@ void main() {
     await tester.pump();
     expect(manager.state.isPlaying, isFalse);
   });
-
   testWidgets('Stop ends the stream and goes back to the guide', (
     tester,
   ) async {
@@ -1732,7 +1711,7 @@ void main() {
     expect(topLocation(router), Destinations.liveTvRecordings);
   });
 
-  testWidgets('Stop leaves even with the channel list open', (tester) async {
+  void stubChannels() {
     final liveTv = GetIt.instance<MediaServerClient>().liveTvApi;
     when(
       () => liveTv.getChannels(
@@ -1750,6 +1729,47 @@ void main() {
         ],
       },
     );
+  }
+
+  for (final (from, nowNext) in [
+    (Destinations.home, false),
+    (Destinations.liveTvGuide, true),
+  ]) {
+    testWidgets('Guide toggles the mini-player during playback from $from', (
+      tester,
+    ) async {
+      stubChannels();
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.epgTvNowNext,
+        nowNext,
+      );
+      final router = await pumpRoutedPlayer(tester, from);
+      if (from == Destinations.liveTvGuide) await hideControls(tester);
+      await pressUnmapped(tester, LogicalKeyboardKey.guide);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      final guide = find.byType(LiveTvGuideScreen);
+      expect(tester.widget<LiveTvGuideScreen>(guide).miniPlayerMode, isTrue);
+      expect(find.text(l10n.next), nowNext ? findsOneWidget : findsNothing);
+      expect(topLocation(router), Destinations.liveTvPlayer);
+      expect(manager.state.isPlaying, isTrue);
+
+      await pressUnmapped(tester, LogicalKeyboardKey.guide);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(guide, findsNothing);
+      expect(topLocation(router), Destinations.liveTvPlayer);
+      expect(manager.stops, 0);
+      expect(manager.playedChannelIds, ['ard']);
+
+      // The player should still receive remote keys once the guide closes.
+      await pressUnmapped(tester, LogicalKeyboardKey.mediaStop);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(topLocation(router), from);
+    });
+  }
+
+  testWidgets('Stop leaves even with the channel list open', (tester) async {
+    stubChannels();
     final router = await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
     await press(tester, LogicalKeyboardKey.arrowUp);
     await tester.pump(const Duration(milliseconds: 100));

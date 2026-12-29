@@ -2083,8 +2083,6 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   Future<void> _openRecordings() =>
       _exitPlayback(destination: Destinations.liveTvRecordings);
 
-  Future<void> _openFullGuide() =>
-      _exitPlayback(destination: Destinations.liveTvGuide);
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -2098,7 +2096,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           _closeGuideOverlay();
         } else {
           if (_isCarouselOpen) _dismissChannelCarousel();
-          unawaited(_openFullGuide());
+          unawaited(_showChannelPicker());
         }
       }
       return KeyEventResult.handled;
