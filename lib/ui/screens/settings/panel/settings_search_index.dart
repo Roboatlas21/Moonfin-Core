@@ -1751,6 +1751,11 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
       ),
     if (PlatformDetection.isTV && liveTvOnAnyServer) ...[
       video.leaf(
+        UserPreferences.liveTvChannelSortBy.key,
+        l10n.liveTvChannelSorting,
+        keywords: ['live tv', 'guide', 'channel order', 'favorites first'],
+      ),
+      video.leaf(
         UserPreferences.liveTvChannelArrows.key,
         l10n.liveTvChannelArrows,
         subtitle: l10n.liveTvChannelArrowsDescription,

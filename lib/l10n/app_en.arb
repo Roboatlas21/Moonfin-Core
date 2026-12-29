@@ -5277,6 +5277,18 @@
     "@dimVideoShowOverview": {
         "description": "Description for show description on pause"
     },
+    "liveTvChannelSorting": "Channel Sorting",
+    "@liveTvChannelSorting": {
+        "description": "Settings label for the order of channels in the Live TV guide"
+    },
+    "liveTvSortChannelNumber": "Channel Number",
+    "@liveTvSortChannelNumber": {
+        "description": "Sort Live TV channels by their assigned number"
+    },
+    "liveTvSortFavoritesFirst": "Favorites First",
+    "@liveTvSortFavoritesFirst": {
+        "description": "Put favorite channels at the top of the Live TV guide"
+    },
     "liveTvPlayImmediately": "Play live programs immediately",
     "@liveTvPlayImmediately": {
         "description": "Switch for selecting a program currently airing in the TV guide"

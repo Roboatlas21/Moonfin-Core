@@ -59,6 +59,16 @@ class _VideoPlaybackScreen extends StatelessWidget {
                   icon: Icons.live_tv,
                 ),
               if (PlatformDetection.isTV && liveTvOnAnySignedInServer()) ...[
+                EnumPreferenceTile<ChannelSortBy>(
+                  preference: UserPreferences.liveTvChannelSortBy,
+                  title: l10n.liveTvChannelSorting,
+                  icon: Icons.sort,
+                  labelOf: (value) => switch (value) {
+                    ChannelSortBy.number => l10n.liveTvSortChannelNumber,
+                    ChannelSortBy.name => l10n.name,
+                    ChannelSortBy.favoritesFirst => l10n.liveTvSortFavoritesFirst,
+                  },
+                ),
                 SwitchPreferenceTile(
                   preference: UserPreferences.liveTvChannelArrows,
                   title: l10n.liveTvChannelArrows,
