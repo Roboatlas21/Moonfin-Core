@@ -3345,12 +3345,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedProgram.value = null;
     _channelRailFocused.value = true;
     setState(() {});
+    final navigation = _navigationRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _scheduleChannelId != null) return;
-      final index = _vm.filteredChannels.indexWhere(
-        (channel) => channel.id == id,
-      );
-      if (index >= 0) _focusChannelRow(index, animate: false);
+      if (!_canRestoreFocus(navigation) || _scheduleChannelId != null) return;
+      if (_guideErrorRetryFocus.context?.mounted == true) {
+        _guideErrorRetryFocus.requestFocus();
+      } else if (_vm.filteredChannels.isEmpty) {
+        _focusGuideHeader();
+      } else {
+        _focusToolbarStation(id, fallbackRow: _lastFocusedRowIndex ?? 0);
+      }
     });
   }
 
@@ -3363,12 +3367,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final height = _layoutProfile.rowHeight + 8;
     final channel = _vm.channelForId(id);
     final now = widget.now();
-    final loading = _vm.loadStateFor(id) == GuideChannelLoadState.loading;
+    final state = _vm.loadStateFor(id);
+    final failed = programs.isEmpty && state == GuideChannelLoadState.failed;
+    void retryPage() => unawaited(_vm.loadMorePrograms(reportListingError: true));
+
     final live = _vm.nowNextForChannel(id).now;
     final nextIndex = live == null ? 0 : 1;
     return Focus(
       focusNode: _scheduleFocus,
       onKeyEvent: (_, event) {
+        if (failed && event.logicalKey.isSelectKey) {
+          return handleOneShotSelect(event, retryPage);
+        }
         if (programs.isNotEmpty && event.logicalKey.isSelectKey) {
           return handleOneShotSelect(
             event,
@@ -3436,9 +3446,25 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           Expanded(
             child: programs.isEmpty
                 ? Center(
-                    child: loading
-                        ? const CircularProgressIndicator()
-                        : Text(l10n.noProgramData),
+                    child: switch (state) {
+                      GuideChannelLoadState.loading =>
+                        const CircularProgressIndicator(),
+                      GuideChannelLoadState.loaded => Text(l10n.noProgramData),
+                      GuideChannelLoadState.failed => Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(l10n.failedToLoad),
+                          const SizedBox(height: 16),
+                          ExcludeFocus(
+                            child: FilledButton.icon(
+                              onPressed: retryPage,
+                              icon: const Icon(Icons.refresh),
+                              label: Text(l10n.retry),
+                            ),
+                          ),
+                        ],
+                      ),
+                    },
                   )
                 : ListView.builder(
                     controller: _scheduleScroll,
@@ -4232,11 +4258,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   /// Whole rows the grid shows at once, so a page key moves exactly one screen.
   int _rowsPerViewport() {
-    if (!_programScrollController.hasClients) return 1;
-    final rows =
-        (_programScrollController.position.viewportDimension /
-                _layoutProfile.rowHeight)
-            .floor();
+    final scroll = _nowNext ? _channelScrollController : _programScrollController;
+    if (!scroll.hasClients) return 1;
+    final rows = (scroll.position.viewportDimension / _layoutProfile.rowHeight)
+        .floor();
     return rows < 1 ? 1 : rows;
   }
 

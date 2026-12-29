@@ -618,6 +618,61 @@ void main() {
     expect(find.text('No program data'), findsWidgets);
   });
 
+  testTvGuide('TV Now and Next pages by the visible channel rows', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    await pumpGuide(tester);
+    final list = find.ancestor(of: channelCells.first, matching: find.byType(ListView));
+    final viewport = tester.getSize(list).height;
+    final rowHeight = tester.getSize(channelCells.first).height;
+    final rows = (viewport / rowHeight).floor();
+    expect(rows, greaterThan(1));
+    await press(tester, LogicalKeyboardKey.pageDown, from: 'GuideChannel:0', to: 'GuideChannel:$rows');
+    await press(tester, LogicalKeyboardKey.pageUp, to: 'GuideChannel:0');
+  });
+
+  testTvGuide('TV Now and Next retries a failed schedule with OK', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    channelCount = 51;
+    final now = guideTime(15);
+    var offline = true;
+    final requests = stubListings((ids, _) {
+      if (offline && ids.contains('ch50')) throw TimeoutException('page');
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, now: () => now);
+    await tester.drag(channelCells.hitTestable().first, const Offset(0, -10000));
+    await _pumpFrames(tester);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:50', to: 'GuideSchedule');
+    expect(find.text('Failed to load'), findsOneWidget);
+    expect(find.text('No program data'), findsNothing);
+    offline = false;
+    await press(tester, LogicalKeyboardKey.select, to: 'GuideSchedule');
+    expect(requests.last, ['ch50']);
+    expect(find.text('Failed to load'), findsNothing);
+    expect(find.text('Now'), findsOneWidget);
+  });
+
+  for (final count in [1, 3]) {
+    testTvGuide('TV Now and Next restores focus after a favorite leaves its schedule ($count)', (tester) async {
+      addTearDown(userDataSync.reset);
+      await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+      stubFavoriteLineup(count);
+      final now = guideTime(15);
+      stubListings((ids, _) => _schedule(ids));
+      await pumpGuide(tester, now: () => now, initialFilter: (GuideFilter.favorites, null));
+      await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:0', to: 'GuideSchedule');
+      userDataSync.publish('ch0', {'IsFavorite': false});
+      await _pumpFrames(tester);
+      if (count == 1) {
+        expect(_focusedLabel(), 'GuideFilter:${GuideFilter.favorites.index}');
+        await press(tester, LogicalKeyboardKey.arrowRight, to: 'GuideSearch');
+      } else {
+        expect(_focusedLabel(), 'GuideChannel:0');
+        await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:1');
+      }
+    });
+  }
+
   testWidgets('a new drag retries a failed Movies page in Now/Next', (tester) async {
     await useNowNext();
     channelCount = 201;
