@@ -509,6 +509,31 @@ void main() {
       expect(find.byIcon(Icons.sort), findsOneWidget);
       expect(find.text('Next'), findsNothing);
     });
+
+    testWidgets('changing guide layout keeps the station and remote focus', (
+      tester,
+    ) async {
+      final prefs = GetIt.instance<UserPreferences>();
+      await prefs.set(UserPreferences.epgTvNowNext, false);
+      final tuned = <String>[];
+      await pumpGuide(tester, miniPlayerMode: true, onChannelSelected: tuned.add);
+      _nodeLabelled(tester, 'GuideProgramRow1:0').requestFocus();
+      await tester.pumpAndSettle();
+      expect(_nodeLabelled(tester, 'GuideProgramRow1:0').hasPrimaryFocus, isTrue);
+      await prefs.set(UserPreferences.epgTvNowNext, true);
+      await tester.pumpAndSettle();
+      expect(_nodeLabelled(tester, 'GuideChannel:1').hasPrimaryFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(_nodeLabelled(tester, 'GuideChannel:0').hasPrimaryFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.select);
+      expect(tuned, ['B']);
+      await prefs.set(UserPreferences.epgTvNowNext, false);
+      await tester.pumpAndSettle();
+      expect(_nodeLabelled(tester, 'GuideChannel:1').hasPrimaryFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(_nodeLabelled(tester, 'GuideProgramRow1:0').hasPrimaryFocus, isTrue);
+    });
   });
 
   group('immediate playback', () {

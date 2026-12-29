@@ -245,7 +245,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     int navigation,
   })?
   _pendingPickerRestore;
-  Future<void> Function()? _pendingPlaybackFocusRestore;
+  Future<void> Function()? _pendingChannelFocusRestore;
   bool _checkingPickerRestore = false;
   ({Object token, String channelId, int navigation, GuideFilterChoice choice})? _pendingChannelRebind;
   String? get _pendingChannelRebindId => _pendingChannelRebind?.channelId;
@@ -606,10 +606,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     _scheduleInitialChannelFocus();
     if (_pendingPickerRestore != null) _schedulePickerRestore();
-    final restorePlaybackFocus = _pendingPlaybackFocusRestore;
-    if (restorePlaybackFocus != null && _vm.state != GuideState.loading) {
-      _pendingPlaybackFocusRestore = null;
-      if (_hasUsableLineup) unawaited(restorePlaybackFocus());
+    final restoreFocus = _pendingChannelFocusRestore;
+    if (restoreFocus != null && _vm.state != GuideState.loading) {
+      _pendingChannelFocusRestore = null;
+      if (_hasUsableLineup) unawaited(restoreFocus());
     }
     _scheduleApplyPendingVerticalMove();
   }
@@ -1955,12 +1955,44 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _vm.setSortBy(_prefs.get(UserPreferences.liveTvChannelSortBy));
     final enabled = _prefs.get(UserPreferences.epgTvNowNext);
     if (enabled == _nowNext) return;
+    final restoreRow = _gridHasFocus ||
+        _scheduleFocus.hasFocus ||
+        _windowBarFocusNodes.values.any((node) => node.hasFocus);
+    final channelId = _scheduleChannelId ??
+        _pendingChannelRebindId ??
+        _focusedChannel.value?.id;
     _onNavigationKey();
     _selection = null;
     _closeSchedule();
     setState(() => _nowNext = enabled);
     if (enabled && !_vm.atLivePosition) {
-      unawaited(_vm.goToNow(windowStart: guideLeftEdge(widget.now())));
+      unawaited(
+        _vm.load(
+          window: _guideWindow,
+          windowStart: guideLeftEdge(widget.now()),
+        ),
+      );
+    } else if (_vm.state == GuideState.ready && _vm.guideWindow != _guideWindow) {
+      unawaited(_vm.setWindow(_guideWindow));
+    }
+    if (!restoreRow) return;
+    final navigation = _navigationRevision;
+    Future<void> restoreFocus() async {
+      if (!_canRestoreFocus(navigation)) return;
+      if (_vm.filteredChannels.isEmpty) {
+        _focusGuideHeader();
+        return;
+      }
+      await _restoreChannelFocus(
+        channelId,
+        () => _canRestoreFocus(navigation),
+        fallbackRow: _lastFocusedRowIndex ?? 0,
+      );
+    }
+    if (_vm.state == GuideState.loading) {
+      _pendingChannelFocusRestore = restoreFocus;
+    } else if (_hasUsableLineup) {
+      unawaited(restoreFocus());
     }
   }
 
@@ -2223,7 +2255,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _applyChannelQuery(String query) {
     _suppressPickerRestorePrefetch = false;
     _pendingPickerRestore = null;
-    _pendingPlaybackFocusRestore = null;
+    _pendingChannelFocusRestore = null;
     _pendingChannelRebind = null;
     final previousIds = _visibleChannelIds;
     final previousSelection = _selection;
@@ -4792,7 +4824,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
 
     if (_vm.state == GuideState.loading) {
-      _pendingPlaybackFocusRestore = restoreFocus;
+      _pendingChannelFocusRestore = restoreFocus;
     } else {
       await restoreFocus();
     }
