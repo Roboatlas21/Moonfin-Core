@@ -190,6 +190,7 @@ void main() {
     'liveTvChannelSortBy',
     'liveTvCategoryDisplay',
     'liveTvDirectPlayEnabled',
+    'liveTvPlayImmediately',
     'maxBitrate',
     'maxVideoResolution',
     'mdblistApiKey',

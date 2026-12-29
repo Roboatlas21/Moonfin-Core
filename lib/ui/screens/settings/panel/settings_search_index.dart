@@ -1742,6 +1742,13 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
       l10n.showDescriptionOnPause,
       subtitle: l10n.dimVideoShowOverview,
     ),
+    if (liveTvOnAnyServer)
+      video.leaf(
+        UserPreferences.liveTvPlayImmediately.key,
+        l10n.liveTvPlayImmediately,
+        subtitle: l10n.liveTvPlayImmediatelyDescription,
+        keywords: ['live tv', 'guide', 'one click'],
+      ),
     video.leaf('player_zoom_mode', l10n.playerZoomMode, keywords: [
       'aspect ratio',
       'fill',

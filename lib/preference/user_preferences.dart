@@ -614,6 +614,7 @@ class UserPreferences extends ChangeNotifier {
     'live_tv_category_display',
     'live_tv_channel_sort_by',
     'live_tv_last_channel_id',
+    'live_tv_play_immediately',
     'music_playback_time_display',
     'osdButtonOrderDesktop',
     'osdButtonOrderMobile',
@@ -4821,6 +4822,11 @@ class UserPreferences extends ChangeNotifier {
     key: 'live_tv_channel_sort_by',
     defaultValue: ChannelSortBy.number,
     values: ChannelSortBy.values,
+  );
+
+  static final liveTvPlayImmediately = Preference(
+    key: 'live_tv_play_immediately',
+    defaultValue: false,
   );
 
   /// Last Live TV channel watched on this server/account. Channel IDs are

@@ -51,6 +51,13 @@ class _VideoPlaybackScreen extends StatelessWidget {
                 subtitle: l10n.dimVideoShowOverview,
                 icon: Icons.pause_circle_outline,
               ),
+              if (liveTvOnAnySignedInServer())
+                SwitchPreferenceTile(
+                  preference: UserPreferences.liveTvPlayImmediately,
+                  title: l10n.liveTvPlayImmediately,
+                  subtitle: l10n.liveTvPlayImmediatelyDescription,
+                  icon: Icons.live_tv,
+                ),
               EnumPreferenceTile<ZoomMode>(
                 preference: UserPreferences.playerZoomMode,
                 title: l10n.playerZoomMode,

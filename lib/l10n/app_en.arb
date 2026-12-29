@@ -5260,6 +5260,14 @@
     "@dimVideoShowOverview": {
         "description": "Description for show description on pause"
     },
+    "liveTvPlayImmediately": "Play live programs immediately",
+    "@liveTvPlayImmediately": {
+        "description": "Switch for selecting a program currently airing in the TV guide"
+    },
+    "liveTvPlayImmediatelyDescription": "In the TV guide, skip the details screen for programs airing now.",
+    "@liveTvPlayImmediatelyDescription": {
+        "description": "Only current programs play immediately. Past and future programs still show details."
+    },
     "showChapterMarkers": "Chapter Marks",
     "@showChapterMarkers": {
         "description": "Setting label for drawing a mark per chapter on the player seek bar"

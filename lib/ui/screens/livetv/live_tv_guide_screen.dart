@@ -4074,7 +4074,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           case GuideCellKind.program:
             final program = cell.program;
             if (program == null) return;
-            _showProgramDetails(program);
+            if (program.isLive &&
+                _prefs.get(UserPreferences.liveTvPlayImmediately)) {
+              _watchChannel(channelId, offerFromStart: false);
+            } else {
+              _showProgramDetails(program);
+            }
           case GuideCellKind.gap:
           case GuideCellKind.filtered:
             _watchChannel(channelId);
@@ -4139,7 +4144,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     );
   }
 
-  Future<void> _watchChannel(String channelId, {bool fromDetails = false}) async {
+  Future<void> _watchChannel(
+    String channelId, {
+    bool fromDetails = false,
+    bool offerFromStart = true,
+  }) async {
     if (!fromDetails &&
         !_vm.filteredChannels.any((channel) => channel.id == channelId)) {
       return;
@@ -4180,7 +4189,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     unawaited(_prefs.set(UserPreferences.liveTvLastChannelId, channelId));
     final timerId = _vm.nowNextForChannel(channelId).now?.rawData['TimerId'];
-    if (timerId != null) {
+    if (offerFromStart && timerId != null) {
       final handled = await offerRecordingFromStart(
         context,
         timerId: timerId.toString(),

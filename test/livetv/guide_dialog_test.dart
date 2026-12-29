@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:playback_core/playback_core.dart';
@@ -10,6 +11,7 @@ import 'package:moonfin/auth/repositories/user_repository.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
 import 'package:server_core/server_core.dart';
@@ -235,6 +237,95 @@ void main() {
       expect(_primaryFocusHasText(l10n.record), isFalse);
     },
   );
+
+  group('immediate playback', () {
+    setUp(() async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvPlayImmediately,
+        true,
+      );
+      channels = [_channelRaw('cA', 'Channel A')];
+    });
+
+    Future<void> pressOk(WidgetTester tester, {int cell = 0}) async {
+      _nodeLabelled(tester, 'GuideProgramRow0:$cell').requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('one press tunes a live program in the player guide', (
+      tester,
+    ) async {
+      users.setCurrentUser(viewer(canManageLiveTv: false));
+      programs = [
+        _programRaw(
+          channelId: 'cA',
+          start: _windowStart,
+          end: _windowStart.add(const Duration(hours: 1)),
+        ),
+      ];
+      final tuned = <String>[];
+      await pumpGuide(tester, miniPlayerMode: true, onChannelSelected: tuned.add);
+      await pressOk(tester);
+      expect(tuned, ['cA']);
+      expect(_alertDialog, findsNothing);
+    });
+
+    testWidgets('the full guide goes live even during a recording', (
+      tester,
+    ) async {
+      programs = [
+        _programRaw(
+          channelId: 'cA',
+          start: _windowStart,
+          end: _windowStart.add(const Duration(hours: 1)),
+          hasTimer: true,
+        ),
+      ];
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const LiveTvGuideScreen()),
+          GoRoute(
+            path: Destinations.liveTvPlayer,
+            builder: (_, _) => const Scaffold(body: Text('Live player')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await pressOk(tester);
+      expect(find.text('Live player'), findsOneWidget);
+      verifyNever(
+        () => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated'),
+      );
+    });
+
+    for (final past in [false, true]) {
+      final whenAired = past ? 'past' : 'future';
+      testWidgets('a $whenAired program still opens details', (tester) async {
+        programs = [
+          _programRaw(
+            channelId: 'cA',
+            start: _windowStart.add(Duration(hours: past ? -24 : 1)),
+            end: past ? _windowStart : _windowStart.add(const Duration(hours: 2)),
+          ),
+        ];
+        await pumpGuide(tester);
+        if (past) await pageBackOnce(tester);
+        // A future airing follows a gap in the current window.
+        await pressOk(tester, cell: past ? 0 : 1);
+        expect(_alertDialog, findsOneWidget);
+      });
+    }
+  });
 
   testWidgets('an ended series program offers no single-episode record '
       'action but offers series recording', (tester) async {
