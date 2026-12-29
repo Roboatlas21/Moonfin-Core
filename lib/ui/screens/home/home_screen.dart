@@ -79,6 +79,7 @@ import '../../widgets/info_area.dart';
 import '../../widgets/left_sidebar.dart';
 import '../../widgets/library_card_art.dart';
 import '../../widgets/library_row.dart';
+import '../../widgets/live_tv/incomplete_recording.dart' show canManageLiveTv;
 import '../../widgets/media_bar.dart';
 import '../../widgets/mediabar/aya_media_bar.dart';
 import '../../widgets/mediabar/banner_media_bar.dart';
@@ -5828,21 +5829,23 @@ class HomeRowListState extends State<HomeRowList>
     final rowHeight = squarePosterSide + (56 * metadataScale);
     final actions = <_LiveTvAction>[
       _LiveTvAction(Icons.tv_rounded, l10n.guide, Destinations.liveTvGuide),
-      _LiveTvAction(
-        Icons.fiber_manual_record_rounded,
-        l10n.recordings,
-        Destinations.liveTvRecordings,
-      ),
-      _LiveTvAction(
-        Icons.schedule_rounded,
-        l10n.schedule,
-        Destinations.liveTvSchedule,
-      ),
-      _LiveTvAction(
-        Icons.movie_creation,
-        l10n.series,
-        Destinations.liveTvSeriesRecordings,
-      ),
+      if (canManageLiveTv()) ...[
+        _LiveTvAction(
+          Icons.fiber_manual_record_rounded,
+          l10n.recordings,
+          Destinations.liveTvRecordings,
+        ),
+        _LiveTvAction(
+          Icons.schedule_rounded,
+          l10n.schedule,
+          Destinations.liveTvSchedule,
+        ),
+        _LiveTvAction(
+          Icons.movie_creation,
+          l10n.series,
+          Destinations.liveTvSeriesRecordings,
+        ),
+      ],
     ];
     return _buildTitledRow(
       key: _rowContainerKey(rowIndex),

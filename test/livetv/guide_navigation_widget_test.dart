@@ -12,6 +12,8 @@ import 'package:go_router/go_router.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:playback_core/playback_core.dart';
+import 'package:moonfin/auth/models/user.dart';
+import 'package:moonfin/auth/repositories/user_repository.dart';
 import 'package:moonfin/data/models/live_tv_recording_state.dart';
 import 'package:moonfin/data/services/user_data_sync.dart';
 import 'package:moonfin/data/viewmodels/live_tv_guide_view_model.dart';
@@ -212,6 +214,11 @@ void main() {
     deferredChannelId = null;
     releaseDeferredGuide = <VoidCallback>[];
 
+    GetIt.instance.registerSingleton<UserRepository>(
+      UserRepository(),
+      dispose: (users) => users.dispose(),
+    );
+
     final playback = _MockPlaybackManager();
     when(() => playback.backend).thenReturn(null);
     when(() => playback.backendChangedStream)
@@ -290,6 +297,7 @@ void main() {
   Future<void> pumpGuide(
     WidgetTester tester, {
     bool miniPlayerMode = false,
+    bool canManageLiveTv = false,
     GuideFilterChoice initialFilter = (GuideFilter.all, null),
     int? currentStation,
     GuideProgram? currentProgram,
@@ -299,6 +307,16 @@ void main() {
     Size size = const Size(900, 700),
     bool settle = true,
   }) async {
+    final viewer = PrivateUser(
+      id: 'user',
+      name: 'Viewer',
+      serverId: 's1',
+      accessToken: 't',
+      lastUsed: DateTime(2026),
+      canManageLiveTv: canManageLiveTv,
+    );
+    GetIt.instance<UserRepository>().setCurrentUser(viewer);
+
     // Wide enough for a multi-hour window and tall enough for a dozen rows.
     // The guide sizes its own time density to whatever surface it is given.
     tester.view.physicalSize = size;
@@ -3472,9 +3490,30 @@ void main() {
     expect(_focusedLabel(), 'GuideFilter:0');
   });
 
+  testWidgets('without recording permission the controls end at the calendar', (
+    tester,
+  ) async {
+    await pumpGuide(tester, canManageLiveTv: false);
+    expect(find.byIcon(Icons.fiber_dvr), findsNothing);
+
+    _nodeLabelled(tester, 'GuideWindowBar:4').requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(_focusedLabel(), 'GuideWindowBar:4');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_focusedLabel(), 'GuideChannel:0');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(_focusedLabel(), 'GuideWindowBar:4');
+  });
+
   testWidgets('the controls row is one horizontal run and descends to the '
       'channel column', (tester) async {
-    await pumpGuide(tester);
+    await pumpGuide(tester, canManageLiveTv: true);
+    expect(find.byIcon(Icons.fiber_dvr), findsOneWidget);
 
     _nodeLabelled(tester, 'GuideWindowBar:0').requestFocus();
     await tester.pumpAndSettle();

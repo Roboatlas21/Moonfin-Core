@@ -14,6 +14,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../util/focus/dpad_keys.dart';
 import '../../../util/game_library.dart';
 import '../../navigation/destinations.dart';
+import '../live_tv/incomplete_recording.dart' show canManageLiveTv;
 import '../offline_aware_image.dart';
 import 'nav_art.dart';
 import 'nav_button_style.dart';
@@ -152,9 +153,11 @@ AtlasPanelSpec atlasLiveTvSpec(AppLocalizations l10n) => AtlasPanelSpec(
   title: l10n.liveTv,
   links: [
     AtlasLink(l10n.guide, Destinations.liveTvGuide),
-    AtlasLink(l10n.recordings, Destinations.liveTvRecordings),
-    AtlasLink(l10n.schedule, Destinations.liveTvSchedule),
-    AtlasLink(l10n.seriesRecordings, Destinations.liveTvSeriesRecordings),
+    if (canManageLiveTv()) ...[
+      AtlasLink(l10n.recordings, Destinations.liveTvRecordings),
+      AtlasLink(l10n.schedule, Destinations.liveTvSchedule),
+      AtlasLink(l10n.seriesRecordings, Destinations.liveTvSeriesRecordings),
+    ],
   ],
 );
 

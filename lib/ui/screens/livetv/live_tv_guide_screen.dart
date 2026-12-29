@@ -210,7 +210,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   final _prefs = GetIt.instance<UserPreferences>();
   final _client = GetIt.instance<MediaServerClient>();
 
-  int get _maxWindowBarIndex => _kWindowBarRecordings;
   final _guideErrorRetryFocus = FocusNode(debugLabel: 'GuideErrorRetry');
   final _channelScrollController = ScrollController();
   final _programScrollController = ScrollController();
@@ -1149,13 +1148,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
   }
 
-  /// Moves within the controls row, refusing a move off either end.
+  /// Keep restored focus and horizontal navigation on visible controls.
   void _focusWindowBar(int index) {
-    if (index < _kWindowBarPrevious || index > _maxWindowBarIndex) return;
     if (!_mayTakeFocus) return;
+    final last = canManageLiveTv() ? _kWindowBarRecordings : _kWindowBarDate;
     _cancelPendingVerticalMove();
-    _lastWindowBarIndex = index;
-    _windowBarFocusNodeFor(index).requestFocus();
+    _lastWindowBarIndex = index.clamp(_kWindowBarPrevious, last);
+    _windowBarFocusNodeFor(_lastWindowBarIndex).requestFocus();
   }
 
   /// UP out of the grid or channel column.
@@ -2581,7 +2580,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                     : Icons.grid_view,
                 onPressed: _toggleMobileView,
               ),
-              if (PlatformDetection.useDesktopUi)
+              if (PlatformDetection.useDesktopUi && canManageLiveTv())
                 Tooltip(
                   message: l10n.recordings,
                   child: _GuidePillButton(
@@ -3105,7 +3104,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
             icon: Icons.calendar_today,
             onPressed: _openDatePicker,
           ),
-          ...[
+          if (canManageLiveTv()) ...[
             const SizedBox(width: 4),
             _windowBarButton(
               _kWindowBarRecordings,

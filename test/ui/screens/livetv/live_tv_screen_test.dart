@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
+import 'package:moonfin/auth/models/user.dart';
+import 'package:moonfin/auth/repositories/user_repository.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_screen.dart';
+import 'package:moonfin/ui/widgets/nav_styles/atlas_panel.dart';
 import 'package:moonfin/ui/widgets/navigation_layout.dart';
 import 'package:moonfin/ui/widgets/top_toolbar.dart';
 import 'package:moonfin/util/platform_detection.dart';
@@ -52,6 +56,51 @@ Future<GoRouter> _open(WidgetTester tester, InterfaceLayout layout) async {
 
 void main() {
   tearDown(tearDownBottomNav);
+
+  for (final allowed in [false, true]) {
+    testWidgets('Live TV tiles and Atlas links with canManageLiveTv=$allowed', (
+      tester,
+    ) async {
+      final router = await _open(tester, InterfaceLayout.desktop);
+      final viewer = PrivateUser(
+        id: 'user',
+        name: 'Viewer',
+        serverId: 's1',
+        accessToken: 't',
+        lastUsed: DateTime(2026),
+        canManageLiveTv: allowed,
+      );
+      await GetIt.instance.unregister<UserRepository>();
+      GetIt.instance.registerSingleton<UserRepository>(
+        UserRepository()..setCurrentUser(viewer),
+        dispose: (users) => users.dispose(),
+      );
+      router.go(Destinations.liveTv);
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(LiveTvScreen)),
+      );
+      expect(atlasLiveTvSpec(l10n).links.map((link) => link.route), [
+        Destinations.liveTvGuide,
+        if (allowed) ...[
+          Destinations.liveTvRecordings,
+          Destinations.liveTvSchedule,
+          Destinations.liveTvSeriesRecordings,
+        ],
+      ]);
+      for (final label in [
+        l10n.recordings,
+        l10n.schedule,
+        l10n.seriesRecordings,
+      ]) {
+        expect(find.text(label), allowed ? findsOneWidget : findsNothing);
+      }
+      await tester.tap(find.byIcon(Icons.tv));
+      await tester.pumpAndSettle();
+      expect(find.text('guide page'), findsOneWidget);
+    });
+  }
 
   testWidgets('backing out of the guide on the web still leaves a way home', (
     tester,

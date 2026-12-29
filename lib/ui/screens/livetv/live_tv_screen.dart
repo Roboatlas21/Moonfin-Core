@@ -9,6 +9,7 @@ import '../../../util/platform_detection.dart';
 import '../../navigation/destinations.dart';
 import '../../widgets/bottom_nav/bottom_navbar.dart';
 import '../../widgets/focus/request_initial_focus.dart';
+import '../../widgets/live_tv/incomplete_recording.dart' show canManageLiveTv;
 import '../../widgets/navigation_layout.dart';
 import '../../widgets/top_toolbar.dart';
 
@@ -52,21 +53,23 @@ class LiveTvScreen extends StatelessWidget {
         title: l10n.guide,
         onTap: () => context.push(Destinations.liveTvGuide),
       ),
-      (
-        icon: Icons.fiber_dvr,
-        title: l10n.recordings,
-        onTap: () => context.push(Destinations.liveTvRecordings),
-      ),
-      (
-        icon: Icons.schedule,
-        title: l10n.schedule,
-        onTap: () => context.push(Destinations.liveTvSchedule),
-      ),
-      (
-        icon: Icons.repeat,
-        title: l10n.seriesRecordings,
-        onTap: () => context.push(Destinations.liveTvSeriesRecordings),
-      ),
+      if (canManageLiveTv()) ...[
+        (
+          icon: Icons.fiber_dvr,
+          title: l10n.recordings,
+          onTap: () => context.push(Destinations.liveTvRecordings),
+        ),
+        (
+          icon: Icons.schedule,
+          title: l10n.schedule,
+          onTap: () => context.push(Destinations.liveTvSchedule),
+        ),
+        (
+          icon: Icons.repeat,
+          title: l10n.seriesRecordings,
+          onTap: () => context.push(Destinations.liveTvSeriesRecordings),
+        ),
+      ],
     ];
 
     return Scaffold(
