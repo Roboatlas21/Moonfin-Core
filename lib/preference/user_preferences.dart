@@ -612,6 +612,7 @@ class UserPreferences extends ChangeNotifier {
     'imdb_top_250_movies_enabled',
     'imdb_top_250_tv_shows_enabled',
     'live_tv_category_display',
+    'live_tv_channel_arrows',
     'live_tv_channel_sort_by',
     'live_tv_last_channel_id',
     'live_tv_play_immediately',
@@ -4828,6 +4829,11 @@ class UserPreferences extends ChangeNotifier {
     key: 'live_tv_channel_sort_by',
     defaultValue: ChannelSortBy.number,
     values: ChannelSortBy.values,
+  );
+
+  static final liveTvChannelArrows = Preference(
+    key: 'live_tv_channel_arrows',
+    defaultValue: false,
   );
 
   static final liveTvPlayImmediately = Preference(

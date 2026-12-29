@@ -5268,6 +5268,14 @@
     "@liveTvPlayImmediatelyDescription": {
         "description": "Only current programs play immediately. Past and future programs still show details."
     },
+    "liveTvChannelArrows": "Use Up/Down to change channels",
+    "@liveTvChannelArrows": {
+        "description": "TV setting for using the remote's directional arrows to tune live channels"
+    },
+    "liveTvChannelArrowsDescription": "While watching Live TV, press Up for the next channel or Down for the previous one.",
+    "@liveTvChannelArrowsDescription": {
+        "description": "Explains what the Up and Down arrows do during live playback"
+    },
     "epgTvNowNext": "Show Now and Next in two columns",
     "@epgTvNowNext": {
         "description": "Switch for a two-column Live TV guide on TVs"

@@ -110,6 +110,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   late int _currentIndex;
   VoidCallback? _finishExit;
   bool _infoVisible = true;
+  // The automatic channel banner should allow another press immediately.
+  bool _channelBanner = true;
   Timer? _hideTimer;
   bool _isStopping = false;
   bool _isSwitching = false;
@@ -1155,6 +1157,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         if (selection == null) _currentIndex = newIndex;
         _currentProgram = null;
         _infoVisible = true;
+        _channelBanner = true;
       });
       await _playCurrentChannel();
       _scheduleHide();
@@ -1411,6 +1414,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     final order = _osdFocusOrder;
     final focused = order.indexWhere((node) => node.hasFocus);
     if (focused >= 0) {
+      _channelBanner = false;
       _focusedControlIndex = focused;
       if (!_infoVisible) {
         setState(() => _infoVisible = true);
@@ -1435,6 +1439,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   /// scrubbing.
   void _showInfo({bool focusButtons = true}) {
     if (_isCarouselOpen) return;
+    _channelBanner = false;
     final wasHidden = !_infoVisible;
     setState(() => _infoVisible = true);
     if (wasHidden && !_recordingActionInProgress) {
@@ -1604,6 +1609,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   bool get _osdControlHasFocus => _osdFocusOrder.any((node) => node.hasFocus);
 
+  bool get _arrowsChangeChannels =>
+      PlatformDetection.isTV &&
+      _overlayFocus.hasPrimaryFocus &&
+      (!_infoVisible || _channelBanner) &&
+      !_isOverlayInteractionActive &&
+      _prefs.get(UserPreferences.liveTvChannelArrows);
+
   /// A Left or Right that wasn't allowed to seek stays blocked while held.
   LogicalKeyboardKey? _clickpadBlockedKey;
 
@@ -1620,6 +1632,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     if (target > window.edge) target = window.edge;
     setState(() {
       _infoVisible = true;
+      _channelBanner = false;
       _seekTarget = target;
     });
     _seekCommitTimer?.cancel();
@@ -2141,10 +2154,13 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
           }
         }
         return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowUp when _arrowsChangeChannels:
+      case LogicalKeyboardKey.arrowDown when _arrowsChangeChannels:
       case LogicalKeyboardKey.channelUp:
       case LogicalKeyboardKey.channelDown:
         if (event is KeyDownEvent) {
-          final delta = event.logicalKey == LogicalKeyboardKey.channelUp
+          final delta = event.logicalKey == LogicalKeyboardKey.channelUp ||
+                  event.logicalKey == LogicalKeyboardKey.arrowUp
               ? 1
               : -1;
           // Skip past a failed station when it belongs to the active lineup.

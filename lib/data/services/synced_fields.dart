@@ -359,6 +359,7 @@ final List<SyncedField> syncedFields = <SyncedField>[
   SyncedField('liveTvChannelSortBy', UserPreferences.liveTvChannelSortBy, SyncCodec.enumName, enumValues: prefs.ChannelSortBy.values),
   SyncedField('liveTvCategoryDisplay', UserPreferences.liveTvCategoryDisplay, SyncCodec.enumName, enumValues: prefs.LiveTvCategoryDisplay.values),
   SyncedField('liveTvDirectPlayEnabled', UserPreferences.liveTvDirectPlayEnabled, SyncCodec.boolean),
+  SyncedField('liveTvChannelArrows', UserPreferences.liveTvChannelArrows, SyncCodec.boolean),
   SyncedField('liveTvPlayImmediately', UserPreferences.liveTvPlayImmediately, SyncCodec.boolean),
   SyncedField('loadingAnimationImage', UserPreferences.loadingAnimationImage, SyncCodec.enumName, enumValues: prefs.LoadingAnimationImage.values),
   SyncedField('loadingAnimationPosition', UserPreferences.loadingAnimationPosition, SyncCodec.enumName, enumValues: prefs.LoadingAnimationPosition.values),

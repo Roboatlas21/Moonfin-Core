@@ -191,6 +191,7 @@ void main() {
     'liveTvChannelSortBy',
     'liveTvCategoryDisplay',
     'liveTvDirectPlayEnabled',
+    'liveTvChannelArrows',
     'liveTvPlayImmediately',
     'maxBitrate',
     'maxVideoResolution',

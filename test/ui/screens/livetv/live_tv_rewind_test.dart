@@ -346,7 +346,11 @@ void main() {
   const ard = GuideChannel(id: 'ard', name: 'Das Erste', rawData: {});
   const zdf = GuideChannel(id: 'zdf', name: 'ZDF', rawData: {});
 
-  Future<void> pumpPlayer(WidgetTester tester, {Widget? home}) async {
+  Future<void> pumpPlayer(
+    WidgetTester tester, {
+    Widget? home,
+    bool thirdChannel = false,
+  }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -354,10 +358,12 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: const [Locale('en')],
-        home: home ?? const LiveTvPlayerScreen(
+        home: home ?? LiveTvPlayerScreen(
           channels: [
-            GuideChannel(id: 'ard', name: 'Das Erste', rawData: {}),
-            GuideChannel(id: 'zdf', name: 'ZDF', rawData: {}),
+            const GuideChannel(id: 'ard', name: 'Das Erste', rawData: {}),
+            const GuideChannel(id: 'zdf', name: 'ZDF', rawData: {}),
+            if (thirdChannel)
+              const GuideChannel(id: 'arte', name: 'Arte', rawData: {}),
           ],
           startIndex: 0,
         ),
@@ -1334,7 +1340,13 @@ void main() {
 
   testWidgets('Channel Up works off TV too', (tester) async {
     PlatformDetection.setTvMode(false);
+    await GetIt.instance<UserPreferences>().set(
+      UserPreferences.liveTvChannelArrows,
+      true,
+    );
     await pumpPlayer(tester);
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    expect(manager.playedChannelIds, ['ard']);
     await tester.tap(find.byTooltip(l10n.favoriteChannel));
     await tester.pump();
 
@@ -1730,6 +1742,69 @@ void main() {
       },
     );
   }
+
+  group('Up/Down channel switching', () {
+    setUp(() async {
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.liveTvChannelArrows,
+        true,
+      );
+    });
+
+    testWidgets('follows guide order, wraps and ignores key repeats', (
+      tester,
+    ) async {
+      await pumpPlayer(tester, thirdChannel: true);
+      await hideControls(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+
+      // Keep changing channels while the automatic banner is visible.
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'ard', 'arte', 'ard']);
+      expect(find.byType(ChannelCarousel), findsNothing);
+    });
+
+    testWidgets('Down after rewinding still reaches the playback controls', (
+      tester,
+    ) async {
+      backend.window = const LiveSeekWindow(start: Duration.zero, edge: twoHours);
+      manager.state.setPosition(twoHours);
+      await pumpPlayer(tester);
+      await hideControls(tester);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await tester.pump(const Duration(milliseconds: 700));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvPlayPause');
+      expect(manager.playedChannelIds, ['ard']);
+    });
+
+    testWidgets('the guide and player controls keep their arrow keys', (
+      tester,
+    ) async {
+      stubChannels();
+      await pumpPlayer(tester);
+      await pressUnmapped(tester, LogicalKeyboardKey.guide);
+      await tester.pump(const Duration(milliseconds: 500));
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.byType(LiveTvGuideScreen), findsOneWidget);
+      await pressUnmapped(tester, LogicalKeyboardKey.guide);
+      await hideControls(tester);
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pump();
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvPlayPause');
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(find.byType(ChannelCarousel), findsOneWidget);
+      expect(manager.playedChannelIds, ['ard']);
+    });
+  });
 
   for (final (from, nowNext) in [
     (Destinations.home, false),

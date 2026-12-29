@@ -184,6 +184,7 @@ void main() {
   });
 
   for (final (key, pref) in [
+    ('liveTvChannelArrows', UserPreferences.liveTvChannelArrows),
     ('liveTvPlayImmediately', UserPreferences.liveTvPlayImmediately),
     ('epgTvNowNext', UserPreferences.epgTvNowNext),
   ]) {
