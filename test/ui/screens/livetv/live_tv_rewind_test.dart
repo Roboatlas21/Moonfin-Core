@@ -1738,10 +1738,30 @@ void main() {
       (_) async => const <String, dynamic>{
         'Items': [
           {'Id': 'ard', 'Name': 'Das Erste'},
+          {'Id': 'zdf', 'Name': 'ZDF'},
         ],
       },
     );
   }
+
+  testTvPlayer('Guide can tune outside the lineup that opened the player', (
+    tester,
+  ) async {
+    stubChannels();
+    // The player starts with only the first channel, as it would from Favorites.
+    await pumpRoutedPlayer(tester, Destinations.liveTvGuide);
+    await pressUnmapped(tester, LogicalKeyboardKey.guide);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideChannel:0');
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideChannel:1');
+    await press(tester, LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(LiveTvGuideScreen), findsNothing);
+    expect(manager.playedChannelIds, ['ard', 'zdf']);
+    await press(tester, LogicalKeyboardKey.channelUp);
+    expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
+  });
 
   group('Up/Down channel switching', () {
     setUp(() async {
