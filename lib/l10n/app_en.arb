@@ -5268,6 +5268,14 @@
     "@liveTvPlayImmediatelyDescription": {
         "description": "Only current programs play immediately. Past and future programs still show details."
     },
+    "epgTvNowNext": "Show Now and Next in two columns",
+    "@epgTvNowNext": {
+        "description": "Switch for a two-column Live TV guide on TVs"
+    },
+    "epgTvNowNextDescription": "Show what's on now and what starts next on each channel in place of the timeline.",
+    "@epgTvNowNextDescription": {
+        "description": "Explanation of the TV guide layout that shows two programs per channel"
+    },
     "showChapterMarkers": "Chapter Marks",
     "@showChapterMarkers": {
         "description": "Setting label for drawing a mark per chapter on the player seek bar"

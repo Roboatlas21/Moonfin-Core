@@ -58,6 +58,13 @@ class _VideoPlaybackScreen extends StatelessWidget {
                   subtitle: l10n.liveTvPlayImmediatelyDescription,
                   icon: Icons.live_tv,
                 ),
+              if (PlatformDetection.isTV && liveTvOnAnySignedInServer())
+                SwitchPreferenceTile(
+                  preference: UserPreferences.epgTvNowNext,
+                  title: l10n.epgTvNowNext,
+                  subtitle: l10n.epgTvNowNextDescription,
+                  icon: Icons.view_column_outlined,
+                ),
               EnumPreferenceTile<ZoomMode>(
                 preference: UserPreferences.playerZoomMode,
                 title: l10n.playerZoomMode,

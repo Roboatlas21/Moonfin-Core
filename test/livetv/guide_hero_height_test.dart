@@ -3,6 +3,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_hero_preview.dart';
 
 void main() {
+  testWidgets('large text leaves the synopsis inside the TV preview', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Align(
+          child: EpgHeroPreview(
+            title: 'Channel',
+            programTitle: 'News',
+            timeLabel: '7:00 - 8:00',
+            genreLabel: 'News',
+            synopsis: 'News from around the world.',
+            isLive: true,
+            apple: false,
+            compact: true,
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSize(find.byType(EpgHeroPreview)).height,
+      EpgHeroPreview.compactHeight,
+    );
+  });
+
   testWidgets('compact standalone hero keeps a fixed height', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

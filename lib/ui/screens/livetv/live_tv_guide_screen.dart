@@ -298,6 +298,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   bool _pickedFilter = false;
 
   late EpgMobileView _mobileView;
+  late bool _nowNext;
+
+  // Leave room for the next listing after a long film or game, even at
+  // large text sizes where the timeline would show a shorter time span.
+  Duration get _guideWindow =>
+      _nowNext ? GuideLayoutProfile.maxGuideWindow : _layoutProfile.guideWindow;
   // A placeholder for the one frame before the first layout measures the real
   // surface, which then replaces it. The canvas every television lays out on
   // is the closest guess there's going to be, and naming it keeps the
@@ -396,6 +402,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     widget.backController?._onBackPressed = _consumeBackIfExploring;
     WidgetsBinding.instance.addObserver(this);
     _mobileView = _prefs.get(UserPreferences.epgMobileView);
+    _nowNext =
+        PlatformDetection.isTV && _prefs.get(UserPreferences.epgTvNowNext);
+    if (PlatformDetection.isTV) _prefs.addListener(_onGuideSettingsChanged);
     _focusedProgram.addListener(_scheduleArtworkLookup);
     _focusedChannel.addListener(_scheduleArtworkLookup);
     _channelRailFocused.addListener(_scheduleArtworkLookup);
@@ -438,7 +447,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       _layoutProfile = profile;
       unawaited(
         _vm.load(
-          window: profile.guideWindow,
+          window: _guideWindow,
           windowStart: guideLeftEdge(widget.now()),
           livePosition: true,
         ),
@@ -457,7 +466,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Future<void> _resumeGuide(DateTime now) async {
     final liveStart = guideLeftEdge(now);
     await _vm.reloadIfStale(
-      window: _layoutProfile.guideWindow,
+      window: _guideWindow,
       windowStart: liveStart,
     );
     if (!mounted) return;
@@ -1151,6 +1160,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// Keep restored focus and horizontal navigation on visible controls.
   void _focusWindowBar(int index) {
     if (!_mayTakeFocus) return;
+    if (_nowNext) {
+      if (canManageLiveTv()) {
+        _lastWindowBarIndex = _kWindowBarRecordings;
+        _windowBarFocusNodeFor(_kWindowBarRecordings).requestFocus();
+      } else {
+        _focusFilterRail();
+      }
+      return;
+    }
     final last = canManageLiveTv() ? _kWindowBarRecordings : _kWindowBarDate;
     _cancelPendingVerticalMove();
     _lastWindowBarIndex = index.clamp(_kWindowBarPrevious, last);
@@ -1167,6 +1185,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       return;
     }
+    if (_nowNext && !canManageLiveTv()) {
+      _focusFilterRail();
+      return;
+    }
     // Compact phone search hides the window controls.
     final target = _windowBarFocusNodes[_lastWindowBarIndex];
     if (target?.context?.mounted != true &&
@@ -1178,6 +1200,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   void _focusBelowToolbar() {
+    if (_nowNext && !widget.miniPlayerMode && canManageLiveTv()) {
+      _focusWindowBar(_kWindowBarRecordings);
+      return;
+    }
     if (_windowBarFocusNodes[_lastWindowBarIndex]?.context?.mounted == true) {
       _focusWindowBar(_lastWindowBarIndex);
     } else if (_guideErrorRetryFocus.context?.mounted == true) {
@@ -1328,6 +1354,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   @override
   void dispose() {
     userDataSync.removeListener(_vm.syncChannelUserData);
+    _prefs.removeListener(_onGuideSettingsChanged);
     _prefs.removeListener(_onCategoryDisplayChanged);
     widget.backController?._onBackPressed = null;
     _reanchorTimer?.cancel();
@@ -1560,7 +1587,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           });
         }
         if (landscape || PlatformDetection.useDesktopUi) {
-          _scheduleGuideWindowUpdate(profile.guideWindow);
+          _scheduleGuideWindowUpdate(_guideWindow);
         }
         // Portrait puts the title and date controls above Search. The
         // programme-only layout also keeps its own filter row.
@@ -1903,6 +1930,18 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _precachedGuideLogoUrls.remove(url);
       }),
     );
+  }
+
+  void _onGuideSettingsChanged() {
+    _vm.setSortBy(_prefs.get(UserPreferences.liveTvChannelSortBy));
+    final enabled = _prefs.get(UserPreferences.epgTvNowNext);
+    if (enabled == _nowNext) return;
+    _onNavigationKey();
+    _selection = null;
+    setState(() => _nowNext = enabled);
+    if (enabled && !_vm.atLivePosition) {
+      unawaited(_vm.goToNow(windowStart: guideLeftEdge(widget.now())));
+    }
   }
 
   void _onCategoryDisplayChanged() {
@@ -3055,36 +3094,41 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   /// and recordings controls on the right. Every button in the row is one
   /// continuous LEFT/RIGHT run between the genre rail and the channel column.
   Widget _buildGuideWindowBar() {
+    final now = widget.now();
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
       child: Row(
         children: [
-          _windowBarButton(
-            _kWindowBarPrevious,
-            icon: Icons.chevron_left,
-            onPressed: () => _shiftGuideWindow(
-              -_vm.guideWindow,
-              focusGrid: false,
-              allowPast: true,
+          if (!_nowNext) ...[
+            _windowBarButton(
+              _kWindowBarPrevious,
+              icon: Icons.chevron_left,
+              onPressed: () => _shiftGuideWindow(
+                -_vm.guideWindow,
+                focusGrid: false,
+                allowPast: true,
+              ),
             ),
-          ),
-          const SizedBox(width: 2),
-          _windowBarButton(
-            _kWindowBarNow,
-            label: AppLocalizations.of(context).now,
-            onPressed: _goToNow,
-          ),
-          const SizedBox(width: 2),
-          _windowBarButton(
-            _kWindowBarNext,
-            icon: Icons.chevron_right,
-            onPressed: () =>
-                _shiftGuideWindow(_vm.guideWindow, focusGrid: false),
-          ),
-          const SizedBox(width: 8),
+            const SizedBox(width: 2),
+            _windowBarButton(
+              _kWindowBarNow,
+              label: AppLocalizations.of(context).now,
+              onPressed: _goToNow,
+            ),
+            const SizedBox(width: 2),
+            _windowBarButton(
+              _kWindowBarNext,
+              icon: Icons.chevron_right,
+              onPressed: () =>
+                  _shiftGuideWindow(_vm.guideWindow, focusGrid: false),
+            ),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: Text(
-              '${_formatDate(_vm.guideDate)}  ${_formatTime(_vm.windowStart)} – ${_formatTime(_vm.windowEnd)}',
+              _nowNext
+                  ? '${_formatDate(now)}  ${_formatTime(now)}'
+                  : '${_formatDate(_vm.guideDate)}  ${_formatTime(_vm.windowStart)} – ${_formatTime(_vm.windowEnd)}',
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.8),
                 fontSize: 14,
@@ -3092,18 +3136,20 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SizedBox(width: 8),
-          _windowBarButton(
-            _kWindowBarSort,
-            icon: Icons.sort,
-            onPressed: _openSortDialog,
-          ),
-          const SizedBox(width: 4),
-          _windowBarButton(
-            _kWindowBarDate,
-            icon: Icons.calendar_today,
-            onPressed: _openDatePicker,
-          ),
+          if (!_nowNext) ...[
+            const SizedBox(width: 8),
+            _windowBarButton(
+              _kWindowBarSort,
+              icon: Icons.sort,
+              onPressed: _openSortDialog,
+            ),
+            const SizedBox(width: 4),
+            _windowBarButton(
+              _kWindowBarDate,
+              icon: Icons.calendar_today,
+              onPressed: _openDatePicker,
+            ),
+          ],
           if (canManageLiveTv()) ...[
             const SizedBox(width: 4),
             _windowBarButton(
@@ -3256,7 +3302,56 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     return showNowNext || compactSearch
         ? _buildChannelList(channels, compactSearch: compactSearch)
-        : _buildGuideGrid(channels);
+        : _nowNext ? _buildNowNext(channels) : _buildGuideGrid(channels);
+  }
+
+  Widget _buildNowNext(List<GuideChannel> channels) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      children: [
+        SizedBox(
+          height: widget.miniPlayerMode ? null : _layoutProfile.timeHeaderHeight,
+          child: Row(
+            children: [
+              if (widget.miniPlayerMode)
+                _buildPlayerFilter()
+              else
+                SizedBox(width: _layoutProfile.channelColumnWidth),
+              for (final label in [l10n.now, l10n.next])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 10),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 15),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Divider(
+          color: ThemeRegistry.active.borders.chipBorder.color,
+          height: 1,
+        ),
+        Expanded(
+          child: ListView.builder(
+            controller: _channelScrollController,
+            physics: _vm.hasMorePrograms
+                ? const AlwaysScrollableScrollPhysics()
+                : null,
+            itemCount: channels.length,
+            itemExtent: _layoutProfile.rowHeight,
+            itemBuilder: (context, index) {
+              if (_vm.hasMorePrograms) _maybeLoadMore(index);
+              return _buildChannelCell(channels[index], index);
+            },
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildGuideGrid(List<GuideChannel> channels) {
@@ -3378,13 +3473,16 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     return _GuideFocusableSurface(
       gestureKey: ValueKey(channel.id),
       focusNode: _channelFocusNodeFor(index),
-      onPressed: () => _watchChannel(channel.id),
+      onPressed: () => _watchChannel(channel.id, offerFromStart: !_nowNext),
       onKeyEvent: (_, event) {
         final move = _pendingVerticalMove;
         final pendingChannelId = _pendingChannelRebindId ??
             (move != null && move.fromChannelRail ? move.channelId : null);
         if (event.logicalKey.isSelectKey && pendingChannelId != null) {
-          return handleOneShotSelect(event, () => _watchChannel(pendingChannelId));
+          return handleOneShotSelect(
+            event,
+            () => _watchChannel(pendingChannelId, offerFromStart: !_nowNext),
+          );
         }
         if (!event.isActionable) return KeyEventResult.ignored;
         final channels = _vm.filteredChannels;
@@ -3432,6 +3530,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (key.isTowardEnd(_timelineDirection)) {
+          if (_nowNext) return KeyEventResult.handled;
           _focusProgramFromChannel(index, pendingChannelId: pendingChannelId);
           return KeyEventResult.handled;
         }
@@ -3453,7 +3552,17 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _scrollToRow(index);
         _trackChannelFocus(focusedChannel);
       },
-      builder: (focused) => Container(
+      builder: (focused) {
+        final cell = EpgChannelCell(
+          logoUrl: imageUrl,
+          name: channel.name,
+          number: channel.number,
+          focused: focused && !_nowNext,
+          apple: _apple,
+          isFavorite: channel.isFavorite,
+        );
+        if (_nowNext) return _buildNowNextRow(channel.id, cell, focused);
+        return Container(
         height: _layoutProfile.rowHeight,
         // The cell brings its own vertical padding. Doubling it here starved
         // the number chip and name of height and overflowed the row.
@@ -3461,14 +3570,61 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         decoration: BoxDecoration(
           border: Border(bottom: ThemeRegistry.active.borders.cardBorder),
         ),
-        child: EpgChannelCell(
-          logoUrl: imageUrl,
-          name: channel.name,
-          number: channel.number,
-          focused: focused,
-          apple: _apple,
-          isFavorite: channel.isFavorite,
-        ),
+        child: cell,
+        );
+      },
+    );
+  }
+
+  Widget _buildNowNextRow(String channelId, Widget channel, bool focused) {
+    final pair = _vm.nowNextForChannel(channelId);
+    final loading =
+        _vm.loadStateFor(channelId) == GuideChannelLoadState.loading;
+    final accent = AppColorScheme.accent;
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: focused ? Border.all(color: accent, width: 3) : null,
+        color: focused ? accent.withValues(alpha: 0.12) : null,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(width: _layoutProfile.channelColumnWidth, child: channel),
+          for (final program in [pair.now, pair.next])
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(1, 2, 0, 2),
+                child: EpgProgramCell(
+                  title: program?.name ?? '',
+                  episodeLine: program == null
+                      ? null
+                      : [
+                          _formatTime(program.startDate),
+                          program.episodeLine,
+                        ].where((part) => part.isNotEmpty).join(' · '),
+                  genre: program == null
+                      ? EpgGenre(
+                          '',
+                          AppColorScheme.onSurface.withValues(alpha: 0.18),
+                        )
+                      : epgGenreFor(program),
+                  isLive: program != null && program == pair.now,
+                  isPast: false,
+                  progress: program?.progressAt(widget.now()) ?? 0,
+                  hasTimer: program?.hasTimer ?? false,
+                  hasSeriesTimer: program?.hasSeriesTimer ?? false,
+                  focused: false,
+                  apple: _apple,
+                  loading: loading,
+                  placeholderLabel: program == null && !loading
+                      ? AppLocalizations.of(context).noProgramData
+                      : null,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -4217,7 +4373,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!mounted || _navigationRevision != navigation) return;
     final confirmedChannelId = result?.channelId;
     final refresh = _vm.reloadIfStale(
-      window: _layoutProfile.guideWindow,
+      window: _guideWindow,
       windowStart: guideLeftEdge(widget.now()),
     );
     // Clear before the refreshed lineup can move focus to an empty Search.

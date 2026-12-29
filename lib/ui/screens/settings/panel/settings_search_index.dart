@@ -1749,6 +1749,13 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         subtitle: l10n.liveTvPlayImmediatelyDescription,
         keywords: ['live tv', 'guide', 'one click'],
       ),
+    if (PlatformDetection.isTV && liveTvOnAnyServer)
+      video.leaf(
+        UserPreferences.epgTvNowNext.key,
+        l10n.epgTvNowNext,
+        subtitle: l10n.epgTvNowNextDescription,
+        keywords: ['live tv', 'guide', 'epg', 'now and next'],
+      ),
     video.leaf('player_zoom_mode', l10n.playerZoomMode, keywords: [
       'aspect ratio',
       'fill',

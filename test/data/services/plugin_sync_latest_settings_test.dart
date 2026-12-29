@@ -183,19 +183,23 @@ void main() {
     });
   });
 
-  test('immediate Live TV playback defaults off and syncs both ways', () async {
-    final pref = UserPreferences.liveTvPlayImmediately;
-    expect(prefs.get(pref), isFalse);
-    expect(server.profile['liveTvPlayImmediately'], isFalse);
+  for (final (key, pref) in [
+    ('liveTvPlayImmediately', UserPreferences.liveTvPlayImmediately),
+    ('epgTvNowNext', UserPreferences.epgTvNowNext),
+  ]) {
+    test('$key defaults off and syncs both ways', () async {
+      expect(prefs.get(pref), isFalse);
+      expect(server.profile[key], isFalse);
 
-    await prefs.set(pref, true);
-    await service.pushSettings(client);
-    expect(server.profile['liveTvPlayImmediately'], isTrue);
+      await prefs.set(pref, true);
+      await service.pushSettings(client);
+      expect(server.profile[key], isTrue);
 
-    server.profile['liveTvPlayImmediately'] = false;
-    await service.pullLatestSettings(client);
-    expect(prefs.get(pref), isFalse);
-  });
+      server.profile[key] = false;
+      await service.pullLatestSettings(client);
+      expect(prefs.get(pref), isFalse);
+    });
+  }
 
   test('the Seerr NSFW filter syncs both ways under its own name', () async {
     expect(seerr.blockNsfw, isTrue);

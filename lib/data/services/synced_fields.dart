@@ -335,6 +335,7 @@ final List<SyncedField> syncedFields = <SyncedField>[
   SyncedField('enableRadarrCalendar', UserPreferences.enableRadarrCalendar, SyncCodec.boolean),
   SyncedField('enableSonarrCalendar', UserPreferences.enableSonarrCalendar, SyncCodec.boolean),
   SyncedField('epgMobileView', UserPreferences.epgMobileView, SyncCodec.enumName, enumValues: prefs.EpgMobileView.values),
+  SyncedField('epgTvNowNext', UserPreferences.epgTvNowNext, SyncCodec.boolean),
   SyncedField('fallbackAudioLanguage', UserPreferences.fallbackAudioLanguage, SyncCodec.text, normalize: trackLanguageFromWire),
   SyncedField('fallbackSubtitleLanguage', UserPreferences.fallbackSubtitleLanguage, SyncCodec.text, normalize: trackLanguageFromWire),
   SyncedField('favoritesViewStyle', UserPreferences.favoritesViewStyle, SyncCodec.enumName, enumValues: prefs.FavoritesViewStyle.values),

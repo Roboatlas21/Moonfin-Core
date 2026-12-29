@@ -635,6 +635,7 @@ class UserPreferences extends ChangeNotifier {
     'pref_diagnostic_logging_enabled',
     'pref_display_studios_rows',
     'pref_epg_mobile_view',
+    'pref_epg_tv_now_next',
     'pref_favorites_view_style',
     'pref_group_items_into_collections',
     'pref_home_row_info_overlay',
@@ -2524,6 +2525,11 @@ class UserPreferences extends ChangeNotifier {
     key: 'pref_epg_mobile_view',
     defaultValue: EpgMobileView.list,
     values: EpgMobileView.values,
+  );
+
+  static final epgTvNowNext = Preference(
+    key: 'pref_epg_tv_now_next',
+    defaultValue: false,
   );
 
   /// Optional id of a plugin-supplied custom theme. When non-empty and the id

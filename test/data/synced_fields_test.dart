@@ -108,6 +108,7 @@ void main() {
     'enableRadarrCalendar',
     'enableSonarrCalendar',
     'epgMobileView',
+    'epgTvNowNext',
     'episodePreviewEnabled',
     'fallbackAudioLanguage',
     'fallbackSubtitleLanguage',

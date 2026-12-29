@@ -162,6 +162,15 @@ class EpgHeroPreview extends StatelessWidget {
       ],
     );
 
+    final description = synopsis == null || synopsis!.isEmpty
+        ? null
+        : MarqueeText(
+            text: synopsis!,
+            maxLines: 3,
+            style: synopsisStyle,
+            pauseDurationMs: 1600,
+            showDotSeparator: false,
+          );
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -209,15 +218,10 @@ class EpgHeroPreview extends StatelessWidget {
             style: metaStyle,
           ),
         ],
-        if (synopsis != null && synopsis!.isNotEmpty) ...[
+        if (description != null) ...[
           SizedBox(height: compact ? 4 : 8),
-          MarqueeText(
-            text: synopsis!,
-            maxLines: 3,
-            style: synopsisStyle,
-            pauseDurationMs: 1600,
-            showDotSeparator: false,
-          ),
+          // Large text can leave less than three lines in the fixed TV band.
+          if (compact) Flexible(child: description) else description,
         ],
       ],
     );
