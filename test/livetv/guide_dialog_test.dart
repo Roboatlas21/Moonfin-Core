@@ -12,8 +12,11 @@ import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
 import 'package:moonfin/ui/navigation/destinations.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_now_next_card.dart';
+import 'package:moonfin/ui/screens/livetv/epg/widgets/epg_program_cell.dart';
 import 'package:moonfin/ui/screens/livetv/guide/guide_window.dart';
 import 'package:moonfin/ui/screens/livetv/live_tv_guide_screen.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:server_core/server_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -168,10 +171,11 @@ void main() {
 
   Future<void> pumpGuide(
     WidgetTester tester, {
+    Size size = const Size(900, 700),
     bool miniPlayerMode = false,
     ValueChanged<String>? onChannelSelected,
   }) async {
-    tester.view.physicalSize = const Size(900, 700);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -237,6 +241,219 @@ void main() {
       expect(_primaryFocusHasText(l10n.record), isFalse);
     },
   );
+
+  group('TV Now and Next', () {
+    setUp(() async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      addTearDown(
+        () => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic),
+      );
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.epgTvNowNext,
+        true,
+      );
+      users.setCurrentUser(viewer(canManageLiveTv: false));
+      channels = [_channelRaw('A', 'First'), _channelRaw('B', 'Second')];
+      final now = DateTime.now();
+      // The two Next programs do not overlap, so time-based focus would drift.
+      for (final (id, minutes) in [('A', 5), ('B', 90)]) {
+        final next = now.add(Duration(minutes: minutes));
+        programs.add(
+          _programRaw(channelId: id, start: _windowStart, end: next),
+        );
+        for (var i = 0; i < 2; i++) {
+          programs.add({
+            ..._programRaw(
+              channelId: id,
+              start: next.add(Duration(minutes: 30 * i)),
+              end: next.add(Duration(minutes: 30 * (i + 1))),
+            ),
+            'Id': '$id-$i',
+            'Name': '$id upcoming $i',
+          });
+        }
+      }
+    });
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('one focus target per channel and Right opens its schedule', (
+      tester,
+    ) async {
+      await pumpGuide(tester);
+      expect(find.text('Now'), findsOneWidget);
+      expect(find.text('Next'), findsOneWidget);
+      expect(find.byIcon(Icons.calendar_today), findsNothing);
+      expect(find.byIcon(Icons.sort), findsNothing);
+      final cells = find.byType(EpgProgramCell);
+      expect(tester.widgetList<EpgProgramCell>(cells).map((c) => c.title), [
+        'A show',
+        'A upcoming 0',
+        'B show',
+        'B upcoming 0',
+      ]);
+      expect(tester.getSize(cells.at(0)), tester.getSize(cells.at(1)));
+      expect(
+        tester.widget<EpgProgramCell>(cells.at(1)).episodeLine,
+        isNotEmpty,
+      );
+      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+      await tester.pumpAndSettle();
+      expect(find.byType(EpgProgramCell), findsNWidgets(4));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_nodeLabelled(tester, 'GuideChannel:1').hasFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(find.text('Second schedule'), findsOneWidget);
+      expect(find.text('B upcoming 1'), findsOneWidget);
+      expect(find.text('A upcoming 0'), findsNothing);
+      expect(_nodeLabelled(tester, 'GuideSchedule').hasFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(_nodeLabelled(tester, 'GuideChannel:1').hasFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(_nodeLabelled(tester, 'GuideFilter:0').hasFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_nodeLabelled(tester, 'GuideChannel:0').hasFocus, isTrue);
+    });
+
+    testWidgets('OK tunes the row even with one-click off and no next show', (
+      tester,
+    ) async {
+      programs.removeWhere((p) => p['ChannelId'] == 'B' && p['Id'] != 'B-p');
+      final tuned = <String>[];
+      await pumpGuide(
+        tester,
+        miniPlayerMode: true,
+        onChannelSelected: tuned.add,
+      );
+      _nodeLabelled(tester, 'GuideChannel:1').requestFocus();
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.select);
+      expect(tuned, ['B']);
+      expect(_alertDialog, findsNothing);
+    });
+
+    testWidgets(
+      'the live schedule entry offers Record even with one-click on',
+      (tester) async {
+        users.setCurrentUser(viewer(canManageLiveTv: true));
+        await GetIt.instance<UserPreferences>().set(
+          UserPreferences.liveTvPlayImmediately,
+          true,
+        );
+        programs.first['Overview'] = 'The current program description';
+        await pumpGuide(tester);
+        _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+        await tester.pumpAndSettle();
+        await press(tester, LogicalKeyboardKey.arrowUp);
+        expect(_nodeLabelled(tester, 'GuideWindowBar:5').hasFocus, isTrue);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        await press(tester, LogicalKeyboardKey.arrowRight);
+        expect(find.text('First schedule'), findsOneWidget);
+        expect(find.text('The current program description'), findsNWidgets(2));
+        expect(find.text('Now'), findsOneWidget);
+        expect(find.text('Next'), findsOneWidget);
+        await press(tester, LogicalKeyboardKey.select);
+        final l10n = AppLocalizations.of(tester.element(_alertDialog));
+        expect(find.text(l10n.record), findsOneWidget);
+        expect(_primaryFocusHasText(l10n.watch), isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(_nodeLabelled(tester, 'GuideChannel:0').hasFocus, isTrue);
+      },
+    );
+
+    testWidgets(
+      'the mini-player schedule opens future details without recording',
+      (tester) async {
+        final tuned = <String>[];
+        await pumpGuide(
+          tester,
+          miniPlayerMode: true,
+          onChannelSelected: tuned.add,
+        );
+        _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+        await tester.pumpAndSettle();
+        await press(tester, LogicalKeyboardKey.arrowRight);
+        expect(_nodeLabelled(tester, 'GuideMiniPlayer').context, isNotNull);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        await press(tester, LogicalKeyboardKey.select);
+        final l10n = AppLocalizations.of(tester.element(_alertDialog));
+        expect(find.text(l10n.watchChannelLive), findsOneWidget);
+        expect(find.text(l10n.favoriteChannel), findsOneWidget);
+        expect(find.text(l10n.record), findsNothing);
+        expect(tuned, isEmpty);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await press(tester, LogicalKeyboardKey.select);
+        expect(find.text(l10n.watchChannelLive), findsOneWidget);
+      },
+    );
+
+    testWidgets('a long schedule scrolls at large text size and restores focus', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final start = DateTime.now().add(const Duration(hours: 2));
+      for (var i = 0; i < 12; i++) {
+        programs.add({
+          ..._programRaw(
+            channelId: 'A',
+            start: start.add(Duration(minutes: 10 * i)),
+            end: start.add(Duration(minutes: 10 * (i + 1))),
+          ),
+          'Id': 'later-$i',
+          'Name': 'Later $i',
+          'Overview': 'An extended description of the program on this channel.',
+        });
+      }
+      await pumpGuide(tester);
+      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      for (var i = 0; i < 14; i++) {
+        await press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expect(find.text('Later 11'), findsNWidgets(2));
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(find.text('A show'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('phones still use the existing Now and Next cards', (
+      tester,
+    ) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
+      await pumpGuide(tester, size: const Size(430, 900));
+      final card = tester.widget<EpgNowNextCard>(
+        find.byType(EpgNowNextCard).first,
+      );
+      expect(card.nowTitle, 'A show');
+      expect(card.nextLabel, contains('A upcoming 0'));
+      expect(find.byType(EpgProgramCell), findsNothing);
+    });
+
+    testWidgets('changing the layout restores the timeline on the open guide', (
+      tester,
+    ) async {
+      await pumpGuide(tester);
+      await GetIt.instance<UserPreferences>().set(
+        UserPreferences.epgTvNowNext,
+        false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.calendar_today), findsOneWidget);
+      expect(find.byIcon(Icons.sort), findsOneWidget);
+      expect(find.text('Next'), findsNothing);
+    });
+  });
 
   group('immediate playback', () {
     setUp(() async {

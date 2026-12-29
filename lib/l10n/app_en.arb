@@ -3778,6 +3778,23 @@
     "@guideTimeline": {
         "description": "Section title for the TV guide timeline"
     },
+    "guideChannelSchedule": "{channel} schedule",
+    "@guideChannelSchedule": {
+        "description": "Heading for one TV channel's current and upcoming programs",
+        "placeholders": {
+            "channel": {
+                "type": "String"
+            }
+        }
+    },
+    "guideProgramColumn": "Program",
+    "@guideProgramColumn": {
+        "description": "Channel schedule column heading for the program title"
+    },
+    "guideDescriptionColumn": "Description",
+    "@guideDescriptionColumn": {
+        "description": "Channel schedule column heading for the program synopsis"
+    },
     "failedToLoadGuide": "Failed to load guide: {error}",
     "@failedToLoadGuide": {
         "description": "Error when guide data fails to load",
@@ -5264,7 +5281,7 @@
     "@liveTvPlayImmediately": {
         "description": "Switch for selecting a program currently airing in the TV guide"
     },
-    "liveTvPlayImmediatelyDescription": "In the TV guide, skip the details screen for programs airing now.",
+    "liveTvPlayImmediatelyDescription": "In the full guide timeline, skip the details screen for programs airing now.",
     "@liveTvPlayImmediatelyDescription": {
         "description": "Only current programs play immediately. Past and future programs still show details."
     },
@@ -5280,7 +5297,7 @@
     "@epgTvNowNext": {
         "description": "Switch for a two-column Live TV guide on TVs"
     },
-    "epgTvNowNextDescription": "Show what's on now and what starts next on each channel in place of the timeline.",
+    "epgTvNowNextDescription": "Select a channel to watch it. Press Right to see its schedule.",
     "@epgTvNowNextDescription": {
         "description": "Explanation of the TV guide layout that shows two programs per channel"
     },
