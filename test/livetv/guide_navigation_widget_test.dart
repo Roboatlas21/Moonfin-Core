@@ -2712,6 +2712,20 @@ void main() {
     expect(_focusedLabel(), 'GuideFilter:${GuideFilter.sports.index}');
   });
 
+  for (final canRecord in [false, true]) {
+    testTvGuide('TV Now and Next returns to Search with the keyboard open ($canRecord)', (tester) async {
+      await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+      await pumpGuide(tester, canManageLiveTv: canRecord);
+      await showKeyboard(tester, height: 180);
+      expect(find.byIcon(Icons.fiber_dvr), findsNothing);
+      expect(_nodeLabelled(tester, 'GuideSearch').context?.mounted, isTrue);
+      await press(tester, LogicalKeyboardKey.arrowUp, from: 'GuideChannel:0', to: 'GuideSearch');
+      await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:0');
+      await showKeyboard(tester);
+      await press(tester, LogicalKeyboardKey.arrowUp, from: 'GuideChannel:0', to: 'GuideSearch');
+    });
+  }
+
   testTvGuide('TV Search points only to mounted controls with the keyboard inset', (tester) async {
     await pumpGuide(tester);
     await showKeyboard(tester, height: 180);

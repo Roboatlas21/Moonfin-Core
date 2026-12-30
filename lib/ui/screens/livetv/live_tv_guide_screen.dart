@@ -1202,15 +1202,14 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       }
       return;
     }
-    if (_nowNext) {
-      _focusWindowBar(_kWindowBarRecordings);
-      return;
-    }
-    // Compact phone search hides the window controls.
-    final target = _windowBarFocusNodes[_lastWindowBarIndex];
-    if (target?.context?.mounted != true &&
+    // Compact search replaces the grid and hides the window controls.
+    if (MediaQuery.viewInsetsOf(context).bottom > 0 &&
         _channelSearchFocus.context?.mounted == true) {
       _channelSearchFocus.requestFocus();
+      return;
+    }
+    if (_nowNext) {
+      _focusWindowBar(_kWindowBarRecordings);
       return;
     }
     _focusBelowToolbar();
@@ -2844,7 +2843,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   KeyEventResult _compactSearchRowKey(FocusNode node, KeyEvent event) {
     if (PlatformDetection.isTV &&
         event.isActionable &&
-        event.logicalKey.isTowardStart(Directionality.of(context)) &&
+        (event.logicalKey.isTowardStart(Directionality.of(context)) ||
+            (event.logicalKey.isUpKey &&
+                _pendingChannelRebindId == null &&
+                _focusedChannelRow == 0)) &&
         _mayTakeFocus &&
         _channelSearchFocus.context?.mounted == true) {
       _onNavigationKey();
