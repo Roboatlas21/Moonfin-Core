@@ -618,6 +618,19 @@ void main() {
     expect(find.text('No program data'), findsWidgets);
   });
 
+  testTvGuide('TV Now and Next leaves a filtered gap unlabeled', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    channelCount = 1;
+    final now = guideTime(5);
+    final next = _programsFor('ch0')[1];
+    stubListings((_, _) => {
+      'Items': [{...next, 'IsMovie': true}],
+    }, filter: movies);
+    await pumpGuide(tester, now: () => now, initialFilter: movies);
+    expect(find.text(next['Name'] as String), findsOneWidget);
+    expect(find.text('No program data'), findsNothing);
+  });
+
   testTvGuide('TV Now and Next pages by the visible channel rows', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
     await pumpGuide(tester);

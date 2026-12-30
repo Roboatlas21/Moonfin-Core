@@ -4044,7 +4044,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                   loading: state == GuideChannelLoadState.loading,
                   failed: state == GuideChannelLoadState.failed,
                   placeholderLabel:
-                      program == null && state == GuideChannelLoadState.loaded
+                      program == null &&
+                          state == GuideChannelLoadState.loaded &&
+                          !_vm.filter.isProgrammeCategory
                       ? AppLocalizations.of(context).noProgramData
                       : null,
                 ),
