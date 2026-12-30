@@ -3367,10 +3367,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         .toList();
   }
 
+  int _scheduleRowFor(List<GuideProgram> programs) {
+    final selected = _focusedProgram.value?.id;
+    return max(0, programs.indexWhere((p) => p.id == selected));
+  }
+
   void _refreshScheduleSelection(String id) {
     final programs = _schedulePrograms(id);
     final selected = _focusedProgram.value?.id;
-    final index = max(0, programs.indexWhere((p) => p.id == selected));
+    final index = _scheduleRowFor(programs);
     final program = programs.elementAtOrNull(index);
     final moved = index != _scheduleIndex || program?.id != selected;
     _scheduleIndex = index;
@@ -3466,7 +3471,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   Widget _buildSchedule(String id) {
     final l10n = AppLocalizations.of(context);
     final programs = _schedulePrograms(id);
-    final selected = min(_scheduleIndex, max(0, programs.length - 1));
+    final selected = _scheduleRowFor(programs);
     final channel = _vm.channelForId(id);
     final now = widget.now();
     final state = _vm.loadStateFor(id);

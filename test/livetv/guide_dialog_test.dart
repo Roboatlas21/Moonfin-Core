@@ -442,13 +442,14 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the selected listing stays visible when an earlier show ends', (
-      tester,
+    Future<void> openTimedSchedule(
+      WidgetTester tester,
+      DateTime start,
+      DateTime Function() now,
+      int count,
     ) async {
-      final start = DateTime(2026, 1, 10, 10);
-      var now = start;
       programs = [
-        for (var i = 0; i < 20; i++)
+        for (var i = 0; i < count; i++)
           {
             ..._programRaw(
               channelId: 'A',
@@ -459,10 +460,34 @@ void main() {
             'Name': 'Listing $i',
           },
       ];
-      await pumpGuide(tester, now: () => now);
+      await pumpGuide(tester, now: now);
       _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
       await tester.pumpAndSettle();
       await press(tester, LogicalKeyboardKey.arrowRight);
+    }
+
+    testWidgets('Down across a program boundary keeps the selected details', (
+      tester,
+    ) async {
+      final start = DateTime(2026, 1, 10, 10);
+      var now = start;
+      await openTimedSchedule(tester, start, () => now, 3);
+      now = start.add(const Duration(minutes: 10));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Listing 1'), findsNWidgets(2));
+      await press(tester, LogicalKeyboardKey.select);
+      expect(
+        find.descendant(of: _alertDialog, matching: find.text('Listing 1')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the selected listing stays visible when an earlier show ends', (
+      tester,
+    ) async {
+      final start = DateTime(2026, 1, 10, 10);
+      var now = start;
+      await openTimedSchedule(tester, start, () => now, 20);
       for (var i = 0; i < 19; i++) {
         await press(tester, LogicalKeyboardKey.arrowDown);
       }
