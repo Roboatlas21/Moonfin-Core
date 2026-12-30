@@ -2129,6 +2129,21 @@ void main() {
     await tapAndPump(tester, watch);
   }
 
+  testTvGuide('playback from a schedule returns to the tuned channel', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    channelCount = 2;
+    final now = guideTime(15);
+    stubListings((ids, _) => _schedule(ids));
+    final router = await pumpRoutedGuide(tester, now: () => now);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:0', to: 'GuideSchedule');
+    await press(tester, LogicalKeyboardKey.select);
+    await watchHiddenStation(tester);
+    expect(playerSelection(tester).channel.id, 'ch0');
+    await returnToGuide(tester, router, 'ch1');
+    expect(find.text('Channel 0 schedule'), findsNothing);
+    expect(_focusedLabel(), 'GuideChannel:1');
+  });
+
   testTvGuide('playback return follows the confirmed channel when groups disappear', (tester) async {
     channelCount = 2;
     var now = guideTime(15);

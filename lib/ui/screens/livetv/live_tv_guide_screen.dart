@@ -3441,7 +3441,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (!target.hasPrimaryFocus) target.requestFocus();
   }
 
-  void _closeSchedule() {
+  void _closeSchedule({bool restoreFocus = true}) {
     final id = _scheduleChannelId;
     if (id == null) return;
     _scheduleChannelId = null;
@@ -3449,6 +3449,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedProgram.value = null;
     _channelRailFocused.value = true;
     setState(() {});
+    if (!restoreFocus) return;
     final navigation = _navigationRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_canRestoreFocus(navigation) || _scheduleChannelId != null) return;
@@ -4786,6 +4787,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     }
     if (!mounted || _navigationRevision != navigation) return;
     final confirmedChannelId = result?.channelId;
+    // Playback may have changed stations. Let the return handler own focus.
+    _closeSchedule(restoreFocus: false);
     final refresh = _vm.reloadIfStale(
       window: _guideWindow,
       windowStart: guideLeftEdge(widget.now()),
