@@ -38,6 +38,33 @@ void main() {
     expect(done(), isTrue);
   }
 
+  testWidgets('a tight parent still shows only three lines at a time', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 400,
+            height: 80,
+            child: MarqueeText(
+              text: 'One\nTwo\nThree\nFour',
+              maxLines: 3,
+              style: TextStyle(fontSize: 20, height: 1),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    expect(position.viewportDimension, 60);
+    expect(position.maxScrollExtent, 20);
+    await pumpUntil(tester, () => position.pixels == 20);
+  });
+
   testWidgets('a description holds still long enough to read the first lines', (
     tester,
   ) async {

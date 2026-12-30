@@ -301,16 +301,21 @@ class _MarqueeTextState extends State<MarqueeText>
             );
           }
 
-          return SizedBox(
-            width: parentWidth.isFinite ? parentWidth : null,
-            height: parentHeight,
-            child: SingleChildScrollView(
-              controller: _controller,
-              scrollDirection: Axis.vertical,
-              physics: const NeverScrollableScrollPhysics(),
-              child: SizedBox(
-                width: parentWidth.isFinite ? parentWidth : null,
-                child: Text.rich(span, textAlign: textAlign),
+          // A tight parent can be taller than the scrolling viewport.
+          return Align(
+            alignment: Alignment.topCenter,
+            heightFactor: 1,
+            child: SizedBox(
+              width: parentWidth.isFinite ? parentWidth : null,
+              height: parentHeight,
+              child: SingleChildScrollView(
+                controller: _controller,
+                scrollDirection: Axis.vertical,
+                physics: const NeverScrollableScrollPhysics(),
+                child: SizedBox(
+                  width: parentWidth.isFinite ? parentWidth : null,
+                  child: Text.rich(span, textAlign: textAlign),
+                ),
               ),
             ),
           );
