@@ -662,9 +662,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     // The hero band is the only consumer of per-program artwork.
     if (!_heroVisible) return;
     final channels = _vm.filteredChannels;
-    if (channels.isEmpty) {
-      // A filter matching nothing must still drop work queued for the
-      // lineup it replaced.
+    if (_scheduleChannelId != null || channels.isEmpty) {
+      // The schedule has no channel rows. Its hero uses the focused lookup.
       _vm.queueArtworkPrefetch(const [], replace: true);
       return;
     }
@@ -3416,6 +3415,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   void _openSchedule(GuideChannel channel) {
     _onNavigationKey();
     _scheduleChannelId = channel.id;
+    _queueArtworkPrefetch();
     _scheduleIndex = 0;
     _selection = null;
     _focusedChannel.value = channel;
@@ -3453,6 +3453,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final id = _scheduleChannelId;
     if (id == null) return;
     _scheduleChannelId = null;
+    _scheduleArtworkPrefetch();
     _schedulePageCursor = null;
     _focusedProgram.value = null;
     _channelRailFocused.value = true;

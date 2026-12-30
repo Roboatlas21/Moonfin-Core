@@ -630,6 +630,33 @@ void main() {
     await press(tester, LogicalKeyboardKey.pageUp, to: 'GuideChannel:0');
   });
 
+  testTvGuide('an open schedule limits artwork requests to its channel', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    channelCount = 31;
+    final now = guideTime(5);
+    stubListings((ids, _) => {'Items': [for (final id in ids) _programsFor(id).first]});
+    final pending = Completer<void>();
+    final requests = <String>[];
+    when(() => liveTvApi.getProgram(any(), userId: any(named: 'userId'))).thenAnswer((call) async {
+      final id = call.positionalArguments.first as String;
+      requests.add(id);
+      await pending.future;
+      return _programsFor(id.split('-').first).first;
+    });
+    await pumpGuide(tester, now: () => now);
+    expect(requests, isNotEmpty);
+    await tester.drag(channelCells.hitTestable().first, const Offset(0, -10000));
+    await _pumpFrames(tester);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:30', to: 'GuideSchedule');
+    requests.clear();
+    pending.complete();
+    await tester.pump(const Duration(seconds: 1));
+    await _pumpFrames(tester);
+    expect(requests, ['ch30-p0']);
+    await press(tester, LogicalKeyboardKey.arrowLeft, to: 'GuideChannel:30');
+    expect(requests.length, greaterThan(1));
+  });
+
   testTvGuide('TV Now and Next loads a distant schedule while a page is pending', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
     channelCount = 151;
