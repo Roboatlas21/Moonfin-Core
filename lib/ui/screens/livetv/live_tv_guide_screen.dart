@@ -2794,7 +2794,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                 : null,
             title: Text(channel.name),
             trailing: channel.number == null ? null : Text(channel.number!),
-            onTap: () => _watchChannel(channel.id),
+            onTap: () => _watchChannel(channel.id, offerFromStart: !_nowNext),
           );
         }
         final nowNext = _vm.nowNextForChannel(channel.id);
@@ -2878,7 +2878,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (channelId == null || !key.isSelectKey) {
       return KeyEventResult.ignored;
     }
-    return handleOneShotSelect(event, () => _watchChannel(channelId));
+    return handleOneShotSelect(
+      event,
+      () => _watchChannel(channelId, offerFromStart: !_nowNext),
+    );
   }
 
   String? _remainingLabel(DateTime end, DateTime now) {

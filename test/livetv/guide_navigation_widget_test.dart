@@ -2849,6 +2849,35 @@ void main() {
     expect(playerSelection(tester).channel.id, 'ch1');
   });
 
+  for (final tap in [false, true]) {
+    testTvGuide('compact Now and Next tunes a recording directly (tap: $tap)', (tester) async {
+      await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+      channelCount = 2;
+      final now = guideTime(15);
+      stubListings((ids, _) => {
+        'Items': [
+          for (final id in ids)
+            for (final program in _programsFor(id)) {...program, 'TimerId': 'recording'},
+        ],
+      });
+      final router = await pumpRoutedGuide(tester, now: () => now);
+      await showKeyboard(tester);
+      await searchFor(tester, 'Channel 1');
+      final row = find.widgetWithText(ListTile, 'Channel 1');
+      expect(row, findsOneWidget);
+      if (tap) {
+        await tapAndPump(tester, row);
+      } else {
+        await press(tester, LogicalKeyboardKey.select, from: 'GuideChannel:0');
+      }
+      expect(playerSelection(tester).channel.id, 'ch1');
+      verifyNever(
+        () => liveTvApi.getRecordings(isInProgress: true, fields: 'DateCreated'),
+      );
+      await returnToGuide(tester, router, 'ch1');
+    });
+  }
+
   testTvGuide('compact Back can restore an offscreen home result', (tester) async {
     channelCount = 24;
     await GetIt.instance<UserPreferences>().set(UserPreferences.liveTvLastChannelId, 'ch0');
