@@ -3458,7 +3458,10 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     _focusedProgram.value = null;
     _channelRailFocused.value = true;
     setState(() {});
-    if (!restoreFocus) return;
+    if (restoreFocus) _restoreScheduleExitFocus(id);
+  }
+
+  void _restoreScheduleExitFocus(String id) {
     final navigation = _navigationRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_canRestoreFocus(navigation) || _scheduleChannelId != null) return;
@@ -4968,6 +4971,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       if (program.isPremiere) l10n.premiere,
     ];
 
+    final scheduleId = _scheduleChannelId;
+    final navigation = _navigationRevision;
     showFocusRestoringDialog(
       context: context,
       builder: (dialogContext) {
@@ -5341,7 +5346,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           ],
         );
       },
-    ).whenComplete(defaultActionFocusNode.dispose);
+    ).whenComplete(() {
+      defaultActionFocusNode.dispose();
+      // Removing a favorite can close its schedule under the dialog.
+      if (scheduleId != null &&
+          _scheduleChannelId == null &&
+          _canRestoreFocus(navigation)) {
+        _restoreScheduleExitFocus(scheduleId);
+      }
+    });
   }
 }
 

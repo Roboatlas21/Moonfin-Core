@@ -789,7 +789,7 @@ void main() {
   });
 
   for (final count in [1, 3]) {
-    testTvGuide('TV Now and Next restores focus after a favorite leaves its schedule ($count)', (tester) async {
+    Future<void> openFavoriteSchedule(WidgetTester tester) async {
       addTearDown(userDataSync.reset);
       await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
       stubFavoriteLineup(count);
@@ -797,7 +797,9 @@ void main() {
       stubListings((ids, _) => _schedule(ids));
       await pumpGuide(tester, now: () => now, initialFilter: (GuideFilter.favorites, null));
       await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:0', to: 'GuideSchedule');
-      userDataSync.publish('ch0', {'IsFavorite': false});
+    }
+
+    Future<void> checkFavoriteFocus(WidgetTester tester) async {
       await _pumpFrames(tester);
       if (count == 1) {
         expect(_focusedLabel(), 'GuideFilter:${GuideFilter.favorites.index}');
@@ -806,6 +808,27 @@ void main() {
         expect(_focusedLabel(), 'GuideChannel:0');
         await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideChannel:1');
       }
+    }
+
+    testTvGuide('TV Now and Next restores focus after a favorite leaves its schedule ($count)', (tester) async {
+      await openFavoriteSchedule(tester);
+      userDataSync.publish('ch0', {'IsFavorite': false});
+      await checkFavoriteFocus(tester);
+    });
+
+    testTvGuide('TV Now and Next restores focus after unfavoriting from details ($count)', (tester) async {
+      final library = _MockUserLibraryApi();
+      final pending = Completer<void>();
+      when(() => client.userLibraryApi).thenReturn(library);
+      when(() => library.unmarkFavorite('ch0')).thenAnswer((_) => pending.future);
+      await openFavoriteSchedule(tester);
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.tap(find.text('Unfavorite Channel'));
+      await _pumpFrames(tester);
+      expect(_alertDialog, findsOneWidget);
+      expect(find.text('Channel 0 schedule'), findsNothing);
+      pending.complete();
+      await checkFavoriteFocus(tester);
     });
   }
 
