@@ -1755,12 +1755,13 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         l10n.liveTvChannelSorting,
         keywords: ['live tv', 'guide', 'channel order', 'favorites first'],
       ),
-      video.leaf(
-        UserPreferences.liveTvChannelArrows.key,
-        l10n.liveTvChannelArrows,
-        subtitle: l10n.liveTvChannelArrowsDescription,
-        keywords: ['live tv', 'channel', 'remote', 'arrows', 'd-pad'],
-      ),
+      if (!useNativeApplePlayer())
+        video.leaf(
+          UserPreferences.liveTvChannelArrows.key,
+          l10n.liveTvChannelArrows,
+          subtitle: l10n.liveTvChannelArrowsDescription,
+          keywords: ['live tv', 'channel', 'remote', 'arrows', 'd-pad'],
+        ),
       video.leaf(
         UserPreferences.epgTvNowNext.key,
         l10n.epgTvNowNext,

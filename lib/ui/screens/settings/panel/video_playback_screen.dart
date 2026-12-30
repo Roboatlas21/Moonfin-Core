@@ -69,11 +69,16 @@ class _VideoPlaybackScreen extends StatelessWidget {
                     ChannelSortBy.favoritesFirst => l10n.liveTvSortFavoritesFirst,
                   },
                 ),
-                SwitchPreferenceTile(
-                  preference: UserPreferences.liveTvChannelArrows,
-                  title: l10n.liveTvChannelArrows,
-                  subtitle: l10n.liveTvChannelArrowsDescription,
-                  icon: Icons.swap_vert,
+                ListenableBuilder(
+                  listenable: prefs,
+                  builder: (context, child) =>
+                      useNativeApplePlayer() ? const SizedBox.shrink() : child!,
+                  child: SwitchPreferenceTile(
+                    preference: UserPreferences.liveTvChannelArrows,
+                    title: l10n.liveTvChannelArrows,
+                    subtitle: l10n.liveTvChannelArrowsDescription,
+                    icon: Icons.swap_vert,
+                  ),
                 ),
                 SwitchPreferenceTile(
                   preference: UserPreferences.epgTvNowNext,

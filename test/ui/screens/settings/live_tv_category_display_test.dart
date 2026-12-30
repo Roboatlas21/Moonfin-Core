@@ -30,14 +30,24 @@ class _Session extends Mock implements SessionRepository {}
 class _Achievements extends Mock implements AchievementsService {}
 
 void main() {
-  testWidgets('guide filter settings follow the active server', (tester) async {
+  const serverTypes = [ServerType.silo, ServerType.jellyfin, ServerType.emby];
+  final l10n = lookupAppLocalizations(const Locale('en'));
+  const settings = ProviderScope(
+    child: MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: SettingsSidePanel(),
+    ),
+  );
+  late PreferenceStore prefs;
+  late _Client active;
+
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    final prefs = PreferenceStore();
+    prefs = PreferenceStore();
     await prefs.init();
     final auth = AuthenticationStore();
     await auth.init();
     final now = DateTime(2026);
-    const serverTypes = [ServerType.silo, ServerType.jellyfin, ServerType.emby];
     for (final type in serverTypes) {
       final id = type.name;
       await auth.putServer(Server(
@@ -48,7 +58,7 @@ void main() {
         id: 'viewer', name: 'Viewer', serverId: id, accessToken: 'testing', lastUsed: now,
       ));
     }
-    final active = _Client();
+    active = _Client();
     when(() => active.itemsApi).thenReturn(_Items());
     final sync = _Plugin();
     final session = _Session();
@@ -71,16 +81,41 @@ void main() {
       ..registerSingleton<MediaServerClient>(active)
       ..registerSingleton(MediaServerClientFactory(deviceInfo: device));
     addTearDown(GetIt.instance.reset);
-    PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
     addTearDown(() => PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic));
+  });
 
-    final l10n = lookupAppLocalizations(const Locale('en'));
-    const settings = ProviderScope(
-      child: MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: SettingsSidePanel(),
-      ),
-    );
+  testWidgets('channel arrows follow the TV player in settings and search', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    when(() => active.serverType).thenReturn(ServerType.jellyfin);
+    final preferences = UserPreferences(prefs);
+    GetIt.instance.registerSingleton(preferences);
+    await tester.pumpWidget(settings);
+    await tester.pumpAndSettle();
+
+    final arrows = find.byKey(const ValueKey('player.live_tv_channel_arrows'));
+    final search = tester.widget<TextField>(find.byType(TextField).first).controller!;
+    search.text = 'arrows';
+    await tester.pumpAndSettle();
+    expect(arrows, PlatformDetection.isAppleTV ? findsNothing : findsOneWidget);
+    search.text = l10n.liveTvChannelSorting;
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('player.live_tv_channel_sort_by')));
+    await tester.pumpAndSettle();
+    final tile = find.text(l10n.liveTvChannelArrows);
+    expect(tile, PlatformDetection.isAppleTV ? findsNothing : findsOneWidget);
+    await preferences.set(UserPreferences.applePlayerUi, ApplePlayerUi.flutter);
+    await tester.pumpAndSettle();
+    expect(tile, findsOneWidget);
+    search.text = 'arrows';
+    await tester.pumpAndSettle();
+    expect(arrows, findsOneWidget);
+  });
+
+  testWidgets('guide filter settings follow the active server', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.phone);
     final displayKey = find.byKey(const ValueKey('appearance.live_tv_category_display'));
     for (final type in serverTypes) {
       when(() => active.serverType).thenReturn(type);
