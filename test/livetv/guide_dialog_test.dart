@@ -401,6 +401,38 @@ void main() {
       },
     );
 
+    testWidgets('only the focused control is highlighted in the schedule', (
+      tester,
+    ) async {
+      await pumpGuide(tester, miniPlayerMode: true);
+      _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+
+      Color borderFor(String title) {
+        final row = find.ancestor(
+          of: find.descendant(of: find.byType(ListView), matching: find.text(title)),
+          matching: find.byType(Container),
+        );
+        final decoration =
+            tester.widget<Container>(row).decoration! as BoxDecoration;
+        return decoration.border!.top.color;
+      }
+
+      final accent = borderFor('A show');
+      expect(accent, isNot(Colors.transparent));
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(borderFor('A show'), Colors.transparent);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(borderFor('A show'), accent);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(borderFor('A upcoming 1'), accent);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_nodeLabelled(tester, 'GuideScheduleBack').hasPrimaryFocus, isTrue);
+      expect(borderFor('A upcoming 1'), Colors.transparent);
+    });
+
     testWidgets('a long schedule scrolls at large text size and restores focus', (
       tester,
     ) async {

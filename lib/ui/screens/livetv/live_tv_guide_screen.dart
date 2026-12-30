@@ -3594,50 +3594,54 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
                       ),
                     },
                   )
-                : ListView.builder(
-                    controller: _scheduleScroll,
-                    itemExtent: _scheduleRowHeight,
-                    itemCount: programs.length,
-                    itemBuilder: (context, index) {
-                      final program = programs[index];
-                      final focused = index == selected;
-                      final label = program.id == live?.id
-                          ? l10n.now
-                          : index == nextIndex
-                          ? l10n.next
-                          : null;
-                      return GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _scheduleIndex = index;
-                            _focusedProgram.value = program;
-                          });
-                          _showProgramDetails(program);
-                        },
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(vertical: 2),
-                          decoration: BoxDecoration(
-                            color: focused
-                                ? AppColorScheme.accent.withValues(alpha: 0.16)
-                                : AppColorScheme.surface.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(
+                : ListenableBuilder(
+                    listenable: _scheduleFocus,
+                    builder: (context, _) => ListView.builder(
+                      controller: _scheduleScroll,
+                      itemExtent: _scheduleRowHeight,
+                      itemCount: programs.length,
+                      itemBuilder: (context, index) {
+                        final program = programs[index];
+                        final focused =
+                            index == selected && _scheduleFocus.hasPrimaryFocus;
+                        final label = program.id == live?.id
+                            ? l10n.now
+                            : index == nextIndex
+                            ? l10n.next
+                            : null;
+                        return GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              _scheduleIndex = index;
+                              _focusedProgram.value = program;
+                            });
+                            _showProgramDetails(program);
+                          },
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(vertical: 2),
+                            decoration: BoxDecoration(
                               color: focused
-                                  ? AppColorScheme.accent
-                                  : Colors.transparent,
-                              width: 2,
+                                  ? AppColorScheme.accent.withValues(alpha: 0.16)
+                                  : AppColorScheme.surface.withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(
+                                color: focused
+                                    ? AppColorScheme.accent
+                                    : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
+                            child: _scheduleColumns(
+                              _formatTime(program.startDate),
+                              program.titleWithEpisode,
+                              program.overview ?? '',
+                              label: label,
+                              isHeader: false,
                             ),
                           ),
-                          child: _scheduleColumns(
-                            _formatTime(program.startDate),
-                            program.titleWithEpisode,
-                            program.overview ?? '',
-                            label: label,
-                            isHeader: false,
-                          ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
           ),
           Align(
