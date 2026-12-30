@@ -551,9 +551,6 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       } else {
         _refreshScheduleSelection(id);
         _loadSchedulePage(id);
-        if (_scheduleFocus.hasPrimaryFocus || _scheduleRetryFocus.hasPrimaryFocus) {
-          _focusSchedule(id);
-        }
       }
     }
     if (_vm.state == GuideState.ready) _vm.scheduleBoundaryRefresh();
@@ -3378,6 +3375,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     final moved = index != _scheduleIndex || program?.id != selected;
     _scheduleIndex = index;
     _focusedProgram.value = program;
+    if (_scheduleFocus.hasPrimaryFocus || _scheduleRetryFocus.hasPrimaryFocus) {
+      _focusSchedule(id);
+    }
     if (!moved || program == null || !_scheduleScroll.hasClients) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
@@ -3431,9 +3431,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   void _focusSchedule(String id) {
-    final retry = _focusedProgram.value == null &&
-        _vm.loadStateFor(id) == GuideChannelLoadState.failed;
-    final target = retry ? _scheduleRetryFocus : _scheduleFocus;
+    final target = _focusedProgram.value != null
+        ? _scheduleFocus
+        : switch (_vm.loadStateFor(id)) {
+            GuideChannelLoadState.loading => _scheduleFocus,
+            GuideChannelLoadState.failed => _scheduleRetryFocus,
+            GuideChannelLoadState.loaded => _scheduleBackFocus,
+          };
     if (!target.hasPrimaryFocus) target.requestFocus();
   }
 
@@ -3485,7 +3489,15 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return KeyEventResult.handled;
         }
         if (_scheduleBackFocus.hasFocus) {
-          if (key.isUpKey) _focusSchedule(id);
+          if (key.isUpKey) {
+            if (widget.miniPlayerMode &&
+                programs.isEmpty &&
+                state == GuideChannelLoadState.loaded) {
+              _focusMiniPlayer();
+            } else {
+              _focusSchedule(id);
+            }
+          }
           return key.isUpKey || key.isDownKey
               ? KeyEventResult.handled
               : KeyEventResult.ignored;

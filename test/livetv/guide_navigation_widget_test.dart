@@ -673,6 +673,35 @@ void main() {
     await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideSchedule');
   });
 
+  testTvGuide('TV Now and Next focuses Back on an empty schedule', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    stubListings((_, _) => _schedule([]));
+    await pumpGuide(tester, miniPlayerMode: true);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:0', to: 'GuideScheduleBack');
+    expect(find.text('No program data'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowUp, to: 'GuideMiniPlayer');
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideScheduleBack');
+    await press(tester, LogicalKeyboardKey.select, to: 'GuideChannel:0');
+  });
+
+  testTvGuide('TV Now and Next focuses Back when a pending page returns empty', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    channelCount = 51;
+    final pending = Completer<void>();
+    stubListings((ids, _) async {
+      if (ids.contains('ch50')) await pending.future;
+      return _schedule([]);
+    });
+    await pumpGuide(tester);
+    await tester.drag(channelCells.hitTestable().first, const Offset(0, -10000));
+    await _pumpFrames(tester);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:50', to: 'GuideSchedule');
+    pending.complete();
+    await _pumpFrames(tester);
+    expect(_focusedLabel(), 'GuideScheduleBack');
+    await press(tester, LogicalKeyboardKey.arrowLeft, to: 'GuideChannel:50');
+  });
+
   testTvGuide('TV Now and Next retries a failed schedule with OK', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
     channelCount = 51;
