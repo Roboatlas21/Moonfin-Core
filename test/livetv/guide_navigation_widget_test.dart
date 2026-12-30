@@ -702,6 +702,35 @@ void main() {
     await press(tester, LogicalKeyboardKey.arrowLeft, to: 'GuideChannel:50');
   });
 
+  testTvGuide('TV Now and Next recovers from a failed window during a schedule', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    channelCount = 2;
+    var now = guideTime(29, 55);
+    var offline = false;
+    final windows = <DateTime>[];
+    stubListings((ids, start) {
+      windows.add(start);
+      if (offline) throw TimeoutException('new window');
+      _fixtureWindowStart = start;
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, now: () => now);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:0', to: 'GuideSchedule');
+    offline = true;
+    now = now.add(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 6));
+    await _pumpFrames(tester);
+    expect(windows.last, isNot(windows.first));
+    expect(find.text('Channel 0 schedule'), findsNothing);
+    expect(_focusedLabel(), 'GuideErrorRetry');
+    offline = false;
+    final failedWindow = windows.last;
+    windows.clear();
+    await press(tester, LogicalKeyboardKey.select, to: 'GuideChannel:0');
+    expect(windows, [failedWindow]);
+    expect(channelCells, findsNWidgets(2));
+  });
+
   testTvGuide('TV Now and Next retries a failed schedule with OK', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
     channelCount = 51;
