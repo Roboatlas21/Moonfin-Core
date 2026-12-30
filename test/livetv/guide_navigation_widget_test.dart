@@ -652,6 +652,27 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  testTvGuide('TV Now and Next keeps mini-player focus when listings arrive', (tester) async {
+    await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+    channelCount = 51;
+    final now = guideTime(15);
+    final pending = Completer<void>();
+    stubListings((ids, _) async {
+      if (ids.contains('ch50')) await pending.future;
+      return _schedule(ids);
+    });
+    await pumpGuide(tester, now: () => now, miniPlayerMode: true);
+    await tester.drag(channelCells.hitTestable().first, const Offset(0, -10000));
+    await _pumpFrames(tester);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:50', to: 'GuideSchedule');
+    await press(tester, LogicalKeyboardKey.arrowUp, to: 'GuideMiniPlayer');
+    pending.complete();
+    await _pumpFrames(tester);
+    expect(find.text('ch50 show 0'), findsWidgets);
+    expect(_focusedLabel(), 'GuideMiniPlayer');
+    await press(tester, LogicalKeyboardKey.arrowDown, to: 'GuideSchedule');
+  });
+
   testTvGuide('TV Now and Next retries a failed schedule with OK', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
     channelCount = 51;

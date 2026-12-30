@@ -383,6 +383,10 @@ void main() {
         await tester.pumpAndSettle();
         await press(tester, LogicalKeyboardKey.arrowRight);
         expect(_nodeLabelled(tester, 'GuideMiniPlayer').context?.mounted, isTrue);
+        await press(tester, LogicalKeyboardKey.arrowUp);
+        expect(_nodeLabelled(tester, 'GuideMiniPlayer').hasPrimaryFocus, isTrue);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expect(_nodeLabelled(tester, 'GuideSchedule').hasPrimaryFocus, isTrue);
         await press(tester, LogicalKeyboardKey.arrowDown);
         await press(tester, LogicalKeyboardKey.select);
         final l10n = AppLocalizations.of(tester.element(_alertDialog));

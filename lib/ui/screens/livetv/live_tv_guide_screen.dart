@@ -551,7 +551,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       } else {
         _refreshScheduleSelection(id);
         _loadSchedulePage(id);
-        if (_scheduleFocus.hasFocus && !_scheduleBackFocus.hasFocus) {
+        if (_scheduleFocus.hasPrimaryFocus || _scheduleRetryFocus.hasPrimaryFocus) {
           _focusSchedule(id);
         }
       }
@@ -3064,7 +3064,9 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         }
         if (key.isDownKey) {
           _onNavigationKey();
-          if ((PlatformDetection.isTV && _browseFocus.context?.mounted == true) ||
+          if (_scheduleChannelId case final id?) {
+            _focusSchedule(id);
+          } else if ((PlatformDetection.isTV && _browseFocus.context?.mounted == true) ||
               (_vm.state != GuideState.error &&
                   (_vm.state == GuideState.loading || _vm.filteredChannels.isEmpty))) {
             _browseFocus.requestFocus();
@@ -3485,6 +3487,13 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
           return key.isUpKey || key.isDownKey
               ? KeyEventResult.handled
               : KeyEventResult.ignored;
+        }
+        if (!_scheduleFocus.hasPrimaryFocus && !_scheduleRetryFocus.hasPrimaryFocus) {
+          return KeyEventResult.ignored;
+        }
+        if (widget.miniPlayerMode && key.isUpKey && selected == 0) {
+          _focusMiniPlayer();
+          return KeyEventResult.handled;
         }
         if (key.isDownKey &&
             (programs.isEmpty || selected == programs.length - 1)) {
