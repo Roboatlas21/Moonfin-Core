@@ -1761,6 +1761,8 @@ void main() {
     expect(manager.playedChannelIds, ['ard', 'zdf']);
     await press(tester, LogicalKeyboardKey.channelUp);
     expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
+    await press(tester, LogicalKeyboardKey.channelUp);
+    expect(manager.playedChannelIds, ['ard', 'zdf', 'ard', 'zdf']);
   });
 
   group('Up/Down channel switching', () {
