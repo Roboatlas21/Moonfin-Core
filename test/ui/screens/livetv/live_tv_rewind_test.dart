@@ -1810,9 +1810,12 @@ void main() {
       stubChannels();
       await pumpPlayer(tester);
       await pressUnmapped(tester, LogicalKeyboardKey.guide);
-      await tester.pump(const Duration(milliseconds: 500));
-      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideChannel:0');
       await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideChannel:1');
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideChannel:0');
       expect(find.byType(LiveTvGuideScreen), findsOneWidget);
       await pressUnmapped(tester, LogicalKeyboardKey.guide);
       await hideControls(tester);
