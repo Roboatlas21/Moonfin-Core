@@ -1611,7 +1611,8 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   bool get _arrowsChangeChannels =>
       PlatformDetection.isTV &&
-      _overlayFocus.hasPrimaryFocus &&
+      (_overlayFocus.hasPrimaryFocus ||
+          (_channelFailed && _retryFocus.hasPrimaryFocus)) &&
       (!_infoVisible || _channelBanner) &&
       !_isOverlayInteractionActive &&
       _prefs.get(UserPreferences.liveTvChannelArrows);

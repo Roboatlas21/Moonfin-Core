@@ -1792,6 +1792,26 @@ void main() {
       expect(find.byType(ChannelCarousel), findsNothing);
     });
 
+    testTvPlayer('arrows skip a failed station while OK still retries it', (
+      tester,
+    ) async {
+      await pumpPlayer(tester, thirdChannel: true);
+      await hideControls(tester);
+      manager.failedChannel = 'zdf';
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvRetry');
+      await pressAndSettle(tester, LogicalKeyboardKey.select);
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf']);
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowUp);
+      expect(manager.playedChannelIds.last, 'arte');
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvRetry');
+      await pressAndSettle(tester, LogicalKeyboardKey.arrowDown);
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'zdf', 'arte', 'zdf', 'ard']);
+      expect(find.byType(ChannelCarousel), findsNothing);
+      expect(find.text(l10n.retry), findsNothing);
+    });
+
     testTvPlayer('Down after rewinding still reaches the playback controls', (
       tester,
     ) async {
