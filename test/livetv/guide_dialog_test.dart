@@ -239,7 +239,7 @@ void main() {
 
       expect(_alertDialog, findsOneWidget);
       final l10n = AppLocalizations.of(tester.element(_alertDialog));
-      expect(Focus.of(tester.element(find.text(l10n.watch))).hasPrimaryFocus, isTrue);
+      expect(_primaryFocusHasText(l10n.watch), isTrue);
       expect(_primaryFocusHasText(l10n.record), isFalse);
     },
   );
@@ -306,19 +306,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(EpgProgramCell), findsNWidgets(4));
       await press(tester, LogicalKeyboardKey.arrowDown);
-      expect(_nodeLabelled(tester, 'GuideChannel:1').hasFocus, isTrue);
+      expect(_nodeLabelled(tester, 'GuideChannel:1').hasPrimaryFocus, isTrue);
       await press(tester, LogicalKeyboardKey.arrowRight);
       expect(find.text('Second schedule'), findsOneWidget);
       expect(find.text('B upcoming 1'), findsOneWidget);
       expect(find.text('A upcoming 0'), findsNothing);
-      expect(_nodeLabelled(tester, 'GuideSchedule').hasFocus, isTrue);
+      expect(_nodeLabelled(tester, 'GuideSchedule').hasPrimaryFocus, isTrue);
       await press(tester, LogicalKeyboardKey.arrowLeft);
-      expect(_nodeLabelled(tester, 'GuideChannel:1').hasFocus, isTrue);
+      expect(_nodeLabelled(tester, 'GuideChannel:1').hasPrimaryFocus, isTrue);
       await press(tester, LogicalKeyboardKey.arrowUp);
       await press(tester, LogicalKeyboardKey.arrowUp);
-      expect(_nodeLabelled(tester, 'GuideFilter:0').hasFocus, isTrue);
+      expect(_nodeLabelled(tester, 'GuideFilter:0').hasPrimaryFocus, isTrue);
       await press(tester, LogicalKeyboardKey.arrowDown);
-      expect(_nodeLabelled(tester, 'GuideChannel:0').hasFocus, isTrue);
+      expect(_nodeLabelled(tester, 'GuideChannel:0').hasPrimaryFocus, isTrue);
     });
 
     testWidgets('OK tunes the row even with one-click off and no next show', (
@@ -351,7 +351,7 @@ void main() {
         _nodeLabelled(tester, 'GuideChannel:0').requestFocus();
         await tester.pumpAndSettle();
         await press(tester, LogicalKeyboardKey.arrowUp);
-        expect(_nodeLabelled(tester, 'GuideWindowBar:5').hasFocus, isTrue);
+        expect(_nodeLabelled(tester, 'GuideWindowBar:5').hasPrimaryFocus, isTrue);
         await press(tester, LogicalKeyboardKey.arrowDown);
         await press(tester, LogicalKeyboardKey.arrowRight);
         expect(find.text('First schedule'), findsOneWidget);
@@ -361,12 +361,12 @@ void main() {
         await press(tester, LogicalKeyboardKey.select);
         final l10n = AppLocalizations.of(tester.element(_alertDialog));
         expect(find.text(l10n.record), findsOneWidget);
-        expect(Focus.of(tester.element(find.text(l10n.watch))).hasPrimaryFocus, isTrue);
+        expect(_primaryFocusHasText(l10n.watch), isTrue);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        expect(_nodeLabelled(tester, 'GuideChannel:0').hasFocus, isTrue);
+        expect(_nodeLabelled(tester, 'GuideChannel:0').hasPrimaryFocus, isTrue);
       },
     );
 
@@ -779,8 +779,8 @@ void main() {
 
     expect(_alertDialog, findsOneWidget);
     final l10n = AppLocalizations.of(tester.element(_alertDialog));
-    expect(Focus.of(tester.element(find.text(l10n.cancelRecordingAction))).hasPrimaryFocus, isTrue);
-    expect(Focus.of(tester.element(find.text(l10n.watch))).hasPrimaryFocus, isFalse);
+    expect(_primaryFocusHasText(l10n.cancelRecordingAction), isTrue);
+    expect(_primaryFocusHasText(l10n.watch), isFalse);
   });
 
   testWidgets('a user who may not manage recordings gets no record, series or '
