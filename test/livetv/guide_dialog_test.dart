@@ -92,6 +92,14 @@ bool _primaryFocusHasText(String text) {
   return found;
 }
 
+void _expectFocusedProgramAction(String label) {
+  expect(
+    FocusManager.instance.primaryFocus?.debugLabel,
+    'GuideProgramDialogDefaultAction',
+  );
+  expect(_primaryFocusHasText(label), isTrue);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -239,7 +247,7 @@ void main() {
 
       expect(_alertDialog, findsOneWidget);
       final l10n = AppLocalizations.of(tester.element(_alertDialog));
-      expect(_primaryFocusHasText(l10n.watch), isTrue);
+      _expectFocusedProgramAction(l10n.watch);
       expect(_primaryFocusHasText(l10n.record), isFalse);
     },
   );
@@ -361,7 +369,7 @@ void main() {
         await press(tester, LogicalKeyboardKey.select);
         final l10n = AppLocalizations.of(tester.element(_alertDialog));
         expect(find.text(l10n.record), findsOneWidget);
-        expect(_primaryFocusHasText(l10n.watch), isTrue);
+        _expectFocusedProgramAction(l10n.watch);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await tester.binding.handlePopRoute();
@@ -779,7 +787,7 @@ void main() {
 
     expect(_alertDialog, findsOneWidget);
     final l10n = AppLocalizations.of(tester.element(_alertDialog));
-    expect(_primaryFocusHasText(l10n.cancelRecordingAction), isTrue);
+    _expectFocusedProgramAction(l10n.cancelRecordingAction);
     expect(_primaryFocusHasText(l10n.watch), isFalse);
   });
 
