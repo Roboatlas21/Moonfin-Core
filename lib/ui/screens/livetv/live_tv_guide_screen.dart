@@ -3390,7 +3390,8 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
     if (_scheduleFocus.hasPrimaryFocus || _scheduleRetryFocus.hasPrimaryFocus) {
       _focusSchedule(id);
     }
-    if (!moved || program == null || !_scheduleScroll.hasClients) return;
+    // A reload can detach the list even when the selection hasn't moved.
+    if (program == null || (!moved && _scheduleScroll.hasClients)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           _scheduleChannelId != id ||

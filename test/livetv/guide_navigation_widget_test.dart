@@ -665,8 +665,11 @@ void main() {
       }, filter: movies);
       await pumpGuide(tester, now: () => now, initialFilter: movies);
       await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:0', to: 'GuideSchedule');
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      final selected = _programsFor('ch0')[1]['Name'] as String;
+      const row = 12;
+      await pressDown(tester, row);
+      final selected = _programsFor('ch0')[row]['Name'] as String;
+      final listing = find.descendant(of: find.byType(ListView), matching: find.text(selected));
+      expect(listing.hitTestable(), findsOneWidget);
       expect(find.text(selected), findsNWidgets(2));
       reloading = true;
       now = guideTime(31);
@@ -681,6 +684,7 @@ void main() {
         expect(find.text('Channel 1'), findsWidgets);
       } else {
         expect(_focusedLabel(), 'GuideSchedule');
+        expect(listing.hitTestable(), findsOneWidget);
         expect(find.text(selected), findsNWidgets(2));
         await press(tester, LogicalKeyboardKey.select);
         expect(find.descendant(of: _alertDialog, matching: find.text(selected)), findsOneWidget);
