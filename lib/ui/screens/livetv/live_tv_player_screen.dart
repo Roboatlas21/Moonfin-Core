@@ -1160,7 +1160,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
         _channelBanner = true;
       });
       await _playCurrentChannel();
-      _scheduleHide();
+      if (mounted && !_isStopping) _scheduleHide();
     } finally {
       _isSwitching = false;
     }
@@ -1971,7 +1971,12 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
   // the single existing video surface can be shrunk into the mini-player box
   // and shown for BOTH the media_kit and Media3 engines. See [_buildVideoSurface].
   Future<void> _showChannelPicker() async {
-    if (_isGuidePickerOpen || _isSwitching || _isStopping) return;
+    if (_isGuidePickerOpen || _isStopping) return;
+    // The mini-player cannot accept a new selection during a tune.
+    if (_isSwitching) {
+      await _exitPlayback(destination: Destinations.liveTvGuide);
+      return;
+    }
     _hideTimer?.cancel();
     _suppressBackNavigation();
     setState(() => _isGuidePickerOpen = true);

@@ -1855,6 +1855,23 @@ void main() {
     (Destinations.home, false),
     (Destinations.liveTvGuide, true),
   ]) {
+    testTvPlayer('Guide leaves a pending tune for the full guide from $from', (
+      tester,
+    ) async {
+      final router = await pumpRoutedPlayer(tester, from, channels: const [ard, zdf]);
+      final pending = holdNextTune();
+      await press(tester, LogicalKeyboardKey.channelUp);
+      expect(manager.bringupState.phase, PlaybackBringupPhase.opening);
+      await pressUnmapped(tester, LogicalKeyboardKey.guide);
+      await tester.pumpAndSettle();
+      expect(topLocation(router), Destinations.liveTvGuide);
+      expect(manager.stops, 1);
+      await releaseAndSettle(tester, pending);
+      await expireTune(tester);
+      expect(topLocation(router), Destinations.liveTvGuide);
+      expect(find.byType(LiveTvPlayerScreen), findsNothing);
+    });
+
     testTvPlayer('Guide toggles the mini-player during playback from $from', (
       tester,
     ) async {
