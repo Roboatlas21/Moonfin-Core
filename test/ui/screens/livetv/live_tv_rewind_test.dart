@@ -1933,6 +1933,23 @@ void main() {
     });
   }
 
+  for (final controlsVisible in [true, false]) {
+    testTvPlayer('Guide takes focus from the carousel (controls: $controlsVisible)', (tester) async {
+      stubChannels();
+      await pumpPlayer(tester);
+      if (!controlsVisible) await hideControls(tester);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byType(ChannelCarousel), findsOneWidget);
+      await pressUnmapped(tester, LogicalKeyboardKey.guide);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChannelCarousel), findsNothing);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideChannel:0');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'GuideChannel:1');
+    });
+  }
+
   testTvPlayer('Stop leaves playback from the schedule Back button', (tester) async {
     stubChannels();
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
