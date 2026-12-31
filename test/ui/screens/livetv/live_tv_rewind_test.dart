@@ -1826,6 +1826,34 @@ void main() {
       expect(manager.playedChannelIds, ['ard']);
     });
 
+    testTvPlayer('channel arrows work immediately after tuning from the guide', (
+      tester,
+    ) async {
+      stubChannels();
+      await pumpPlayer(tester);
+      await hideControls(tester);
+      await press(tester, LogicalKeyboardKey.select);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvGuide');
+      await pressAndSettle(tester, LogicalKeyboardKey.select);
+      await pressUnmapped(tester, LogicalKeyboardKey.guide);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byType(LiveTvGuideScreen), findsNothing);
+      expect(find.byTooltip(l10n.guide), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, isNotNull);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'LiveTvGuide');
+      await pressUnmapped(tester, LogicalKeyboardKey.guide);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(manager.playedChannelIds, ['ard', 'zdf']);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(manager.playedChannelIds, ['ard', 'zdf', 'ard']);
+      expect(find.byType(ChannelCarousel), findsNothing);
+    });
+
     testTvPlayer('the guide and player controls keep their arrow keys', (
       tester,
     ) async {

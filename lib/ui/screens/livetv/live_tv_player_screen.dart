@@ -1983,7 +1983,7 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     await _releasePlayerDisplayMode();
   }
 
-  void _closeGuideOverlay() {
+  void _closeGuideOverlay({bool tuning = false}) {
     if (!_isGuidePickerOpen) return;
     setState(() {
       _isGuidePickerOpen = false;
@@ -1991,6 +1991,12 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
     });
     _applyPlayerDisplayMode();
     _suppressBackNavigation();
+    if (tuning &&
+        PlatformDetection.isTV &&
+        _prefs.get(UserPreferences.liveTvChannelArrows)) {
+      _overlayFocus.requestFocus();
+      return;
+    }
     if (_infoVisible) {
       _scheduleHide();
       if (PlatformDetection.isTV) {
@@ -2004,10 +2010,11 @@ class _LiveTvPlayerScreenState extends State<LiveTvPlayerScreen>
 
   Future<void> _onGuideChannelSelected(GuidePlaybackSelection selection) async {
     if (_isSwitching || _isStopping) return;
-    _closeGuideOverlay();
-    if (_channelIsUp &&
+    final sameChannel = _channelIsUp &&
         selection.channel.id == _currentChannel.id &&
-        _isCurrentTuneReady(_manager.bringupState)) {
+        _isCurrentTuneReady(_manager.bringupState);
+    _closeGuideOverlay(tuning: !sameChannel);
+    if (sameChannel) {
       setState(() => _adoptGuideSelection(selection));
       _warmChannelCarousel();
       return;
