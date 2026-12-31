@@ -1958,7 +1958,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
         _focusedChannel.value?.id;
     _onNavigationKey();
     _selection = null;
-    _closeSchedule();
+    _closeSchedule(restoreFocus: false);
     setState(() => _nowNext = enabled);
     if (enabled && !_vm.atLivePosition) {
       unawaited(

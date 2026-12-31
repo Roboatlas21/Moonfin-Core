@@ -631,6 +631,27 @@ void main() {
     expect(find.text('No program data'), findsNothing);
   });
 
+  testTvGuide('switching from a schedule to the timeline restores its channel', (tester) async {
+    final prefs = GetIt.instance<UserPreferences>();
+    await prefs.set(UserPreferences.epgTvNowNext, true);
+    channelCount = 2;
+    final now = guideTime(5);
+    final pending = Completer<void>();
+    var switching = false;
+    stubListings((ids, _) async {
+      if (switching) await pending.future;
+      return _schedule(ids, flag: 'IsMovie');
+    }, filter: movies);
+    await pumpGuide(tester, now: () => now, initialFilter: movies);
+    await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:1', to: 'GuideSchedule');
+    switching = true;
+    await prefs.set(UserPreferences.epgTvNowNext, false);
+    await _pumpFrames(tester);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await releasePage(tester, pending, focus: 'GuideChannel:1');
+    expect(find.byType(EpgProgramCell), findsWidgets);
+  });
+
   testTvGuide('TV Now and Next pages by the visible channel rows', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
     await pumpGuide(tester);
