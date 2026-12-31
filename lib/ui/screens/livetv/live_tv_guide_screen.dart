@@ -545,7 +545,11 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
       return;
     }
     if (_scheduleChannelId case final id?) {
-      if (!_hasUsableLineup ||
+      if (_vm.state == GuideState.loading) {
+        // Keep the selection until the replacement lineup is available.
+        _schedulePageCursor = null;
+        if (_scheduleRetryFocus.hasPrimaryFocus) _scheduleFocus.requestFocus();
+      } else if (!_hasUsableLineup ||
           !_vm.filteredChannels.any((channel) => channel.id == id)) {
         _closeSchedule();
       } else {
@@ -3375,6 +3379,7 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
   }
 
   void _refreshScheduleSelection(String id) {
+    if (_vm.state == GuideState.loading) return;
     final programs = _schedulePrograms(id);
     final selected = _focusedProgram.value?.id;
     final index = _scheduleRowFor(programs);
@@ -3477,11 +3482,12 @@ class _LiveTvGuideScreenState extends State<LiveTvGuideScreen>
 
   Widget _buildSchedule(String id) {
     final l10n = AppLocalizations.of(context);
-    final programs = _schedulePrograms(id);
+    final loading = _vm.state == GuideState.loading;
+    final programs = loading ? const <GuideProgram>[] : _schedulePrograms(id);
     final selected = _scheduleRowFor(programs);
     final channel = _vm.channelForId(id);
     final now = widget.now();
-    final state = _vm.loadStateFor(id);
+    final state = loading ? GuideChannelLoadState.loading : _vm.loadStateFor(id);
     final live = _vm.nowNextForChannel(id).now;
     final nextIndex = live == null ? 0 : 1;
     return Focus(

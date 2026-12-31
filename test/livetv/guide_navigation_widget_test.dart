@@ -652,6 +652,42 @@ void main() {
     expect(find.byType(EpgProgramCell), findsWidgets);
   });
 
+  for (final removed in [false, true]) {
+    testTvGuide('a stale schedule follows the refreshed lineup (removed: $removed)', (tester) async {
+      await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
+      channelCount = 2;
+      var now = guideTime(5);
+      final pending = Completer<void>();
+      var reloading = false;
+      stubListings((ids, _) async {
+        if (reloading) await pending.future;
+        return _schedule(ids.where((id) => !removed || !reloading || id != 'ch0'), flag: 'IsMovie');
+      }, filter: movies);
+      await pumpGuide(tester, now: () => now, initialFilter: movies);
+      await press(tester, LogicalKeyboardKey.arrowRight, from: 'GuideChannel:0', to: 'GuideSchedule');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      final selected = _programsFor('ch0')[1]['Name'] as String;
+      expect(find.text(selected), findsNWidgets(2));
+      reloading = true;
+      now = guideTime(31);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _pumpFrames(tester);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await releasePage(tester, pending);
+      if (removed) {
+        expect(find.text('Channel 0 schedule'), findsNothing);
+        expect(_focusedLabel(), 'GuideChannel:0');
+        expect(find.text('Channel 1'), findsWidgets);
+      } else {
+        expect(_focusedLabel(), 'GuideSchedule');
+        expect(find.text(selected), findsNWidgets(2));
+        await press(tester, LogicalKeyboardKey.select);
+        expect(find.descendant(of: _alertDialog, matching: find.text(selected)), findsOneWidget);
+      }
+    });
+  }
+
   testTvGuide('TV Now and Next pages by the visible channel rows', (tester) async {
     await GetIt.instance<UserPreferences>().set(UserPreferences.epgTvNowNext, true);
     await pumpGuide(tester);
